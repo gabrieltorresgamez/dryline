@@ -30,6 +30,44 @@ The folder `data` holds nothing that you need to back up. It can all be download
 
 **New version:** run `git pull`, build the image again, and start a new container with the same data folder. Loops and pass statuses update on their own.
 
+## Several instances
+
+One instance is enough for about 100 active riders. With two, riders notice nothing when one stops, for example for a new version. They need no connection to each other, and any of them can answer any request.
+
+Each one gets its own data folder, and all can share the map package:
+
+```sh
+docker network create dryline
+for i in 1 2; do
+  mkdir -p "data-$i"
+  docker run --detach --name "dryline-$i" --network dryline --restart unless-stopped \
+    --memory=2g --memory-swap=2g --user "$(id -u):$(id -g)" \
+    --volume "$PWD/data-$i:/data" --volume "$PWD/data/map:/data/map:ro" \
+    --env WEATHER_CALLS_PER_DAY=4500 dryline
+done
+```
+
+The proxy sends requests only to instances that are ready. This is the whole `Caddyfile` for Caddy in the same network, with your domain instead of `:80`:
+
+```caddy
+:80 {
+	reverse_proxy dryline-1:8000 dryline-2:8000 {
+		health_uri /api/ready
+		health_interval 5s
+		lb_try_duration 5s
+		fail_duration 10s
+	}
+}
+```
+
+Set `TRUSTED_PROXIES` as described below. The limit `REQUESTS_PER_MINUTE` counts per instance.
+
+**New version without a break:** replace one instance, wait until its `/api/ready` answers, then replace the other.
+
+## After a total loss
+
+Everything comes back from this repository, the map package, and your settings. So keep a copy of your settings, with the FEDRO token, somewhere else. On a new machine, follow "Start it" with them. Building the map package takes the longest, so a copy of `data/map` saves time. Riders lose nothing, because their rides are only in their browsers.
+
 ## Settings
 
 All settings are environment variables, for example `--env PORT=9000`. Every one is optional.
