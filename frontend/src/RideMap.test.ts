@@ -140,6 +140,9 @@ test("FR24: the map and the chart show the same place on the ride", async () => 
   expect(share).toBeNull();
   await rerender({ share: 0 });
   expect(placed.at(-1)).toEqual([8.5, 47]);
+  await rerender({ selected: null });
+  expect(placed.at(-1)).toBeNull(); // Nothing is left on an empty map.
+  await rerender({ selected: RIDE });
   await rerender({ share: null });
   expect(placed.at(-1)).toBeNull();
 });

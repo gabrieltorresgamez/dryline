@@ -789,6 +789,27 @@ test("FR24: the place is gone with the ride, and its text stays while the chart 
   expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("None chosen");
 });
 
+test("FR24: on a phone, the place is gone with the chart, and with the ride", async () => {
+  isDesktop = false;
+  await findLoops();
+  await openLoop();
+  const slider = () => screen.getByRole("slider");
+  await fireEvent.input(slider(), { target: { value: "50" } });
+  expect(screen.getByText("50 km")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  await openLoop();
+  expect(slider().getAttribute("aria-valuetext")).toBe("None chosen");
+});
+
+test("QR9, QR18: a ride without any forecast part says that the weather is unknown", async () => {
+  withForecast({ outlook: "unknown", has_gaps: true, fetched: null, parts: [] });
+  await findLoops();
+  expect(await screen.findByText("Rain along the way, unknown")).toBeTruthy();
+  const place = await screen.findByRole("slider");
+  await fireEvent.input(place, { target: { value: "50" } });
+  expect(screen.getByText("weather unknown")).toBeTruthy();
+});
+
 test("FR24: the chart follows the mouse, and stays where a finger was", async () => {
   await findLoops();
   await screen.findByRole("img", { name: /metres above sea level/ });
@@ -798,6 +819,11 @@ test("FR24: the chart follows the mouse, and stays where a finger was", async ()
   await fireEvent.pointerMove(plot, { clientX: 200 });
   expect(place.value).toBe("50");
   await fireEvent.pointerLeave(plot, { pointerType: "touch" });
+  expect(place.value).toBe("50");
+  // Scrolling past it begins like a tap, and then the browser takes over.
+  await fireEvent.pointerDown(plot, { clientX: 400 });
+  expect(place.value).toBe("150");
+  await fireEvent.pointerCancel(plot);
   expect(place.value).toBe("50");
   await fireEvent.pointerMove(plot, { clientX: 900 }); // Past the end
   expect(place.value).toBe("200");

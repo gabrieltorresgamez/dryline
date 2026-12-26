@@ -81,10 +81,6 @@
   let selected = $state.raw<Loop | null>(null);
   /** The place on the ride that the rider looks at, on the chart or on the map. */
   let share = $state<number | null>(null);
-  const line = $derived(selected?.line);
-  $effect(() => {
-    if (line) share = null; // It was on another ride.
-  });
   /** Whether the list of loops shows only the selected one, with everything about it. */
   let isOpen = $state(false);
   /** The list to go back to from the rider's own ride. */
@@ -106,6 +102,14 @@
   function makeRoom() {
     if (sheet === "full") sheet = "half";
   }
+
+  // On a phone, the list has no chart that could say something about the place.
+  const hasChart = $derived(isWide.current || view !== "loops" || isOpen);
+  const line = $derived(selected?.line);
+  $effect(() => {
+    void [line, hasChart];
+    share = null; // It was on another ride, or nothing would explain it any more.
+  });
 
   function setEnd(place: Start | null) {
     end = place;
@@ -975,8 +979,7 @@
           bind:share={
             () => share,
             (next) => {
-              // On a phone, the list has no chart that could say something about the place.
-              if (isWide.current || view !== "loops" || isOpen) share = next;
+              if (hasChart) share = next;
             }
           }
           waypoints={view === "own" && own ? own.waypoints : []}
