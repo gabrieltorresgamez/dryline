@@ -1,4 +1,5 @@
 import itertools
+import re
 import threading
 import time
 from base64 import b64decode
@@ -771,6 +772,29 @@ def test_c4_c9_the_notice_of_the_host_replaces_the_one_that_names_the_author(
         url = f"http://testserver{path}"
         answer = TestClient(app).request(method, url, follow_redirects=False)
         assert (answer.status_code, answer.headers["location"]) == (307, "https://x.ch/privacy")
+
+
+def test_c6_chat_apps_get_the_whole_address_of_the_preview_picture(tmp_path: Path) -> None:
+    # The real page, so that a change there can't break this in silence.
+    page = Path(__file__).parents[2] / "frontend" / "index.html"
+    (tmp_path / "index.html").write_bytes(page.read_bytes())
+
+    def picture(path: str = "/", **options: object) -> str:
+        answer = TestClient(an_app(tmp_path, FakeRouter, **options)).get(  # type: ignore[arg-type]
+            path, headers={"Host": "evil.example"}
+        )
+        assert answer.headers["content-type"].startswith("text/html")
+        found = re.search(r'property="og:image" content="([^"]*)"', answer.text)
+        assert found
+        return found[1]
+
+    assert picture() == "/og-image.png"
+    whole = "https://dryline.example/og-image.png"
+    assert picture(public_url="https://dryline.example/") == whole
+    assert picture("/index.html", public_url="https://dryline.example") == whole
+    app = TestClient(an_app(tmp_path, FakeRouter, public_url="https://dryline.example"))  # type: ignore[arg-type]
+    assert app.head("/").status_code == 200
+    assert app.post("/").status_code == 405
 
 
 DAY = {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}
