@@ -238,7 +238,7 @@
 
   {#if isOneWay}
     <div onfocusin={() => (aim = "end")}>
-      <PlaceField id="end" label="Public place where the ride ends" bind:place={end} />
+      <PlaceField id="end" label="Public end point" bind:place={end} />
     </div>
   {/if}
 
