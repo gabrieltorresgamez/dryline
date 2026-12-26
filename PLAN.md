@@ -1,0 +1,118 @@
+# Dryline: build plan
+
+The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md). How to work is in [AGENTS.md](AGENTS.md).
+
+**Start given:** no. Building waits for the author's explicit OK.
+
+**Now:** nothing is built yet. Next item: 0.1.
+
+Milestones 0 to 3 make the first version that friends can use.
+
+C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an item names only a part of a requirement, that part is in brackets.
+
+## 0. Foundation
+
+- [ ] 0.1 Project skeleton for backend and frontend, `make check`, and automatic checks on every push (QR16)
+- [ ] 0.2 One container with settings from the environment, health endpoint, and logs without private data (C5, C6, QR11, QR24)
+- [ ] 0.3 Map package with routing data, road heights, fuel stations, and rest stops: build, checksum, and download at start from a configured address (C13, QR20). The automatic checks build and cache their own package and download it from a local server. The author decides later where it is published.
+- [ ] 0.4 Routing in the app, with the 1.3 factor and at most three calculations at once (QR15)
+- [ ] 0.5 TORRES. tokens, font, and four themes (QR6, QR17)
+
+**Gate:** in the automatic checks on GitHub, the container starts with one command and stays within a hard limit of 2 GB (`--memory=2g --memory-swap=2g`) while it calculates normal routes nonstop, three at a time (QR26). Record the routes per second: two generated loops per second (QR3) will need about 100. If memory runs out, solve it before anything else. Milestone 5 repeats this test with generated loops.
+
+## 1. Curated loops on the map
+
+- [ ] 1.1 Formats, checks, and loading for loops and pass statuses, in a `content/` folder of this repository, from a configurable branch (FR31, FR32, FR33, QR13, C8, C10). Statuses here are test data only. Real ones come with 3.1.
+- [ ] 1.2 Three loops, approved by the author on 26 December 2026, so not drafts: Sattelegg and Schwägalp; Albis, Ibergeregg and Schwägalp; Albis, Klausen and Sattelegg
+- [ ] 1.3 Ride details, address search, and position on the map (FR1, FR26, FR38, FR49 [start location])
+- [ ] 1.4 Loops that fit the time window, including the ride there and back (FR3)
+- [ ] 1.5 Map, elevation profile, notices, credits, and source code link (FR24 [map and elevation], FR47, C3 [app], C10)
+
+**Gate:** a suitable loop appears from Zürich within 3 seconds, at phone and desktop size (QR2 [curated], FR37 [planning]). A draft loop stays hidden by default. With no approved loop, the app says that there are none yet.
+
+## 2. Weather and ranking
+
+- [ ] 2.1 Forecast adapter with cache and limits (FR13, QR9, QR12, C7, C11)
+- [ ] 2.2 Arrival windows (FR12)
+- [ ] 2.3 Dry default, ranking, reasons, and weather along the route (FR14, FR15, FR24 [weather])
+- [ ] 2.4 Best departure time (FR16)
+- [ ] 2.5 Warnings, and dates beyond the forecast (FR18, FR44, QR7, QR18)
+
+**Gate:** recorded weather with rain, ice, storms, and missing data gives the right ranking and warnings. One case has a pass road much higher than its forecast point, and still warns of ice.
+
+## 3. Pass status and export
+
+- [ ] 3.1 Status from Git and FEDRO, never "open" when unclear (FR21, FR22, QR18)
+- [ ] 3.2 Warnings that must be confirmed before export (QR19 [export])
+- [ ] 3.3 GPX export with credits (FR25 [export], FR37 [export], QR4, C3 [GPX])
+- [ ] 3.4 Rate limits and input checks (QR14 [all but GPX])
+- [ ] 3.5 Guide for hosts, and links to their legal and privacy notices (C4, C6, C9)
+
+**Gate:** with every source switched off, no pass is shown as open and nothing crashes. **This is the first usable version**, once real pass statuses exist.
+
+## 4. Editing and sharing
+
+- [ ] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes], QR14 [GPX])
+- [ ] 4.2 Meeting point from fuel stations (FR28, FR35)
+- [ ] 4.3 Share links, with warnings confirmed first (FR27, FR37 [sharing], FR45, QR19 [sharing])
+
+**Gate:** a test proves that no shared link or file contains the start location.
+
+## 5. Generated round trips
+
+- [ ] 5.1 Choose passes and roads automatically (FR2)
+
+**Gate:** 18 test cases (6 towns, 3, 5, and 7 hours): at least 16 give a loop, none repeats more than 25% of its road, and 95% are ready within 10 seconds with 100 active users in the 2 GB container (QR2, QR3, QR26). The prototype reached 13 of 18, with up to 49% repeated.
+
+## 6. Should
+
+- [ ] 6.1 A to B, and riding preferences (FR5, FR6, FR17)
+- [ ] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46)
+- [ ] 6.3 Fuel and rest stops (FR8, FR9, FR10)
+- [ ] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21)
+- [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36, FR43)
+- [ ] 6.6 Rain radar (FR19, QR18 [radar])
+
+**Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
+
+## 7. Public launch
+
+- [ ] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23)
+- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5)
+- [ ] 7.3 A dependable source for pass status
+
+**Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. The author decides whether to publish. QR8 can only be measured after that.
+
+## 8. Could and later
+
+FR7, FR11, FR34, FR39, FR40, FR41, FR42, FR48, FR50, QR25. For the MCP endpoint, also C3 and C10.
+
+## What only the author can provide
+
+- Approval of any further loops, after riding or checking them
+- A FEDRO token in `FEDRO_TOKEN`, for testing the live feed in 3.1
+- Recorded rides for the riding times
+- Permission from a source for pass statuses
+- Hosting, domain, and the decision to publish, also for the map package and the container image
+
+## Open problems
+
+**Who renews the pass statuses?** (FR33, by the end of March 2027, [issue 1](https://github.com/gabrieltorresgamez/dryline/issues/1))
+
+By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Building can start without it. Ideas, none of them decided:
+
+- Get permission from IG Alpenpässe or the cantons to use their status. This solves it best.
+- Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
+- Let low passes that rarely close have a longer expiry. This changes FR33, so it needs the author's OK.
+
+## Decision log
+
+| Date | Decision | Why |
+|---|---|---|
+| 2026-12-26 | Curated loops before generated ones | Useful sooner, and generated loops aren't reliable yet |
+| 2026-12-26 | Models may push branches and open pull requests, but never merge | The author stays in control, and the 2 GB test needs GitHub |
+| 2026-12-26 | Limits for pass status, ice, and rain agreed (FR33, FR18, FR15) | Renewing the statuses still needs a solution, see Open problems |
+| 2026-12-26 | One GitHub issue per plan item, closed by the pull request | The author can follow and comment without reading code |
+| 2026-12-26 | A small swisstopo height model in the map package | Without it, ice warnings on passes can be wrong |
+| 2026-12-26 | The three loops in 1.2 are approved | The author approved the choice of passes. The exact waypoints come with 1.2; other passes or a clearly different route need a new approval |
+| 2026-12-26 | Sharing and waypoint editing after the first usable version | Friends can already use the exported GPX |

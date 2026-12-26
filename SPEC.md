@@ -1,0 +1,260 @@
+# Dryline: specification
+
+Status: 26 December 2026. Numeric targets are provisional unless section 7 gives a test result. Technologies are chosen in [TECHNOLOGIES.md](TECHNOLOGIES.md).
+
+## 1. Purpose
+
+Dryline answers one question: **"I'm free on Saturday from 9 to 5. Where should I ride?"**
+
+It suggests enjoyable motorcycle routes in Switzerland and ranks them by riding quality and by the weather the rider will meet at each point along the way. It is made for the author and friends, and may be offered to the public. It is free, has no ads, and stores no user data.
+
+### Out of scope
+
+User accounts, group voting, push alerts, in-app user reports, turn-by-turn navigation, payments, advertising, and social features.
+
+### Terms
+
+| Term | Meaning |
+|---|---|
+| Curated loop | A hand-picked round trip that is maintained with the project |
+| Arrival window | The earliest to latest time the rider is expected at a point |
+| Meeting point | The public start of a shared ride |
+| Host | Anyone who runs an instance of the app |
+| Instance | One running container |
+| Map package | The prepared routing, road height, fuel station, and rest stop data that instances load |
+
+## 2. Functional requirements
+
+**Must** is needed for the finished product, **Should** is important, **Could** is optional, and **Later** is an idea for the future. IDs are stable and don't imply an order.
+
+### Planning
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR1 | Must | The user can enter a start location, date, time window, maximum riding time, and planned breaks. Without breaks entered, the app uses a default and shows it. |
+| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. The riding time is 85–100% of the maximum, and the whole ride, including breaks, fits the time window. |
+| FR3 | Must | The system suggests curated loops, including the ride there and back, if they fit the time window. |
+| FR4 | Must | The user can add, move, and remove waypoints. |
+| FR5 | Should | The user can plan a route from A to B. |
+| FR6 | Should | The user can set preferences for curviness, motorways, tolls, and unpaved roads. |
+| FR7 | Could | The user can plan multi-day tours. |
+| FR37 | Must | Desktop supports planning, sharing, and export. Mobile supports the same, plus trip updates at a stop once they are available (FR20). |
+| FR38 | Must | If location access is unavailable, the user can set their position on the map. |
+| FR47 | Must | The app states that it is a planning aid, that road signs and actual conditions take precedence, and that it must not be operated while riding. |
+| FR49 | Must | Routes stay within Switzerland. If a start location or imported route lies outside the covered area, the app says so. |
+| FR48 | Could | In a later version, routes can go up to about 50 km beyond the Swiss border. |
+
+### Fuel and breaks
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR8 | Should | The map shows fuel stations and rest stops along the route, with opening hours where known. |
+| FR9 | Should | The user can enter the bike's full range and its remaining range at the start. |
+| FR10 | Should | If the range is known, the system recommends fuel stops that keep a reserve (20% by default), and warns about stretches without a reachable station. |
+| FR11 | Could | The system shows fuel prices and their age where a permitted source exists. |
+
+### Weather and ranking
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR12 | Must | The system estimates an arrival window for each point, which widens with riding time and planned breaks. |
+| FR13 | Must | The system forecasts rain, temperature, and wind across each arrival window, adjusted for elevation. |
+| FR14 | Must | The system ranks routes by weather and riding quality, and gives the reason for each suggestion, e.g. "dry until 16:00, 11 °C at the top". |
+| FR15 | Must | By default, a route meets the limits only if no rain (0 mm/h) is forecast at any point during its arrival window. Rain amounts are compared as rounded to 0.1 mm/h, and the rain probability is always shown beside them. If no route meets the user's limits, the system says so and shows the driest ones, clearly marked as over the limit. |
+| FR16 | Must | The system suggests the best departure time within the time window. |
+| FR17 | Should | The user can raise the rain limit, set other weather limits, and weigh weather against riding quality. |
+| FR18 | Must | The system warns about thunderstorms, strong gusts, and possible ice. Ice is possible when 3 °C or less is forecast at the height of the road. |
+| FR19 | Should | The map shows current rain radar with its timestamp. |
+| FR20 | Should | At a stop during a trip, the user can update the forecast from their current position, and gets a drier alternative or shortcut if needed. |
+| FR43 | Should | The system warns if part of the ride is after sunset, or if roads may still be wet from recent rain or snow. |
+| FR44 | Must | For dates or parts of a ride beyond the forecast, the system suggests routes without weather ranking and says that no forecast is available yet. |
+
+### Road status
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR21 | Must | The system avoids known closures and shows the source and age of each status. |
+| FR22 | Must | Routes over passes with an unknown or expired status are left out by default. The user can include them after a clear warning. |
+| FR23 | Should | The system shows roadworks and major disruptions. |
+
+### Saving and sharing
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR24 | Must | The user can view a route on a map with its weather and elevation profile. |
+| FR25 | Must | The user can import GPX, and export a personal GPX that includes the way from and to their start location. |
+| FR26 | Must | All functions work without an account. |
+| FR27 | Must | The user can share a ride by a link that contains the route, meeting point, date, and departure time. The link shows the current forecast and current warnings, and nothing is stored on the server. |
+| FR28 | Must | When sharing, the system proposes three fuel stations along the route as the meeting point, each at least 2 km from the user's start location where possible. The user can choose one of them or another place. If a proposed station is closer than 2 km, the app says so. |
+| FR35 | Must | A shared ride starts at the meeting point. Round trips also end there, and A-to-B routes end at a public place the user chooses. The link and shared GPX never contain the user's own start location or the way to and from it. |
+| FR45 | Must | Share links carry a format version and stay under 4,000 characters. If a ride doesn't fit, the app offers the shared GPX instead. Damaged or outdated links give a clear message. |
+| FR36 | Should | The user sees when to leave home to reach the meeting point on time. This is not shared. |
+| FR50 | Could | The user can open a ride in Google Maps to check live traffic. The app first says that this sends the route to Google, and that Google may choose other roads. The ride starts at the meeting point if there is one, otherwise the user is told that their start location is included. |
+| FR29 | Should | The user can save favourites, bike details, and preferences on their device, and export or delete them. |
+| FR30 | Should | When opened, the app highlights favourites that meet the user's weather limits within the next 5 days. |
+| FR46 | Should | Saved and opened rides can be viewed offline, with their route, map area, and last forecast including its age. |
+
+### Content management
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR31 | Must | Curated loops and manual pass statuses are kept as files in a Git repository. Loops are stored as hand-picked waypoints and a description, and the app calculates the track from them. |
+| FR32 | Must | Changes are published only after automatic checks of format, required fields, and whether a track can be calculated. |
+| FR33 | Must | Each manual pass status has a source, a date, and an expiry date. An "open" status lasts at most 30 days from June to September and 7 days otherwise. A "closed" status stays until it is changed. |
+| FR34 | Could | Others can propose loops or corrections through the Git platform. The app itself collects nothing. |
+
+### Use through an LLM
+
+| ID | Priority | Requirement |
+|---|---|---|
+| FR39 | Could | An MCP endpoint lets an LLM suggest routes, check weather and pass status, find a meeting point, and create a share link or GPX. |
+| FR40 | Could | The endpoint uses the same planning logic as the web app, and returns the same warnings, uncertainty, and data age. |
+| FR41 | Later | In chat apps that support it, the endpoint shows the map, weather timeline, and route comparison inside the chat. Other clients get text and a link. |
+| FR42 | Later | An LLM can build its own views from the planner's data. |
+
+## 3. Quality requirements
+
+Classified by the ISO/IEC 25010:2023 product quality model.
+
+| ID | Characteristic | Subcharacteristic | Requirement |
+|---|---|---|---|
+| QR1 | Functional suitability | Functional correctness | Over at least 20 recorded rides, at least 80% of actual arrivals fall within the predicted window. The window is at most ±15% of the time since departure, including breaks, and never more than ±45 minutes. |
+| QR2 | Performance efficiency | Time behaviour | For 95% of requests, curated suggestions appear within 3 seconds and generated routes within 10. |
+| QR3 | Performance efficiency | Capacity | One instance meets QR2 with 100 active users who together start at most 2 route generations per second. |
+| QR26 | Performance efficiency | Resource utilization | One instance runs with 2 GB of memory. Building the map package needs at most 4 GB and happens separately. |
+| QR4 | Compatibility | Interoperability | Exported GPX 1.1 tracks open correctly in at least three common navigation apps or devices. |
+| QR5 | Interaction capability | Learnability | At least 4 of 5 first-time users get a suggestion in under 1 minute, without instructions. |
+| QR6 | Interaction capability | Inclusivity | The app meets WCAG 2.2 AA. |
+| QR7 | Interaction capability | Self-descriptiveness | Forecasts always show their age and uncertainty. |
+| QR21 | Interaction capability | Operability | At a stop during a trip, the main functions can be used with gloves (touch targets of at least 48 × 48 px) and read in sunlight. |
+| QR8 | Reliability | Availability | On the author's instance, planning is available 99% of each month, excluding announced maintenance. |
+| QR24 | Reliability | Availability | Each instance has a health endpoint, and reports ready only once its required data is loaded. |
+| QR9 | Reliability | Fault tolerance | If a data source fails, the other functions keep working and the app says what is missing. |
+| QR23 | Reliability | Fault tolerance | If one instance stops, new requests succeed on the others, and users lose no saved data. |
+| QR10 | Reliability | Recoverability | After a total loss, the service can be restored within 4 hours from the image, its configuration, the map package, and the Git repository. |
+| QR11 | Security | Confidentiality | The server stores no user data. It processes locations and routes only in memory, and its logs, including error logs, contain no IP addresses, locations, or routes. IP addresses are kept briefly in memory for rate limiting only. |
+| QR12 | Security | Confidentiality | The app uses no tracking, and does not pass the user's IP address to data providers. The only exception is swisstopo, the Federal Office of Topography: the browser loads the map, address search, and elevation profile from it directly, and the privacy notice says so. Opening a ride in Google Maps (FR50) is the user's own choice after a notice. |
+| QR13 | Security | Integrity | Only content changes that pass the automatic checks (FR32) and are approved by a maintainer can be published. |
+| QR14 | Security | Resistance | Inputs and GPX files are validated and limited in size, and requests are rate-limited per instance. GPX files can't load outside content. The rider's IP address is taken from proxy headers only if the proxy is trusted (C6). |
+| QR25 | Security | Resistance | The MCP endpoint is read-only and off by default. It has the same input checks as the web app and its own limit on total use. |
+| QR15 | Maintainability | Modularity | Each data provider can be replaced without changing the ranking logic. |
+| QR16 | Maintainability | Testability | The planning core can be tested with fixed times and data, without a network. Automated tests cover ranking, arrival windows, and fuel range. |
+| QR17 | Flexibility | Adaptability | The layout suits desktop and mobile, from 360 px width, in the latest two versions of Chrome, Safari, Firefox, and Edge, including iOS Safari and Android Chrome. |
+| QR20 | Flexibility | Installability | The app starts with a single command, without manual steps inside the container. If no map package is present, it downloads one and checks that it is complete and unaltered. |
+| QR22 | Flexibility | Scalability | Several instances can run behind a load balancer without sticky sessions or communication between them. |
+| QR18 | Safety | Fail safe | Missing or old data is never shown as "dry" or "open". Forecasts are marked as old 3 hours after they were last fetched, and radar 20 minutes after it was measured. |
+| QR19 | Safety | Hazard warning | Warnings for ice, thunderstorms, strong gusts, closures, and unknown pass statuses must be confirmed before the route can be exported or shared. |
+
+## 4. Constraints
+
+| ID | Constraint |
+|---|---|
+| C1 | The app is free, without ads or payments. |
+| C2 | Running costs stay below CHF 30 per month. |
+| C3 | All data sources permit this use, including by other non-commercial hosts. Commercial hosts need their own paid weather plan or another source. Sources are credited as listed in section 5, in the app, in GPX exports, and in MCP responses. |
+| C4 | The app complies with Swiss data protection law, and with the GDPR where it applies. |
+| C5 | The app runs as one Docker container and serves plain HTTP. HTTPS, the reverse proxy, and proxy logs are the host's responsibility. |
+| C6 | All settings come from environment variables, including the port, public URL, trusted proxy, content repository and branch, map package source, provider keys and call limits, rate limits, MCP switch, and links to the host's legal and privacy notices. |
+| C7 | Each instance keeps its own cache of forecasts, radar, and content, which can be deleted at any time. It holds no user data. |
+| C8 | Instances regularly load new loops and pass statuses from the Git repository, without a rebuild or restart. |
+| C9 | The documentation tells hosts what they are responsible for: HTTPS, data protection, data provider limits, and proxy logs, which should be turned off or contain no IP addresses. Hosts must state in their privacy notice that swisstopo receives the rider's IP address, the map area viewed, the addresses typed, and the routes whose elevation is shown. It also says that an LLM provider sees whatever its user types. |
+| C10 | The code is licensed under AGPL-3.0, and the curated loops under CC BY-SA 4.0. Contributors agree to these licences. The app and the MCP endpoint link to the source code. |
+| C11 | The server calls of all instances of one host together stay within each data provider's limits. Each instance has a configurable share. |
+| C12 | The interface is in English only. |
+| C13 | The map package is built separately from the running app, is updated regularly, and can be shared by all instances. |
+
+## 5. Architecture
+
+### Styles
+
+| Part | Style |
+|---|---|
+| Backend | A stateless modular monolith with a hexagonal core. The planning core does no I/O and reaches every external source through a port. |
+| Frontend | A local-first single-page app that can be installed on a phone, organised by feature, with one-way data flow. |
+| Communication | A stateless HTTP API with JSON and a machine-readable contract. |
+
+```text
+ Browser                            LLM client
+ favourites, bike, settings             |
+ map, addresses, elevation (swisstopo)  |
+      | HTTP/JSON                       | MCP
+      v                                 v
++--------------- one container ----------------+
+|  Web API                      MCP endpoint   |
+|        \                       /             |
+|         Planning core (no I/O)               |
+|  routes | arrival windows | ranking | fuel   |
+|                    |                         |
+|         Ports, one adapter per source        |
++----------------------------------------------+
+  routing | weather | radar | passes | content
+```
+
+### Communication rules
+
+- Private data sent to our server, such as locations, goes in the request body, never in the URL, so it stays out of proxy logs.
+- Public data such as loops, pass statuses, and radar can be cached by browsers and proxies.
+- Shared rides are stored after the `#` in the link, which browsers don't send to the server.
+
+### Integration patterns
+
+| Source | Pattern |
+|---|---|
+| Routing | Runs inside the container and uses the prepared map package. |
+| Weather forecast | Cached by grid cell and forecast run. Several points are bundled into one request, and exact start locations are not sent. It is unclear how the provider counts them, so each point counts as one call. The provider gives temperatures for the height of the point it was asked for, so the app corrects them to the height of the road, using the heights in the map package. |
+| Rain radar | Downloaded on a schedule and served from the instance's cache. |
+| Loops and manual pass statuses | Pulled from Git on a schedule, validated, then swapped in as a whole. If the new version is invalid or Git can't be reached, the last valid one stays. The image contains a copy for the first start. |
+| Pass closures | A replaceable adapter. A closure from any source counts as closed. Otherwise the manual status from Git applies, and without one the status is "unknown". |
+| Road heights, fuel stations, and rest stops | Part of the map package. |
+| Map background | Loaded by the browser directly from swisstopo. If it is unavailable, planning still works and the app says that the map is missing. |
+| Elevation profile | Loaded by the browser directly from swisstopo, with at most 5,000 points per route, and kept with saved rides. If it is unavailable, the app says so. |
+| Address search | Called by the browser directly from swisstopo. If it is unavailable, the user can set the position on the map or use their location. |
+
+Every adapter translates external data into the app's own model and attaches its source and age. Live calls have a timeout, limited retries, and a circuit breaker.
+
+### Data sources and credits
+
+| Data | Source | Terms | Credit |
+|---|---|---|---|
+| Roads, fuel stations, rest stops | OpenStreetMap | ODbL. Map packages offered for download are under ODbL too. | © OpenStreetMap contributors, with a link to the licence |
+| Map, addresses, elevation profile, road heights | swisstopo | Free, with fair use | © swisstopo |
+| Forecast | Open-Meteo, from MeteoSwiss models | CC BY 4.0, free for non-commercial use | Open-Meteo and MeteoSwiss, with links |
+| Radar | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
+| Closures and roadworks | FEDRO | No raw data may be passed on to third parties | Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP) |
+| Curated loops | This project | CC BY-SA 4.0. Loops contain no OpenStreetMap track (FR31). | Dryline contributors |
+
+### Principles
+
+1. **Store no user data.** Personal data stays on the device or in the link.
+2. **Any instance can answer.** Local state is only a cache that can be rebuilt.
+3. **Unknown is never safe.** Missing data is shown as unknown.
+4. **Every value carries its source and age.**
+5. **The core knows no provider.** Dependencies point inwards.
+6. **One planning logic.** The web app and MCP are two entrances to it.
+7. **Fail in parts.** If radar is down, planning still works.
+8. **On the server, prefer preloaded data to live calls.** This helps speed, limits, and privacy.
+9. **Explain every suggestion.** Ranking uses clear rules.
+10. **Work in the browser where possible.** The server only does what needs its data or the shared planning logic.
+11. **Start simple.** No database, queue, or shared cache until a measurement shows the need.
+
+## 6. Accepted trade-offs
+
+- Favourites don't sync between devices, and clearing the browser deletes them unless they were exported.
+- The server sees a location briefly while it calculates a route.
+- swisstopo sees the rider's IP address, the map area they view, the addresses they type, and the routes whose elevation they see. In return, instances don't store or serve maps or elevation profiles.
+- Location access in the browser needs HTTPS. Over plain HTTP, FR38 applies.
+- Each instance fetches its own data, so provider calls multiply. Rate limits also apply per instance.
+- Instances can show different forecasts or pass statuses for a few minutes.
+- Proposals made through the Git platform are public under the contributor's account.
+
+## 7. Risks and open points
+
+| Topic | Status |
+|---|---|
+| Pass closures | **Biggest risk.** The official traffic feed of the Federal Roads Office (FEDRO) is incomplete: on 26 December 2026 it listed only 1 of 12 closed passes that were checked. It can add closures, but a pass missing from it is never shown as open. Manual statuses are the main source until a complete source gives permission. FEDRO access needs a token and ends after six months unless extended. |
+| Renewing pass statuses | **Not solved.** "Open" statuses expire after 7 or 30 days (FR33), so someone must check every open pass regularly, or its routes disappear. To be solved by the end of March 2027, before the high passes reopen. |
+| Round trips | A test of ready-made round-trip generation failed 24 of 40 requests and missed the target distance. The app needs its own way to choose passes and waypoints. With corrected riding times, a first prototype that combines 20 passes found a loop of the right length in 13 of 18 cases. It mostly fails for 3-hour rides and from Basel, and some loops repeat up to half of the road. The goal is at most 25%. Curated loops are built first, so the app is useful before this is solved. |
+| Ranking | The default is dry (FR15). Undecided: how routes within the limits are weighed by riding quality, temperature, and wind. |
+| Memory and load | A prototype of the planning alone stayed below QR26: it peaked at 0.8 GB in total, including the map file, with 2 loop requests per second and at most three calculated at once. 95% were ready within 2.2 seconds. A fourth calculation at once ran out of memory in an earlier test. 100 active users and a real 2 GB container are untested. Travel times between passes must be calculated in advance, and again when a closure or a routing preference changes them. Not yet included: weather and the web app itself. |
+| Fuel prices | No open Swiss source has been found. |
+| Riding times | The tested routing engine is too optimistic. On five routes, Google Maps car times were 24–44% longer. Times are multiplied by 1.3, which is adjusted with recorded rides (QR1). |
