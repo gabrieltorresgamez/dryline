@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gzip
 import math
 import mmap
 import struct
@@ -111,6 +112,17 @@ class HeightReader:
 
     def __exit__(self, *args: object) -> None:
         self.close()
+
+    def packed(self) -> bytes:
+        """The whole grid for the browser, which draws the mountain shadows itself (FR53).
+
+        Compressed: columns, rows, west, south, cell, and nodata as 32-bit integers, then the
+        heights as 16-bit integers from north to south, all with the smallest byte first.
+        """
+        assert self._mm is not None, "HeightReader is closed"
+        south = self._north - self._rows * self._cell
+        numbers = (self._columns, self._rows, self._west, south, self._cell, self._nodata)
+        return gzip.compress(struct.pack("<6i", *map(round, numbers)) + self._mm[:], 6)
 
     def _cell_value(self, row: int, col: int) -> int:
         assert self._mm is not None, "HeightReader is closed"

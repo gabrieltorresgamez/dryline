@@ -4,7 +4,9 @@ import type { Loop } from "./api";
 import RideMap from "./RideMap.svelte";
 
 // jsdom has no WebGL, so this map only keeps what it is told.
-const { shown, calls, placed, offered } = vi.hoisted(() => ({
+const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
+  layers: {} as Record<string, unknown>,
+  plays: [] as unknown[],
   calls: {} as Record<string, (event: unknown) => void>,
   placed: [] as unknown[],
   offered: { id: "" as unknown, text: "" },
@@ -21,12 +23,30 @@ vi.mock("maplibre-gl", () => {
     project([lon, lat]: [number, number]) {
       return { x: lon * 1000, y: lat * 1000 };
     }
-    addSource() {}
+    sources: Record<string, unknown> = {};
+    addSource(id: string, source: { canvas?: unknown }) {
+      this.sources[id] = source.canvas;
+    }
+    removeSource(id: string) {
+      delete this.sources[id];
+    }
+    removeLayer(id: string) {
+      delete layers[id];
+    }
+    getStyle() {
+      return { layers: [] };
+    }
     getSource(id: string) {
-      return { setData: (data: (typeof shown)[string]) => (shown[id] = data) };
+      return {
+        play: () => plays.push(this.sources[id]),
+        pause() {},
+        setData: (data: (typeof shown)[string]) => (shown[id] = data),
+      };
     }
     addControl() {}
-    addLayer() {}
+    addLayer({ id, source }: { id: string; source: string }) {
+      layers[id] = this.sources[source];
+    }
     addImage() {}
     setFilter(_: string, filter: unknown[]) {
       offered.id = filter[2];
@@ -106,6 +126,19 @@ test("FR8: the map shows fuel stations and rest stops only if they are wanted", 
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
   await rerender({ onlyFill: true }); // In the simple view (FR52)
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
+});
+
+test("FR53: the map shows each new picture of the shadows, and none once they are off", async () => {
+  const canvas = document.createElement("canvas");
+  const corners = [] as never;
+  const { rerender } = show(false);
+  await rerender({ shadows: { canvas, corners } });
+  await vi.waitFor(() => expect(layers.shadows).toBe(canvas));
+  expect(plays).toEqual([canvas]);
+  await rerender({ shadows: { canvas, corners } }); // The next picture, on the same canvas
+  expect(plays).toEqual([canvas, canvas]);
+  await rerender({ shadows: null });
+  expect(layers).not.toHaveProperty("shadows");
 });
 
 test("FR24: the map and the chart show the same place on the ride", async () => {
