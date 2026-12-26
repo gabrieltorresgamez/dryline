@@ -85,7 +85,11 @@ def status_on(a_pass: Pass, day: datetime.date) -> StatusResult:
         return "unknown"
     if status.state == "closed":
         return "closed"
-    if status.expires is None or day > status.expires or status.expires < status.date:
+    if (
+        status.expires is None
+        or day > status.expires
+        or not is_valid_open_expiry(status.date, status.expires)
+    ):
         return "unknown"
     return "open"
 
