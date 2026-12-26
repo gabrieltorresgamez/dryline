@@ -2,14 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Literal, Protocol
+from typing import Literal, NamedTuple, Protocol
 
 type Curviness = Literal["direct", "some", "most"]
 
 
-@dataclass(frozen=True, slots=True)
-class Point:
-    """A position in WGS84 degrees."""
+class Point(NamedTuple):
+    """A position in WGS84 degrees. A tuple, because a search makes 100,000 of them."""
 
     lon: float
     lat: float

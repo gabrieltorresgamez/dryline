@@ -36,7 +36,8 @@ CLOSEST = 16  # Places that can replace a stop
 LEAST_SPUR = 500.0  # Metres into a stop and back out on the same road
 CHANGES = 5  # Of those, tried for each stop
 LOCAL = 2.0  # How much more the pace around a place counts than that of the whole area
-FIRST_PACE = 31.0  # Straight kilometres per hour of riding. Learned again for each rider.
+REACH_PACE = 31.0  # Straight kilometres per hour of riding. Places beyond are too far.
+FIRST_PACE = 25.0  # The usual one. Learned again for each rider.
 NEAREST_KM = 3.0  # From the start, and between two stops
 ROUNDEST = 0.6  # 1 is a circle, 0 is there and back on the same way.
 LEAST_ROUND = 0.25
@@ -265,7 +266,7 @@ def generate(
         if one := ready(best, parts, f"generated-{number}"):
             found.append(_Found(one, cells, riding_quality(one) - 4 * repeated))
     made = tuple(_named(one, passes, places, end) for one in _different(direct + found))
-    reach = most_hours * FIRST_PACE
+    reach = most_hours * REACH_PACE
     avoids_unknown = roads.has_unknown_height or any(
         statuses[name].state == "unknown"
         and _around(_flat(one.point, ride.start), flat, end) < reach
@@ -387,7 +388,7 @@ def _around(place: _Flat, flat: Sequence[_Flat], end: int) -> float:
 
 
 def _near(flat: Sequence[_Flat], most_hours: float, end: int) -> list[int]:
-    reach = most_hours * FIRST_PACE
+    reach = most_hours * REACH_PACE
     return [
         i
         for i, one in enumerate(flat)
@@ -602,8 +603,12 @@ def _in_riding_order(
     names: Iterable[str], passes: Mapping[str, Pass], line: Sequence[Point]
 ) -> tuple[str, ...]:
     def reached(name: str) -> int:
-        point = passes[name].point
-        return min(range(len(line)), key=lambda i: distance_metres(line[i], point))
+        lon, lat = passes[name].point
+        # Flat, because the exact distance is slow and doesn't matter here.
+        return min(
+            range(len(line)),
+            key=lambda i: math.hypot((line[i].lon - lon) * 0.6845, line[i].lat - lat),
+        )
 
     return tuple(sorted(names, key=reached))
 

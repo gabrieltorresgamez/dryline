@@ -4,9 +4,11 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing
 import os
 import threading
 import zipfile
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 from typing import Any
@@ -23,8 +25,10 @@ from mapfixture import (
 )
 
 from dryline.adapters.heights import HeightReader
+from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.valhalla import ValhallaRouter
-from dryline.core.routing import NoRouteError, Point
+from dryline.core.planning import Ride
+from dryline.core.routing import NoRouteError, Point, Roads
 from dryline.mappackage import build
 from dryline.mappackage.border import read_border
 from dryline.mappackage.build import (
@@ -35,6 +39,7 @@ from dryline.mappackage.build import (
     is_unpaved,
 )
 from dryline.mappackage.manifest import MapPackageError, verify_package
+from dryline.planner import HereGenerator
 
 
 @pytest.fixture(scope="module")
@@ -366,3 +371,26 @@ def test_fr8_places_that_only_a_motorway_reaches_are_marked(tmp_path: Path) -> N
     ]
     _mark_motorway_places(osm, places)
     assert [place.get("motorway", False) for place in places] == [True, True, False, False]
+
+
+def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(
+    built_package: Path,
+) -> None:
+    (a, b) = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
+    ride = Ride(a, date(2027, 7, 3), timedelta(hours=5), timedelta(hours=3), end=b)
+    heights = HeightReader.from_package(built_package)
+    here = HereGenerator(
+        ValhallaRouter(built_package / "tiles.tar"),
+        lambda point: heights.height(point.lon, point.lat),
+    )
+    expected = here(ride, {}, {}, (), (), Roads(), is_hurried=False)
+    assert [one.loop.name for one in expected.fitting] == ["Direct way"]
+
+    generator = ProcessGenerator(built_package, 1)
+    try:
+        assert generator(ride, {}, {}, (), (), Roads(), is_hurried=False) == expected
+        for helper in multiprocessing.active_children():
+            helper.kill()
+        assert generator(ride, {}, {}, (), (), Roads(), is_hurried=False) == expected
+    finally:
+        generator.close()

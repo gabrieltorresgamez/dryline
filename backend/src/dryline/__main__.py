@@ -1,6 +1,7 @@
 """Starts the app: python -m dryline"""
 
 import os
+import signal
 import sys
 import threading
 
@@ -9,6 +10,7 @@ import uvicorn
 from dryline.adapters.fedro import FedroClosures
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.open_meteo import OpenMeteo
+from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.radar import RadarSource, RainRadar
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.content import ContentSource, check_tracks
@@ -19,7 +21,7 @@ from dryline.mappackage.load import ensure_package
 from dryline.mappackage.places import read_places, stations_of
 from dryline.planner import Planner
 from dryline.settings import Settings, SettingsError
-from dryline.web import create_app
+from dryline.web import GENERATED_AT_ONCE, create_app
 
 
 def main() -> None:
@@ -62,8 +64,11 @@ def main() -> None:
             stations_of(places),
             places=places,
             show_drafts=settings.show_drafts,
+            generator=ProcessGenerator(package, GENERATED_AT_ONCE),
         )
 
+    # The server repeats the signal once it has stopped. This way Python ends its helpers too.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())
     uvicorn.run(
         create_app(
             settings.web_dir,

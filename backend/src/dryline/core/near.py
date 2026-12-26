@@ -4,7 +4,6 @@ import math
 from collections.abc import Sequence
 from itertools import pairwise
 
-from dryline.core.content import distance_metres
 from dryline.core.routing import Point
 
 METRES_PER_DEGREE = 111_195.0
@@ -24,12 +23,13 @@ class Nearby:
         self._first: dict[tuple[int, int], float] = {}
         self._repeat = repeat_metres
         self._visits: dict[tuple[int, int], list[float]] = {}  # Later ones
-        middle = math.radians(line[0].lat)  # The same for the whole way, good enough here.
-        self._lon = self._lat / math.cos(middle)
+        east = math.cos(math.radians(line[0].lat))  # For the whole way, good enough here.
+        self._lon = self._lat / east
         ridden = 0.0
         self._add(line[0], ridden)
         for a, b in pairwise(line):
-            length = distance_metres(a, b)
+            # Flat, because the exact distance is slow and the squares are rough anyway.
+            length = METRES_PER_DEGREE * math.hypot((b.lon - a.lon) * east, b.lat - a.lat)
             steps = math.ceil(length / metres)
             for i in range(1, steps + 1):
                 part = i / steps
