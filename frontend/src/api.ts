@@ -72,6 +72,8 @@ export interface Part {
   earliest: string;
   latest: string;
   rain: number | null;
+  /** Null: not fully known. Missing in rides that were saved before it existed. */
+  least_rain?: number | null;
   rain_probability: number | null;
   temperature: number | null;
   gusts: number | null;

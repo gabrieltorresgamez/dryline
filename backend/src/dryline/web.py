@@ -307,6 +307,7 @@ class WeatherAnswer(BaseModel):
     earliest: datetime
     latest: datetime
     rain: float | None
+    least_rain: float | None  # The best case beside the worst. null: not fully known
     rain_probability: float | None
     temperature: float | None
     gusts: float | None
@@ -429,6 +430,7 @@ def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None
 
 
 def _part(weather: Sequence[Weather]) -> WeatherAnswer:
+    least = [one.least_rain for one in weather if one.least_rain is not None]
     chances = [one.rain_probability for one in weather if one.rain_probability is not None]
     return WeatherAnswer(
         from_metres=weather[0].spot.metres,
@@ -436,6 +438,7 @@ def _part(weather: Sequence[Weather]) -> WeatherAnswer:
         earliest=min(one.earliest for one in weather),
         latest=max(one.latest for one in weather),
         rain=_worst(one.rain for one in weather),
+        least_rain=min(least) if len(least) == len(weather) else None,
         rain_probability=max(chances) if len(chances) == len(weather) else None,
         temperature=min(
             (one.temperature for one in weather if one.temperature is not None), default=None

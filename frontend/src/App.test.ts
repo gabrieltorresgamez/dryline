@@ -5,7 +5,7 @@ import App from "./App.svelte";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
-import { aged, degrees } from "./weather";
+import { aged, degrees, rainRange } from "./weather";
 import { brief } from "./warnings";
 
 const PART: Part = {
@@ -14,6 +14,7 @@ const PART: Part = {
   earliest: "2027-07-03T08:30:00Z",
   latest: "2027-07-03T10:30:00Z",
   rain: 0,
+  least_rain: 0,
   rain_probability: 10,
   temperature: 12,
   gusts: 20,
@@ -752,7 +753,7 @@ test("FR15: says when the chance of rain is unknown", async () => {
 
 test("FR24, FR15, QR18: the chart tells what is known about each place on the ride", async () => {
   const later = { ...PART, from_metres: 100_000, to_metres: 200_000, rain: 0.4 };
-  const gap = { ...later, temperature: null, gusts: null, is_complete: false };
+  const gap = { ...later, least_rain: null, temperature: null, gusts: null, is_complete: false };
   withForecast({ outlook: "over", over: ["rain"], has_gaps: true, parts: [PART, gap] });
   await findLoops();
   await screen.findByRole("img", { name: "From 408 to 1948 metres above sea level" });
@@ -761,7 +762,7 @@ test("FR24, FR15, QR18: the chart tells what is known about each place on the ri
   expect(said()).toBe("None chosen");
   await fireEvent.input(place, { target: { value: "50" } });
   expect(said()).toBe(
-    "50 km, 793 m, 10:30–12:30, rain up to 0.0 mm/h (10%), down to 12 °C, gusts up to 20 km/h",
+    "50 km, 793 m, 10:30–12:30, rain 0.0 mm/h (10%), down to 12 °C, gusts up to 20 km/h",
   );
   await fireEvent.input(place, { target: { value: "150" } });
   expect(said()).toBe(
@@ -771,6 +772,63 @@ test("FR24, FR15, QR18: the chart tells what is known about each place on the ri
   expect(screen.getByText("temperature unknown")).toBeTruthy();
   await fireEvent.blur(place);
   expect(said()).toBe("None chosen");
+});
+
+test("FR15, FR24: the chart shows the range of the rain, and a chance of rain from 30%", async () => {
+  const parts = [
+    { ...PART, rain_probability: 29 },
+    { ...PART, from_metres: 50_000, rain_probability: 30 },
+    { ...PART, from_metres: 100_000, to_metres: 200_000, rain: 1.2, least_rain: 0.4 },
+  ].map((part, i) => ({ ...part, to_metres: [50_000, 100_000, 200_000][i]! }));
+  withForecast({ outlook: "over", over: ["rain"], parts });
+  await findLoops();
+  const place = await screen.findByRole("slider", { name: "Place along the ride" });
+  await fireEvent.input(place, { target: { value: "150" } });
+  expect(place.getAttribute("aria-valuetext")).toContain("rain 0.4–1.2 mm/h (10%)");
+  const bars = [...document.querySelectorAll(".bars > span")].map((bar) => bar.children[0]);
+  expect(bars.map((bar) => bar?.tagName)).toEqual([undefined, "B", "I"]);
+  expect((bars[2] as HTMLElement).style.getPropertyValue("--certain")).toMatch(/^33\.3/);
+  expect(screen.getByText("Rain that depends on place and time")).toBeTruthy();
+  expect(screen.getByText("0.0 mm/h, but 30% chance or more")).toBeTruthy();
+  // The numbers and the reason for the order still name the most.
+  expect(screen.getByRole("cell", { name: "0.4–1.2 mm/h", hidden: true })).toBeTruthy();
+  expect(screen.getAllByText(/up to 1\.2 mm\/h/).length).toBeGreaterThan(0);
+});
+
+test("QR18: a ride from this device without the least rain shows only the most", async () => {
+  const { least_rain: _, ...saved } = { ...PART, rain: 1.2 };
+  withForecast({ outlook: "over", over: ["rain"], parts: [saved] });
+  await findLoops();
+  const place = await screen.findByRole("slider", { name: "Place along the ride" });
+  await fireEvent.input(place, { target: { value: "50" } });
+  expect(place.getAttribute("aria-valuetext")).toContain("rain up to 1.2 mm/h (10%)");
+  expect(rainRange({ ...saved, rain: 0 })).toBe("0.0 mm/h");
+  expect(screen.queryByText("Rain that depends on place and time")).toBeNull();
+});
+
+test.each([
+  [{ rain_probability: 45 }, {}, "No rain along the way, with up to 45% chance of rain"],
+  [{ rain_probability: null }, {}, "No rain along the way, but the chance of rain is unknown"],
+  [
+    { rain_probability: 80 },
+    { is_old: true, outlook: "unknown" as const },
+    "No rain along the way in the old forecast, with up to 80% chance of rain",
+  ],
+])("FR15, QR18: without rain, the chart names the chance: %o", async (part, forecast, said) => {
+  withForecast(forecast, part);
+  await findLoops();
+  await screen.findByRole("slider", { name: "Place along the ride" });
+  expect(text(document.querySelector<HTMLElement>(".said")!)).toBe(said);
+});
+
+test("QR18: a place with a missing hour isn't marked as one without rain", async () => {
+  const gap = { least_rain: null, rain_probability: 40, is_complete: false };
+  withForecast({ outlook: "unknown", has_gaps: true }, gap);
+  await findLoops();
+  await screen.findByRole("slider", { name: "Place along the ride" });
+  expect(document.querySelector(".bars .missing")).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "0.0 mm/h, partly unknown", hidden: true })).toBeTruthy();
+  expect(document.querySelector(".bars b")).toBeNull();
 });
 
 test("FR24: the place is gone with the ride, and its text stays while the chart is folded", async () => {
@@ -1441,7 +1499,9 @@ test("QR18: an old forecast within the limits is no longer within them", () => {
 test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
   withForecast({ outlook: "over", over: ["cold"] }, { temperature: 2 });
   await findLoops();
-  expect(await screen.findByText("No rain along the way")).toBeTruthy();
+  expect(
+    await screen.findByText("No rain along the way, with up to 10% chance of rain"),
+  ).toBeTruthy();
 });
 
 const TODAY = new Date();
