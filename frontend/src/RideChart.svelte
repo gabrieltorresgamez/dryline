@@ -110,78 +110,75 @@
     {:else if isKnown(parts) && loop.forecast.is_old}No rain along the way in the old forecast
     {:else}Rain along the way, {isKnown(parts) ? "not fully known" : "unknown"}{/if}
   </p>
-  {#if missing}
-    <p class="meta-small" role="status">
-      The elevation profile isn't available right now. The loop itself isn't affected.
-    </p>
-  {:else if !heights.length}
-    <p class="meta-small" role="status">Loading the elevation…</p>
-  {/if}
-  {#if heights.length || hasStrip}
-    <div class="chart">
+  <div class="chart">
+    {#if heights.length}
+      <div class="axis label">
+        <span>{Math.round(top)} m</span><span>{Math.round(bottom)} m</span>
+      </div>
+    {/if}
+    <!-- The field in it does the same with the keyboard. -->
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div
+      class="plot"
+      bind:this={plot}
+      onpointerdown={point}
+      onpointermove={point}
+      onpointerleave={leave}
+    >
       {#if heights.length}
-        <div class="axis label">
-          <span>{Math.round(top)} m</span><span>{Math.round(bottom)} m</span>
+        <svg
+          viewBox="0 0 {WIDTH} {HEIGHT}"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="From {Math.round(bottom)} to {Math.round(top)} metres above sea level"
+        >
+          <polygon points="0,{HEIGHT} {line} {WIDTH},{HEIGHT}" />
+          <polyline points={line} />
+        </svg>
+      {:else}
+        <p class="none meta-small" role="status">
+          {missing
+            ? "The elevation profile isn't available right now. The loop itself isn't affected."
+            : "Loading the elevation…"}
+        </p>
+      {/if}
+      {#if hasStrip}
+        <div class="bars" aria-hidden="true">
+          {#each parts as part (part.from_metres)}
+            <span
+              style:flex-grow={part.to_metres - part.from_metres || 1}
+              class={{ missing: !part.is_complete }}
+            >
+              {#if part.rain}<i style:height="{wetness(part.rain)}%"></i>{/if}
+            </span>
+          {/each}
         </div>
       {/if}
-      <!-- The field in it does the same with the keyboard. -->
-      <!-- svelte-ignore a11y_no_static_element_interactions -->
-      <div
-        class="plot"
-        bind:this={plot}
-        onpointerdown={point}
-        onpointermove={point}
-        onpointerleave={leave}
-      >
-        {#if heights.length}
-          <svg
-            viewBox="0 0 {WIDTH} {HEIGHT}"
-            preserveAspectRatio="none"
-            role="img"
-            aria-label="From {Math.round(bottom)} to {Math.round(top)} metres above sea level"
-          >
-            <polygon points="0,{HEIGHT} {line} {WIDTH},{HEIGHT}" />
-            <polyline points={line} />
-          </svg>
-        {/if}
-        {#if hasStrip}
-          <div class="bars" aria-hidden="true">
-            {#each parts as part (part.from_metres)}
-              <span
-                style:flex-grow={part.to_metres - part.from_metres || 1}
-                class={{ missing: !part.is_complete }}
-              >
-                {#if part.rain}<i style:height="{wetness(part.rain)}%"></i>{/if}
-              </span>
-            {/each}
-          </div>
-        {/if}
-        <input
-          type="range"
-          min="0"
-          max={STEPS}
-          value={Math.round((share ?? 0) * STEPS)}
-          aria-label="Place along the ride"
-          aria-valuetext={said ? said.join(", ") : "None chosen"}
-          oninput={({ currentTarget }) => (share = Number(currentTarget.value) / STEPS)}
-          onblur={() => (share = null)}
-        />
-        {#if share !== null}
-          <div class="here" style:left="{share * 100}%">
-            {#if height !== null}<i style:top="{(1 - level(height)) * 5}rem"></i>{/if}
-          </div>
-        {/if}
-      </div>
-      <div class="distance label">
-        <span>
-          0 km{#if parts.length}, {clock(parts[0]!.earliest)}{/if}
-        </span>
-        <span>
-          {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
-        </span>
-      </div>
+      <input
+        type="range"
+        min="0"
+        max={STEPS}
+        value={Math.round((share ?? 0) * STEPS)}
+        aria-label="Place along the ride"
+        aria-valuetext={said ? said.join(", ") : "None chosen"}
+        oninput={({ currentTarget }) => (share = Number(currentTarget.value) / STEPS)}
+        onblur={() => (share = null)}
+      />
+      {#if share !== null}
+        <div class="here" style:left="{share * 100}%">
+          {#if height !== null}<i style:top="{(1 - level(height)) * 5}rem"></i>{/if}
+        </div>
+      {/if}
     </div>
-  {/if}
+    <div class="distance label">
+      <span>
+        0 km{#if parts.length}, {clock(parts[0]!.earliest)}{/if}
+      </span>
+      <span>
+        {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
+      </span>
+    </div>
+  </div>
   <WeatherNumbers {loop} />
 </details>
 
@@ -242,7 +239,9 @@
     user-select: none;
   }
 
-  svg {
+  /* The same height, so the map keeps its size and the whole ride stays in sight. */
+  svg,
+  .none {
     display: block;
     width: 100%;
     height: 5rem;
