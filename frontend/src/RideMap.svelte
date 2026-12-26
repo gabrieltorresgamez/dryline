@@ -15,6 +15,7 @@
     loops,
     selected,
     radar = null,
+    hasPlaces = true,
     waypoints = [],
     onpick,
     onmove,
@@ -24,6 +25,8 @@
     loops: Loop[];
     selected: Loop | null;
     radar?: RadarImage | null;
+    /** Whether fuel stations and rest stops are shown. */
+    hasPlaces?: boolean;
     /** Numbered, and the rider can drag them. */
     waypoints?: Waypoint[];
     /** Gives back whether the place was needed. If not, the tap can show what is there. */
@@ -59,6 +62,10 @@
     void (async () => {
       try {
         const maplibre = await import("maplibre-gl");
+        // Where the page scrolls as a whole, see App.svelte. Elsewhere one finger moves the map.
+        const isPageScrolling = matchMedia(
+          "(pointer: coarse) and (height < 18rem), (pointer: coarse) and (width < 40rem) and (height <= 30rem)",
+        );
         if (gone) return;
         maplibre.setWorkerUrl(workerUrl);
         MarkerClass = maplibre.Marker;
@@ -71,9 +78,12 @@
           attributionControl: false,
           dragRotate: false,
           pitchWithRotate: false,
-          cooperativeGestures: matchMedia("(pointer: coarse)").matches,
+          cooperativeGestures: isPageScrolling.matches,
         });
         created.touchZoomRotate.disableRotation();
+        isPageScrolling.addEventListener("change", ({ matches }) =>
+          created!.cooperativeGestures[matches ? "enable" : "disable"](),
+        );
         created.addControl(new maplibre.NavigationControl({ showCompass: false }));
         created.addControl(
           new maplibre.AttributionControl({
@@ -206,7 +216,7 @@
     const fill = selected?.fuel?.stops ?? [];
     map.getSource<GeoJSONSource>("places")!.setData({
       type: "FeatureCollection",
-      features: (selected?.places ?? []).map(({ kind, lon, lat }, index) => {
+      features: (hasPlaces ? (selected?.places ?? []) : []).map(({ kind, lon, lat }, index) => {
         const sign = fill.includes(index) ? "fill" : kind === "fuel" ? "fuel" : "rest";
         return {
           type: "Feature",
@@ -248,8 +258,8 @@
     if (onmove && fitted && shown.contains(southWest) && shown.contains(northEast)) return;
     fitted = true;
     map.fitBounds([southWest, northEast], {
-      // The marker stands above its point.
-      padding: { top: 56, right: 32, bottom: 32, left: 32 },
+      // The marker stands above its point, and below the switches.
+      padding: container.clientHeight < 220 ? 16 : { top: 88, right: 64, bottom: 48, left: 32 },
       animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
   });
@@ -316,8 +326,8 @@
 
   p {
     position: absolute;
-    top: var(--space-3);
-    right: calc(var(--control-height) + var(--space-6));
+    right: var(--space-3);
+    bottom: var(--space-12);
     left: var(--space-3);
     max-width: 24rem;
     padding: var(--space-3);

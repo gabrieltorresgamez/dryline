@@ -60,45 +60,45 @@
 <svelte:document onvisibilitychange={() => isOn && load()} />
 
 <div class="radar">
-  <button type="button" class="control" aria-pressed={isOn} onclick={toggle}>
-    {isOn ? "Hide rain radar" : "Show rain radar"}
-  </button>
-  <div class="meta-small" role="status">
-    {#if isMissing}
-      The rain radar isn't available right now.
-    {:else if image}
-      <strong>{isOld ? "Old radar image, measured" : "Measured"} {clock(image.measured)}.</strong>
-      Rain in mm/h, by <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a>:
-    {:else if isOn}
-      Loading the rain radar…
+  <button type="button" class="control" aria-pressed={isOn} onclick={toggle}>Rain radar</button>
+  <div class="card" hidden={!isOn}>
+    <div class="meta-small" role="status">
+      {#if isMissing}
+        The rain radar isn't available right now.
+      {:else if image}
+        <strong>{isOld ? "Old radar image, measured" : "Measured"} {clock(image.measured)}.</strong>
+        Rain in mm/h, by <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a>:
+      {:else if isOn}
+        Loading the rain radar…
+      {/if}
+    </div>
+    {#if image}
+      <ul class="label">
+        {#each image.steps as { from, colour } (from)}
+          <li><i style:background={colour}></i>{from}</li>
+        {/each}
+        <li><i class="missing"></i>No data</li>
+      </ul>
     {/if}
   </div>
-  {#if image}
-    <ul class="label">
-      {#each image.steps as { from, colour } (from)}
-        <li><i style:background={colour}></i>{from}</li>
-      {/each}
-      <li><i class="missing"></i>No data</li>
-    </ul>
-  {/if}
 </div>
 
 <style>
   .radar {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-2) var(--space-3);
-    align-items: center;
-    padding: var(--space-3) var(--gutter);
-    border-top: 1px solid var(--hairline);
+    display: contents;
   }
 
-  [role="status"] {
-    flex: 1 1 12rem;
-  }
-
-  [role="status"]:empty {
-    display: none;
+  /* Below all the switches. */
+  .card {
+    display: grid;
+    order: 1;
+    gap: var(--space-2);
+    width: 100%;
+    max-width: 22rem;
+    padding: var(--space-2) var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
   }
 
   ul {
