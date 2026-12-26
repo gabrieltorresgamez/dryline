@@ -50,16 +50,45 @@ jobs:
       - id: month
         run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
       - id: map
-        uses: actions/cache@v6
+        uses: actions/cache/restore@v6
         with:
           path: data/map
           key: map-${{ steps.month.outputs.month }}-${{ hashFiles('backend/src/dryline/mappackage/*.py', 'backend/uv.lock') }}
+      # The map source has its own cache, so that a change to the builder doesn't download it again.
+      - id: osm
+        if: steps.map.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@v6
+        with:
+          path: data/osm
+          key: osm-${{ steps.month.outputs.month }}
+      - name: Download the map source
+        if: steps.map.outputs.cache-hit != 'true' && steps.osm.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p data/osm && cd data/osm
+          get() {
+            curl -fsSL --retry 8 --retry-all-errors --retry-delay 20 --connect-timeout 20 \
+              --speed-limit 100000 --speed-time 30 --output "$1" "https://download.geofabrik.de/europe/$1"
+          }
+          get switzerland-latest.osm.pbf
+          get switzerland-latest.osm.pbf.md5
+          echo "$(cut -d ' ' -f 1 switzerland-latest.osm.pbf.md5)  switzerland-latest.osm.pbf" | md5sum --check
+      - if: steps.map.outputs.cache-hit != 'true' && steps.osm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: data/osm
+          key: ${{ steps.osm.outputs.cache-primary-key }}
       - name: Build the map package within 4 GB (QR26)
         if: steps.map.outputs.cache-hit != 'true'
         run: |
           (cd backend && uv sync --locked)
           sudo systemd-run --scope --quiet --uid="$(id -u)" --gid="$(id -g)" \
-            -p MemoryMax=4G -p MemorySwapMax=0 env PATH="$PATH" HOME="$HOME" make map
+            -p MemoryMax=4G -p MemorySwapMax=0 env PATH="$PATH" HOME="$HOME" \
+            make map MAP_ARGS="--osm ../data/osm/switzerland-latest.osm.pbf"
+      - if: steps.map.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v6
+        with:
+          path: data/map
+          key: ${{ steps.map.outputs.cache-primary-key }}
       - run: docker build --tag dryline .
       - name: Start with one command, and download the map package (QR20, QR24)
         run: |
