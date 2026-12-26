@@ -68,6 +68,7 @@
   });
   const link = $derived(
     ready &&
+      time &&
       meeting &&
       toLink(
         {
@@ -95,10 +96,15 @@
     searched = true;
   });
 
-  // The place on the map goes to whichever is still missing.
+  /** Which field gets a place that is tapped on the map: the one used last. */
+  let aim: "meeting" | "end" = "meeting";
+  $effect(() => {
+    if (choice) aim = isOneWay && choice !== "other" ? "end" : "meeting";
+  });
+
   $effect(() => {
     listen((place) => {
-      if (isOneWay && meeting) end = { ...place, name: "End of the ride" };
+      if (aim === "end") end = { ...place, name: "End of the ride" };
       else {
         choice = "other";
         other = { ...place, name: "Meeting point on the map" };
@@ -191,15 +197,23 @@
     {/if}
     {#each proposed as station, i (i)}
       <label class="choice">
-        <input type="radio" name="meeting" value={String(i)} bind:group={choice} />
+        <input
+          type="radio"
+          name="meeting"
+          value={String(i)}
+          bind:group={choice}
+          aria-describedby={station.is_close ? `close-${i}` : undefined}
+        />
         <span>
           {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km from your start
         </span>
       </label>
       {#if station.is_close}
-        <Warning title="Close to your start">
-          It is less than 2 km away, so others can guess where you live.
-        </Warning>
+        <div id="close-{i}">
+          <Warning title="Close to your start">
+            It is less than 2 km away, so others can guess where you live.
+          </Warning>
+        </div>
       {/if}
     {/each}
     <label class="choice">
@@ -207,12 +221,16 @@
       <span>Another place</span>
     </label>
     {#if choice === "other"}
-      <PlaceField id="meeting" label="Meeting point" bind:place={other} />
+      <div onfocusin={() => (aim = "meeting")}>
+        <PlaceField id="meeting" label="Meeting point" bind:place={other} />
+      </div>
     {/if}
   </fieldset>
 
   {#if isOneWay}
-    <PlaceField id="end" label="Public place where the ride ends" bind:place={end} />
+    <div onfocusin={() => (aim = "end")}>
+      <PlaceField id="end" label="Public place where the ride ends" bind:place={end} />
+    </div>
   {/if}
 
   {#if meeting && seconds !== null}
@@ -294,6 +312,11 @@
     border-radius: var(--radius-sm);
   }
 
+  /* Not hidden while empty, because screen readers would then miss the message. */
+  [role="status"]:empty {
+    margin-top: calc(-1 * var(--space-4));
+  }
+
   section > div,
   fieldset {
     min-width: 0;
@@ -305,10 +328,6 @@
 
   p {
     font: var(--text-meta);
-  }
-
-  p:empty {
-    display: none;
   }
 
   fieldset {

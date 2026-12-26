@@ -141,6 +141,21 @@ def test_fr25_a_straight_track_needs_only_its_ends() -> None:
     assert follow([A, TOP, B], Straight()) == ((A, B), 0)
 
 
+def test_fr25_a_part_without_a_road_costs_no_stops_and_is_missed() -> None:
+    """Such as a ferry, or a walk to a viewpoint, in the middle of a track."""
+
+    class WithLake(Straight):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if any(stop.lat > 47.03 for stop in stops):
+                raise NoRouteError
+            return super().route(stops)
+
+    up = [Point(8.1, 47.0 + i / 1000) for i in range(60)]
+    stops, missed = follow([A, TOP, *up, *reversed(up), B], WithLake())
+    assert all(stop.lat <= 47.03 for stop in stops)
+    assert 5_000 < missed < 14_000
+
+
 def test_fr25_says_how_much_of_the_track_is_missed() -> None:
     zigzag = [Point(8.0 + i / 100, 47.0 + 0.02 * (i % 2)) for i in range(200)]
     stops, missed = follow(zigzag, Straight())

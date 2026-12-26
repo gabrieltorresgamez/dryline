@@ -1,5 +1,6 @@
 """Where a group meets, and what of the ride it may see (FR28, FR35)."""
 
+import math
 from collections.abc import Sequence
 from dataclasses import dataclass
 from itertools import groupby, pairwise
@@ -84,17 +85,23 @@ def shared_stops(
         raise TooCloseError
     way = [point for leg in legs for point in leg.line]
     until = _metres_until(way, meeting)
+    # What comes after the public end leads to the private one.
+    ends = math.inf if end is None else _length(way) - _metres_until(way[::-1], end)
     ridden = 0.0
     before: list[Stop] = []
     after: list[Stop] = []
     # The last stop is the start again, or the private end of a ride from A to B.
     for leg, stop in zip(legs[:-1], stops[1:-1], strict=True):
-        ridden += leg_metres(leg)
-        (before if ridden <= until else after).append(stop)
+        ridden += _length(leg.line)
+        if ridden <= until:
+            before.append(stop)
+        elif ridden <= ends:
+            after.append(stop)
 
     home = max(PRIVATE_METRES, distance_metres(start, meeting))
-    while after and not after[-1].is_public and distance_metres(after[-1].point, start) < home:
-        after.pop()
+    if end is None:
+        while after and not after[-1].is_public and distance_metres(after[-1].point, start) < home:
+            after.pop()
     # A published loop is ridden as a whole, wherever the group joins it.
     kept = after if end else [*after, *(stop for stop in before if stop.is_public)]
     seen = tuple(
@@ -108,9 +115,8 @@ def shared_stops(
     return tuple(point for point, _ in groupby((meeting, *seen, end or meeting)))
 
 
-def leg_metres(leg: Leg) -> float:
-    """Measured along the line, so that it can be compared with places on it."""
-    return sum(distance_metres(a, b) for a, b in pairwise(leg.line))
+def _length(line: Sequence[Point]) -> float:
+    return sum(distance_metres(a, b) for a, b in pairwise(line))
 
 
 def _metres_until(way: Sequence[Point], place: Point) -> float:
@@ -118,4 +124,4 @@ def _metres_until(way: Sequence[Point], place: Point) -> float:
     away = [distance_metres(point, place) for point in way]
     near = min(away) + STATION_METRES
     first = next(i for i, metres in enumerate(away) if metres <= near)
-    return sum(distance_metres(a, b) for a, b in pairwise(way[: first + 1]))
+    return _length(way[: first + 1])
