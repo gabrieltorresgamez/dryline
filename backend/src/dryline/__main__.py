@@ -9,13 +9,14 @@ import uvicorn
 from dryline.adapters.fedro import FedroClosures
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.open_meteo import OpenMeteo
+from dryline.adapters.radar import RadarSource, RainRadar
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.content import ContentSource, check_tracks
 from dryline.core.closures import Closures, NoClosures
 from dryline.logs import set_up_logs
 from dryline.mappackage.border import read_border
 from dryline.mappackage.load import ensure_package
-from dryline.mappackage.places import read_stations
+from dryline.mappackage.places import read_places, stations_of
 from dryline.planner import Planner
 from dryline.settings import Settings, SettingsError
 from dryline.web import create_app
@@ -33,6 +34,10 @@ def main() -> None:
     if settings.fedro_token:
         feed = closures = FedroClosures(settings.fedro_token)
         threading.Thread(target=feed.run, args=(threading.Event(),), daemon=True).start()
+    radar: RadarSource | None = None
+    if settings.radar:
+        radar_feed = radar = RainRadar()
+        threading.Thread(target=radar_feed.run, args=(threading.Event(),), daemon=True).start()
 
     def load_planner() -> Planner:
         package = ensure_package(settings.data_dir, settings.map_package_url)
@@ -46,6 +51,7 @@ def main() -> None:
             lambda content: check_tracks(content, router),
         )
         area = read_border(package)
+        places = read_places(package, area)
         return Planner(
             router,
             area,
@@ -53,7 +59,8 @@ def main() -> None:
             forecasts,
             lambda point: heights.height(point.lon, point.lat),
             closures,
-            read_stations(package, area),
+            stations_of(places),
+            places=places,
             show_drafts=settings.show_drafts,
         )
 
@@ -66,6 +73,7 @@ def main() -> None:
             privacy_url=settings.privacy_url,
             requests_per_minute=settings.requests_per_minute,
             trusted_proxies=settings.trusted_proxies,
+            radar=radar,
         ),
         host="0.0.0.0",
         port=settings.port,
