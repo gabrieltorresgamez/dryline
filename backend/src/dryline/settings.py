@@ -1,7 +1,7 @@
 """Settings from environment variables (C6). Each feature adds its own here."""
 
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 from dryline.content.files import ContentError
@@ -26,6 +26,7 @@ class Settings:
     show_drafts: bool
     source_url: str
     weather_calls_per_day: int
+    fedro_token: str | None = field(repr=False)
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -65,4 +66,5 @@ class Settings:
             show_drafts=drafts == "true",
             source_url=source_url,
             weather_calls_per_day=int(weather_calls),
+            fedro_token=env.get("FEDRO_TOKEN") or None,
         )

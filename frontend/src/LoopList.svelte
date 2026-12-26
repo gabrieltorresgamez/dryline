@@ -37,7 +37,7 @@
 
   {#if !found.available}
     <p>Loops are picked by hand, and none has been published so far.</p>
-  {:else if !found.loops.length && found.shortest}
+  {:else if !found.loops.length && !found.unknown.length && found.shortest}
     <p>
       The shortest from here is {found.shortest.name}. It takes
       {duration(found.shortest.riding_seconds)} of riding{found.shortest.break_seconds
@@ -121,6 +121,14 @@
       </p>
     {/if}
     <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
+  {/if}
+  {#if found.closures_checked}
+    <p>
+      Closed roads checked on {dayAndClock(found.closures_checked)}. The list is incomplete. Data
+      source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP).
+    </p>
+  {:else if found.available}
+    <p>The list of closed roads isn't available right now.</p>
   {/if}
 </section>
 

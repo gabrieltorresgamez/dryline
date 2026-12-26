@@ -1,11 +1,40 @@
-import type { Loop } from "./api";
+import type { Loop, Position } from "./api";
+import { toSwissGrid } from "./swisstopo";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const xml = (text: string) => text.replace(/[&<>"]/g, (char) => ESCAPES[char]!);
 
+/** Leaves out points that are less than a few metres off the line between their neighbours, because
+ * older devices stop at 10,000 points (Douglas-Peucker, without recursion). */
+export function thin(line: Position[], metres = 3): Position[] {
+  const flat = line.map(toSwissGrid);
+  const keep = new Set([0, line.length - 1]);
+  const open: [number, number][] = [[0, line.length - 1]];
+  for (let part = open.pop(); part; part = open.pop()) {
+    const [first, last] = part;
+    const [x, y] = flat[first]!;
+    const dx = flat[last]![0] - x;
+    const dy = flat[last]![1] - y;
+    let farthest = 0;
+    let most = metres;
+    for (let i = first + 1; i < last; i++) {
+      const px = flat[i]![0] - x;
+      const py = flat[i]![1] - y;
+      const along = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+      const off = Math.hypot(px - along * dx, py - along * dy);
+      if (off > most) [farthest, most] = [i, off];
+    }
+    if (farthest) {
+      keep.add(farthest);
+      open.push([first, farthest], [farthest, last]);
+    }
+  }
+  return line.filter((_, i) => keep.has(i));
+}
+
 /** A GPX 1.1 track with the whole ride, from the start and back (FR25, QR4). */
 export function gpx(loop: Loop, start: string): string {
-  const points = loop.line.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
+  const points = thin(loop.line).map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Dryline" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
 <metadata>

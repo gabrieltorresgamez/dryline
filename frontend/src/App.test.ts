@@ -2,7 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Forecast, Loop, Part, Suggestions } from "./api";
 import App from "./App.svelte";
-import { gpx } from "./gpx";
+import { gpx, thin } from "./gpx";
 import { degrees } from "./weather";
 
 const PART: Part = {
@@ -54,6 +54,7 @@ const FOUND: Suggestions = {
   closed: [],
   unknown: [],
   available: 1,
+  closures_checked: "2027-07-03T06:00:00Z",
 };
 const PLACES = {
   results: [
@@ -481,4 +482,20 @@ test("QR4, C3: the file is valid XML with the whole track and the credits", () =
   );
   expect(parsed.querySelector("desc")!.textContent).toContain("OpenStreetMap contributors");
   expect(parsed.querySelector("desc")!.textContent).toContain("CC BY-SA 4.0");
+});
+
+test("QR4: the track keeps every bend, also if start and end are the same place", () => {
+  const straight: [number, number][] = [8.5, 8.501, 8.502].map((lon) => [lon, 47]);
+  const bend: [number, number] = [8.502, 47.0001]; // 11 m
+  const line = [...straight, bend, straight[0]!];
+  expect(thin(line)).toEqual([straight[0], straight[2], bend, straight[0]]);
+});
+
+test("QR9: says when closed roads aren't checked, and names the source when they are", async () => {
+  await findLoops();
+  expect(await screen.findByText(/Closed roads checked on Saturday, 08:00/)).toBeTruthy();
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, closures_checked: null });
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(await screen.findByText(/list of closed roads isn't available/)).toBeTruthy();
 });

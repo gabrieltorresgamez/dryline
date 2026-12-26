@@ -76,6 +76,8 @@ export interface Suggestions {
   unknown: { name: string; passes: string[] }[];
   /** How many loops exist at all. */
   available: number;
+  /** When the traffic feed last answered. null: closures aren't checked. */
+  closures_checked: string | null;
 }
 
 export class ApiError extends Error {}

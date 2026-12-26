@@ -152,6 +152,7 @@ class SuggestionAnswer(BaseModel):
     closed: list[str]
     unknown: list[UnknownAnswer]
     available: int
+    closures_checked: datetime | None  # None: the traffic feed is off or failing
 
 
 def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None:
@@ -259,6 +260,7 @@ def _suggestion_answer(ranked: Ranked) -> SuggestionAnswer:
             for one in found.unknown
         ],
         available=len(found.fitting) + len(found.too_long) + len(found.closed) + len(found.unknown),
+        closures_checked=ranked.closures_checked,
     )
 
 

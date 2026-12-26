@@ -52,6 +52,7 @@ class Ranked:
     passes: dict[str, Pass]
     statuses: dict[str, KnownStatus]
     end: datetime  # Of the forecast (FR44)
+    closures_checked: datetime | None
 
 
 class Planner:
@@ -126,4 +127,11 @@ class Planner:
         ]
         # They are already sorted by riding, which stays the order between equal weather.
         assessed.sort(key=lambda pair: pair[1].rank)
-        return Ranked(tuple(assessed), found.suggestions, found.passes, found.statuses, end)
+        return Ranked(
+            tuple(assessed),
+            found.suggestions,
+            found.passes,
+            found.statuses,
+            end,
+            self._closures.checked,
+        )
