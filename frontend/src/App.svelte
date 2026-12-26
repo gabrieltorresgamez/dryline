@@ -102,11 +102,11 @@
       if (current.signal.aborted) return;
       making = { isBusy: false, count: made.loops.length, problem: "" };
       if (!suggestions) return;
-      suggestions = together(aged(suggestions, Date.now()), made);
+      const now = Date.now();
+      suggestions = together(aged(suggestions, now), aged(made, now));
       if (view !== "loops") return;
       found = suggestions;
-      selected ??= found.loops[0] ?? null;
-      age();
+      selected = found.loops.find((loop) => loop.id === selected?.id) ?? found.loops[0] ?? null;
     } catch (error) {
       if (!current.signal.aborted) making = { isBusy: false, count: 0, problem: message(error) };
     }

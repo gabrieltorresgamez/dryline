@@ -100,8 +100,9 @@ def on_the_way(
     a place nearby may not affect the ride, so the rider has to check it.
     """
     margin = 0.01  # Degrees, more than 700 m. Most closures are far away.
-    west, east = min(p.lon for p in line) - margin, max(p.lon for p in line) + margin
-    south, north = min(p.lat for p in line) - margin, max(p.lat for p in line) + margin
+    lons, lats = [p.lon for p in line], [p.lat for p in line]
+    west, east = min(lons) - margin, max(lons) + margin
+    south, north = min(lats) - margin, max(lats) + margin
 
     def metres_to(point: Point) -> float:
         if west <= point.lon <= east and south <= point.lat <= north:

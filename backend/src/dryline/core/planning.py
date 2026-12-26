@@ -1,17 +1,18 @@
 """Which curated loops fit the rider's day (FR1, FR3)."""
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
 from dryline.core.closures import Closure, on_the_way
-from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, passes_on
+from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, distance_metres, passes_on
 from dryline.core.routing import Leg, NoRouteError, Point, Router
 
 DEFAULT_BREAK = timedelta(minutes=15)
 RIDING_PER_BREAK = timedelta(minutes=90)
 ENTRIES_TRIED = 3
+FASTEST = 25.0  # Metres per second in a straight line. No way to a loop is quicker.
 
 
 @dataclass(frozen=True, slots=True)
@@ -106,13 +107,13 @@ def suggest(
         if road or closed_of(candidate.passes):
             closed.append(ClosedLoop(loop, closed_of(candidate.passes), road))
             continue
-        options = _ways_there_and_back(ride.start, candidate, router)
-        if not options:
-            unreachable += 1
-            continue
-        usable = []
-        blocked = []
-        for there, around, back, stops in options:
+        nearest = min(distance_metres(ride.start, one.point) for one in loop.waypoints)
+        shortest = sum(leg.seconds for leg in candidate.legs) + 2 * nearest / FASTEST
+        is_too_long = timedelta(seconds=shortest) > ride.max_riding
+        is_known = all(statuses[name].state == "open" for name in candidate.passes)
+        usable: list[Suggestion] = []
+        blocked: list[ClosedLoop] = []
+        for there, around, back, stops in _ways_there_and_back(ride.start, candidate, router):
             crossed = _with_passes_on((there, back), candidate.passes, passes)
             legs = (there, *around, back)
             # At once, because a closed road can start on the way there and end on the loop.
@@ -123,9 +124,17 @@ def suggest(
             riding = timedelta(seconds=sum(leg.seconds for leg in legs))
             breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
             usable.append(Suggestion(loop, crossed, legs, riding, breaks, stops, possible))
-        if not usable:
-            closed.append(blocked[0])  # Of the quickest way.
+            is_short = riding <= ride.max_riding and riding + breaks <= ride.window
+            is_open = all(statuses[name].state == "open" for name in crossed)
+            if is_too_long or (is_short and (is_open or not is_known)):
+                break  # Another way to the same loop wouldn't help.
+        if not usable and not blocked:
+            unreachable += 1
             continue
+        if not usable:
+            closed.append(blocked[0])
+            continue
+        usable.sort(key=lambda one: one.riding)
         short = [
             one
             for one in usable
@@ -159,15 +168,14 @@ def _with_passes_on(
 
 def _ways_there_and_back(
     start: Point, candidate: Track, router: Router
-) -> list[tuple[Leg, tuple[Leg, ...], Leg, tuple[Waypoint, ...]]]:
+) -> Iterator[tuple[Leg, tuple[Leg, ...], Leg, tuple[Waypoint, ...]]]:
     """The way there, the loop from where it is joined, the way home, and the stops.
 
-    The quickest first.
+    The nearest first. Each one is only calculated when it is needed.
     """
     waypoints = [waypoint.point for waypoint in candidate.loop.waypoints]
-    # shortcut: six routes per loop, limit it to nearby loops once there are more than about 30.
+    # shortcut: up to six routes per loop, limit it to nearby loops once there are more than 30.
     nearest = sorted(range(len(waypoints)), key=lambda i: _distance(start, waypoints[i]))
-    options = []
     for i in nearest[:ENTRIES_TRIED]:
         try:
             (there,) = router.route([start, waypoints[i]])
@@ -176,8 +184,7 @@ def _ways_there_and_back(
             continue
         named = candidate.loop.waypoints
         around = (*candidate.legs[i:], *candidate.legs[:i])
-        options.append((there, around, back, (*named[i:], *named[: i + 1])))
-    return sorted(options, key=lambda option: option[0].seconds + option[2].seconds)
+        yield there, around, back, (*named[i:], *named[: i + 1])
 
 
 def _distance(a: Point, b: Point) -> float:

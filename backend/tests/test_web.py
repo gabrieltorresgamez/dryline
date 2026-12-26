@@ -316,8 +316,8 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     begun = threading.Semaphore(0)
 
     class Slow(Planner):
-        def generate(self, ride: Ride, leave: datetime) -> Found:
-            starts.append(ride.start)
+        def generate(self, ride: Ride, leave: datetime, *, is_hurried: bool = False) -> Found:
+            starts.append(is_hurried)
             begun.release()
             release.wait(10)
             return self.find(ride, leave)
@@ -366,6 +366,9 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
         for thread in threads + waiting:
             thread.join()
         assert client.post("/api/generated", json=RIDE).status_code == 200
+    assert starts[:2] == [False, False]
+    assert starts[2] is True  # While others wait
+    assert starts[-1] is False
     assert sorted(answers) == [200] * (MOST_WAITING - 1) + [499]
     assert len(starts) == MOST_WAITING
 

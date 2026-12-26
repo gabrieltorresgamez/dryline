@@ -188,7 +188,8 @@ export async function makeLoops(ride: Ride, signal: AbortSignal): Promise<Sugges
 
 /** Both in one list, the best weather first (FR14). */
 export function together(picked: Suggestions, made: Suggestions): Suggestions {
-  const checked = [picked.closures_checked, made.closures_checked];
+  const checked = [made.closures_checked];
+  if (!picked.is_partial) checked.push(picked.closures_checked);
   return {
     ...picked,
     loops: [...picked.loops, ...made.loops].sort((a, b) => {
