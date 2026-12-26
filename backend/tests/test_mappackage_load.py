@@ -36,7 +36,7 @@ def _make_package_files() -> dict[str, bytes]:
         ]
     }
     manifest = {
-        "format": 2,
+        "format": 3,
         "built": "2026-12-26T00:00:00Z",
         "sources": [
             {
@@ -158,7 +158,7 @@ def test_qr20_oversize_file_is_refused(tmp_path: Path) -> None:
 def test_qr20_wrong_format_number_is_refused(tmp_path: Path) -> None:
     payload = _make_package_files()
     manifest = json.loads(payload["manifest.json"])
-    manifest["format"] = 3
+    manifest["format"] = 4
     payload["manifest.json"] = json.dumps(manifest).encode("utf-8")
     with (
         _serve(_static_handler(payload)) as base,
@@ -176,7 +176,7 @@ def test_qr20_format_1_package_is_refused(tmp_path: Path) -> None:
     old_payload["manifest.json"] = json.dumps(manifest).encode("utf-8")
     _write_package(tmp_path / "map", old_payload)
 
-    with pytest.raises(MapPackageError, match=r"format 1.*expected 2"):
+    with pytest.raises(MapPackageError, match=r"format 1.*expected 3"):
         ensure_package(tmp_path, None)
 
 

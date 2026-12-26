@@ -299,6 +299,7 @@ def test_fr2_request_avoids_motorways_and_ferries_and_prefers_curves(tiles_path:
         "use_curvature": 1,
         "exclude_ferries": True,
         "exclude_tolls": False,
+        "exclude_bridges": True,
     }
 
 
@@ -357,7 +358,7 @@ def choices(tmp_path_factory: pytest.TempPathFactory) -> ValhallaRouter:
         (1, [1, 2], road),
         (2, [2, 3], {**road, "surface": "compacted"}),
         (3, [3, 4], road),
-        (4, [2, 5, 3], road),
+        (4, [2, 5, 3], {**road, "bridge": "yes"}),  # A real bridge is no reason to avoid it.
         (5, [2, 6, 3], {"highway": "motorway", "oneway": "no", "toll": "yes", "maxspeed": "120"}),
         (6, [11, 12, 13, 14, 11], {}),
     ]
@@ -412,6 +413,13 @@ def test_fr6_unpaved_roads_and_motorways_are_left_out_unless_the_rider_likes_the
 def test_fr6_without_toll_roads_even_if_motorways_are_fine(choices: ValhallaRouter) -> None:
     roads = Roads(motorways=True, tolls=False, curviness="direct")
     assert middle(choices.preferring(roads)) == pytest.approx(47.28, abs=0.001)
+
+
+def test_fr6_a_place_on_an_unpaved_road_can_be_reached(choices: ValhallaRouter) -> None:
+    farm = Point(8.53, 47.38)
+    there, on = choices.route([WEST, farm, EAST])
+    assert there.metres == pytest.approx(2260, abs=60)
+    assert on.metres == pytest.approx(6780, abs=100)
 
 
 def test_fr6_an_unpaved_road_is_used_if_there_is_no_other(choices: ValhallaRouter) -> None:

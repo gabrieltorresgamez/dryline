@@ -26,7 +26,7 @@ from dryline.adapters.valhalla import ValhallaRouter
 from dryline.core.routing import NoRouteError, Point
 from dryline.mappackage import build
 from dryline.mappackage.border import read_border
-from dryline.mappackage.build import _filter_roads_to_border, build_border, build_package
+from dryline.mappackage.build import _prepare_roads, build_border, build_package, is_unpaved
 from dryline.mappackage.manifest import MapPackageError, verify_package
 
 
@@ -42,7 +42,7 @@ def built_package(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) -> None:
     manifest = verify_package(built_package)
-    assert manifest.format == 2
+    assert manifest.format == 3
     assert set(manifest.files.keys()) == {"tiles.tar", "heights.bin", "places.json", "border.json"}
     assert manifest.heights.columns == 5
     assert manifest.heights.rows == 5
@@ -126,7 +126,7 @@ def test_fr49_filter_keeps_inside_near_border_and_admin_drops_abroad(tmp_path: P
     border_path = tmp_path / "border.json"
     build_border(osm, border_path)
     filtered = tmp_path / "filtered.osm.pbf"
-    _filter_roads_to_border(osm, border_path, filtered)
+    _prepare_roads(osm, border_path, filtered)
 
     way_ids: set[int] = set()
     rel_ids: set[int] = set()
@@ -181,7 +181,7 @@ def test_fr49_filter_drops_way_with_missing_node_location(tmp_path: Path) -> Non
     border_path = tmp_path / "border.json"
     build_border(osm, border_path)
     filtered = tmp_path / "filtered.osm.pbf"
-    _filter_roads_to_border(osm, border_path, filtered)
+    _prepare_roads(osm, border_path, filtered)
 
     way_ids = {obj.id for obj in osmium.FileProcessor(filtered) if isinstance(obj, osmium.osm.Way)}
     assert 10 in way_ids
@@ -216,7 +216,7 @@ def test_fr49_filter_aborts_when_no_highway_ways_remain(tmp_path: Path) -> None:
     border_path = tmp_path / "border.json"
     build_border(osm, border_path)
     with pytest.raises(MapPackageError, match="no highway ways"):
-        _filter_roads_to_border(osm, border_path, tmp_path / "filtered.osm.pbf")
+        _prepare_roads(osm, border_path, tmp_path / "filtered.osm.pbf")
 
 
 def test_fr49_build_aborts_when_border_relation_is_missing(tmp_path: Path) -> None:
@@ -322,3 +322,24 @@ def test_c13_a_source_that_breaks_off_is_downloaded_again(
             hashlib.md5(b"data").hexdigest(),
         )
         server.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("tags", "unpaved"),
+    [
+        ({"highway": "tertiary"}, False),
+        ({"highway": "track"}, True),
+        ({"highway": "track", "tracktype": "grade1"}, False),
+        ({"highway": "service", "tracktype": "grade2"}, True),
+        ({"highway": "track", "surface": "asphalt"}, False),
+        ({"highway": "track", "surface": "grass_paver"}, False),
+        ({"highway": "tertiary", "surface": "wood"}, False),  # A covered bridge
+        ({"highway": "tertiary", "surface": "cobblestone"}, False),
+        ({"highway": "tertiary", "surface": "unpaved"}, True),
+        ({"highway": "tertiary", "surface": "fine_gravel"}, True),
+        ({"highway": "tertiary", "surface": "asphalt;gravel"}, True),
+        ({"highway": "tertiary", "surface": "?"}, False),
+    ],
+)
+def test_fr6_which_roads_are_unpaved(tags: dict[str, str], unpaved: bool) -> None:
+    assert is_unpaved(tags) is unpaved
