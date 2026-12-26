@@ -120,7 +120,11 @@ def test_fr13_recorded_answer_shifts_hours_keeps_height_and_nulls() -> None:
     first_hour_key = datetime.fromtimestamp(first_ts - 3600, tz=UTC)
     assert first_hour_key in klausen.hours
     assert datetime.fromtimestamp(first_ts, tz=UTC) in klausen.hours
-    assert klausen.hours[first_hour_key].temperature == recorded[0]["hourly"]["temperature_2m"][0]
+    # The colder end of each hour. The first hour has only one known end.
+    assert klausen.hours[first_hour_key].temperature is None
+    ends = recorded[0]["hourly"]["temperature_2m"][10:12]
+    ten = datetime.fromtimestamp(first_ts, tz=UTC) + timedelta(hours=10)
+    assert klausen.hours[ten].temperature == min(ends) == ends[0]  # It gets warmer.
     assert klausen.hours[first_hour_key].rain == recorded[0]["hourly"]["precipitation"][0]
 
     # Values beyond the model horizon are null and must stay None, never 0 or False.
@@ -698,3 +702,19 @@ def test_qr11_qr18_http_fetch_sends_generic_user_agent_and_enforces_size_limit(
         server.shutdown()
         server.server_close()
         thread.join(timeout=2.0)
+
+
+def test_qr9_without_a_free_thread_the_next_request_tries_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = FakeClock()
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=_echo_fetch)
+
+    def fail(_self: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", fail)
+        assert adapter.get([KLAUSEN]) == {}
+    clock.advance(3600)
+    assert set(adapter.get([KLAUSEN])) == {KLAUSEN}

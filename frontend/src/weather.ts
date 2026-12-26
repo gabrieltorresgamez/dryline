@@ -1,7 +1,11 @@
-import type { Loop, Part } from "./api";
+import type { Loop, Part, Suggestions } from "./api";
+
+const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
 
 export const rain = (value: number) => `${value.toFixed(1)} mm/h`;
-export const degrees = (value: number) => `${Math.round(value)} °C`.replace("-", "−");
+/** 3.4 would round to 3, where possible ice starts, and look like a missing warning. */
+export const degrees = (value: number) =>
+  `${value > 3 && value < 3.5 ? value.toFixed(1) : Math.round(value)} °C`.replace("-", "−");
 
 /** Always in Swiss time, also for a rider who plans from abroad. */
 export function clock(iso: string): string {
@@ -21,7 +25,22 @@ export function dayAndClock(iso: string): string {
   return `${day}, ${clock(iso)}`;
 }
 
-const known = (values: (number | null)[]) => values.filter((value) => value !== null);
+/** The page can stay open for hours. Gives back the same object as long as nothing got old. */
+export function aged(found: Suggestions, now: number): Suggestions {
+  let changed = false;
+  const loops = found.loops.map((loop) => {
+    const { is_old, fetched, outlook } = loop.forecast;
+    if (is_old || !fetched || now - Date.parse(fetched) <= OLD_AFTER) return loop;
+    changed = true;
+    const forecast = {
+      ...loop.forecast,
+      is_old: true,
+      outlook: outlook === "dry" ? ("unknown" as const) : outlook,
+    };
+    return { ...loop, forecast };
+  });
+  return changed ? { ...found, loops } : found;
+}
 
 /** The part with the highest value. */
 function worst(parts: Part[], value: (part: Part) => number | null): Part | undefined {
@@ -33,18 +52,24 @@ export const isKnown = (parts: Part[]) => parts.some((part) => part.rain !== nul
 /** One sentence that gives the reason for the order (FR14, FR15). */
 export function outlook({ forecast }: Loop, beyond: boolean): string {
   const { parts, top_temperature: top } = forecast;
-  const chances = known(parts.map((part) => part.rain_probability));
   const atTheTop = top === null ? "" : ` ${degrees(top)} at the highest point.`;
   if (forecast.outlook === "dry") {
-    const most = Math.max(...chances);
-    const chance = chances.length ? `, with ${most ? "up to " : ""}${most}% chance of rain` : "";
-    return `Dry all the way${chance}.${atTheTop}`;
+    const chances = parts.map((part) => part.rain_probability);
+    const most = Math.max(...chances.map((chance) => chance ?? 0));
+    const chance = chances.includes(null)
+      ? "but the chance of rain is unknown"
+      : `with ${most ? "up to " : ""}${most}% chance of rain`;
+    return `Dry all the way, ${chance}.${atTheTop}`;
   }
   // Without this, missing warnings would look like safe conditions (QR18).
-  const gaps = forecast.has_gaps ? " Part of the forecast is missing." : "";
+  const gaps = !forecast.has_gaps
+    ? ""
+    : beyond
+      ? " The forecast doesn't reach to the end of the ride yet."
+      : " Part of the forecast is missing.";
   const wettest = worst(parts, (part) => part.rain);
   if (forecast.outlook === "wet" && wettest) {
-    const chance = wettest.rain_probability === null ? "" : ` (${wettest.rain_probability}%)`;
+    const chance = ` (${wettest.rain_probability === null ? "chance unknown" : `${wettest.rain_probability}%`})`;
     const start = clock(parts.find((part) => part.rain)!.earliest);
     return `Over your limit: rain from around ${start}, up to ${rain(wettest.rain!)}${chance}.${atTheTop}${gaps}`;
   }

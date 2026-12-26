@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Forecast, Loop, Part, Suggestions } from "./api";
 import App from "./App.svelte";
+import { degrees } from "./weather";
 
 const PART: Part = {
   from_metres: 0,
@@ -335,4 +336,41 @@ test("QR9: says when there is no forecast at all, and shows no empty table", asy
     await screen.findByText(/forecast isn't available right now, so it may rain/),
   ).toBeTruthy();
   expect(screen.queryByText("Weather in numbers")).toBeNull();
+});
+
+test("QR18: the panel never says that there is no rain if a part is missing", async () => {
+  withForecast({ outlook: "unknown", has_gaps: true }, { is_complete: false });
+  await findLoops();
+  expect(await screen.findByText(/Rain along the way, not fully known/)).toBeTruthy();
+  expect(screen.queryByText(/No rain along the way/)).toBeNull();
+  expect(screen.getByText(/, gaps/)).toBeTruthy();
+});
+
+test("QR18: a forecast that gets old while the page is open is no longer dry", async () => {
+  withForecast({ fetched: new Date().toISOString() });
+  await findLoops();
+  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  const later = Date.now() + 3 * 60 * 60 * 1000 + 60_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(later);
+  await fireEvent(document, new Event("visibilitychange"));
+  clock.mockRestore();
+  expect(await screen.findByText(/The forecast is old, so it may rain/)).toBeTruthy();
+  expect(screen.getByText("Old forecast.")).toBeTruthy();
+  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.getByText(/in the old forecast/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /Test loop|Klausen/, pressed: true })).toBeTruthy();
+});
+
+test("FR15: says when the chance of rain is unknown", async () => {
+  withForecast({}, { rain_probability: null });
+  await findLoops();
+  expect(
+    await screen.findByText(/Dry all the way, but the chance of rain is unknown/),
+  ).toBeTruthy();
+});
+
+test("FR18: a temperature just above the ice limit is not rounded down to it", () => {
+  expect(degrees(3.4)).toBe("3.4 °C");
+  expect(degrees(3.6)).toBe("4 °C");
+  expect(degrees(3)).toBe("3 °C");
 });

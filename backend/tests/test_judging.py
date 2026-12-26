@@ -108,7 +108,7 @@ def test_fr18_ice_is_judged_at_the_height_of_the_road() -> None:
     }
     found = at_nine(weather_of(cold))
     start, top, _ = found.weather
-    assert top.temperature == pytest.approx(0.25)
+    assert top.temperature == 0.2  # 10 - 1500 * 0.0065, rounded
     assert (start.is_ice_possible, top.is_ice_possible, found.hazards) == (False, True, 1)
 
 
@@ -171,3 +171,32 @@ def test_swiss_time_and_utc_give_the_same_weather() -> None:
     swiss = NINE.astimezone(ZoneInfo("Europe/Zurich"))
     rain = weather_of({(TOP, 11): replace(FINE, rain=1.0)})
     assert judge(PLACES, swiss, 4 * H, 0 * H, rain) == judge(PLACES, NINE, 4 * H, 0 * H, rain)
+
+
+def test_fr18_the_highest_point_is_always_checked() -> None:
+    line = tuple(Point(8.0 + i / 1000, 47.0) for i in range(11))  # Less than two minutes.
+    found = spots((Leg(1000.0, 60.0, line),), lambda point: 900.0 if point == line[7] else 400.0)
+    assert [spot.point for spot in found] == [line[0], line[7], line[10]]
+
+
+def test_fr24_a_slow_pass_road_does_not_move_the_kilometres() -> None:
+    fast, slow = Leg(60_000.0, 2400.0, (VALLEY, TOP)), Leg(15_000.0, 2400.0, (TOP, VALLEY))
+    found = spots((fast, slow), lambda _: 400.0)
+    assert [(spot.share, spot.metres) for spot in found] == [(0, 0), (0.5, 60_000), (1, 75_000)]
+
+
+def test_qr18_a_gap_never_makes_a_ride_rank_better() -> None:
+    damp = replace(FINE, rain=0.3)
+    known = at_nine(weather_of({(TOP, 10): damp, (TOP, 11): damp}))
+    gaps = at_nine(weather_of({(TOP, 11): replace(FINE, rain=0.2), (VALLEY, 9): None}))
+    assert known.rank < gaps.rank
+
+
+def test_qr18_leaving_later_does_not_hide_ice_behind_the_end_of_the_forecast() -> None:
+    changes: dict[tuple[Point, int], Hour | None] = {
+        (place, h): None for place in (VALLEY, TOP) for h in range(12, 21)
+    }
+    changes |= {(TOP, h): replace(FINE, temperature=5.0) for h in (10, 11)}
+    found = best_departure(PLACES, NINE, NINE + 8 * H, 4 * H, 0 * H, weather_of(changes), NINE)
+    assert found.departure == NINE
+    assert found.hazards == 1

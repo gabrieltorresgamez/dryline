@@ -27,9 +27,9 @@ def ride(top: Point, height: float, start: datetime, *, storm: bool = False) -> 
         now=lambda: SATURDAY, fetch=lambda _url, _timeout: json.dumps(answer).encode()
     ).get([cell_of(KLAUSEN), cell_of(ZURICH)])
     places = [
-        Spot(ZURICH, cell_of(ZURICH), 410.0, 0.0),
-        Spot(top, cell_of(top), height, 0.5),
-        Spot(ZURICH, cell_of(ZURICH), 410.0, 1.0),
+        Spot(ZURICH, cell_of(ZURICH), 410.0, 0.0, 0.0),
+        Spot(top, cell_of(top), height, 0.5, 60_000.0),
+        Spot(ZURICH, cell_of(ZURICH), 410.0, 1.0, 120_000.0),
     ]
     weather = judge(places, start, timedelta(hours=4), timedelta(), forecasts)
     return assess(weather, start, SATURDAY)

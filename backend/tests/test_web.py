@@ -1,7 +1,7 @@
 import threading
 import time
 from collections.abc import Callable, Collection, Sequence
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta, tzinfo
 from itertools import pairwise
 from pathlib import Path
 
@@ -361,3 +361,73 @@ def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:
     answer = ask(an_app(tmp_path, FakeRouter, hour=DRY), date=later).json()
     assert answer["is_beyond_forecast"] is True
     assert answer["loops"][0]["forecast"]["outlook"] == "unknown"
+
+
+def test_fr44_the_forecast_ends_where_its_values_end(tmp_path: Path) -> None:
+    class ShortForecasts(FakeForecasts):
+        def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+            now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+            nothing = Hour(None, None, None, None, None)
+            hours = {now + timedelta(hours=i): DRY if i < 60 else nothing for i in range(120)}
+            return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), hours))
+
+    def load() -> Planner:
+        return Planner(FakeRouter(), AREA, FakeContent(content()), ShortForecasts(), lambda _: 1.0)
+
+    in_four_days = (date.today() + timedelta(days=4)).isoformat()
+    assert ask(create_app(tmp_path, load), date=in_four_days).json()["is_beyond_forecast"] is True
+    assert ask(create_app(tmp_path, load), date=TOMORROW).json()["is_beyond_forecast"] is False
+
+
+def test_fr16_a_time_that_has_passed_is_refused(tmp_path: Path) -> None:
+    yesterday = (date.today() - timedelta(days=2)).isoformat()
+    answer = ask(an_app(tmp_path, FakeRouter), date=yesterday)
+    assert answer.status_code == 422
+    assert "already passed" in answer.json()["detail"]
+
+
+def test_fr16_leaving_starts_now_if_the_time_has_passed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class AtTwo(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> "AtTwo":
+            return cls(2027, 7, 3, 12, 2, tzinfo=UTC)  # 14:02 in Switzerland
+
+    monkeypatch.setattr("dryline.web.datetime", AtTwo)
+    (loop,) = ask(an_app(tmp_path, FakeRouter)).json()["loops"]
+    assert loop["forecast"]["departure"] == "14:05"
+    none = ask(an_app(tmp_path, FakeRouter), back="14:06").json()
+    assert none["loops"] == []
+
+
+def test_qr9_a_hanging_weather_service_does_not_hold_up_routes(tmp_path: Path) -> None:
+    release = threading.Event()
+    waiting = threading.Semaphore(0)
+
+    class Hanging(FakeForecasts):
+        def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+            waiting.release()
+            release.wait(10)
+            return {}
+
+    def load() -> Planner:
+        return Planner(FakeRouter(), AREA, FakeContent(content()), Hanging(), lambda _: 1.0)
+
+    with TestClient(create_app(tmp_path, load)) as client:
+        until_ready(client)
+        body = RIDE | {"date": TOMORROW}
+        threads = [
+            threading.Thread(target=client.post, args=("/api/suggestions",), kwargs={"json": body})
+            for _ in range(4)
+        ]
+        for thread in threads:
+            thread.start()
+        try:
+            assert all(waiting.acquire(timeout=5) for _ in threads)  # More than the three routes.
+            assert client.post("/api/route", json=STOPS).status_code == 200
+            assert not release.is_set()
+        finally:
+            release.set()
+            for thread in threads:
+                thread.join()

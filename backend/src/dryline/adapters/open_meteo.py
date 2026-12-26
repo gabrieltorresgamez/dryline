@@ -134,8 +134,8 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
             return None
         try:
             # Precipitation, probability, gusts, and rain weather_code cover the preceding hour,
-            # so time T belongs to the hour starting at T - 1 h. temperature_2m is instantaneous
-            # and therefore half an hour off, which is acceptable.
+            # so time T belongs to the hour starting at T - 1 h. temperature_2m is for the moment T,
+            # so the hour gets the colder of its two ends, or an ice warning could be missed.
             hour_start = datetime.fromtimestamp(ts - 3600, tz=UTC)
         except (OverflowError, OSError, ValueError):
             return None
@@ -152,10 +152,14 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
         if gust is not None and gust < 0.0:
             gust = None
 
+        ends = [_finite_float(temps[i])]
+        ends.append(_finite_float(temps[i - 1]) if i and times[i - 1] == ts - 3600 else None)
+        known = [end for end in ends if end is not None]
+
         hours[hour_start] = Hour(
             rain=rain,
             rain_probability=prob,
-            temperature=_finite_float(temps[i]),
+            temperature=min(known) if len(known) == 2 else None,
             gusts=gust,
             thunderstorm=_parse_thunderstorm(codes[i]),
         )
@@ -299,7 +303,11 @@ class OpenMeteo:
 
             for batch, event in batches_to_start:
                 thread = threading.Thread(target=self._run_batch, args=(batch, event), daemon=True)
-                thread.start()
+                try:
+                    thread.start()
+                except RuntimeError:  # No more threads. The next request tries again.
+                    self._finish(batch, event)
+                    self._record_failure("no free thread", None)
 
             if not wait_events:
                 break
@@ -395,9 +403,12 @@ class OpenMeteo:
             with self._lock:
                 self._store_locked(parsed, fetched_mono)
         finally:
-            with self._lock:
-                for cell in batch:
-                    if self._in_flight.get(cell) is event:
-                        del self._in_flight[cell]
-                self._active_requests -= 1
-            event.set()
+            self._finish(batch, event)
+
+    def _finish(self, batch: list[Cell], event: threading.Event) -> None:
+        with self._lock:
+            for cell in batch:
+                if self._in_flight.get(cell) is event:
+                    del self._in_flight[cell]
+            self._active_requests -= 1
+        event.set()

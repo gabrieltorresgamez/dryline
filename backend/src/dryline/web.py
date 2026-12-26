@@ -25,7 +25,7 @@ from dryline.core.judging import Assessment, Outlook, Weather
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import NoRouteError, Point, Router
 from dryline.mappackage.manifest import MapPackageError
-from dryline.planner import OutsideError, Planner, Ranked
+from dryline.planner import Found, OutsideError, Planner, Ranked
 from dryline.settings import DEFAULT_SOURCE_URL
 
 log = logging.getLogger(__name__)
@@ -139,14 +139,15 @@ def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None
     return max((value for value in values if value is not None), default=None)
 
 
-def _part(weather: Sequence[Weather], metres: float) -> WeatherAnswer:
+def _part(weather: Sequence[Weather]) -> WeatherAnswer:
+    chances = [one.rain_probability for one in weather if one.rain_probability is not None]
     return WeatherAnswer(
-        from_metres=weather[0].spot.share * metres,
-        to_metres=weather[-1].spot.share * metres,
+        from_metres=weather[0].spot.metres,
+        to_metres=weather[-1].spot.metres,
         earliest=min(one.earliest for one in weather),
         latest=max(one.latest for one in weather),
         rain=_worst(one.rain for one in weather),
-        rain_probability=_worst(one.rain_probability for one in weather),
+        rain_probability=max(chances) if len(chances) == len(weather) else None,
         temperature=min(
             (one.temperature for one in weather if one.temperature is not None), default=None
         ),
@@ -158,7 +159,7 @@ def _part(weather: Sequence[Weather], metres: float) -> WeatherAnswer:
     )
 
 
-def _forecast_answer(found: Assessment, metres: float) -> ForecastAnswer:
+def _forecast_answer(found: Assessment) -> ForecastAnswer:
     weather = found.weather
     size = max(1, math.ceil((len(weather) - 1) / WEATHER_STEPS))
     # Each part also has the first spot of the next one, so that no stretch is left out.
@@ -172,7 +173,7 @@ def _forecast_answer(found: Assessment, metres: float) -> ForecastAnswer:
         fetched=min((one.fetched for one in weather if one.fetched), default=None),
         top_height=top.spot.height,
         top_temperature=top.temperature,
-        parts=[_part(part, metres) for part in parts],
+        parts=[_part(part) for part in parts],
     )
 
 
@@ -199,7 +200,7 @@ def _loop_answer(
             PassAnswer(name=passes[name].name, status=status_on(passes[name], day))
             for name in found.passes
         ],
-        forecast=_forecast_answer(forecast, metres),
+        forecast=_forecast_answer(forecast),
         line=line,
     )
 
@@ -326,9 +327,9 @@ def create_app(
             pool, calculate, planner.router, stops
         )
 
-    def suggest(planner: Planner, ride: Ride, leave: datetime) -> Response:
+    def find(planner: Planner, ride: Ride) -> Found:
         try:
-            ranked = planner.suggest(ride, leave, datetime.now(UTC))
+            return planner.find(ride)
         except OutsideError:
             raise HTTPException(
                 422, "Your start is outside Switzerland. Dryline only covers Switzerland."
@@ -337,7 +338,11 @@ def create_app(
             raise HTTPException(
                 422, "No road leads from your start to a loop. Choose a place closer to a road."
             ) from None
-        answer = _suggestion_answer(ranked, ride.day)
+
+    def rank(
+        planner: Planner, found: Found, day: date, leave: datetime, back: datetime, now: datetime
+    ) -> Response:
+        answer = _suggestion_answer(planner.rank(found, leave, back, now), day)
         return Response(answer.model_dump_json(), media_type="application/json")
 
     @app.post("/api/suggestions", response_model=SuggestionAnswer)
@@ -349,19 +354,25 @@ def create_app(
             datetime.combine(request.date, clock, SWITZERLAND).astimezone(UTC)
             for clock in (request.leave, request.back)
         )
-        window = back - leave
-        if window <= timedelta():
+        if back <= leave:
             raise HTTPException(422, "The time to be back must be after the time you leave.")
+        now = datetime.now(UTC)
+        if back <= now:
+            raise HTTPException(422, "The time to be back has already passed.")
+        # Nobody can leave in the past. Rounded up to five minutes.
+        leave = max(leave, now + (datetime.min.replace(tzinfo=UTC) - now) % timedelta(minutes=5))
         ride = Ride(
             start=Point(request.start.lon, request.start.lat),
             day=request.date,
-            window=window,
+            window=back - leave,
             max_riding=timedelta(minutes=request.max_riding_minutes),
             breaks=None
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
         )
-        return await asyncio.get_running_loop().run_in_executor(pool, suggest, planner, ride, leave)
+        found = await asyncio.get_running_loop().run_in_executor(pool, find, planner, ride)
+        # Not in the pool: a slow weather service must not hold up the routes (QR9).
+        return await asyncio.to_thread(rank, planner, found, ride.day, leave, back, now)
 
     @app.get("/api/source")
     async def source() -> RedirectResponse:
