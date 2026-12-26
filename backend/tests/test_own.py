@@ -32,7 +32,7 @@ class Roads:
 
 
 CLOSED = Closure((TOP, Point(8.15, 47.0)), NOON - timedelta(days=1), None, NOON)
-RIDE = OwnRide((A, B), "Mine", NOON)
+RIDE = OwnRide((A, B), NOON)
 
 
 def a_pass(state: str | None) -> dict[str, Pass]:

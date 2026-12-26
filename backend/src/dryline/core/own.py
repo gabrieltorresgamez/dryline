@@ -20,7 +20,6 @@ class OwnRide:
     """Stops in order, with the start and the end. Without breaks, the default applies."""
 
     stops: tuple[Point, ...]
-    name: str
     leave: datetime
     breaks: timedelta | None = None
 
@@ -57,7 +56,7 @@ def _described(
     crossed = passes_on(line, passes)
     road, possible = on_the_way(line, relevant)
     between = tuple(Waypoint("", stop) for stop in ride.stops[1:-1])
-    loop = Loop("own", ride.name, "", False, crossed, between)
+    loop = Loop("own", "Your ride", "", False, crossed, between)
     known = statuses(passes, relevant, ride.leave.date())
     return Suggestion(loop, crossed, legs, riding, breaks, between, possible, road), known
 

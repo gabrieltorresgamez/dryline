@@ -15,6 +15,7 @@ from dryline.core.closures import Closures, NoClosures
 from dryline.logs import set_up_logs
 from dryline.mappackage.border import read_border
 from dryline.mappackage.load import ensure_package
+from dryline.mappackage.places import read_stations
 from dryline.planner import Planner
 from dryline.settings import Settings, SettingsError
 from dryline.web import create_app
@@ -44,13 +45,15 @@ def main() -> None:
             settings.content_branch,
             lambda content: check_tracks(content, router),
         )
+        area = read_border(package)
         return Planner(
             router,
-            read_border(package),
+            area,
             content,
             forecasts,
             lambda point: heights.height(point.lon, point.lat),
             closures,
+            read_stations(package, area),
             show_drafts=settings.show_drafts,
         )
 

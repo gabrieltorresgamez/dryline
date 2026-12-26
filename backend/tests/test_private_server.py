@@ -24,6 +24,7 @@ SERVER = """
 
     with mock.patch.object(app, "ensure_package"), \\
          mock.patch.object(app, "read_border"), \\
+         mock.patch.object(app, "read_stations"), \\
          mock.patch.object(app, "check_tracks"), \\
          mock.patch.object(app, "HeightReader"), \\
          mock.patch.object(app, "ValhallaRouter", lambda _: Failing()):
@@ -57,6 +58,12 @@ def test_qr11_a_failing_request_leaves_no_trace_of_the_rider(tmp_path: Path) -> 
             ("route", {"stops": [*stops, {"lon": 8.5402, "lat": 4737.0}]}),
             ("suggestions", {"start": stops[0], **ride}),
             ("suggestions", {"start": {"lon": 8.5402, "lat": 4737.0}, **ride}),
+            ("rides", {"stops": stops, "date": "2027-07-03", "leave": "09:00"}),
+            ("rides", {"stops": [stops[0], {"lon": 8.5402, "lat": 4737.0}]}),
+            ("tracks", {"points": [[8.5402, 47.3782], [8.8554, 46.8681]]}),
+            ("tracks", {"points": [[8.5402, 47.3782], [8.8554, 4737.0]]}),
+            ("shared-stops", {"stops": stops}),
+            ("shared-stops", {"stops": stops, "meeting": stops[1]}),
         ):
             request = urllib.request.Request(
                 f"{url}/api/{path}",
