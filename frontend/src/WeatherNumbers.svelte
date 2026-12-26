@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Loop } from "./api";
-  import { clock, degrees, isKnown, rainRange, windOf } from "./weather";
+  import { clock, degrees, isKnown, rainRange, sunOf, windOf } from "./weather";
 
   let { loop }: { loop: Loop } = $props();
 
@@ -29,6 +29,7 @@
             <th scope="col">Coldest</th>
             <th scope="col">Wind</th>
             <th scope="col">Gusts</th>
+            <th scope="col">Sun</th>
           </tr>
         </thead>
         <tbody>
@@ -43,6 +44,7 @@
               <td>{part.temperature === null ? "unknown" : degrees(part.temperature)}</td>
               <td>{windOf(part)}</td>
               <td>{part.gusts === null ? "unknown" : `${Math.round(part.gusts)} km/h`}</td>
+              <td>{part.sun ? sunOf(part) : "unknown"}</td>
             </tr>
           {/each}
         </tbody>

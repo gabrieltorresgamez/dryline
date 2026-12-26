@@ -8,7 +8,7 @@ from typing import Literal
 
 from dryline.core.content import distance_metres
 from dryline.core.routing import Leg, Point
-from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of, strongest
+from dryline.core.weather import Cell, Forecast, Hour, Sun, Wind, cell_of, strongest
 
 type Height = Callable[[Point], float | None]
 
@@ -65,6 +65,7 @@ class Weather:
     # Only shown, never judged. None if an hour is missing, because it could be lower there.
     least_rain: float | None = None
     wind: Wind | None = None  # The strongest. Only shown, because the gusts decide.
+    sun: Sun | None = None  # Never a reason to call a ride dry or safe
 
     @property
     def is_ice_possible(self) -> bool:
