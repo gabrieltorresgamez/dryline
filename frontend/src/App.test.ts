@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
 import App from "./App.svelte";
+import Radar from "./Radar.svelte";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
@@ -2484,4 +2485,25 @@ test("FR52: after deleting everything, a tap on the map means the start again", 
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
   expect(screen.getByText("Or tap the map.").id).toBe("start-help");
+});
+
+test("FR52, QR18: a radar image that arrives after its switch is gone doesn't appear", async () => {
+  let answer = (_: Response) => {};
+  answers["/api/radar"] = () => new Promise<Response>((resolve) => (answer = resolve)) as never;
+  const images: unknown[] = [];
+  const { unmount } = render(Radar, {
+    get image() {
+      return null;
+    },
+    set image(value) {
+      images.push(value);
+    },
+  });
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
+  await tick();
+  unmount();
+  images.length = 0;
+  answer(Response.json({ measured: new Date().toISOString(), is_old: false }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(images).toEqual([]);
 });
