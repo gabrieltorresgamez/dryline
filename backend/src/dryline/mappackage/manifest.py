@@ -9,10 +9,12 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-MANIFEST_FORMAT = 3
+MANIFEST_FORMAT = 4
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_048_576
-REQUIRED_FILES = frozenset({"tiles.tar", "heights.bin", "places.json", "border.json"})
+REQUIRED_FILES = frozenset(
+    {"tiles.tar", "heights.bin", "tunnels.json", "places.json", "border.json"}
+)
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
 _CHUNK_SIZE = 256 * 1024
 
@@ -89,7 +91,10 @@ def parse_manifest(raw: bytes) -> Manifest:
 
     fmt = _require_int(data, "format")
     if fmt != MANIFEST_FORMAT:
-        raise MapPackageError(f"unsupported manifest format {fmt}, expected {MANIFEST_FORMAT}")
+        raise MapPackageError(
+            f"unsupported manifest format {fmt}, expected {MANIFEST_FORMAT}. "
+            "This version of Dryline needs a new map package, see HOSTING.md"
+        )
 
     built = _require_str(data, "built")
 

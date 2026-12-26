@@ -25,6 +25,7 @@ def _make_package_files() -> dict[str, bytes]:
     tiles = b"fake-valhalla-tiles-tar-content" * 8
     heights = b"\x00\x02" * 25  # 5x5 int16
     places = b'[{"kind":"fuel","lon":8.54,"lat":47.37}]'
+    tunnels = b"[]"
     border = b"[[[8.52,47.37],[8.55,47.37],[8.55,47.39],[8.52,47.39],[8.52,47.37]]]"
     files_meta = {
         name: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
@@ -32,11 +33,12 @@ def _make_package_files() -> dict[str, bytes]:
             ("tiles.tar", tiles),
             ("heights.bin", heights),
             ("places.json", places),
+            ("tunnels.json", tunnels),
             ("border.json", border),
         ]
     }
     manifest = {
-        "format": 3,
+        "format": 4,
         "built": "2026-12-26T00:00:00Z",
         "sources": [
             {
@@ -62,6 +64,7 @@ def _make_package_files() -> dict[str, bytes]:
         "tiles.tar": tiles,
         "heights.bin": heights,
         "places.json": places,
+        "tunnels.json": tunnels,
         "border.json": border,
     }
 
@@ -158,7 +161,7 @@ def test_qr20_oversize_file_is_refused(tmp_path: Path) -> None:
 def test_qr20_wrong_format_number_is_refused(tmp_path: Path) -> None:
     payload = _make_package_files()
     manifest = json.loads(payload["manifest.json"])
-    manifest["format"] = 4
+    manifest["format"] = 5
     payload["manifest.json"] = json.dumps(manifest).encode("utf-8")
     with (
         _serve(_static_handler(payload)) as base,
@@ -176,7 +179,7 @@ def test_qr20_format_1_package_is_refused(tmp_path: Path) -> None:
     old_payload["manifest.json"] = json.dumps(manifest).encode("utf-8")
     _write_package(tmp_path / "map", old_payload)
 
-    with pytest.raises(MapPackageError, match=r"format 1.*expected 3"):
+    with pytest.raises(MapPackageError, match=r"format 1.*expected 4.*new map package"):
         ensure_package(tmp_path, None)
 
 
