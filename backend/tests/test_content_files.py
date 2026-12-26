@@ -1,5 +1,6 @@
 """Tests for reading and validating content files and folders (FR31, FR32, FR33)."""
 
+import re
 from datetime import date
 from pathlib import Path
 
@@ -343,3 +344,12 @@ def test_fr32_read_folder_valid_and_rejects_symlinks(tmp_path: Path) -> None:
     with pytest.raises(ContentError) as exc_info:
         read_folder(tmp_path)
     assert "loops" in str(exc_info.value)
+
+
+def test_fr34_the_examples_in_the_guide_pass_the_checks() -> None:
+    root = Path(__file__).parents[2]
+    guide = (root / "CONTRIBUTING.md").read_text(encoding="utf-8")
+    loop, a_pass = re.findall(r"```toml\n(.*?)```", guide, re.DOTALL)
+    passes = {f"passes/{file.name}": file.read_bytes() for file in root.glob("content/passes/*")}
+    passes["passes/sattelegg.toml"] = a_pass.encode()
+    assert read_content(passes | {"loops/example.toml": loop.encode()}).loops["example"].draft
