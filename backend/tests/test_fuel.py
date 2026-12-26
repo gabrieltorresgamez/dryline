@@ -175,6 +175,10 @@ def test_fr8_holidays_and_closing_times_make_opening_hours_unknown() -> None:
     late = _local(2027, 7, 5, 19, 50)
     assert is_open_during(hours, late, late + timedelta(minutes=5)) is True
     assert is_open_during(hours, late, late + timedelta(minutes=20)) is None
+    before_lunch = late.replace(hour=11, minute=45)
+    after_lunch = before_lunch + timedelta(minutes=90)
+    for lunch in ("Mo-Su 07:30-12:00,13:00-18:00", "Mo-Su 12:00-13:00"):
+        assert is_open_during(lunch, before_lunch, after_lunch) is None
     assert is_open_during(hours, late + timedelta(hours=1), late + timedelta(hours=2)) is False
 
 

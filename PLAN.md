@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. All its items are built, and its gate is being checked.
+**Now:** milestones 0 to 5 are merged. Milestone 6 is built. Its gate has passed.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -86,6 +86,8 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [x] 6.6 Rain radar (FR19, QR18 [radar]). Evidence: tests with made-up radar files, known places on the right pixel, and the real app at 360 and 1280 px, with live data on a dry day and with made-up rain. Not checked: real rain on the map.
 
 **Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
+
+**Passed** on 26 December 2026. A saved ride opened in a real browser with the network off, with its map, heights, forecast, age, and warnings, also right after the first visit. A test with recorded weather gives a drier way at a stop. In 300 random rides, the plan keeps the reserve or warns. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
 
 ## 7. Public launch
 

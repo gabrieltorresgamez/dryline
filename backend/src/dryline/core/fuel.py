@@ -201,8 +201,11 @@ def plan(
 
 def is_open_during(hours: str | None, first: datetime, last: datetime) -> bool | None:
     """Whether it is open or closed for the whole arrival window. None: unknown."""
-    at_first = is_open(hours, first)
-    return at_first if at_first == is_open(hours, last) else None
+    seen = {is_open(hours, last)}
+    while first < last and len(seen) == 1:
+        seen.add(is_open(hours, first))
+        first += timedelta(minutes=15)  # No lunch break is shorter.
+    return seen.pop() if len(seen) == 1 else None
 
 
 def _may_be_holiday(day: date) -> bool:

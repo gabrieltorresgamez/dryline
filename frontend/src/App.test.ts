@@ -1575,3 +1575,28 @@ test("FR20, FR22: unknown passes replace the ways before, and equal length isn't
   expect(screen.queryByRole("button", { name: /Direct way 90 km/ })).toBeNull();
   expect(screen.getAllByRole("button", { name: /Way over Ricken/ })).toHaveLength(1);
 });
+
+test("FR20: updating a shared ride uses its own roads and breaks, not those of a search before", async () => {
+  answerOwnRides();
+  answers["/api/generated"] = () => new Promise(() => {}); // The rider doesn't wait for it.
+  vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: HERE } });
+  render(App);
+  await chooseZurich();
+  await fireEvent.change(screen.getByLabelText("Breaks"), { target: { value: "0" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(sent("/api/suggestions")[0].break_minutes).toBe(0);
+  const link = { ...LINK, date: isoDate(new Date()), breakMinutes: 30 };
+  location.hash = new URL(toLink(link, "https://x.ch/")).hash;
+  await fireEvent(window, new HashChangeEvent("hashchange"));
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "On the way? Update from here" }),
+  );
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  expect(sent("/api/rides").at(-1).break_minutes).not.toBe(0);
+  await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
+  await screen.findByRole("heading", { name: "Sunday ride" });
+  // The search before is over, and isn't started again.
+  expect(sent("/api/generated").filter(({ end }) => !end)).toHaveLength(1);
+  location.hash = "";
+});
