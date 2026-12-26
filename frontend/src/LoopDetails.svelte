@@ -11,7 +11,8 @@
     loop,
     children,
     showsStops = $bindable(false),
-  }: { loop: Loop; children?: Snippet; showsStops?: boolean } = $props();
+    isSimple,
+  }: { loop: Loop; children?: Snippet; showsStops?: boolean; isSimple: boolean } = $props();
 
   const dangers = $derived(warnings(loop));
   const known = $derived(loop.passes.filter((pass) => pass.status !== "unknown" && pass.source));
@@ -37,8 +38,8 @@
       </a>{:else}reported by the Federal Roads Office{/if}.
   </p>
 {/each}
-<Disruptions {loop} />
-<Stops {loop} bind:isOpen={showsStops} />
+<Disruptions {loop} {isSimple} />
+<Stops {loop} {isSimple} bind:isOpen={showsStops} />
 
 <style>
   p {

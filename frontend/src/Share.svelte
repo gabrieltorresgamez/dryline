@@ -26,12 +26,14 @@
     loop,
     own,
     ride,
+    isSimple,
     onclose,
     listen,
   }: {
     loop: Loop;
     own: Own;
     ride: Ride;
+    isSimple: boolean;
     onclose: () => void;
     /** Who gets the next place that the rider taps on the map. */
     listen: (listener: ((place: Start) => string | void) | null) => void;
@@ -292,7 +294,9 @@
         <button type="button" class="control" disabled={!ready} onclick={() => ask(saveFile)}>
           Save shared GPX
         </button>
-        <GoogleMaps loop={ready?.loop ?? null} roads={ride.roads} meeting={meeting?.name} />
+        {#if !isSimple}
+          <GoogleMaps loop={ready?.loop ?? null} roads={ride.roads} meeting={meeting?.name} />
+        {/if}
         <button type="button" class="control" onclick={onclose}>Close</button>
       </div>
     {/snippet}

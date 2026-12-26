@@ -133,6 +133,7 @@ let isDesktop: boolean;
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem("dryline-view", '"full"');
   window.applyTheme = () => {};
   // jsdom has no layout.
   window.ResizeObserver = class {
@@ -2293,4 +2294,113 @@ test("FR20: updating a shared ride uses its own roads and breaks, not those of a
   // The search before is over, and isn't started again.
   expect(sent("/api/generated").filter(({ end }) => !end)).toHaveLength(1);
   location.hash = "";
+});
+
+const SPECIAL = ["Fewer options", "Open a GPX file", "Weather in numbers", "Expand", "Rain radar"];
+
+test("FR52, QR5: new riders start with the simple view, and find loops without opening anything", async () => {
+  localStorage.clear();
+  await findLoops();
+  expect(screen.queryByRole("radio", { name: "A to B" })).toBeNull();
+  expect(screen.queryByLabelText("Breaks")).toBeNull();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  await openLoop();
+  for (const name of [...SPECIAL, "Change waypoints", "Traffic in Google Maps"])
+    expect(screen.queryByText(name), name).toBeNull();
+  for (const name of ["Share", "Save GPX", "Save on this device"])
+    expect(screen.getByRole("button", { name })).toBeTruthy();
+  // Their first search kept settings, but that doesn't make them experts.
+  cleanup();
+  render(App);
+  expect(screen.getAllByRole("button", { name: "More options" }).length).toBeGreaterThan(0);
+});
+
+test("FR52: whoever has rides or settings already keeps the full view", () => {
+  localStorage.clear();
+  localStorage.setItem("dryline-preferences", '{"leave":"08:00"}');
+  render(App);
+  expect(screen.getByRole("radio", { name: "A to B" })).toBeTruthy();
+});
+
+test("FR52: the simple view names what isn't as usual, sends the same ride, and can reset it", async () => {
+  render(App);
+  await chooseZurich();
+  const pick = (label: string, value: string) =>
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  await pick("Breaks", "30");
+  await fireEvent.click(screen.getByLabelText("Motorways"));
+  await fireEvent.input(screen.getByLabelText("With a full tank, km"), {
+    target: { value: "250" },
+  });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(document.getElementById("options")!);
+  expect(localStorage.getItem("dryline-view")).toBe('"simple"');
+  const ALSO =
+    "Also set: 30 min of breaks, motorways, range of 250 km, full at the start, 20% reserve";
+  expect(document.body.textContent).toContain(ALSO);
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: /loop/ });
+  await vi.waitFor(() =>
+    expect(asked.filter(({ url }) => url === "/api/suggestions")).toHaveLength(2),
+  );
+  const [first, second] = asked.filter(({ url }) => url === "/api/suggestions");
+  expect(second!.body).toBe(first!.body);
+  expect(text(document.querySelector(".summary")!)).toContain(ALSO); // Also beside the loops
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+  expect(document.body.textContent).not.toContain("Also set");
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("options"));
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe(
+    "Zürich (ZH)",
+  );
+});
+
+test("FR52: switching keeps a destination, and never asks for a field that isn't there", async () => {
+  render(App);
+  await chooseZurich();
+  const options = () => fireEvent.click(document.getElementById("options")!);
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
+  await options();
+  expect(screen.getByRole("button", { name: "Find loops" })).toBeTruthy(); // Nothing chosen yet
+  await options();
+  const end = screen.getByRole("combobox", { name: "Destination" });
+  await fireEvent.input(end, { target: { value: "Zürich" } });
+  await fireEvent.click(await screen.findByRole("option", { name: "Zürich (ZH)" }));
+  await options();
+  expect(document.body.textContent).toContain("Also set: to Zürich (ZH)");
+  expect(screen.getByRole("button", { name: "Find rides" })).toBeTruthy();
+  await options();
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Destination" }).value).toBe(
+    "Zürich (ZH)",
+  );
+  await fireEvent.input(screen.getByLabelText("With a full tank, km"), { target: { value: "5" } });
+  await options();
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("full")); // The full view is back.
+});
+
+test("FR52, QR18, QR19: the simple view leaves out options, but no danger", async () => {
+  const icy: Forecast = { ...FORECAST, is_old: true, parts: [{ ...PART, ice: true }] };
+  const one = { metres: 5000, updated: "2027-07-03T06:00:00Z", is_part_time: false };
+  const disruptions = (["hazard", "works", "jam"] as const).map((kind) => ({ ...one, kind }));
+  const place = { kind: "fuel", name: "Avia", lon: 8.6, lat: 47.3, metres: 9000 };
+  const places = [{ ...place, opening_hours: null, is_open: null }] as Loop["places"];
+  const loop: Loop = { ...LOOP, forecast: icy, disruptions, places };
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [loop] });
+  await findLoops();
+  await openLoop();
+  const titles = () =>
+    [...document.querySelectorAll(".ride strong")].map((one) => text(one).trim());
+  const full = titles();
+  expect(full).toEqual(expect.arrayContaining(["Roadworks", "Traffic jam", "Disruption"]));
+  expect(screen.getByText(/Fuel stations and rest stops/)).toBeTruthy();
+  const more = screen.getAllByRole("button", { name: "Fewer options", hidden: true });
+  await fireEvent.click(more[0]!); // In the settings, so the ride stays open.
+  expect(titles()).toEqual(full.filter((title) => !/works|jam/.test(title)));
+  expect(titles().join()).toMatch(/Ice possible.*Pass status unknown/);
+  expect(titles().join()).toMatch(/Old forecast/i);
+  expect(screen.queryByText(/Fuel stations and rest stops/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Save GPX" }));
+  expect(await screen.findByRole("dialog")).toBeTruthy(); // The question before saving
 });
