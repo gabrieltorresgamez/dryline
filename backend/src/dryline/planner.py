@@ -1,5 +1,6 @@
 """Brings the map data and the curated loops together for the entrances (web, later MCP)."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
@@ -8,8 +9,11 @@ from dryline.core.area import Area
 from dryline.core.closures import Closures, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
 from dryline.core.judging import Assessment, Height, Spot, best_departure, spots
+from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
+from dryline.core.own import OwnRide, follow, own_ride
+from dryline.core.places import Station
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
-from dryline.core.routing import Router
+from dryline.core.routing import Point, Router
 from dryline.core.weather import Forecasts
 
 FORECAST_REACH = timedelta(days=5)  # The model ends at most 120 hours from now.
@@ -17,7 +21,7 @@ HOUR = timedelta(hours=1)
 
 
 class OutsideError(Exception):
-    """The start is outside the covered area (FR49)."""
+    """A place is outside the covered area (FR49)."""
 
 
 class ContentStore(Protocol):
@@ -65,6 +69,7 @@ class Planner:
         forecasts: Forecasts,
         height: Height,
         closures: Closures,
+        stations: Sequence[Station] = (),
         *,
         show_drafts: bool = False,
     ) -> None:
@@ -73,6 +78,7 @@ class Planner:
         self._forecasts = forecasts
         self._height = height
         self._closures = closures
+        self._stations = stations
         self._content = content
         self._show_drafts = show_drafts
         self._shown = self._calculate()
@@ -106,6 +112,38 @@ class Planner:
         found = suggest(ride, shown.tracks, passes, known, closures, self.router)
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
+
+    def own(self, ride: OwnRide) -> Found:
+        """One ride with the rider's own stops."""
+        self._check_area(ride.stops)
+        passes = self._shown.content.passes
+        checked = self._closures.checked
+        one, known = own_ride(ride, passes, self._closures.current, self.router)
+        only = Suggestions((one,), (), (), ())
+        return Found(only, (spots(one.legs, self._height),), passes, known, checked)
+
+    def follow(self, track: Sequence[Point]) -> tuple[tuple[Point, ...], float]:
+        self._check_area(track)
+        return follow(track, self.router)
+
+    def meeting_points(self, stops: Sequence[Stop]) -> tuple[MeetingPoint, ...]:
+        points = [stop.point for stop in stops]
+        self._check_area(points)
+        return propose(self.router.route(points), self._stations, points[0])
+
+    def shared(
+        self, stops: Sequence[Stop], meeting: Point, end: Point | None
+    ) -> tuple[tuple[Point, ...], timedelta]:
+        """The stops that others see, and the riding time from the start to the meeting point."""
+        points = [stop.point for stop in stops]
+        self._check_area([*points, meeting, *([end] if end else [])])
+        seen = shared_stops(self.router.route(points), stops, meeting, end)
+        (there,) = self.router.route([points[0], meeting])
+        return seen, timedelta(seconds=there.seconds)
+
+    def _check_area(self, points: Sequence[Point]) -> None:
+        if not all(self._area.contains(point) for point in points):
+            raise OutsideError
 
     def rank(self, found: Found, leave: datetime, back: datetime, now: datetime) -> Ranked:
         """Can wait for forecasts for some seconds. The times need a time zone."""

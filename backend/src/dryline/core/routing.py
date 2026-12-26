@@ -31,6 +31,9 @@ class RoutingError(Exception):
 
 
 class Router(Protocol):
-    def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
-        """One leg between each pair of neighbouring stops, with realistic riding times."""
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        """One leg between each pair of neighbouring stops, with realistic riding times.
+
+        The roads at the places to avoid are not used.
+        """
         ...

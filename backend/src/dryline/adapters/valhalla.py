@@ -21,6 +21,7 @@ MAX_CONCURRENT_ROUTES = 3
 USE_HIGHWAYS = 0
 USE_CURVATURE = 1
 SEARCH_CUTOFF_METRES = 2000
+MAX_AVOIDED = 50  # The limit of Valhalla.
 
 # Valhalla codes for unroutable stops, stops too far from a road, or stops outside the map.
 _NO_ROUTE_CODES = frozenset({170, 171, 442, 444})
@@ -68,7 +69,7 @@ class ValhallaRouter:
             for _ in range(MAX_CONCURRENT_ROUTES):
                 self._actors.put(valhalla.Actor(config_path))
 
-    def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         """Calculate one motorcycle leg per neighbouring pair of stops."""
         if len(stops) < 2:
             raise ValueError("at least two stops are required")
@@ -84,6 +85,7 @@ class ValhallaRouter:
                     "exclude_ferries": True,
                 }
             },
+            "exclude_locations": [{"lon": p.lon, "lat": p.lat} for p in avoid[:MAX_AVOIDED]],
             "directions_type": "none",
             "units": "kilometers",
         }
