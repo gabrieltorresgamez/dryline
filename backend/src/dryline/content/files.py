@@ -43,6 +43,10 @@ class ContentError(Exception):
     """One or more problems found in curated content or while loading it."""
 
 
+class TemporaryContentError(ContentError):
+    """The content couldn't be read this time. It says nothing about the content itself."""
+
+
 def _is_number(value: Any) -> TypeGuard[int | float]:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -165,6 +169,11 @@ def _parse_status(table: Any, path: str, problems: list[str]) -> PassStatus | No
         problems.append(f"{path}: missing required field 'status.date'")
     elif not _is_date(issued_raw):
         problems.append(f"{path}: 'status.date' must be a TOML date")
+    elif issued_raw > datetime.date.today() + datetime.timedelta(days=1):
+        # One day of room, because the server's clock can be on another time zone.
+        problems.append(
+            f"{path}: 'status.date' is in the future, so nobody can have read the source"
+        )
     else:
         issued = issued_raw
 

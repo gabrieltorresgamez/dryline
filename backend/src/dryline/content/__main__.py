@@ -10,6 +10,7 @@ from pathlib import Path
 
 from dryline.content.files import ContentError, read_folder
 from dryline.content.tracks import check_tracks
+from dryline.core.routing import RoutingError
 
 
 def main(argv: Sequence[str] | None = None) -> int:
@@ -33,7 +34,14 @@ def main(argv: Sequence[str] | None = None) -> int:
 
             router = ValhallaRouter(args.tiles)
             check_tracks(content, router)
-    except (ContentError, FileNotFoundError, ValueError, tarfile.TarError, OSError) as exc:
+    except (
+        ContentError,
+        RoutingError,
+        FileNotFoundError,
+        ValueError,
+        tarfile.TarError,
+        OSError,
+    ) as exc:
         print(str(exc), file=sys.stderr)
         return 1
     return 0

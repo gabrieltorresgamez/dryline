@@ -1,7 +1,7 @@
 """Curated loops, passes, and pass-status rules (FR31, FR33, QR18)."""
 
 import datetime
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from itertools import pairwise
 from math import asin, cos, inf, radians, sin, sqrt
@@ -13,6 +13,7 @@ type PassState = Literal["open", "closed"]
 type StatusResult = Literal["open", "closed", "unknown"]
 
 _EARTH_RADIUS_METRES = 6_371_000.0
+MAX_PASS_DISTANCE_METRES = 300.0
 _WINTER_MAX_DAYS = 7
 _SUMMER_MAX_DAYS = 30
 
@@ -96,6 +97,22 @@ def distance_metres(a: Point, b: Point) -> float:
     dlon = radians(b.lon - a.lon)
     h = sin(dlat / 2) ** 2 + cos(lat1) * cos(lat2) * sin(dlon / 2) ** 2
     return 2.0 * _EARTH_RADIUS_METRES * asin(min(1.0, sqrt(h)))
+
+
+def passes_on(line: Sequence[Point], passes: Mapping[str, Pass]) -> tuple[str, ...]:
+    """The passes that a way crosses, by id."""
+    if not line:
+        return ()
+    margin = 0.01  # Degrees, more than 700 m. Most passes are far away and need no exact check.
+    west, east = min(p.lon for p in line) - margin, max(p.lon for p in line) + margin
+    south, north = min(p.lat for p in line) - margin, max(p.lat for p in line) + margin
+    return tuple(
+        name
+        for name, one in passes.items()
+        if west <= one.point.lon <= east
+        and south <= one.point.lat <= north
+        and distance_to_line_metres(one.point, line) <= MAX_PASS_DISTANCE_METRES
+    )
 
 
 def _point_to_segment_metres(p: Point, a: Point, b: Point) -> float:

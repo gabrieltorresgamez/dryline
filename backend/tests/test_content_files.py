@@ -158,6 +158,11 @@ def test_fr32_empty_or_readme_only_is_error() -> None:
             b'name = "X"\nlon = 8.5\nlat = 47.0\n[status]\nstate = "closed"\n'
             b'source = "https://[x"\ndate = 2026-01-01\n',
         ),
+        (
+            "passes/future.toml",
+            b'name = "X"\nlon = 8.5\nlat = 47.0\n[status]\nstate = "closed"\n'
+            b'source = "https://example.org/x"\ndate = 2999-01-01\n',
+        ),
     ],
 )
 def test_fr32_fr33_invalid_pass_files_name_the_file(path: str, data: bytes) -> None:

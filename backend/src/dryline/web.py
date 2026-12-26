@@ -118,7 +118,7 @@ def _loop_answer(found: Suggestion, passes: dict[str, Pass], day: date) -> LoopA
         break_seconds=found.breaks.total_seconds(),
         passes=[
             PassAnswer(name=passes[name].name, status=status_on(passes[name], day))
-            for name in loop.passes
+            for name in found.passes
         ],
         line=line,
     )
