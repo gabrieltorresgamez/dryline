@@ -1,4 +1,4 @@
-"""FEDRO DATEX II 2.2.3 traffic closures adapter (FR21, QR9, QR11, QR18, C11).
+"""FEDRO DATEX II 2.2.3 closures, roadworks, and disruptions (FR21, FR23, QR9, QR11, QR18, C11).
 
 The feed only ever adds closures. A pass missing from it is unknown, never open.
 """
@@ -21,6 +21,7 @@ from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
+from itertools import product
 from pathlib import PurePosixPath
 
 from dryline.adapters.answers import (
@@ -30,7 +31,7 @@ from dryline.adapters.answers import (
     parse_retry_after,
     read_limited,
 )
-from dryline.core.closures import Closure
+from dryline.core.closures import Closure, Disruption, DisruptionKind
 from dryline.core.routing import Point
 
 logger = logging.getLogger(__name__)
@@ -77,6 +78,35 @@ MAX_CHAIN_STEPS = 200
 _CHUNK_SIZE = 64 * 1024
 
 _CLOSURE_TYPES = frozenset({"roadClosed", "closedPermanentlyForTheWinter", "carriagewayClosures"})
+# By the type of the record, and for some also by what it says. "Other" traffic problems only repeat
+# the roadworks that they belong to.
+_DISRUPTIONS: dict[str, DisruptionKind] = {
+    "MaintenanceWorks": "works",
+    "ConstructionWorks": "works",
+    "contraflow": "works",
+    "laneClosures": "works",
+    "narrowLanes": "works",
+    "newRoadworksLayout": "works",
+    "singleAlternateLineTraffic": "works",
+    "temporaryTrafficLights": "works",
+    "queuingTraffic": "jam",
+    "slowTraffic": "jam",
+    "stationaryTraffic": "jam",
+    "Accident": "hazard",
+    "AnimalPresenceObstruction": "hazard",
+    "DisturbanceActivity": "hazard",
+    "EnvironmentalObstruction": "hazard",
+    "GeneralObstruction": "hazard",
+    "InfrastructureDamageObstruction": "hazard",
+    "VehicleObstruction": "hazard",
+    "WeatherRelatedRoadConditions": "hazard",
+}
+_KIND_TAGS = (
+    "roadOrCarriagewayOrLaneManagementType",
+    "generalNetworkManagementType",
+    "abnormalTrafficType",
+)
+OPEN_END = timedelta(days=1)  # How long a jam or a hazard counts if nobody says when it ends.
 _ACTIVE_VALIDITY = frozenset({"active", "definedByValidityTimeSpec"})
 # Anything else, also an unknown type, counts as closed for motorcycles.
 _OTHER_VEHICLES = frozenset(
@@ -142,6 +172,7 @@ class _ParsedRecord:
     periods: tuple[tuple[datetime, datetime | None], ...]
     updated: datetime
     is_part_time: bool
+    disruption: DisruptionKind | None = None  # None: closed
 
 
 def _http_get_table(url: str, timeout: float) -> bytes:
@@ -386,12 +417,12 @@ def _is_excluded_vehicle(record: ET.Element) -> bool:
     return bool(specs) and all(is_other(spec) for spec in specs)
 
 
-def _is_excluded_carriageway(group: ET.Element) -> bool:
+def _is_excluded_carriageway(group: ET.Element, *, lanes_count: bool) -> bool:
     """Only slip roads or single lanes, so that the road itself stays open."""
 
     def is_part(el: ET.Element) -> bool:
         lanes = {_text(lane) for lane in _children(el, "lane")}
-        if lanes and "allLanesCompleteCarriageway" not in lanes:
+        if not lanes_count and lanes and "allLanesCompleteCarriageway" not in lanes:
             return True
         ways = [_text(way).lower() for way in _children(el, "carriageway")]
         return bool(ways) and all("sliproad" in way for way in ways)
@@ -479,9 +510,10 @@ def _parse_validity(
 
 
 def _parse_record(record: ET.Element) -> _ParsedRecord | None:
-    if _xsi_type(record) != "RoadOrCarriagewayOrLaneManagement":
-        return None
-    if _text(_child(record, "roadOrCarriagewayOrLaneManagementType")) not in _CLOSURE_TYPES:
+    kinds = [_xsi_type(record), *(_text(_child(record, tag)) for tag in _KIND_TAGS)]
+    is_closed = kinds[0] == "RoadOrCarriagewayOrLaneManagement" and kinds[1] in _CLOSURE_TYPES
+    disruption = next((_DISRUPTIONS[one] for one in kinds if one in _DISRUPTIONS), None)
+    if not is_closed and not disruption:
         return None
     if _is_excluded_vehicle(record):
         return None
@@ -495,22 +527,25 @@ def _parse_record(record: ET.Element) -> _ParsedRecord | None:
     if parsed_validity is None:
         return None
     group = _child(record, "groupOfLocations")
-    if group is None or _is_excluded_carriageway(group):
+    if group is None or _is_excluded_carriageway(group, lanes_count=not is_closed):
         return None
     locations = _extract_locations(group)
     if not locations:
         return None
     periods, is_part_time = parsed_validity
+    if not is_closed and disruption != "works":
+        periods = tuple((start, end or updated + OPEN_END) for start, end in periods)
     return _ParsedRecord(
         locations=locations,
         periods=periods,
         updated=updated,
         is_part_time=is_part_time,
+        disruption=None if is_closed else disruption,
     )
 
 
 def _parse_feed_xml(raw: bytes, *, is_full: bool) -> dict[_RecordKey, _ParsedRecord | None]:
-    """None for everything that isn't a closure, or no longer. Raises if it isn't an answer."""
+    """None for everything that doesn't matter here, or no longer. Raises if it isn't an answer."""
     lower_raw = raw.lower()
     if b"<!doctype" in lower_raw or b"<!entity" in lower_raw:
         raise InvalidResponseError
@@ -561,6 +596,7 @@ class FedroClosures:
 
         self._lock = threading.Lock()
         self._current: tuple[Closure, ...] = ()
+        self._disruptions: tuple[Disruption, ...] = ()
         self._table: _LocationTable | None = None
         self._table_retry_mono = -math.inf
         self._in_table_outage = False
@@ -579,6 +615,11 @@ class FedroClosures:
     def current(self) -> tuple[Closure, ...]:
         """Never waits, and never raises."""
         return self._current
+
+    @property
+    def disruptions(self) -> tuple[Disruption, ...]:
+        """Never waits, and never raises."""
+        return self._disruptions
 
     @property
     def checked(self) -> datetime | None:
@@ -714,6 +755,7 @@ class FedroClosures:
     def _rebuild_current_locked(self, now_utc: datetime) -> None:
         kept: dict[_RecordKey, _ParsedRecord] = {}
         closures: list[Closure] = []
+        disruptions: list[Disruption] = []
         unknown_codes = 0
 
         for key, rec in self._records.items():
@@ -724,14 +766,16 @@ class FedroClosures:
             for loc in rec.locations:
                 lines, missing = self._resolve_location_locked(loc)
                 unknown_codes += missing
-                closures.extend(
-                    Closure(line, start, end, rec.updated, rec.is_part_time)
-                    for line in lines
-                    for start, end in periods
-                )
+                for line, (start, end) in product(lines, periods):
+                    where = (line, start, end, rec.updated, rec.is_part_time)
+                    if rec.disruption:
+                        disruptions.append(Disruption(*where, rec.disruption))
+                    else:
+                        closures.append(Closure(*where))
 
         self._records = kept
         self._current = tuple(dict.fromkeys(closures))
+        self._disruptions = tuple(dict.fromkeys(disruptions))
         # Without the table, most closures have no place, so nothing was really checked.
         self._checked = self._last_success_utc if self._table else None
         if unknown_codes > 0:

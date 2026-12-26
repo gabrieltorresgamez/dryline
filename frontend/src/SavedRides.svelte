@@ -29,6 +29,8 @@
     ice: "ice possible",
     storm: "thunderstorm possible",
     gusts: "strong gusts",
+    wet: "wet roads possible",
+    dark: "partly after sunset",
     unknown: "pass status unknown",
     closure: "possible closure on the way",
   };

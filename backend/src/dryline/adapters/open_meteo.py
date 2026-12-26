@@ -71,7 +71,7 @@ def _build_url(cells: Sequence[Cell]) -> str:
     return (
         f"{ENDPOINT}?latitude={lats}&longitude={lons}"
         "&hourly=precipitation,precipitation_probability,temperature_2m,wind_gusts_10m,weather_code"
-        "&models=meteoswiss_icon_seamless&forecast_days=6"
+        "&models=meteoswiss_icon_seamless&forecast_days=6&past_days=1"
         "&timeformat=unixtime&timezone=UTC&wind_speed_unit=kmh"
     )
 

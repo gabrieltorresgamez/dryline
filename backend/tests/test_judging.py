@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -9,13 +9,16 @@ from dryline.core.content import distance_metres
 from dryline.core.judging import (
     Assessment,
     Limits,
+    Weather,
     _turns,
     arrival,
     assess,
     best_departure,
     judge,
     spots,
+    sunset,
     unknown_heights,
+    wet_road,
 )
 from dryline.core.routing import Leg, Point
 from dryline.core.weather import Cell, Forecast, Hour, cell_of
@@ -318,3 +321,54 @@ def test_fr22_high_roads_away_from_the_known_passes_are_unknown() -> None:
 )
 def test_fr22_the_tops_of_a_ride(heights: list[float | None], tops: list[int]) -> None:
     assert _turns(heights)[0] == tops
+
+
+def a_wet(changes: Mapping[tuple[Point, int], Hour | None]) -> tuple[Point, int] | str | None:
+    """Where and at what hour the road is first wet. The ride is at the top around 11 o'clock."""
+    forecasts = weather_of(changes)
+    found = wet_road(judge(PLACES, NINE, 4 * H, 0 * H, forecasts), forecasts)
+    return (found.spot.point, found.earliest.hour) if isinstance(found, Weather) else found
+
+
+SHOWER = replace(FINE, rain=0.4)
+# The top is 1,500 m above the forecast, so it is about 10 degrees colder there.
+COOL = replace(FINE, temperature=12.0)
+SNOW = replace(FINE, temperature=5.0, rain=0.4)
+
+
+def test_fr43_roads_are_wet_for_some_hours_after_rain() -> None:
+    assert a_wet({}) is None
+    assert a_wet({(VALLEY, 6): SHOWER}) == (VALLEY, 9)
+    assert a_wet({(VALLEY, 5): SHOWER}) is None
+    assert a_wet({(TOP, 9): SHOWER}) == (TOP, 10)
+
+
+def test_fr43_roads_stay_wet_for_longer_when_it_is_cold_and_after_snow() -> None:
+    cold = {(TOP, hour): COOL for hour in (10, 11)}
+    assert a_wet({(TOP, 6): SHOWER}) is None
+    assert a_wet({**cold, (TOP, 5): SHOWER}) == (TOP, 10)
+    assert a_wet({(TOP, 5): SNOW}) == (TOP, 10)
+
+
+def test_fr43_the_rain_during_the_ride_is_not_named_again() -> None:
+    assert a_wet({(TOP, hour): SHOWER for hour in (9, 10, 11)}) is None
+
+
+def test_fr43_qr18_missing_hours_are_unknown_and_not_dry() -> None:
+    assert a_wet({(VALLEY, 7): None}) == "unknown"
+    assert a_wet({(VALLEY, 7): None, (TOP, 9): SHOWER}) == (TOP, 10)
+    assert wet_road(judge(PLACES, NINE, 4 * H, 0 * H, {}), {}) == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("point", "day", "expected"),
+    [  # From the solar calculator of the US weather service (NOAA) formulas, in UTC
+        (Point(8.54, 47.37), date(2027, 6, 21), "19:26"),
+        (Point(8.54, 47.37), date(2027, 12, 21), "15:37"),
+        (Point(6.14, 46.20), date(2027, 3, 20), "17:48"),
+    ],
+)
+def test_fr43_sunset(point: Point, day: date, expected: str) -> None:
+    hour, minute = map(int, expected.split(":"))
+    right = datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC)
+    assert abs(sunset(point, day) - right) < timedelta(minutes=3)

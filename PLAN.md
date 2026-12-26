@@ -82,7 +82,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [x] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46). Evidence: tests, and a real browser with the network off and the server stopped, which showed the ride with its route, map, forecast, age, and warnings. Offline use needs HTTPS. The elevation isn't kept. Not checked: Safari, Firefox, and a real phone.
 - [x] 6.3 Fuel and rest stops (FR8, FR9, FR10). Evidence: tests of the plan with 300 random rides, of opening hours, and of the screens, and the real app at 360 and 1280 px with real stations. Needs the new map package (`make map`). Not checked: whether the stations really exist and are open.
 - [x] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21). Evidence: the gate test with recorded weather, tests of which stops are left, and the real app at 360 and 1280 px with a set location, today's roads, and the live forecast. Not checked: a real phone on a real ride.
-- [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43)
+- [x] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43). Evidence: tests with made-up messages and weather, three known sunset times, and the real app at 360 and 1280 px with the live feed and forecast. Not checked: whether a road that is called wet really is, and FEDRO's messages about jams and hazards on a ride.
 - [x] 6.6 Rain radar (FR19, QR18 [radar]). Evidence: tests with made-up radar files, known places on the right pixel, and the real app at 360 and 1280 px, with live data on a dry day and with made-up rain. Not checked: real rain on the map.
 
 **Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
@@ -141,7 +141,7 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 
 **Small limits of the closed roads** (FR21)
 
-- FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned.
+- FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned. Roadworks beside it aren't shown either.
 - Winter barriers can be several kilometres below the top. If FEDRO names only the barrier, the pass itself isn't marked as closed, but a ride along that road gets a warning.
 
 ## Decision log
@@ -215,6 +215,8 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | A fuel station with unknown opening hours can be recommended, and is labelled so. One that is closed at that time is not | Only 3 in 10 stations have opening hours. Leaving out the others would warn about gaps that don't exist |
 | 2026-12-26 | The range of the bike is remembered, but not how much was left in the tank | FR29. An old value would be wrong the next time |
 | 2026-12-26 | The server fetches the radar image from MeteoSwiss every 5 minutes, and sends it to the app only when the rider turns it on. After 60 minutes it isn't shown any more | QR12: MeteoSwiss doesn't see the rider's address. An old image would say nothing about now |
+| 2026-12-26 | A road may be wet for 3 hours after rain, for 12 hours below 10 °C, and for 24 hours after snow. These are our estimates. The warning doesn't change the order of the rides | FR43 only asks for a warning. No source tells whether a road is wet |
+| 2026-12-26 | Roadworks, jams, and hazards from FEDRO are named with their place, but don't need to be confirmed. A jam or hazard without an end counts for one day | The road stays open, and motorways nearly always have some. FEDRO's points are up to 621 m off the road, and those more than 150 m away aren't shown, so the app says that there can be more |
 | 2026-12-26 | Generated loops are calculated in two helper processes of the app, each with its own routing engine. The map file stays shared | GitHub's machines differ by half in speed, and the slower ones didn't reach two searches per second, also with the version of milestone 5. Python runs one thread at a time, so a third search at once didn't help. Measured here on four cores: 9.3 searches per second instead of 6.3, for about 200 MB more memory |
 | 2026-12-26 | An update at a stop shows the rest of the ride leaving now. Only if it has a warning or doesn't meet the weather limits, the app also looks for a better time to go on, the direct way, and other ways that take about as long | FR20 asks for an alternative "if needed" |
 | 2026-12-26 | Which stops are left follows from the closest part of the ride. Where a road is ridden twice, the time decides | Riders don't have to tick off stops. "Whole ride" goes back if it guessed wrong |

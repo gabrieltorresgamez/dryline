@@ -96,6 +96,10 @@ export interface Forecast {
   top_height: number | null;
   top_temperature: number | null;
   parts: Part[];
+  /** Where the road may first be wet from earlier rain or snow. metres null: that isn't known. */
+  wet: { metres: number | null; earliest: string | null } | null;
+  /** Only if part of the ride is after it. */
+  sunset: string | null;
   /** To sort loops from several answers. Lower is better, and the first difference decides. */
   rank: number[];
 }
@@ -127,6 +131,8 @@ export interface Loop {
   unknown_heights: { metres: number; height: number }[];
   /** Only nearby, at one place, or at certain hours, so they may not affect the ride. */
   possible_closures: Closure[];
+  /** Roadworks and the like on the ride, in riding order. The road is open. */
+  disruptions: Disruption[];
   /** Only if the rider's own stops leave no way around it. */
   closed_road: Closure | null;
   /** Without the start and the end. */
@@ -138,6 +144,10 @@ export interface Loop {
   line: Position[];
   /** Made for this ride, not picked by hand. Its stops can show where the rider lives. */
   isGenerated?: boolean;
+}
+
+export interface Disruption extends Closure {
+  kind: "works" | "jam" | "hazard";
 }
 
 export interface Closure {
@@ -306,7 +316,7 @@ export interface DayOutlook {
   outlook: Forecast["outlook"];
   departure: string;
   is_closed: boolean;
-  warnings: ("ice" | "storm" | "gusts" | "unknown" | "closure")[];
+  warnings: ("ice" | "storm" | "gusts" | "wet" | "dark" | "unknown" | "closure")[];
 }
 
 /** The outlook of one ride on several days. Days that are over are left out. */
