@@ -32,7 +32,7 @@
   } = $props();
 </script>
 
-<details>
+<details class="fold">
   <summary>
     <span>Roads and weather limits</span>
     <span class="meta-small now">{changes(roads, limits)}</span>
@@ -106,33 +106,6 @@
 </details>
 
 <style>
-  details {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-  }
-
-  summary {
-    display: grid;
-    align-content: center;
-    min-height: var(--control-height);
-    padding: var(--space-2) var(--space-3);
-    font: var(--text-meta-small);
-    font-weight: 500;
-    cursor: pointer;
-  }
-
-  .now {
-    color: var(--ink-muted);
-    font-weight: 400;
-  }
-
-  .fields {
-    display: grid;
-    gap: var(--space-5);
-    padding: var(--space-3);
-    border-top: 1px solid var(--hairline);
-  }
-
   fieldset {
     min-width: 0;
     margin: 0;
@@ -162,16 +135,6 @@
     height: 1.25rem;
     margin: 0;
     accent-color: var(--ink);
-  }
-
-  .pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-3);
-  }
-
-  .pair > div {
-    min-width: 0;
   }
 
   p {

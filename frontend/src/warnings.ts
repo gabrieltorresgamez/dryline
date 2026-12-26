@@ -46,6 +46,16 @@ export function warnings(loop: Loop): Warning[] {
       text: "There can be rain, ice, storms, or strong wind that isn't shown here.",
     });
   }
+  if (loop.fuel?.gaps.length) {
+    const where = loop.fuel.gaps.map(
+      ({ from_metres, to_metres }) =>
+        `from ${Math.round(from_metres / 1000)} to ${kilometres(to_metres)}`,
+    );
+    found.push({
+      title: "Fuel may not last",
+      text: `No fuel station that may be open is in reach with your reserve: ${where.join("; ")}. Look for one off your way before that.`,
+    });
+  }
   const closed = loop.passes.filter((pass) => pass.status === "closed");
   if (closed.length) {
     found.push({

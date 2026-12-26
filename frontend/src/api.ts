@@ -40,6 +40,13 @@ export const DEFAULT_LIMITS: Limits = {
   is_riding_first: false,
 };
 
+/** How far the bike can go. The reserve is a share of the full range. */
+export interface FuelRange {
+  full_km: number;
+  remaining_km: number;
+  reserve: number;
+}
+
 export interface Ride {
   start: Start;
   /** null: back to the start. */
@@ -52,6 +59,8 @@ export interface Ride {
   breakMinutes: number | null;
   roads: Roads;
   limits: Limits;
+  /** null: the rider didn't enter it. */
+  fuel: FuelRange | null;
   /** Also loops over passes without a current status. */
   includeUnknown?: boolean;
 }
@@ -91,6 +100,20 @@ export interface Forecast {
   rank: number[];
 }
 
+/** A fuel station or a place to rest, close to the way. */
+export interface Place {
+  kind: "fuel" | "rest_area" | "services" | "picnic_site";
+  name: string;
+  lon: number;
+  lat: number;
+  /** From the start of the ride. */
+  metres: number;
+  /** As written in OpenStreetMap. */
+  opening_hours: string | null;
+  /** When the ride gets there. null: unknown. */
+  is_open: boolean | null;
+}
+
 export interface Loop {
   id: string;
   name: string;
@@ -109,6 +132,9 @@ export interface Loop {
   /** Without the start and the end. */
   waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
+  places: Place[];
+  /** Which places to fill up at, and where no station is in reach. null: the range is unknown. */
+  fuel: { stops: number[]; gaps: { from_metres: number; to_metres: number }[] } | null;
   line: Position[];
   /** Made for this ride, not picked by hand. Its stops can show where the rider lives. */
   isGenerated?: boolean;
@@ -199,6 +225,7 @@ const details = (ride: Ride) => ({
   include_unknown: ride.includeUnknown ?? false,
   roads: ride.roads,
   limits: ride.limits,
+  fuel: ride.fuel,
 });
 
 const NOTHING: Suggestions = {
@@ -255,6 +282,7 @@ export async function rideOver(
     breakMinutes: number | null;
     roads: Roads;
     limits?: Limits;
+    fuel?: FuelRange | null;
   },
   name: string,
 ): Promise<Suggestions> {
@@ -266,6 +294,7 @@ export async function rideOver(
     break_minutes: ride.breakMinutes,
     roads: ride.roads,
     limits: ride.limits ?? DEFAULT_LIMITS,
+    fuel: ride.fuel ?? null,
   });
   // The name stays in the browser, because it can come from a private file.
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };
@@ -341,6 +370,23 @@ export function stopsForOthers(
     meeting: place(meeting),
     end: end && place(end),
   });
+}
+
+/** Where it rains now. */
+export interface RadarImage {
+  measured: string;
+  /** With its content, as a data URL. */
+  image: string;
+  /** From the top left, clockwise. */
+  corners: [Position, Position, Position, Position];
+  /** The least rain of each colour, in mm/h. */
+  steps: { from: number; colour: string }[];
+}
+
+export async function radarNow(): Promise<RadarImage> {
+  const answer = await fetch("/api/radar");
+  if (!answer.ok) throw new ApiError("The rain radar isn't available.", answer.status);
+  return answer.json();
 }
 
 /** The notices of whoever runs this instance. Without an answer, there are no links. */

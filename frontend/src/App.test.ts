@@ -51,6 +51,8 @@ const LOOP: Loop = {
     { name: "Klausen", lon: 8.85, lat: 46.87 },
   ],
   forecast: FORECAST,
+  places: [],
+  fuel: null,
   line: [
     [8.54, 47.38],
     [8.85, 46.87],
@@ -1188,4 +1190,117 @@ test("FR29: the entries are there again the next time, but not the start", async
   expect(screen.getByLabelText<HTMLInputElement>("Leave at").value).toBe("07:15");
   expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe("");
   expect(JSON.stringify(localStorage)).not.toContain("Zürich");
+});
+
+const STATIONS: Loop["places"] = [
+  {
+    kind: "fuel",
+    name: "Agip",
+    lon: 8.6,
+    lat: 47.3,
+    metres: 20_000,
+    opening_hours: "24/7",
+    is_open: true,
+  },
+  {
+    kind: "picnic_site",
+    name: "Picnic site",
+    lon: 8.7,
+    lat: 47.1,
+    metres: 60_000,
+    opening_hours: null,
+    is_open: null,
+  },
+  {
+    kind: "fuel",
+    name: "Avia",
+    lon: 8.8,
+    lat: 46.9,
+    metres: 90_000,
+    opening_hours: null,
+    is_open: null,
+  },
+];
+const withFuel = (fuel: Loop["fuel"]) =>
+  Response.json({ ...FOUND, loops: [{ ...LOOP, places: STATIONS, fuel }] });
+
+test("FR8, FR9, FR10: with the range of the bike, the ride says where to fill up", async () => {
+  answers["/api/suggestions"] = () => withFuel({ stops: [2], gaps: [] });
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("With a full tank, km"), {
+    target: { value: "200" },
+  });
+  await fireEvent.input(screen.getByLabelText("At the start, km"), { target: { value: "120" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "Fill up here" });
+  const sent = JSON.parse(asked.find(({ url }) => url === "/api/suggestions")!.body);
+  expect(sent.fuel).toEqual({ full_km: 200, remaining_km: 120, reserve: 0.2 });
+  expect(document.body.textContent).toMatch(/Avia, after 90 km\s+Opening hours unknown/);
+  const all = text(screen.getByRole("region", { name: "Fuel stations and rest stops" }));
+  expect(all).toContain("20 km: Agip Fuel station. Open when you get there (24/7)");
+  expect(all).toContain("60 km: Picnic site");
+
+  cleanup();
+  render(App);
+  // The bike stays the same, but not what is in its tank.
+  expect(screen.getByLabelText<HTMLInputElement>("With a full tank, km").value).toBe("200");
+  expect(screen.getByLabelText<HTMLInputElement>("At the start, km").value).toBe("");
+});
+
+test("FR10: warns where no station is in reach", async () => {
+  answers["/api/suggestions"] = () =>
+    withFuel({ stops: [], gaps: [{ from_metres: 0, to_metres: 90_000 }] });
+  await findLoops();
+  await screen.findByText("Fuel may not last.");
+  expect(document.body.textContent).toContain("from 0 to 90 km");
+  expect(document.body.textContent).not.toContain("Your fuel is enough");
+});
+
+test("FR9: a range that can't be right is explained", async () => {
+  render(App);
+  await chooseZurich();
+  const full = screen.getByLabelText("With a full tank, km");
+  await fireEvent.input(full, { target: { value: "200" } });
+  await fireEvent.input(screen.getByLabelText("At the start, km"), { target: { value: "210" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(screen.getByRole("alert").textContent).toContain("up to that of a full tank");
+  expect(asked.some(({ url }) => url === "/api/suggestions")).toBe(false);
+});
+
+const radarFrom = (minutes: number) => () =>
+  Response.json({
+    measured: new Date(Date.now() - minutes * 60_000).toISOString(),
+    image: "data:image/png;base64,",
+    corners: [],
+    steps: [
+      { from: 0.1, colour: "#a9c4e8" },
+      { from: 10, colour: "#1b2a5c" },
+    ],
+  });
+
+test("FR19, QR18: the radar says when it was measured, and when that is old", async () => {
+  answers["/api/radar"] = radarFrom(5);
+  render(App);
+  expect(asked.some(({ url }) => url === "/api/radar")).toBe(false); // Only on request.
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText(/^Measured \d\d:\d\d\.$/);
+  expect(document.body.textContent).toMatch(/0\.1.*10.*No data/);
+  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  expect(document.body.textContent).not.toContain("Measured");
+
+  answers["/api/radar"] = radarFrom(21);
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText(/^Old radar image, measured/);
+});
+
+test("QR9, QR18: without a current radar image, the app says so", async () => {
+  answers["/api/radar"] = () => new Response(null, { status: 503 });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText("The rain radar isn't available right now.");
+  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  answers["/api/radar"] = radarFrom(61);
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText("The rain radar isn't available right now.");
 });

@@ -80,10 +80,10 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 - [x] 6.1 A to B, and riding preferences (FR5, FR6, FR17). Evidence: tests with the real engine on a small made-up map, tests of the limits and the order, and the real app at 360 and 1280 px with live weather. On the Swiss map, only 4 of 400 trips between petrol stations and rest stops use unpaved roads away from their ends, because no other road leads there. Needs a new map package (`make map`). Not checked: whether the ways are nice to ride.
 - [x] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46). Evidence: tests, and a real browser with the network off and the server stopped, which showed the ride with its route, map, forecast, age, and warnings. Offline use needs HTTPS. The elevation isn't kept. Not checked: Safari, Firefox, and a real phone.
-- [ ] 6.3 Fuel and rest stops (FR8, FR9, FR10)
+- [x] 6.3 Fuel and rest stops (FR8, FR9, FR10). Evidence: tests of the plan with 300 random rides, of opening hours, and of the screens, and the real app at 360 and 1280 px with real stations. Needs the new map package (`make map`). Not checked: whether the stations really exist and are open.
 - [ ] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21)
 - [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43)
-- [ ] 6.6 Rain radar (FR19, QR18 [radar])
+- [x] 6.6 Rain radar (FR19, QR18 [radar]). Evidence: tests with made-up radar files, known places on the right pixel, and the real app at 360 and 1280 px, with live data on a dry day and with made-up rain. Not checked: real rain on the map.
 
 **Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
 
@@ -211,6 +211,10 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | While other riders wait, the generator takes the first good loop instead of the best few, and tries loops that lead around closed or unknown passes last | Both cost the most time. This way nobody waits long at busy times. Calculating only parts of a loop, a cache shared between searches, and a third search at once were tried and didn't help |
 | 2026-12-26 | The way from the start joins a loop at the nearest waypoint, and the next two are only tried if that way doesn't fit or isn't known to be open | Saves almost half the routes. In 60 random searches the same loops fit, and their rides got about 5 minutes longer on average |
 | 2026-12-26 | The map package marks unpaved roads with the bridge tag, and only them, and the engine leaves out bridges. An older package is refused | The engine can't leave out unpaved roads for motorcycles, and nothing else uses that tag. Asking it for the unpaved parts of each way took too long, and it calls main roads with a mountain bike tag unpaved, such as the Glaubenberg |
+| 2026-12-26 | Fuel stations and rest stops in a motorway rest area are only used if the rider wants motorways. The map package marks those within 400 m of a rest area beside a motorway | About 70 stations and half of the rest areas can't be reached from other roads, even if the ride passes right beside |
+| 2026-12-26 | A fuel station with unknown opening hours can be recommended, and is labelled so. One that is closed at that time is not | Only 3 in 10 stations have opening hours. Leaving out the others would warn about gaps that don't exist |
+| 2026-12-26 | The range of the bike is remembered, but not how much was left in the tank | FR29. An old value would be wrong the next time |
+| 2026-12-26 | The server fetches the radar image from MeteoSwiss every 5 minutes, and sends it to the app only when the rider turns it on. After 60 minutes it isn't shown any more | QR12: MeteoSwiss doesn't see the rider's address. An old image would say nothing about now |
 | 2026-12-26 | By default: as many curves as possible, no motorways, no unpaved roads, but toll roads | In Switzerland, nearly all toll roads are roads that need the motorway sticker, which most riders have. Some main roads need it too |
 | 2026-12-26 | A ride from A to B gets the direct way and up to two others that use 85 to 100% of the riding time | The engine alone skips the best roads. The same search as for round trips makes them |
 | 2026-12-26 | Rain up to the rider's own limit is called "within your limits", never "dry". Limits for cold and gusts are off by default, and the warnings stay on whatever the limits are | FR15 and QR18 |
