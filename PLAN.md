@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 0 to 5 are merged. Milestone 6 is built. Its gate has passed.
+**Now:** milestones 0 to 6 are merged. Milestone 7 is being built.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -94,13 +94,14 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [ ] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23)
 - [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5)
 - [ ] 7.3 A dependable source for pass status
-- [ ] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9)
+- [x] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9)
   - A page at `/privacy`, linked at the bottom. Structure and tone follow the author's notices at [fuet.ch](https://fuet.ch/privacy) and [arc.fuet.ch](https://arc.fuet.ch/privacy/): who is responsible, server logs, no cookies or tracking, data stored in the browser, who receives data, links, rights, changes, and the date of the last update.
   - The content is Dryline's own: everything listed under "Data protection" in [HOSTING.md](HOSTING.md), and what 6.2 saves on the device. "No third parties" from those notices would be wrong here, because the browser loads the map, address search, and heights from swisstopo.
   - The log section says the same as the other notices, because the author's proxy (Pangolin) logs all apps alike: IP address, time, page or file with the response code, browser, and referrer, deleted after 7 days. Dryline itself logs none of this (QR11), and the notice keeps the two apart. C9 advises hosts to keep IP addresses out of proxy logs. The author's instance differs from that on purpose, and the advice stays.
   - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. The author will probably allow only Switzerland. The text must match the setting at launch.
   - `PRIVACY_NOTICE_URL` stays as an option that replaces the built-in notice. Other hosts must set it, because the built-in one names the author as responsible. HOSTING.md says so.
   - No legal notice for the author's instance: probably not required. [Art. 3 para. 1 lit. s UWG](https://www.fedlex.admin.ch/eli/cc/1988/223_223_223/de) covers offers in electronic commerce, and its other duties are about orders and contracts. Dryline is free and private, without ads, sales, or contracts. The law has no explicit exception for free offers, but the privacy notice already gives a name and an email address. Check again before taking money, donations, or ads. `LEGAL_NOTICE_URL` stays as an option for other hosts.
+  - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast. **Waits for the author:** whether the text is true, above all the country check, the logs, and that the server is in Switzerland.
 
 **Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish. QR8 can only be measured after that.
 

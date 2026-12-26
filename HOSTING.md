@@ -38,7 +38,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 |---|---|---|
 | `PORT` | `8000` | The port inside the container |
 | `LEGAL_NOTICE_URL` | none | Link to your legal notice, shown at the bottom |
-| `PRIVACY_NOTICE_URL` | none | Link to your privacy notice, shown at the bottom |
+| `PRIVACY_NOTICE_URL` | the one of the author | Link to your privacy notice, shown at the bottom. **Set it if others use your instance** |
 | `TRUSTED_PROXIES` | none | Addresses or networks of your proxy, with commas, such as `172.17.0.1` |
 | `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. `0` means no limit |
 | `WEATHER_CALLS_PER_DAY` | `9000` | Your share of the 10,000 free calls a day to Open-Meteo. `0` turns the forecast off |
@@ -62,7 +62,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 
 **Proxy logs.** Dryline writes no IP addresses, positions, or routes to its log. Your proxy usually logs IP addresses. Turn its access log off, or remove the addresses. In nginx: `access_log off;`. In Caddy, access logs are off unless you turn them on.
 
-**Data protection.** Swiss law applies, and the GDPR may apply too. Publish a privacy notice and link to it. It has to say at least:
+**Data protection.** Swiss law applies, and the GDPR may apply too. The built-in notice at `/privacy` names the author of Dryline as responsible and describes the author's own server, so it is wrong for yours. Publish your own privacy notice, and set `PRIVACY_NOTICE_URL` to its address. It has to say at least:
 
 - who you are and how to reach you
 - that your server receives the rider's IP address, the ride they enter, and the points of a GPX file they open, uses them only to answer, and doesn't store them. The address stays in memory for up to three minutes, to limit requests
