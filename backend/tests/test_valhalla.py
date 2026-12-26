@@ -1,0 +1,273 @@
+"""Tests for the Valhalla routing adapter (QR15, QR11, QR26, FR2)."""
+
+from __future__ import annotations
+
+import itertools
+import json
+import math
+import tempfile
+import threading
+import time
+import traceback
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+from typing import Any
+
+import pytest
+import valhalla
+from mapfixture import FIXTURE_LOOP_POINTS, build_test_map_package
+
+from dryline.adapters.valhalla import (
+    MAX_CONCURRENT_ROUTES,
+    SEARCH_CUTOFF_METRES,
+    TIME_FACTOR,
+    USE_CURVATURE,
+    USE_HIGHWAYS,
+    ValhallaRouter,
+)
+from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
+
+P0 = Point(lon=FIXTURE_LOOP_POINTS[0][0], lat=FIXTURE_LOOP_POINTS[0][1])
+P1 = Point(lon=FIXTURE_LOOP_POINTS[1][0], lat=FIXTURE_LOOP_POINTS[1][1])
+P2 = Point(lon=FIXTURE_LOOP_POINTS[2][0], lat=FIXTURE_LOOP_POINTS[2][1])
+
+
+def _haversine_metres(a: Point, b: Point) -> float:
+    r = 6_371_000.0
+    lat1, lat2 = math.radians(a.lat), math.radians(b.lat)
+    dlat = lat2 - lat1
+    dlon = math.radians(b.lon - a.lon)
+    h = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+    return 2 * r * math.asin(math.sqrt(h))
+
+
+def _line_length_metres(line: tuple[Point, ...]) -> float:
+    return sum(_haversine_metres(a, b) for a, b in itertools.pairwise(line))
+
+
+@pytest.fixture(scope="module")
+def tiles_path(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    pkg = build_test_map_package(tmp_path_factory.mktemp("valhalla_pkg"))
+    return pkg / "tiles.tar"
+
+
+@pytest.fixture(scope="module")
+def router(tiles_path: Path) -> ValhallaRouter:
+    return ValhallaRouter(tiles_path)
+
+
+def test_qr15_valhalla_router_satisfies_router_port(router: ValhallaRouter) -> None:
+    port: Router = router
+    legs = port.route([P0, P1])
+    assert len(legs) == 1
+    assert isinstance(legs[0], Leg)
+
+
+def test_qr15_route_returns_legs_with_plausible_geometry_and_length(
+    router: ValhallaRouter,
+) -> None:
+    stops = [P0, P1, P2]
+    legs = router.route(stops)
+    assert len(legs) == 2
+
+    for start, end, leg in zip(stops, stops[1:], legs, strict=False):
+        assert len(leg.line) >= 2
+        assert _haversine_metres(start, leg.line[0]) < 100.0
+        assert _haversine_metres(end, leg.line[-1]) < 100.0
+        # Confirm lon/lat are not swapped (fixture is near Zurich: lon ~8.5, lat ~47.4).
+        assert 8.0 < leg.line[0].lon < 9.0
+        assert 47.0 < leg.line[0].lat < 48.0
+        assert 500.0 < leg.metres < 5000.0
+        line_len = _line_length_metres(leg.line)
+        assert leg.metres == pytest.approx(line_len, rel=0.05)
+
+
+def test_qr15_riding_time_multiplied_by_time_factor(
+    tiles_path: Path, router: ValhallaRouter
+) -> None:
+    assert TIME_FACTOR == 1.3
+    cfg = valhalla.get_config(tile_extract=tiles_path, tile_dir="")
+    cfg["logging"]["type"] = ""
+    with tempfile.TemporaryDirectory() as td:
+        cfg_path = Path(td) / "valhalla.json"
+        cfg_path.write_text(json.dumps(cfg), encoding="utf-8")
+        plain_actor = valhalla.Actor(cfg_path)
+
+    raw = plain_actor.route(
+        {
+            "locations": [
+                {"lon": P0.lon, "lat": P0.lat, "type": "break"},
+                {"lon": P1.lon, "lat": P1.lat, "type": "break"},
+                {"lon": P2.lon, "lat": P2.lat, "type": "break"},
+            ],
+            "costing": "motorcycle",
+            "costing_options": {
+                "motorcycle": {"use_highways": USE_HIGHWAYS, "use_curvature": USE_CURVATURE}
+            },
+            "directions_type": "none",
+            "units": "kilometers",
+        }
+    )
+    legs = router.route([P0, P1, P2])
+    raw_legs = raw["trip"]["legs"]
+    assert len(legs) == len(raw_legs)
+    for leg, raw_leg in zip(legs, raw_legs, strict=True):
+        assert leg.seconds == pytest.approx(raw_leg["summary"]["time"] * 1.3, rel=1e-9)
+
+
+def test_fr2_round_trip_returns_three_legs(router: ValhallaRouter) -> None:
+    legs = router.route([P0, P1, P2, P0])
+    assert len(legs) == 3
+    assert all(leg.metres > 0 and leg.seconds > 0 for leg in legs)
+    assert _haversine_metres(P0, legs[0].line[0]) < 100.0
+    assert _haversine_metres(P0, legs[-1].line[-1]) < 100.0
+
+
+def test_qr15_stop_too_far_from_road_raises_no_route_error(router: ValhallaRouter) -> None:
+    assert SEARCH_CUTOFF_METRES == 2000
+    # ~5 km east of the tiny road loop (well within Valhalla's default 35 km search_cutoff).
+    far_stop = Point(lon=8.612, lat=47.375)
+    assert _haversine_metres(P1, far_stop) > 4500.0
+    with pytest.raises(NoRouteError):
+        router.route([P0, far_stop])
+
+
+def test_qr15_stop_outside_map_raises_no_route_error(router: ValhallaRouter) -> None:
+    # Near outside the tiny map (<500 km, triggers code 171) and far outside (>500 km, code 154).
+    with pytest.raises(NoRouteError):
+        router.route([P0, Point(lon=9.0, lat=48.0)])
+    with pytest.raises(NoRouteError):
+        router.route([P0, Point(lon=0.0, lat=0.0)])
+
+
+def test_qr15_fewer_than_two_stops_raises_value_error(router: ValhallaRouter) -> None:
+    with pytest.raises(ValueError):
+        router.route([])
+    with pytest.raises(ValueError):
+        router.route([P0])
+
+
+def test_qr26_actors_returned_to_pool_after_repeated_errors(router: ValhallaRouter) -> None:
+    # Trigger more errors than MAX_CONCURRENT_ROUTES to prove no actor is ever leaked.
+    for _ in range(MAX_CONCURRENT_ROUTES * 2):
+        with pytest.raises(NoRouteError):
+            router.route([P0, Point(lon=9.0, lat=48.0)])
+    for _ in range(MAX_CONCURRENT_ROUTES * 2):
+        with pytest.raises(RoutingError):
+            router.route([P0, Point(lon=999.0, lat=999.0)])
+
+    assert router._actors.qsize() == MAX_CONCURRENT_ROUTES
+    legs = router.route([P0, P2])
+    assert len(legs) == 1
+
+
+def test_qr26_concurrency_limited_to_three_actors(tiles_path: Path) -> None:
+    local_router = ValhallaRouter(tiles_path)
+    lock = threading.Lock()
+    active = 0
+    max_active = 0
+
+    # Drain, wrap each actor's route method to measure true overlap, then restore.
+    actors = [local_router._actors.get_nowait() for _ in range(MAX_CONCURRENT_ROUTES)]
+    assert local_router._actors.empty()
+
+    def make_wrapper(
+        orig: Callable[[dict[str, Any]], dict[str, Any]],
+    ) -> Callable[[dict[str, Any]], dict[str, Any]]:
+        def wrapped(req: dict[str, Any]) -> dict[str, Any]:
+            nonlocal active, max_active
+            with lock:
+                active += 1
+                max_active = max(max_active, active)
+            try:
+                time.sleep(0.02)
+                return orig(req)
+            finally:
+                with lock:
+                    active -= 1
+
+        return wrapped
+
+    for actor in actors:
+        actor.route = make_wrapper(actor.route)
+        local_router._actors.put(actor)
+
+    with ThreadPoolExecutor(max_workers=12) as pool:
+        futures = [pool.submit(local_router.route, [P0, P2]) for _ in range(12)]
+        results = [f.result() for f in futures]
+
+    assert len(results) == 12
+    assert all(len(legs) == 1 for legs in results)
+    assert max_active == MAX_CONCURRENT_ROUTES
+    assert active == 0
+
+
+def test_qr11_unexpected_valhalla_error_hides_coordinates(tiles_path: Path) -> None:
+    local_router = ValhallaRouter(tiles_path)
+    secret_lon = "8.531234"
+    secret_lat = "47.375678"
+
+    # Real unexpected Valhalla error (invalid coordinates -> code 130).
+    bad_stops = [P0, Point(lon=999.1234, lat=888.5678)]
+    with pytest.raises(RoutingError) as real_exc:
+        local_router.route(bad_stops)
+    real_tb = "".join(traceback.format_exception(real_exc.value))
+    assert real_exc.value.__cause__ is None
+    for text in (str(real_exc.value), repr(real_exc.value), real_tb):
+        assert "999.1234" not in text
+        assert "888.5678" not in text
+
+    # Simulated ValhallaError whose message contains coordinates.
+    actor = local_router._actors.get_nowait()
+
+    def failing_route(_req: dict[str, Any]) -> dict[str, Any]:
+        err = valhalla.ValhallaError(f"failed near {secret_lon}, {secret_lat}")
+        err.code = 199
+        raise err
+
+    actor.route = failing_route
+    local_router._actors.put(actor)
+
+    # Drain the other two actors temporarily so this call hits our failing actor.
+    others = [local_router._actors.get_nowait() for _ in range(MAX_CONCURRENT_ROUTES - 1)]
+    try:
+        with pytest.raises(RoutingError) as exc_info:
+            local_router.route([P0, P1])
+    finally:
+        for other in others:
+            local_router._actors.put(other)
+
+    err_val = exc_info.value
+    tb = "".join(traceback.format_exception(err_val))
+    assert err_val.__cause__ is None
+    assert "199" in str(err_val)
+    for text in (str(err_val), repr(err_val), tb):
+        assert secret_lon not in text
+        assert secret_lat not in text
+
+
+def test_qr11_valhalla_prints_nothing_to_stdout_or_stderr(
+    tiles_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    capfd.readouterr()
+    local_router = ValhallaRouter(tiles_path)
+    local_router.route([P0, P2])
+    with pytest.raises(NoRouteError):
+        local_router.route([P0, Point(lon=9.0, lat=48.0)])
+    with pytest.raises(RoutingError):
+        local_router.route([P0, Point(lon=999.0, lat=999.0)])
+
+    captured = capfd.readouterr()
+    assert captured.out == ""
+    assert captured.err == ""
+
+
+def test_qr15_missing_or_empty_tiles_fails_at_construction(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError):
+        ValhallaRouter(tmp_path / "does_not_exist.tar")
+
+    empty = tmp_path / "empty.tar"
+    empty.write_bytes(b"")
+    with pytest.raises(ValueError):
+        ValhallaRouter(empty)
