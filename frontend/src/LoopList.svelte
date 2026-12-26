@@ -1,0 +1,135 @@
+<script lang="ts">
+  import type { Loop, Ride, Suggestions } from "./api";
+  import { clockAfter, duration, kilometres } from "./format";
+  import Warning from "./Warning.svelte";
+
+  let {
+    ride,
+    found,
+    selected = $bindable(),
+  }: { ride: Ride; found: Suggestions; selected: Loop | null } = $props();
+
+  const unknown = (loop: Loop) =>
+    loop.passes.filter((pass) => pass.status !== "open").map((pass) => pass.name);
+</script>
+
+<section aria-labelledby="loops-title">
+  <h2 id="loops-title" tabindex="-1">
+    {#if found.loops.length === 1}One loop fits your day
+    {:else if found.loops.length}{found.loops.length} loops fit your day
+    {:else if !found.available}There are no loops yet
+    {:else}No loop fits your day{/if}
+  </h2>
+
+  {#if !found.available}
+    <p>Loops are picked by hand, and none has been published so far.</p>
+  {:else if !found.loops.length && found.shortest}
+    <p>
+      The shortest from here is {found.shortest.name}. It takes
+      {duration(found.shortest.riding_seconds)} of riding{found.shortest.break_seconds
+        ? ` and ${duration(found.shortest.break_seconds)} of breaks`
+        : ""}. Leave earlier, ride longer, or start closer to it.
+    </p>
+  {/if}
+  {#if found.closed.length}
+    <p>Left out because a pass is closed: {found.closed.join("; ")}.</p>
+  {/if}
+
+  <ul>
+    {#each found.loops as loop (loop.id)}
+      <li>
+        <button
+          type="button"
+          aria-pressed={selected?.id === loop.id}
+          onclick={() => (selected = loop)}
+        >
+          <span class="heading-sm">
+            {loop.name}{#if loop.draft}<span class="draft label">Draft</span>{/if}
+          </span>
+          <span class="facts meta-small">
+            {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding,
+            {loop.break_seconds ? `${duration(loop.break_seconds)} breaks` : "no breaks"}. Back at
+            {clockAfter(ride.leave, loop.riding_seconds + loop.break_seconds)}.
+          </span>
+        </button>
+        {#if selected?.id === loop.id}
+          <p>{loop.description}</p>
+        {/if}
+        {#if unknown(loop).length}
+          <Warning title="Pass status unknown">
+            {unknown(loop).join(", ")}. Check that the road is open before you leave.
+          </Warning>
+        {/if}
+      </li>
+    {/each}
+  </ul>
+  {#if found.loops.length}
+    <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
+  {/if}
+</section>
+
+<style>
+  section {
+    display: grid;
+    gap: var(--space-5);
+  }
+
+  h2 {
+    font: var(--text-title);
+  }
+
+  p {
+    font: var(--text-meta);
+  }
+
+  ul {
+    display: grid;
+    gap: var(--space-6);
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  li {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  button {
+    display: grid;
+    gap: var(--space-2);
+    width: 100%;
+    min-height: var(--control-height);
+    padding: var(--space-3) var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
+    color: var(--ink);
+    text-align: left;
+    cursor: pointer;
+  }
+
+  button[aria-pressed="true"] {
+    border-color: var(--ink);
+    background: var(--canvas-soft);
+    box-shadow: inset 0 0 0 1px var(--ink);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    button:hover {
+      background: var(--canvas-soft);
+    }
+  }
+
+  .facts {
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .draft {
+    margin-left: var(--space-2);
+    padding: 0.125rem var(--space-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+  }
+</style>

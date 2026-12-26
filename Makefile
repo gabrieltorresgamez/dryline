@@ -8,7 +8,8 @@ check: check-backend check-frontend
 
 check-backend:
 	cd backend && uv run --locked ruff format --check . && uv run --locked ruff check . \
-		&& uv run --locked mypy && uv run --locked pytest -q
+		&& uv run --locked mypy && uv run --locked python -m dryline.content ../content \
+		&& uv run --locked pytest -q
 
 check-frontend:
 	cd frontend && npm run check && npm run build

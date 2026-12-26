@@ -6,8 +6,11 @@ import sys
 import uvicorn
 
 from dryline.adapters.valhalla import ValhallaRouter
+from dryline.content import ContentSource, check_tracks
 from dryline.logs import set_up_logs
+from dryline.mappackage.border import read_border
 from dryline.mappackage.load import ensure_package
+from dryline.planner import Planner
 from dryline.settings import Settings, SettingsError
 from dryline.web import create_app
 
@@ -19,12 +22,20 @@ def main() -> None:
         sys.exit(f"Dryline can't start: {error}")
     set_up_logs()
 
-    def load_router() -> ValhallaRouter:
+    def load_planner() -> Planner:
         package = ensure_package(settings.data_dir, settings.map_package_url)
-        return ValhallaRouter(package / "tiles.tar")
+        router = ValhallaRouter(package / "tiles.tar")
+        content = ContentSource(
+            settings.content_dir,
+            settings.data_dir / "content",
+            settings.content_repository,
+            settings.content_branch,
+            lambda content: check_tracks(content, router),
+        )
+        return Planner(router, read_border(package), content, show_drafts=settings.show_drafts)
 
     uvicorn.run(
-        create_app(settings.web_dir, load_router),
+        create_app(settings.web_dir, load_planner, source_url=settings.source_url),
         host="0.0.0.0",
         port=settings.port,
         log_config=None,
