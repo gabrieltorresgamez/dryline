@@ -789,7 +789,7 @@ test("FR15, FR24: the chart shows the range of the rain, and a chance of rain fr
   expect(bars.map((bar) => bar?.tagName)).toEqual([undefined, "B", "I"]);
   expect((bars[2] as HTMLElement).style.getPropertyValue("--certain")).toMatch(/^33\.3/);
   expect(screen.getByText("Rain that depends on place and time")).toBeTruthy();
-  expect(screen.getByText("0.0 mm/h, but a chance of 30% or more")).toBeTruthy();
+  expect(screen.getByText("0.0 mm/h, but 30% chance or more")).toBeTruthy();
   // The numbers and the reason for the order still name the most.
   expect(screen.getByRole("cell", { name: "0.4–1.2 mm/h", hidden: true })).toBeTruthy();
   expect(screen.getAllByText(/up to 1\.2 mm\/h/).length).toBeGreaterThan(0);
