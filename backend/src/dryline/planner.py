@@ -6,19 +6,30 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from dryline.core.area import Area
-from dryline.core.closures import Closure, Closures, during, statuses
+from dryline.core.closures import Closure, Closures, Disruption, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
-from dryline.core.generating import generate
-from dryline.core.judging import Assessment, Height, Spot, best_departure, spots
+from dryline.core.fuel import RoutePlace, places_along, without_detour
+from dryline.core.generating import generate, riding_quality
+from dryline.core.judging import (
+    DEFAULT_LIMITS,
+    Assessment,
+    Height,
+    Limits,
+    Spot,
+    best_departure,
+    spots,
+    wet_road,
+)
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, follow, own_ride
-from dryline.core.places import Station, spread
+from dryline.core.places import Place, Station, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
-from dryline.core.routing import Leg, Point, Router
+from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
 from dryline.core.weather import Forecasts
 
 FORECAST_REACH = timedelta(days=5)  # The model ends at most 120 hours from now.
 HOUR = timedelta(hours=1)
+USUAL_ROADS = Roads()
 STOPS_KM = 8  # Generated loops choose from one fuel station in each square of this size.
 
 
@@ -36,7 +47,9 @@ class ContentStore(Protocol):
 @dataclass(frozen=True, slots=True)
 class _Shown:
     content: Content
-    tracks: tuple[Track, ...]
+    # The way between the waypoints depends on the roads that the rider likes. There are only a few
+    # choices, so each is kept.
+    tracks: dict[Roads, tuple[Track, ...]]
 
 
 @dataclass(frozen=True, slots=True)
@@ -60,12 +73,70 @@ class Ranked:
     statuses: dict[str, KnownStatus]
     end: datetime  # Of the forecast (FR44)
     closures_checked: datetime | None
+    disruptions: tuple[Disruption, ...]  # Everywhere, and at any time
+
+
+def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[float, ...]:
+    """Lower is better (FR14). Missing data never counts as good weather, whatever comes first."""
+    if not limits.is_riding_first or weather.outlook == "over":  # Then, the driest is the best.
+        return weather.rank
+    outlook, gaps, *others = weather.rank
+    return outlook, gaps, -round(riding_quality(ride), 1), *others
+
+
+class Generator(Protocol):
+    def __call__(
+        self,
+        ride: Ride,
+        passes: dict[str, Pass],
+        statuses: dict[str, KnownStatus],
+        closures: tuple[Closure, ...],
+        road_places: tuple[Point, ...],
+        roads: Roads,
+        /,
+        *,
+        is_hurried: bool,
+    ) -> Suggestions: ...
+
+
+class HereGenerator:
+    """In this process."""
+
+    def __init__(self, router: Engine, height: Height) -> None:
+        self._router = router
+        self._height = height
+
+    def __call__(
+        self,
+        ride: Ride,
+        passes: dict[str, Pass],
+        statuses: dict[str, KnownStatus],
+        closures: tuple[Closure, ...],
+        road_places: tuple[Point, ...],
+        roads: Roads,
+        *,
+        is_hurried: bool,
+    ) -> Suggestions:
+        return generate(
+            ride,
+            passes,
+            statuses,
+            closures,
+            road_places,
+            preferring(self._router, roads),
+            self._height,
+            is_hurried=is_hurried,
+        )
+
+
+def preferring(router: Engine, roads: Roads) -> Router:
+    return router if roads == USUAL_ROADS else router.preferring(roads)
 
 
 class Planner:
     def __init__(
         self,
-        router: Router,
+        router: Engine,
         area: Area,
         content: ContentStore,
         forecasts: Forecasts,
@@ -73,7 +144,9 @@ class Planner:
         closures: Closures,
         stations: Sequence[Station] = (),
         *,
+        places: Sequence[Place] = (),
         show_drafts: bool = False,
+        generator: Generator | None = None,
     ) -> None:
         self.router = router
         self._area = area
@@ -81,16 +154,39 @@ class Planner:
         self._height = height
         self._closures = closures
         self._stations = stations
-        self._road_places = spread(stations, STOPS_KM)
+        self._places = (
+            tuple(places)
+            if places
+            else tuple(Place("fuel", one.name, one.point) for one in stations)
+        )
+        self._road_places = tuple(spread(stations, STOPS_KM))
+        self._generator = generator or HereGenerator(router, height)
         self._content = content
         self._show_drafts = show_drafts
         self._shown = self._calculate()
 
+    def places_along(self, legs: Sequence[Leg], roads: Roads) -> tuple[RoutePlace, ...]:
+        """Those that a ride on these roads can reach (FR8)."""
+        if not roads.motorways:
+            return places_along(legs, [one for one in self._places if not one.is_on_motorway])
+        # Only checked here, because the detour is always short on other roads.
+        return without_detour(legs, places_along(legs, self._places), self._router(roads))
+
     def _calculate(self) -> _Shown:
         content = self._content.current
+        return _Shown(content, {USUAL_ROADS: self._tracks(content, self.router)})
+
+    def _tracks(self, content: Content, router: Router) -> tuple[Track, ...]:
         loops = [loop for loop in content.loops.values() if self._show_drafts or not loop.draft]
-        tracks = tuple(track(loop, content.passes, self.router) for loop in loops)
-        return _Shown(content, tracks)
+        found = []
+        for loop in loops:
+            try:
+                found.append(track(loop, content.passes, router))
+            except NoRouteError:
+                if router is self.router:
+                    raise
+                # Such as a loop that needs a toll road.
+        return tuple(found)
 
     def refresh(self) -> bool:
         """Loads new content, if any. Requests see either all of the old or all of the new."""
@@ -103,30 +199,36 @@ class Planner:
                 self._shown = self._calculate()
         return changed
 
-    def find(self, ride: Ride, leave: datetime) -> Found:
+    def find(self, ride: Ride, leave: datetime, roads: Roads = USUAL_ROADS) -> Found:
         """Curated loops. Needs only the map data, so it never waits for the network."""
         self._check_area([ride.start])
         shown = self._shown
         passes = shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
-        found = suggest(ride, shown.tracks, passes, known, closures, self.router)
+        router = self._router(roads)
+        if roads not in shown.tracks:
+            shown.tracks[roads] = self._tracks(shown.content, router)
+        found = suggest(ride, shown.tracks[roads], passes, known, closures, router)
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
 
-    def generate(self, ride: Ride, leave: datetime, *, is_hurried: bool = False) -> Found:
-        """Loops made for this ride (FR2). Takes longer than the curated ones."""
-        self._check_area([ride.start])
+    def _router(self, roads: Roads) -> Router:
+        return preferring(self.router, roads)
+
+    def generate(
+        self,
+        ride: Ride,
+        leave: datetime,
+        roads: Roads = USUAL_ROADS,
+        *,
+        is_hurried: bool = False,
+    ) -> Found:
+        """Rides made for this rider (FR2, FR5). Takes longer than the curated ones."""
+        self._check_area([ride.start, *([ride.end] if ride.end else [])])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
-        found = generate(
-            ride,
-            passes,
-            known,
-            closures,
-            self._road_places,
-            self.router,
-            self._height,
-            is_hurried=is_hurried,
+        found = self._generator(
+            ride, passes, known, closures, self._road_places, roads, is_hurried=is_hurried
         )
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
@@ -138,27 +240,29 @@ class Planner:
         closures = during(self._closures.current, leave, leave + ride.window)
         return checked, closures, statuses(passes, closures, ride.day)
 
-    def own(self, ride: OwnRide) -> Found:
+    def own(self, ride: OwnRide, roads: Roads = USUAL_ROADS) -> Found:
         """One ride with the rider's own stops."""
         self._check_area(ride.stops)
         passes = self._shown.content.passes
         checked = self._closures.checked
-        one, known = own_ride(ride, passes, self._closures.current, self.router)
+        one, known = own_ride(ride, passes, self._closures.current, self._router(roads))
         only = Suggestions((one,), (), (), ())
         return Found(only, (spots(one.legs, self._height),), passes, known, checked)
 
-    def follow(self, track: Sequence[Point]) -> tuple[tuple[Point, ...], float]:
+    def follow(
+        self, track: Sequence[Point], roads: Roads = USUAL_ROADS
+    ) -> tuple[tuple[Point, ...], float]:
         self._check_area(track)
-        return follow(track, self.router)
+        return follow(track, self._router(roads))
 
-    def _legs(self, ride: OwnRide) -> tuple[Leg, ...]:
+    def _legs(self, ride: OwnRide, roads: Roads) -> tuple[Leg, ...]:
         """The same way as the rider sees, around closed roads."""
         passes = self._shown.content.passes
-        return own_ride(ride, passes, self._closures.current, self.router)[0].legs
+        return own_ride(ride, passes, self._closures.current, self._router(roads))[0].legs
 
-    def meeting_points(self, ride: OwnRide) -> tuple[MeetingPoint, ...]:
+    def meeting_points(self, ride: OwnRide, roads: Roads = USUAL_ROADS) -> tuple[MeetingPoint, ...]:
         self._check_area(ride.stops)
-        return propose(self._legs(ride), self._stations, ride.stops[0])
+        return propose(self._legs(ride, roads), self._stations, ride.stops[0])
 
     def shared(
         self,
@@ -167,18 +271,26 @@ class Planner:
         meeting: Point,
         end: Point | None,
         also_private: Sequence[Point],
+        roads: Roads = USUAL_ROADS,
     ) -> tuple[tuple[Point, ...], timedelta]:
         """The stops that others see, and the riding time from the start to the meeting point."""
         self._check_area([*ride.stops, meeting, *([end] if end else [])])
-        seen = shared_stops(self._legs(ride), stops, meeting, end, also_private)
-        (there,) = self._legs(replace(ride, stops=(ride.stops[0], meeting)))
+        seen = shared_stops(self._legs(ride, roads), stops, meeting, end, also_private)
+        (there,) = self._legs(replace(ride, stops=(ride.stops[0], meeting)), roads)
         return seen, timedelta(seconds=there.seconds)
 
     def _check_area(self, points: Sequence[Point]) -> None:
         if not all(self._area.contains(point) for point in points):
             raise OutsideError
 
-    def rank(self, found: Found, leave: datetime, back: datetime, now: datetime) -> Ranked:
+    def rank(
+        self,
+        found: Found,
+        leave: datetime,
+        back: datetime,
+        now: datetime,
+        limits: Limits = DEFAULT_LIMITS,
+    ) -> Ranked:
         """Can wait for forecasts for some seconds. The times need a time zone."""
         fitting = found.suggestions.fitting
         cells = {spot.cell for its in found.places for spot in its}
@@ -194,12 +306,14 @@ class Planner:
             ),
             default=now + FORECAST_REACH,
         )
-        assessed = [
-            (one, best_departure(its, leave, back, one.riding, one.breaks, forecasts, now, end))
-            for one, its in zip(fitting, found.places, strict=True)
-        ]
+        assessed = []
+        for one, its in zip(fitting, found.places, strict=True):
+            best = best_departure(
+                its, leave, back, one.riding, one.breaks, forecasts, now, end, limits
+            )
+            assessed.append((one, replace(best, wet=wet_road(best.weather, forecasts))))
         # Equal weather keeps their order: the longest or the best first.
-        assessed.sort(key=lambda pair: pair[1].rank)
+        assessed.sort(key=lambda pair: rank_of(pair[0], pair[1], limits))
         return Ranked(
             tuple(assessed),
             found.suggestions,
@@ -207,4 +321,5 @@ class Planner:
             found.statuses,
             end,
             found.closures_checked,
+            self._closures.disruptions,
         )

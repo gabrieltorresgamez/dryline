@@ -1,9 +1,12 @@
 import threading
 import time
+from base64 import b64decode
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from itertools import pairwise
 from pathlib import Path
+from typing import ClassVar
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -12,23 +15,27 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from starlette.types import Message, Receive, Scope, Send
 
+from dryline.adapters.radar import CORNERS, RADAR_STEPS, RadarImage
 from dryline.content import ContentError
 from dryline.core.area import Area
-from dryline.core.closures import FEDRO, Closure, Closures, NoClosures
+from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
-from dryline.core.places import Station
+from dryline.core.places import Place, Station
 from dryline.core.planning import Ride
-from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
+from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
-from dryline.planner import Found, Planner
+from dryline.planner import USUAL_ROADS, Found, Planner
 from dryline.web import MOST_WAITING, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
 
 class FakeRouter:
+    def preferring(self, roads: Roads) -> Router:
+        return self
+
     def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         return tuple(Leg(1000.0, 60.0, pair) for pair in pairwise(stops))
 
@@ -92,13 +99,14 @@ class FakeForecasts:
 
 
 def a_planner(
-    router: Router,
+    router: Engine,
     store: FakeContent,
     hour: Hour | None = None,
     closures: Closures | None = None,
     *,
     show_drafts: bool = False,
     stations: Sequence[Station] = (),
+    places: Sequence[Place] = (),
 ) -> Planner:
     return Planner(
         router,
@@ -108,19 +116,21 @@ def a_planner(
         lambda _: 400.0,
         closures or NoClosures(),
         stations or [Station("Shell", Point(8.8, 47.0))],
+        places=places,
         show_drafts=show_drafts,
     )
 
 
 def an_app(
     web_dir: Path,
-    load_router: Callable[[], Router],
+    load_router: Callable[[], Engine],
     first: Content | None = None,
     *later: Content | Exception,
     show_drafts: bool = False,
     hour: Hour | None = None,
     closures: Closures | None = None,
     stations: Sequence[Station] = (),
+    places: Sequence[Place] = (),
     **options: float,
 ) -> FastAPI:
     def load() -> Planner:
@@ -131,6 +141,7 @@ def an_app(
             closures,
             show_drafts=show_drafts,
             stations=stations,
+            places=places,
         )
 
     return create_app(web_dir, load, **options)  # type: ignore[arg-type]
@@ -147,7 +158,7 @@ def until_ready(client: TestClient) -> None:
 def test_qr24_health_answers_before_the_map_is_loaded(tmp_path: Path) -> None:
     loaded = threading.Event()
 
-    def load() -> Router:
+    def load() -> Engine:
         loaded.wait(5)
         return FakeRouter()
 
@@ -163,7 +174,7 @@ def test_qr24_health_answers_before_the_map_is_loaded(tmp_path: Path) -> None:
 def test_qr24_a_failed_load_is_tried_again(tmp_path: Path) -> None:
     attempts = iter([OSError("disk"), None])
 
-    def load() -> Router:
+    def load() -> Engine:
         if error := next(attempts):
             raise error
         return FakeRouter()
@@ -215,7 +226,7 @@ def test_qr20_a_missing_package_tells_the_host_what_to_do(
 def test_qr24_health_answers_while_many_routes_wait(tmp_path: Path) -> None:
     release = threading.Event()
 
-    class SlowRouter:
+    class SlowRouter(FakeRouter):
         def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
             if len(stops) == 2:  # Not while the loops are calculated at the start.
                 release.wait(10)
@@ -288,6 +299,7 @@ GRID = [Station("", Point(8.1 + x / 10, 46.7 + y / 12)) for x in range(13) for y
 
 def test_fr21_fr22_generated_loops_avoid_unknown_passes_and_say_so(tmp_path: Path) -> None:
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((Point(8.5402, 47.3782),), NOW, None, NOW),)
         checked = NOW
 
@@ -316,7 +328,14 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     begun = threading.Semaphore(0)
 
     class Slow(Planner):
-        def generate(self, ride: Ride, leave: datetime, *, is_hurried: bool = False) -> Found:
+        def generate(
+            self,
+            ride: Ride,
+            leave: datetime,
+            roads: Roads = USUAL_ROADS,
+            *,
+            is_hurried: bool = False,
+        ) -> Found:
             starts.append(is_hurried)
             begun.release()
             release.wait(10)
@@ -409,7 +428,7 @@ def test_qr18_a_pass_without_a_current_status_is_unknown(
 def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None:
     closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
     answer = ask(an_app(tmp_path, FakeRouter, content(status=closed))).json()
-    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01"}
+    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01", "expires": None}
     left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source}]}
     assert (answer["loops"], answer["closed"]) == ([], [{**left_out, "road_updated": None}])
 
@@ -576,6 +595,25 @@ def test_fr16_leaving_starts_now_if_the_time_has_passed(
     assert none["loops"] == []
 
 
+def test_fr30_today_is_left_out_if_the_ride_takes_longer_than_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class AtTwo(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> "AtTwo":
+            return cls(2027, 7, 3, 12, 2, tzinfo=UTC)  # 14:02 in Switzerland
+
+    monkeypatch.setattr("dryline.web.datetime", AtTwo)
+    a, b = (
+        {"lon": 8.5402, "lat": 47.3782},
+        {"lon": 8.9, "lat": 47.0},
+    )  # About 2 hours there and back
+    body = {"stops": [a, b, a], "days": ["2027-07-03", "2027-07-04"], "leave": "09:00"}
+    for back, days in (("15:30", ["2027-07-04"]), ("20:00", ["2027-07-03", "2027-07-04"])):
+        answer = post(an_app(tmp_path, HourRouter), "/api/days", body | {"back": back}).json()
+        assert [one["date"] for one in answer] == days
+
+
 def test_qr9_a_hanging_weather_service_does_not_hold_up_routes(tmp_path: Path) -> None:
     release = threading.Event()
     waiting = threading.Semaphore(0)
@@ -617,7 +655,7 @@ def test_fr22_a_loop_over_an_unknown_pass_is_left_out_unless_included(tmp_path: 
     assert answer["available"] == 1
     (loop,) = ask(an_app(tmp_path, FakeRouter), include_unknown=True).json()["loops"]
     assert loop["passes"] == [
-        {"name": "Klausen", "status": "unknown", "source": None, "date": None}
+        {"name": "Klausen", "status": "unknown", "source": None, "date": None, "expires": None}
     ]
 
 
@@ -631,12 +669,14 @@ def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
             "status": "open",
             "source": "https://example.org/",
             "date": "2027-07-01",
+            "expires": "2027-07-20",
         }
     ]
 
 
 def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((Point(8.9, 47.0),), datetime(2027, 7, 1, tzinfo=UTC), None, NOW),)
         checked = NOW
 
@@ -649,6 +689,7 @@ def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
         "status": "closed",
         "source": FEDRO,
         "date": "2027-07-01",
+        "expires": None,
     }
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
     assert ask(an_app(tmp_path, FakeRouter)).json()["closures_checked"] is None
@@ -661,6 +702,7 @@ def test_qr18_a_check_during_the_search_is_not_claimed(tmp_path: Path) -> None:
     """The ride was planned with the list from before, so the answer names that time."""
 
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         checked = NOW
 
         @property
@@ -685,6 +727,7 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
     start = Point(8.5402, 47.3782)
 
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((start,), NOW - timedelta(days=9), None, NOW),)
         checked = NOW
 
@@ -696,7 +739,7 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
     ]
 
 
-UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None}
+UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None, "expires": None}
 
 
 def test_c4_the_notices_of_the_host_are_linked(tmp_path: Path) -> None:
@@ -722,6 +765,7 @@ def places(*points: list[float], **more: object) -> list[dict[str, object]]:
 
 def test_fr4_an_own_ride_has_the_same_warnings_as_a_suggested_one(tmp_path: Path) -> None:
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((Point(8.8, 47.0),), NOW - timedelta(days=9), None, NOW),)
         checked = NOW
 
@@ -738,6 +782,23 @@ def test_fr4_an_own_ride_has_the_same_warnings_as_a_suggested_one(tmp_path: Path
     assert len(ride["possible_closures"]) == 1
     assert ride["forecast"]["outlook"] == "unknown"
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
+
+
+def test_fr23_roadworks_on_the_ride_are_named(tmp_path: Path) -> None:
+    class Feed:
+        current = ()
+        disruptions = (
+            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), None, NOW, False, "works"),
+            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), NOW, NOW, False, "jam"),
+        )
+        checked = NOW
+
+    (loop,) = ask(an_app(tmp_path, FakeRouter, closures=Feed()), include_unknown=True).json()[
+        "loops"
+    ]
+    (works,) = loop["disruptions"]
+    assert works["kind"] == "works" and works["metres"] > 0
+    assert (loop["possible_closures"], loop["closed_road"]) == ([], None)
 
 
 def test_fr27_a_shared_ride_leaves_exactly_at_its_time(tmp_path: Path) -> None:
@@ -802,3 +863,251 @@ def test_qr14_impossible_dates_are_refused(tmp_path: Path) -> None:
         for day in ("0001-01-01", "9999-12-31"):
             ride = {"stops": places(FAR, KLAUSEN), "date": day, "leave": "00:30"}
             assert post(app, "/api/rides", ride).status_code == 422
+
+
+class Remembers(HourRouter):
+    """Which roads each request wanted."""
+
+    wanted: ClassVar[list[Roads]] = []
+
+    def preferring(self, roads: Roads) -> Router:
+        self.wanted.append(roads)
+        return self
+
+
+def test_fr6_every_request_uses_the_roads_that_the_rider_likes(tmp_path: Path) -> None:
+    likes = {"curviness": "direct", "motorways": True, "tolls": False, "unpaved": True}
+    a, b = {"lon": 8.5402, "lat": 47.3782}, {"lon": 8.9, "lat": 47.1}
+    times = {"date": TOMORROW, "leave": "09:00", "back": "17:00"}
+    bodies: dict[str, dict[str, object]] = {
+        "/api/suggestions": RIDE,
+        "/api/generated": RIDE,
+        "/api/rides": {"stops": [a, b], **times},
+        "/api/tracks": {"points": [[8.5402, 47.3782], [8.9, 47.1]]},
+        "/api/shared-stops": {"stops": [a, b, a], **times},
+    }
+    Remembers.wanted.clear()
+    with TestClient(an_app(tmp_path, Remembers, stations=GRID)) as client:
+        until_ready(client)
+        for path, body in bodies.items():
+            assert client.post(path, json=body).status_code == 200, path
+        assert Remembers.wanted == []
+        for path, body in bodies.items():
+            Remembers.wanted.clear()
+            assert client.post(path, json=body | {"roads": likes}).status_code == 200, path
+            wanted = {Roads("direct", motorways=True, tolls=False, unpaved=True)}
+            assert set(Remembers.wanted) == wanted, path
+
+
+def test_fr17_the_limits_of_the_rider_reach_the_answer(tmp_path: Path) -> None:
+    damp = replace(DRY, rain=0.4)
+    app = an_app(tmp_path, FakeRouter, hour=damp)
+    (strict,) = ask(app, date=TOMORROW).json()["loops"]
+    app = an_app(tmp_path, FakeRouter, hour=damp)
+    (relaxed,) = ask(app, date=TOMORROW, limits={"rain": 0.5}).json()["loops"]
+    app = an_app(tmp_path, FakeRouter, hour=damp)
+    (cold,) = ask(app, date=TOMORROW, limits={"rain": 0.5, "coldest": 40}).json()["loops"]
+    forecasts = [one["forecast"] for one in (strict, relaxed, cold)]
+    seen = [(one["outlook"], one["over"]) for one in forecasts]
+    assert seen == [("over", ["rain"]), ("within", []), ("over", ["cold"])]
+
+
+def test_fr5_rides_to_another_place_end_there(tmp_path: Path) -> None:
+    end = {"lon": 9.1, "lat": 47.2}
+    app = an_app(tmp_path, HourRouter, stations=GRID)
+    with TestClient(app) as client:
+        until_ready(client)
+        found = client.post("/api/generated", json=RIDE | {"end": end}).json()["loops"]
+        outside = RIDE | {"end": {"lon": 11.57, "lat": 48.13}}
+        assert client.post("/api/generated", json=outside).status_code == 422
+    assert "Direct way" in [one["name"] for one in found]
+    assert len(found) > 1
+    assert all(one["line"][-1] == [9.1, 47.2] for one in found)
+
+
+def test_fr30_a_saved_ride_gets_an_outlook_for_each_day(tmp_path: Path) -> None:
+    a, b = {"lon": 8.5402, "lat": 47.3782}, {"lon": 8.9, "lat": 47.0}
+    today = date.fromisoformat(TOMORROW) - timedelta(days=1)
+    days = [str(today + timedelta(days=i)) for i in (-1, 1, 2)]
+    body = {"stops": [a, b, a], "days": days, "leave": "09:00", "back": "17:00"}
+    damp = replace(DRY, rain=0.4, temperature=2.0)
+    answer = post(an_app(tmp_path, FakeRouter, hour=damp), "/api/days", body).json()
+    assert [one["date"] for one in answer] == days[1:]  # Yesterday is over.
+    assert answer[0]["outlook"] == "over"
+    assert answer[0]["warnings"] == ["ice", "unknown"]
+    assert not answer[0]["is_closed"]
+    relaxed = body | {"limits": {"rain": 0.5}}
+    answer = post(an_app(tmp_path, FakeRouter, hour=damp), "/api/days", relaxed).json()
+    assert answer[0]["outlook"] == "within"
+    closed = content(status=PassStatus("closed", "https://x.ch/", date(2026, 1, 1), None))
+    answer = post(an_app(tmp_path, FakeRouter, closed), "/api/days", body).json()
+    assert answer[0]["is_closed"]
+    backwards = body | {"leave": "17:00", "back": "09:00"}
+    assert post(an_app(tmp_path, FakeRouter), "/api/days", backwards).status_code == 422
+    too_many = body | {"days": [str(today + timedelta(days=i)) for i in range(6)]}
+    assert post(an_app(tmp_path, FakeRouter), "/api/days", too_many).status_code == 422
+
+
+def test_fr8_fr9_fr10_places_and_fuel_plan_in_answers(tmp_path: Path) -> None:
+    # Ride on Saturday 2027-07-03 leaving 09:00 CEST, using HourRouter (real distances).
+    # START -> FAR (~46 km) -> KLAUSEN (~54 km) -> START (~100 km)
+    route_places = [
+        Place("fuel", "Closed Fuel", Point(8.8, 47.0), "Mo-Fr 08:00-18:00"),
+        Place("fuel", "Unknown Fuel", Point(8.9, 47.0), None),
+        Place("rest_area", "Lake Rest", Point(8.8, 47.0), None),
+    ]
+    app = an_app(tmp_path, HourRouter, places=route_places)
+    body = {
+        "stops": places(START, FAR, KLAUSEN, START),
+        "date": "2027-07-03",
+        "leave": "09:00",
+        "back": "17:00",
+    }
+    with TestClient(app) as client:
+        # Without fuel: places still returned, fuel is null.
+        (without,) = post(client, "/api/rides", body).json()["loops"]
+        assert without["fuel"] is None
+        by_name = {one["name"]: one for one in without["places"]}
+        assert by_name["Closed Fuel"]["is_open"] is False
+        assert by_name["Unknown Fuel"]["is_open"] is None
+        assert by_name["Lake Rest"]["kind"] == "rest_area"
+
+        # With fuel: full=100 km, remaining=80 km, reserve=0.2 -> usable from start = 60 km.
+        # Ride is ~100 km. Closed Fuel at ~46 km is skipped; Unknown Fuel at ~54 km is chosen!
+        with_fuel = post(
+            client,
+            "/api/rides",
+            body | {"fuel": {"full_km": 100, "remaining_km": 80}},
+        ).json()["loops"][0]
+        assert with_fuel["fuel"] is not None
+        assert with_fuel["fuel"]["gaps"] == []
+        (stop_index,) = with_fuel["fuel"]["stops"]
+        assert with_fuel["places"][stop_index]["name"] == "Unknown Fuel"
+
+        # With fuel that cannot reach Unknown Fuel (~54 km): usable = 30 km -> gap reported.
+        with_gap = post(
+            client,
+            "/api/rides",
+            body | {"fuel": {"full_km": 100, "remaining_km": 50, "reserve": 0.2}},
+        ).json()["loops"][0]
+        assert with_gap["fuel"]["gaps"]
+        assert with_gap["fuel"]["gaps"][0]["from_metres"] == 0.0
+
+        # Also works on /api/suggestions
+        (suggested,) = post(
+            client,
+            "/api/suggestions",
+            RIDE | {"fuel": {"full_km": 200, "remaining_km": 150}},
+        ).json()["loops"]
+        assert suggested["fuel"] is not None
+        assert suggested["places"]
+
+
+@pytest.mark.parametrize(
+    "fuel",
+    [
+        {"full_km": 49, "remaining_km": 40},
+        {"full_km": 1001, "remaining_km": 500},
+        {"full_km": 200, "remaining_km": -1},
+        {"full_km": 200, "remaining_km": 201},
+        {"full_km": 200, "remaining_km": 100, "reserve": -0.01},
+        {"full_km": 200, "remaining_km": 100, "reserve": 0.51},
+    ],
+)
+def test_fr9_wrong_fuel_inputs_are_refused(tmp_path: Path, fuel: dict[str, object]) -> None:
+    app = an_app(tmp_path, FakeRouter)
+    with TestClient(app) as client:
+        assert post(client, "/api/suggestions", RIDE | {"fuel": fuel}).status_code == 422
+        ride = {"stops": places(START, FAR), "date": "2027-07-03", "leave": "09:00", "fuel": fuel}
+        assert post(client, "/api/rides", ride).status_code == 422
+
+
+class FakeRadar:
+    def __init__(self, image: RadarImage | None) -> None:
+        self.current = image
+
+
+def test_fr19_qr9_radar_endpoints_answer_while_loading_and_cache(tmp_path: Path) -> None:
+    gate = threading.Event()
+
+    def slow_load() -> Planner:
+        gate.wait(timeout=5)
+        return a_planner(FakeRouter(), FakeContent(content()))
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    png = b"\x89PNG\r\n\x1a\nfake"
+    image = RadarImage(measured=now - timedelta(minutes=5), png=png)
+    app = create_app(tmp_path, slow_load, radar=FakeRadar(image))
+    try:
+        with TestClient(app) as client:
+            assert client.get("/api/ready").status_code == 503
+            meta = client.get("/api/radar")
+            assert meta.status_code == 200
+            assert meta.headers["cache-control"] == "max-age=60"
+            body = meta.json()
+            assert body["is_old"] is False
+            kind, content_ = body["image"].split(",")
+            assert (kind, b64decode(content_)) == ("data:image/png;base64", png)
+            assert body["corners"] == [list(corner) for corner in CORNERS]
+            assert body["steps"] == [
+                {"from": step.from_mm_h, "colour": step.colour} for step in RADAR_STEPS
+            ]
+            assert datetime.fromisoformat(body["measured"]) == image.measured
+    finally:
+        gate.set()
+
+
+def test_qr18_radar_marks_old_after_20_min_and_503_after_60_min_or_missing(tmp_path: Path) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    old_img = RadarImage(measured=now - timedelta(minutes=25), png=b"\x89PNG")
+    expired_img = RadarImage(measured=now - timedelta(minutes=65), png=b"\x89PNG")
+
+    with TestClient(
+        create_app(
+            tmp_path,
+            lambda: a_planner(FakeRouter(), FakeContent(content())),
+            radar=FakeRadar(old_img),
+        )
+    ) as client:
+        res = client.get("/api/radar")
+        assert res.status_code == 200
+        assert res.json()["is_old"] is True
+
+    for radar in (None, FakeRadar(None), FakeRadar(expired_img)):
+        with TestClient(
+            create_app(
+                tmp_path, lambda: a_planner(FakeRouter(), FakeContent(content())), radar=radar
+            )
+        ) as client:
+            res = client.get("/api/radar")
+            assert res.status_code == 503
+            assert res.json()["detail"] == "The rain radar isn't available right now."
+
+
+def test_qr26_all_routes_are_calculated_in_the_three_threads(tmp_path: Path) -> None:
+    """Also those that check whether a motorway station can be reached."""
+    threads: list[str] = []
+
+    class Watched(HourRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            threads.append(threading.current_thread().name)
+            return super().route(stops)
+
+    app = an_app(tmp_path, Watched, places=[Place("fuel", "Shell", Point(*KLAUSEN), None)])
+    body = {"stops": places(START, KLAUSEN), "date": "2027-07-03", "leave": "09:00"}
+    with TestClient(app) as client:
+        until_ready(client)
+        threads.clear()
+        post(client, "/api/rides", body | {"roads": {"motorways": True}})
+    assert len(threads) > 1
+    assert {name.split("_")[0] for name in threads} == {"route"}
+
+
+def test_fr35_a_ride_that_was_updated_often_can_still_be_shared(tmp_path: Path) -> None:
+    body: dict[str, object] = {
+        "stops": places(START, KLAUSEN, START),
+        "private": places(*[START] * 10),
+    }
+    body |= {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}
+    app = an_app(tmp_path, HourRouter, stations=GRID)
+    assert post(app, "/api/shared-stops", body).status_code == 200

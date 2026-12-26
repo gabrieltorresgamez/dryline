@@ -59,9 +59,9 @@ export function fileName(loop: Loop, date: string): string {
 }
 
 /** Built here in the browser, so the server never sees that a ride is saved. */
-export function save(name: string, content: string): void {
+export function save(name: string, content: string, type = "application/gpx+xml"): void {
   const link = document.createElement("a");
-  link.href = URL.createObjectURL(new Blob([content], { type: "application/gpx+xml" }));
+  link.href = URL.createObjectURL(new Blob([content], { type }));
   link.download = name;
   link.click();
   // Safari reads the file only after the click.

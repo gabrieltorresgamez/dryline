@@ -107,6 +107,7 @@ def test_fr13_recorded_answer_shifts_hours_keeps_height_and_nulls() -> None:
     assert qs["longitude"] == [f"{p_k.lon},{p_z.lon}"]
     assert qs["models"] == ["meteoswiss_icon_seamless"]
     assert qs["forecast_days"] == ["6"]
+    assert qs["past_days"] == ["1"]
     assert qs["timeformat"] == ["unixtime"]
     assert qs["timezone"] == ["UTC"]
     assert qs["wind_speed_unit"] == ["kmh"]

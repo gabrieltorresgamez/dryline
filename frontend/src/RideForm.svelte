@@ -1,11 +1,18 @@
 <script lang="ts">
   import type { Ride, Start } from "./api";
-  import { duration, isoDate, nextSaturday } from "./format";
+  import { duration, swissDate } from "./format";
   import Select from "./Select.svelte";
   import PlaceField from "./PlaceField.svelte";
+  import Preferences from "./Preferences.svelte";
+  import Fuel from "./Fuel.svelte";
+  import { fuelOf, type Preferences as Kept } from "./saved";
 
   let {
     start = $bindable(),
+    end = $bindable(),
+    aim = $bindable(),
+    date = $bindable(),
+    entries = $bindable(),
     problem = $bindable(),
     busy,
     own,
@@ -14,39 +21,46 @@
     onloops,
   }: {
     start: Start | null;
+    /** null: back to the start. */
+    end: Start | null;
+    /** Which of them gets a place that is tapped on the map: the one used last. */
+    aim: "start" | "end";
+    date: string;
+    entries: Kept;
     problem: string;
     busy: boolean;
     /** The name of the rider's own ride, if they have one. */
     own: string | null;
     onsubmit: (ride: Ride) => void;
-    onfile: (file: File, ride: Omit<Ride, "start">) => void;
+    onfile: (file: File, ride: Omit<Ride, "start" | "end">) => void;
     /** Leaves the own ride. */
     onloops: () => void;
   } = $props();
 
   const today = new Date();
-  let date = $state(nextSaturday(today));
-  let leave = $state("09:00");
-  let back = $state("17:00");
-  let riding = $state(360);
-  let breaks = $state("auto");
-
   // A new start can solve the problem.
   $effect(() => {
     if (start) problem = "";
   });
 
-  /** Everything except the start, or nothing if something is wrong. */
-  function times(): Omit<Ride, "start"> | undefined {
+  /** Everything except the places, or nothing if something is wrong. */
+  function times(): Omit<Ride, "start" | "end"> | undefined {
+    const { leave, back, riding, breaks, roads, limits, bike } = entries;
     if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
       document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
-    } else if (date < isoDate(new Date())) {
+    } else if (date < swissDate()) {
       problem = "Choose today or a later date.";
       document.getElementById("date")?.focus();
     } else if (back <= leave) {
-      problem = "The time to be back must be after the time you leave.";
+      problem = `The time to be ${end ? "there" : "back"} must be after the time you leave.`;
       document.getElementById("back")?.focus();
+    } else if (bike.full !== null && (bike.full < 50 || bike.full > 1000)) {
+      complain("full", "Enter a range from 50 to 1,000 km, or leave it empty.");
+    } else if (bike.full === null && bike.left !== null) {
+      complain("full", "Enter the range with a full tank too, or leave both empty.");
+    } else if (bike.full && bike.left !== null && (bike.left < 0 || bike.left > bike.full)) {
+      complain("left", "Enter a range at the start from 0 km up to that of a full tank.");
     } else {
       return {
         date,
@@ -54,8 +68,17 @@
         back,
         maxRidingMinutes: riding,
         breakMinutes: breaks === "auto" ? null : Number(breaks),
+        roads: { ...roads },
+        limits: { ...limits },
+        fuel: fuelOf(bike),
       };
     }
+  }
+
+  function complain(id: string, text: string) {
+    problem = text;
+    document.querySelector<HTMLDetailsElement>("#fuel")!.open = true;
+    document.getElementById(id)?.focus();
   }
 
   function submit(event: SubmitEvent) {
@@ -67,7 +90,7 @@
       return;
     }
     const ride = times();
-    if (ride) onsubmit({ start, ...ride });
+    if (ride) onsubmit({ start, end, ...ride });
   }
 
   function open({ currentTarget: field }: { currentTarget: HTMLInputElement }) {
@@ -82,32 +105,30 @@
 <form id="ride" tabindex="-1" aria-label="Your ride" onsubmit={submit} novalidate>
   <fieldset disabled={busy}>
     {#if own}<p class="own">For your ride “{own}”.</p>{/if}
-    <PlaceField id="start" label="Start" bind:place={start} canLocate />
+    <div onfocusin={() => (aim = "start")}>
+      <PlaceField id="start" label="Start" bind:place={start} canLocate />
+    </div>
+    <div onfocusin={() => (aim = "end")}>
+      <PlaceField id="destination" label="Destination, if you don't come back" bind:place={end} />
+    </div>
     <div>
       <label for="date">Date</label>
-      <input
-        id="date"
-        class="control"
-        type="date"
-        required
-        min={isoDate(today)}
-        bind:value={date}
-      />
+      <input id="date" class="control" type="date" required min={swissDate()} bind:value={date} />
     </div>
     <div class="pair">
       <div>
         <label for="leave">Leave at</label>
-        <input id="leave" class="control" type="time" required bind:value={leave} />
+        <input id="leave" class="control" type="time" required bind:value={entries.leave} />
       </div>
       <div>
-        <label for="back">Back by</label>
-        <input id="back" class="control" type="time" required bind:value={back} />
+        <label for="back">{end ? "There by" : "Back by"}</label>
+        <input id="back" class="control" type="time" required bind:value={entries.back} />
       </div>
     </div>
     <div class="pair">
       <div>
         <label for="riding">Ride at most</label>
-        <Select id="riding" bind:value={riding}>
+        <Select id="riding" bind:value={entries.riding}>
           {#each Array.from({ length: 21 }, (_, i) => 120 + i * 30) as minutes (minutes)}
             <option value={minutes}>{duration(minutes * 60)}</option>
           {/each}
@@ -115,7 +136,7 @@
       </div>
       <div>
         <label for="breaks">Breaks</label>
-        <Select id="breaks" bind:value={breaks}>
+        <Select id="breaks" bind:value={entries.breaks}>
           <option value="auto">Automatic</option>
           <option value="0">None</option>
           {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
@@ -124,9 +145,11 @@
         </Select>
       </div>
     </div>
-    {#if breaks === "auto"}
+    {#if entries.breaks === "auto"}
       <p class="meta-small">Automatic adds 15 min for every 1 h 30 min of riding.</p>
     {/if}
+    <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
+    <Fuel bind:bike={entries.bike} />
     {#if problem}
       <p class="problem" role="alert">{problem}</p>
     {/if}
@@ -134,7 +157,9 @@
       <button id="find" class="primary">{busy ? "Calculating…" : "Update your ride"}</button>
       <button type="button" class="control" onclick={onloops}>Find loops instead</button>
     {:else}
-      <button id="find" class="primary">{busy ? "Working…" : "Find loops"}</button>
+      <button id="find" class="primary">
+        {busy ? "Working…" : end ? "Find rides" : "Find loops"}
+      </button>
       <div class="file">
         <input
           id="file"
@@ -161,16 +186,6 @@
     margin: 0;
     padding: 0;
     border: 0;
-  }
-
-  .pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-3);
-  }
-
-  .pair > div {
-    min-width: 0;
   }
 
   .meta-small {

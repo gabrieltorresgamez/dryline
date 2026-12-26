@@ -15,20 +15,20 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 
+import osmium
 import pytest
 import valhalla
-from mapfixture import FIXTURE_LOOP_POINTS, build_test_map_package
+from mapfixture import FIXTURE_LOOP_POINTS, build_test_map_package, write_fixture_heights
 
 from dryline.adapters.valhalla import (
     MAX_CONCURRENT_ROUTES,
     SEARCH_CUTOFF_METRES,
     TIME_FACTOR,
-    USE_CURVATURE,
-    USE_HIGHWAYS,
     ValhallaRouter,
     _build_config,
 )
-from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
+from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
+from dryline.mappackage.build import build_package
 
 P0 = Point(lon=FIXTURE_LOOP_POINTS[0][0], lat=FIXTURE_LOOP_POINTS[0][1])
 P1 = Point(lon=FIXTURE_LOOP_POINTS[1][0], lat=FIXTURE_LOOP_POINTS[1][1])
@@ -104,9 +104,7 @@ def test_qr15_riding_time_multiplied_by_time_factor(
                 {"lon": P2.lon, "lat": P2.lat, "type": "break"},
             ],
             "costing": "motorcycle",
-            "costing_options": {
-                "motorcycle": {"use_highways": USE_HIGHWAYS, "use_curvature": USE_CURVATURE}
-            },
+            "costing_options": {"motorcycle": {"use_highways": 0, "use_curvature": 1}},
             "directions_type": "none",
             "units": "kilometers",
         }
@@ -300,6 +298,8 @@ def test_fr2_request_avoids_motorways_and_ferries_and_prefers_curves(tiles_path:
         "use_highways": 0,
         "use_curvature": 1,
         "exclude_ferries": True,
+        "exclude_tolls": False,
+        "exclude_bridges": True,
     }
 
 
@@ -328,3 +328,100 @@ def test_qr24_a_file_without_routing_tiles_fails_at_construction(tmp_path: Path)
         pass
     with pytest.raises(ValueError):
         ValhallaRouter(broken)
+
+
+WEST, EAST = Point(8.50, 47.38), Point(8.62, 47.38)
+
+
+@pytest.fixture(scope="module")
+def choices(tmp_path_factory: pytest.TempPathFactory) -> ValhallaRouter:
+    """Three ways from west to east: straight but unpaved, a toll motorway, and a long road.
+
+    The unpaved road begins 2 km after the start, because the road at the start is always fine.
+    """
+    folder = tmp_path_factory.mktemp("choices")
+    osm = folder / "choices.osm.pbf"
+    nodes = {
+        1: (8.50, 47.38),
+        2: (8.525, 47.38),
+        3: (8.595, 47.38),
+        4: (8.62, 47.38),
+        5: (8.56, 47.28),  # On the long road
+        6: (8.56, 47.385),  # On the motorway
+        11: (8.49, 47.25),
+        12: (8.63, 47.25),
+        13: (8.63, 47.40),
+        14: (8.49, 47.40),
+    }
+    road = {"highway": "secondary", "surface": "asphalt", "maxspeed": "80"}
+    ways = [
+        (1, [1, 2], road),
+        (2, [2, 3], {**road, "surface": "compacted"}),
+        (3, [3, 4], road),
+        (4, [2, 5, 3], {**road, "bridge": "yes"}),  # A real bridge is no reason to avoid it.
+        (5, [2, 6, 3], {"highway": "motorway", "oneway": "no", "toll": "yes", "maxspeed": "120"}),
+        (6, [11, 12, 13, 14, 11], {}),
+    ]
+    with osmium.SimpleWriter(str(osm)) as writer:
+        for number, place in nodes.items():
+            writer.add_node(osmium.osm.mutable.Node(id=number, location=place))
+        fuel = {"amenity": "fuel", "name": "Needed for every map"}
+        writer.add_node(osmium.osm.mutable.Node(id=99, location=(8.51, 47.381), tags=fuel))
+        for number, line, tags in ways:
+            writer.add_way(osmium.osm.mutable.Way(id=number, nodes=line, tags=tags))
+        writer.add_relation(
+            osmium.osm.mutable.Relation(
+                id=51701,
+                members=[("w", 6, "outer")],
+                tags={
+                    "type": "boundary",
+                    "boundary": "administrative",
+                    "admin_level": "2",
+                    "ISO3166-1": "CH",
+                },
+            )
+        )
+    package = build_package(
+        out_dir=folder / "map",
+        work_dir=folder / "work",
+        osm_path=osm,
+        heights_path=write_fixture_heights(folder / "tiny.asc"),
+        threads=1,
+    )
+    return ValhallaRouter(package / "tiles.tar")
+
+
+def middle(router: Router) -> float:
+    """The latitude in the middle, which says which of the three ways it is."""
+    (leg,) = router.route([WEST, EAST])
+    return min(leg.line, key=lambda point: abs(point.lon - 8.56)).lat
+
+
+def test_fr6_unpaved_roads_and_motorways_are_left_out_unless_the_rider_likes_them(
+    choices: ValhallaRouter,
+) -> None:
+    engine: Engine = choices
+    assert middle(engine) == pytest.approx(47.28, abs=0.001)
+    assert middle(engine.preferring(Roads(unpaved=True, curviness="direct"))) == pytest.approx(
+        47.38, abs=0.001
+    )
+    motorways = engine.preferring(Roads(motorways=True, curviness="direct"))
+    assert middle(motorways) == pytest.approx(47.385, abs=0.001)
+    assert middle(engine) == pytest.approx(47.28, abs=0.001)  # Others don't change it.
+
+
+def test_fr6_without_toll_roads_even_if_motorways_are_fine(choices: ValhallaRouter) -> None:
+    roads = Roads(motorways=True, tolls=False, curviness="direct")
+    assert middle(choices.preferring(roads)) == pytest.approx(47.28, abs=0.001)
+
+
+def test_fr6_a_place_on_an_unpaved_road_can_be_reached(choices: ValhallaRouter) -> None:
+    farm = Point(8.53, 47.38)
+    there, on = choices.route([WEST, farm, EAST])
+    assert there.metres == pytest.approx(2260, abs=60)
+    assert on.metres == pytest.approx(6780, abs=100)
+
+
+def test_fr6_an_unpaved_road_is_used_if_there_is_no_other(choices: ValhallaRouter) -> None:
+    (leg,) = choices.route([WEST, EAST], [Point(8.56, 47.28), Point(8.56, 47.385)])
+    assert min(leg.line, key=lambda point: abs(point.lon - 8.56)).lat == pytest.approx(47.38)

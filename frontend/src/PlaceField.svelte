@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Start } from "./api";
   import { searchPlaces } from "./swisstopo";
+  import { whereAmI } from "./trip";
 
   let {
     id,
@@ -91,15 +92,9 @@
       if (outdated()) return;
       problem = "Your location isn't available. Type a place, or tap the map.";
     };
-    if (!navigator.geolocation) return failed();
-    navigator.geolocation.getCurrentPosition(
-      ({ coords }) => {
-        if (outdated()) return;
-        choose({ name: "Your location", position: [coords.longitude, coords.latitude] });
-      },
-      failed,
-      { timeout: 10000, maximumAge: 60000 },
-    );
+    whereAmI().then((position) => {
+      if (!outdated()) choose({ name: "Your location", position });
+    }, failed);
   }
 </script>
 

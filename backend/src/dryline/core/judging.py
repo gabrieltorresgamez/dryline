@@ -3,7 +3,7 @@
 import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from typing import Literal
 
 from dryline.core.content import distance_metres
@@ -26,6 +26,11 @@ END_CLIMB_METRES = 50.0  # The same between a top and a start or end that is hig
 KNOWN_METRES = 2000.0  # From the point of a pass to the highest place of its road.
 HEIGHT_STEP_METRES = 100.0  # The height model has a value every 200 m.
 DEPARTURE_STEP = timedelta(minutes=30)
+WET_MM = 0.1  # In an hour. Less doesn't show in the forecast either.
+DRY_HOURS = 3  # Roads dry in about this time after rain,
+COLD_DRY_HOURS = 12  # or in this one if it is colder than
+WARM_CELSIUS = 10.0
+SNOW_HOURS = 24  # Melting snow keeps roads wet for longer.
 NOTHING = Hour(None, None, None, None, None)
 
 
@@ -228,8 +233,89 @@ def _known(values: Iterable[float | None]) -> list[float]:
     return [value for value in values if value is not None]
 
 
-type Outlook = Literal["dry", "unknown", "wet"]
-_ORDER: dict[Outlook, int] = {"dry": 0, "unknown": 1, "wet": 2}
+def wet_road(
+    weather: Iterable[Weather], forecasts: Mapping[Cell, Forecast]
+) -> Weather | Literal["unknown"] | None:
+    """The first place where it is dry, but the road may still be wet from before (FR43).
+
+    Unknown only if there is no such place among those with a full forecast.
+    """
+    is_unknown = False
+    for one in weather:
+        forecast = forecasts.get(one.spot.cell)
+        if one.rain:
+            continue  # The rain itself is shown.
+        if forecast is None or one.temperature is None:
+            is_unknown = True
+            continue
+        correction = ((one.spot.height or 0.0) - forecast.height) * COOLING_PER_METRE
+        stays_wet = DRY_HOURS if one.temperature >= WARM_CELSIUS else COLD_DRY_HOURS
+        first = one.earliest.replace(minute=0, second=0, microsecond=0)
+        for since in range(1, SNOW_HOURS + 1):
+            hour = forecast.hours.get(first - since * HOUR)
+            if hour is None or hour.rain is None:
+                is_unknown = True
+            elif hour.rain >= WET_MM:
+                if since <= stays_wet:
+                    return one
+                if hour.temperature is None:
+                    is_unknown = True
+                elif hour.temperature - correction <= ICE_CELSIUS:  # Snow
+                    return one
+    return "unknown" if is_unknown else None
+
+
+def daylight(point: Point, day: date) -> tuple[datetime, datetime]:
+    """Sunrise and sunset, to about two minutes. Not for places near the poles (FR43).
+
+    https://en.wikipedia.org/wiki/Sunrise_equation
+    """
+    since_2000 = day.toordinal() - date(2000, 1, 1).toordinal()
+    noon = since_2000 + 0.0009 - point.lon / 360
+    mean = math.radians((357.5291 + 0.98560028 * noon) % 360)
+    centre = 1.9148 * math.sin(mean) + 0.02 * math.sin(2 * mean) + 0.0003 * math.sin(3 * mean)
+    sun = mean + math.radians(centre + 180 + 102.9372)
+    transit = noon + 0.0053 * math.sin(mean) - 0.0069 * math.sin(2 * sun)
+    tilt = math.asin(math.sin(sun) * math.sin(math.radians(23.4397)))
+    lat = math.radians(point.lat)
+    half_day = math.acos(
+        (math.sin(math.radians(-0.833)) - math.sin(lat) * math.sin(tilt))
+        / (math.cos(lat) * math.cos(tilt))
+    )
+    midday = datetime(2000, 1, 1, 12, tzinfo=UTC) + timedelta(days=transit)
+    half = timedelta(days=half_day / math.tau)
+    return midday - half, midday + half
+
+
+type Outlook = Literal["dry", "within", "unknown", "over"]
+type Excess = Literal["rain", "cold", "gusts"]
+_ORDER: dict[Outlook, int] = {"dry": 0, "within": 0, "unknown": 1, "over": 2}
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """What weather the rider accepts (FR15, FR17). None: any."""
+
+    rain: float = 0.0  # mm/h
+    coldest: float | None = None  # °C
+    gusts: float | None = None  # km/h
+    is_riding_first: bool = False  # Between rides within the limits, the roads decide.
+
+    def exceeded(self, weather: Iterable[Weather]) -> tuple[Excess, ...]:
+        """Only what is known. Missing values are gaps, not good weather."""
+        every = tuple(weather)
+        over: dict[Excess, bool] = {
+            "rain": any((one.rain or 0) > self.rain for one in every),
+            "cold": self.coldest is not None
+            and any(
+                one.temperature is not None and one.temperature < self.coldest for one in every
+            ),
+            "gusts": self.gusts is not None and any((one.gusts or 0) > self.gusts for one in every),
+        }
+        return tuple(kind for kind, is_over in over.items() if is_over)
+
+
+DEFAULT_LIMITS = Limits()
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,10 +323,14 @@ class Assessment:
     """The weather of a whole ride at one departure time."""
 
     departure: datetime
-    outlook: Outlook  # Dry only if every spot has a complete and current forecast without rain.
+    # Dry only if every spot has a complete and current forecast without rain. Within: the same,
+    # with some rain that the rider accepts.
+    outlook: Outlook
     is_old: bool
     has_gaps: bool
     weather: tuple[Weather, ...]
+    over: tuple[Excess, ...] = ()  # Which limits of the rider
+    wet: Weather | Literal["unknown"] | None = None  # Where the road may still be wet
 
     @property
     def hazards(self) -> int:
@@ -263,15 +353,28 @@ class Assessment:
         gaps = sum(not one.is_complete for one in self.weather) / count
         rain = _known(one.rain for one in self.weather)
         average = sum(rain) / max(len(rain), 1)
-        return _ORDER[self.outlook], round(gaps, 2), self.hazards, round(average, 2)
+        # Cold and wind over a limit count like a hazard. Rain counts by its amount.
+        bad = self.hazards + sum(kind != "rain" for kind in self.over)
+        return _ORDER[self.outlook], round(gaps, 2), bad, round(average, 2)
 
 
-def assess(weather: tuple[Weather, ...], departure: datetime, now: datetime) -> Assessment:
+def assess(
+    weather: tuple[Weather, ...],
+    departure: datetime,
+    now: datetime,
+    limits: Limits = DEFAULT_LIMITS,
+) -> Assessment:
     old = any(one.fetched is not None and now - one.fetched > OLD_AFTER for one in weather)
     gaps = not weather or any(not one.is_complete for one in weather)
-    wet = any(one.rain for one in weather)
-    outlook: Outlook = "wet" if wet else "unknown" if old or gaps else "dry"
-    return Assessment(departure, outlook, old, gaps, weather)
+    over = limits.exceeded(weather)
+    outlook: Outlook
+    if over:
+        outlook = "over"
+    elif old or gaps:
+        outlook = "unknown"
+    else:
+        outlook = "within" if any(one.rain for one in weather) else "dry"
+    return Assessment(departure, outlook, old, gaps, weather, over)
 
 
 def best_departure(
@@ -283,6 +386,7 @@ def best_departure(
     forecasts: Mapping[Cell, Forecast],
     now: datetime,
     end: datetime,
+    limits: Limits = DEFAULT_LIMITS,
 ) -> Assessment:
     """The best time to leave so that the ride still ends in the window (FR16).
 
@@ -295,7 +399,7 @@ def best_departure(
     times = [time for time in times if time >= now] or times[:1]
     covered = [time for time in times if arrival(time, 1, riding, breaks)[1] <= end]
     options = [
-        assess(judge(places, time, riding, breaks, forecasts), time, now)
+        assess(judge(places, time, riding, breaks, forecasts), time, now, limits)
         for time in covered or times[:1]
     ]
     return min(options, key=lambda option: option.rank)

@@ -4,11 +4,14 @@ from __future__ import annotations
 
 import hashlib
 import json
+import multiprocessing
 import os
 import threading
 import zipfile
+from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any
 
 import osmium
 import pytest
@@ -22,12 +25,21 @@ from mapfixture import (
 )
 
 from dryline.adapters.heights import HeightReader
+from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.valhalla import ValhallaRouter
-from dryline.core.routing import NoRouteError, Point
+from dryline.core.planning import Ride
+from dryline.core.routing import NoRouteError, Point, Roads
 from dryline.mappackage import build
 from dryline.mappackage.border import read_border
-from dryline.mappackage.build import _filter_roads_to_border, build_border, build_package
+from dryline.mappackage.build import (
+    _mark_motorway_places,
+    _prepare_roads,
+    build_border,
+    build_package,
+    is_unpaved,
+)
 from dryline.mappackage.manifest import MapPackageError, verify_package
+from dryline.planner import HereGenerator
 
 
 @pytest.fixture(scope="module")
@@ -42,7 +54,7 @@ def built_package(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) -> None:
     manifest = verify_package(built_package)
-    assert manifest.format == 2
+    assert manifest.format == 3
     assert set(manifest.files.keys()) == {"tiles.tar", "heights.bin", "places.json", "border.json"}
     assert manifest.heights.columns == 5
     assert manifest.heights.rows == 5
@@ -126,7 +138,7 @@ def test_fr49_filter_keeps_inside_near_border_and_admin_drops_abroad(tmp_path: P
     border_path = tmp_path / "border.json"
     build_border(osm, border_path)
     filtered = tmp_path / "filtered.osm.pbf"
-    _filter_roads_to_border(osm, border_path, filtered)
+    _prepare_roads(osm, border_path, filtered)
 
     way_ids: set[int] = set()
     rel_ids: set[int] = set()
@@ -181,7 +193,7 @@ def test_fr49_filter_drops_way_with_missing_node_location(tmp_path: Path) -> Non
     border_path = tmp_path / "border.json"
     build_border(osm, border_path)
     filtered = tmp_path / "filtered.osm.pbf"
-    _filter_roads_to_border(osm, border_path, filtered)
+    _prepare_roads(osm, border_path, filtered)
 
     way_ids = {obj.id for obj in osmium.FileProcessor(filtered) if isinstance(obj, osmium.osm.Way)}
     assert 10 in way_ids
@@ -216,7 +228,7 @@ def test_fr49_filter_aborts_when_no_highway_ways_remain(tmp_path: Path) -> None:
     border_path = tmp_path / "border.json"
     build_border(osm, border_path)
     with pytest.raises(MapPackageError, match="no highway ways"):
-        _filter_roads_to_border(osm, border_path, tmp_path / "filtered.osm.pbf")
+        _prepare_roads(osm, border_path, tmp_path / "filtered.osm.pbf")
 
 
 def test_fr49_build_aborts_when_border_relation_is_missing(tmp_path: Path) -> None:
@@ -322,3 +334,63 @@ def test_c13_a_source_that_breaks_off_is_downloaded_again(
             hashlib.md5(b"data").hexdigest(),
         )
         server.shutdown()
+
+
+@pytest.mark.parametrize(
+    ("tags", "unpaved"),
+    [
+        ({"highway": "tertiary"}, False),
+        ({"highway": "track"}, True),
+        ({"highway": "track", "tracktype": "grade1"}, False),
+        ({"highway": "service", "tracktype": "grade2"}, True),
+        ({"highway": "track", "surface": "asphalt"}, False),
+        ({"highway": "track", "surface": "grass_paver"}, False),
+        ({"highway": "tertiary", "surface": "wood"}, False),  # A covered bridge
+        ({"highway": "tertiary", "surface": "cobblestone"}, False),
+        ({"highway": "tertiary", "surface": "unpaved"}, True),
+        ({"highway": "tertiary", "surface": "fine_gravel"}, True),
+        ({"highway": "tertiary", "surface": "asphalt;gravel"}, True),
+        ({"highway": "tertiary", "surface": "?"}, False),
+    ],
+)
+def test_fr6_which_roads_are_unpaved(tags: dict[str, str], unpaved: bool) -> None:
+    assert is_unpaved(tags) is unpaved
+
+
+def test_fr8_places_that_only_a_motorway_reaches_are_marked(tmp_path: Path) -> None:
+    osm = tmp_path / "motorway.osm.pbf"
+    with osmium.SimpleWriter(str(osm)) as writer:
+        for number, lon in ((1, 8.50), (2, 8.60)):
+            writer.add_node(osmium.osm.mutable.Node(id=number, location=(lon, 47.38)))
+        writer.add_way(osmium.osm.mutable.Way(id=1, nodes=[1, 2], tags={"highway": "motorway"}))
+    places: list[dict[str, Any]] = [
+        {"kind": "services", "lon": 8.55, "lat": 47.381},
+        {"kind": "fuel", "lon": 8.552, "lat": 47.381},  # In the rest area
+        {"kind": "fuel", "lon": 8.57, "lat": 47.381},  # In a village beside the motorway
+        {"kind": "rest_area", "lon": 8.55, "lat": 47.40},  # On another road
+    ]
+    _mark_motorway_places(osm, places)
+    assert [place.get("motorway", False) for place in places] == [True, True, False, False]
+
+
+def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(
+    built_package: Path,
+) -> None:
+    (a, b) = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
+    ride = Ride(a, date(2027, 7, 3), timedelta(hours=5), timedelta(hours=3), end=b)
+    heights = HeightReader.from_package(built_package)
+    here = HereGenerator(
+        ValhallaRouter(built_package / "tiles.tar"),
+        lambda point: heights.height(point.lon, point.lat),
+    )
+    expected = here(ride, {}, {}, (), (), Roads(), is_hurried=False)
+    assert [one.loop.name for one in expected.fitting] == ["Direct way"]
+
+    generator = ProcessGenerator(built_package, 1)
+    try:
+        assert generator(ride, {}, {}, (), (), Roads(), is_hurried=False) == expected
+        for helper in multiprocessing.active_children():
+            helper.kill()
+        assert generator(ride, {}, {}, (), (), Roads(), is_hurried=False) == expected
+    finally:
+        generator.close()

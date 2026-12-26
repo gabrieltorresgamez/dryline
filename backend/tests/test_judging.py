@@ -1,6 +1,6 @@
 from collections.abc import Mapping
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -8,13 +8,17 @@ import pytest
 from dryline.core.content import distance_metres
 from dryline.core.judging import (
     Assessment,
+    Limits,
+    Weather,
     _turns,
     arrival,
     assess,
     best_departure,
+    daylight,
     judge,
     spots,
     unknown_heights,
+    wet_road,
 )
 from dryline.core.routing import Leg, Point
 from dryline.core.weather import Cell, Forecast, Hour, cell_of
@@ -34,10 +38,10 @@ PLACES = spots(RIDE, lambda point: 1900.0 if point == TOP else 400.0)
 def weather_of(
     changes: Mapping[tuple[Point, int], Hour | None] | None = None, height: float = 400.0
 ) -> dict[Cell, Forecast]:
-    """Fine weather from 5 to 20 o'clock, with changes by place and hour."""
+    """Fine weather until 20 o'clock, also the day before, with changes by place and hour."""
     found = {}
     for place in (VALLEY, TOP):
-        hours: dict[datetime, Hour] = {NINE.replace(hour=h): FINE for h in range(5, 21)}
+        hours: dict[datetime, Hour] = {NINE + i * H: FINE for i in range(-33, 12)}
         for (where, hour), change in (changes or {}).items():
             if where == place and change is None:
                 del hours[NINE.replace(hour=hour)]
@@ -75,7 +79,7 @@ def test_fr15_fine_weather_is_dry() -> None:
     assert (found.outlook, found.hazards, found.has_gaps) == ("dry", 0, False)
 
 
-@pytest.mark.parametrize(("rain", "outlook"), [(0.04, "dry"), (0.06, "wet"), (0.1, "wet")])
+@pytest.mark.parametrize(("rain", "outlook"), [(0.04, "dry"), (0.06, "over"), (0.1, "over")])
 def test_fr15_trace_rain_is_compared_rounded(rain: float, outlook: str) -> None:
     assert at_nine(weather_of({(TOP, 11): replace(FINE, rain=rain)})).outlook == outlook
 
@@ -84,7 +88,7 @@ def test_fr15_only_the_arrival_window_counts() -> None:
     # The top is reached between 10:42 and 11:18.
     assert at_nine(weather_of({(TOP, 9): replace(FINE, rain=5.0)})).outlook == "dry"
     assert at_nine(weather_of({(TOP, 12): replace(FINE, rain=5.0)})).outlook == "dry"
-    assert at_nine(weather_of({(TOP, 10): replace(FINE, rain=5.0)})).outlook == "wet"
+    assert at_nine(weather_of({(TOP, 10): replace(FINE, rain=5.0)})).outlook == "over"
 
 
 @pytest.mark.parametrize("field", ["rain", "temperature", "gusts", "thunderstorm"])
@@ -102,7 +106,7 @@ def test_qr18_a_missing_hour_or_place_is_never_dry() -> None:
 
 def test_qr18_known_rain_counts_even_if_another_hour_is_missing() -> None:
     found = at_nine(weather_of({(TOP, 10): None, (TOP, 11): replace(FINE, rain=2.0)}))
-    assert (found.outlook, found.has_gaps) == ("wet", True)
+    assert (found.outlook, found.has_gaps) == ("over", True)
 
 
 def test_qr18_a_forecast_is_old_after_three_hours() -> None:
@@ -149,6 +153,41 @@ def test_fr14_dry_before_unknown_before_wet() -> None:
     wet = at_nine(weather_of({(TOP, 11): replace(FINE, rain=4.0)}))
     order = [wet, unknown, damp, windy, dry]
     assert sorted(order, key=lambda one: one.rank) == [dry, windy, unknown, damp, wet]
+
+
+def test_fr17_rain_up_to_the_limit_is_fine_but_never_called_dry() -> None:
+    drizzle = weather_of({(TOP, 11): replace(FINE, rain=0.5)})
+    assert limited(drizzle, Limits(rain=0.5)).outlook == "within"
+    assert limited(drizzle, Limits(rain=0.4)).outlook == "over"
+    assert limited(weather_of(), Limits(rain=0.5)).outlook == "dry"
+
+
+def test_fr17_cold_and_wind_can_have_a_limit() -> None:
+    fresh = weather_of({(TOP, 11): replace(FINE, temperature=15.0, gusts=45.0)}, height=1900.0)
+    assert limited(fresh, Limits(coldest=15, gusts=45)).outlook == "dry"
+    assert limited(fresh, Limits(coldest=15.5)).over == ("cold",)
+    assert limited(fresh, Limits(gusts=40, coldest=16)).over == ("cold", "gusts")
+    assert limited(fresh, Limits(gusts=40)).outlook == "over"
+
+
+def test_fr17_qr18_with_a_limit_missing_and_old_data_is_still_unknown() -> None:
+    relaxed = Limits(rain=5, coldest=-10, gusts=100)
+    drizzle = replace(FINE, rain=0.5)
+    gap = weather_of({(TOP, 11): drizzle, (TOP, 10): None})
+    assert limited(gap, relaxed).outlook == "unknown"
+    assert limited(weather_of({(TOP, 11): drizzle}), relaxed, NINE + 3 * H).outlook == "unknown"
+    assert limited({}, relaxed).outlook == "unknown"
+
+
+def test_fr17_between_two_rides_over_a_limit_the_better_one_comes_first() -> None:
+    windy = weather_of({(TOP, 11): replace(FINE, gusts=50.0)})
+    cold = weather_of({(TOP, 11): replace(FINE, gusts=50.0, temperature=16.0)}, height=1900.0)
+    limits = Limits(gusts=40, coldest=18)
+    assert limited(windy, Limits(gusts=40)).rank < limited(cold, limits).rank
+
+
+def limited(forecasts: dict[Cell, Forecast], limits: Limits, now: datetime = NINE) -> Assessment:
+    return assess(judge(PLACES, NINE, 4 * H, 0 * H, forecasts), NINE, now, limits)
 
 
 def best(
@@ -282,3 +321,70 @@ def test_fr22_high_roads_away_from_the_known_passes_are_unknown() -> None:
 )
 def test_fr22_the_tops_of_a_ride(heights: list[float | None], tops: list[int]) -> None:
     assert _turns(heights)[0] == tops
+
+
+def a_wet(changes: Mapping[tuple[Point, int], Hour | None]) -> tuple[Point, int] | str | None:
+    """Where and at what hour the road is first wet. The ride is at the top around 11 o'clock."""
+    forecasts = weather_of(changes)
+    found = wet_road(judge(PLACES, NINE, 4 * H, 0 * H, forecasts), forecasts)
+    return (found.spot.point, found.earliest.hour) if isinstance(found, Weather) else found
+
+
+SHOWER = replace(FINE, rain=0.4)
+# The top is 1,500 m above the forecast, so it is about 10 degrees colder there.
+COOL = replace(FINE, temperature=12.0)
+SNOW = replace(FINE, temperature=5.0, rain=0.4)
+
+
+def test_fr43_roads_are_wet_for_some_hours_after_rain() -> None:
+    assert a_wet({}) is None
+    assert a_wet({(VALLEY, 6): SHOWER}) == (VALLEY, 9)
+    assert a_wet({(VALLEY, 5): SHOWER}) is None
+    assert a_wet({(TOP, 9): SHOWER}) == (TOP, 10)
+
+
+def test_fr43_roads_stay_wet_for_longer_when_it_is_cold_and_after_snow() -> None:
+    cold = {(TOP, hour): COOL for hour in (10, 11)}
+    assert a_wet({(TOP, 6): SHOWER}) is None
+    assert a_wet({**cold, (TOP, 5): SHOWER}) == (TOP, 10)
+    assert a_wet({(TOP, 5): SNOW}) == (TOP, 10)
+
+
+def test_fr43_the_drying_time_counts_from_the_first_possible_arrival() -> None:
+    """After 6 hours, the arrival is only known to 90 minutes, here from 14:15 to 15:45."""
+    for hour, is_wet in ((11, True), (10, False)):
+        forecasts = weather_of({(VALLEY, hour): SHOWER})
+        found = wet_road(judge(PLACES, NINE, 6 * H, 0 * H, forecasts), forecasts)
+        assert isinstance(found, Weather) == is_wet
+
+
+def test_fr43_the_rain_during_the_ride_is_not_named_again() -> None:
+    assert a_wet({(TOP, hour): SHOWER for hour in (9, 10, 11)}) is None
+
+
+def test_fr43_qr18_missing_hours_are_unknown_and_not_dry() -> None:
+    assert a_wet({(VALLEY, 7): None}) == "unknown"
+    assert a_wet({(VALLEY, 7): None, (TOP, 9): SHOWER}) == (TOP, 10)
+    assert wet_road(judge(PLACES, NINE, 4 * H, 0 * H, {}), {}) == "unknown"
+    # Snow from the night before could still be there.
+    assert a_wet({(VALLEY, 1): None}) == "unknown"
+    assert a_wet({(TOP, 2): replace(SHOWER, temperature=None)}) == "unknown"
+
+
+@pytest.mark.parametrize(
+    ("point", "day", "expected"),
+    [  # From the solar calculator of the US weather service (NOAA) formulas, in UTC
+        (Point(8.54, 47.37), date(2027, 6, 21), "19:26"),
+        (Point(8.54, 47.37), date(2027, 12, 21), "15:37"),
+        (Point(6.14, 46.20), date(2027, 3, 20), "17:48"),
+    ],
+)
+def test_fr43_sunset(point: Point, day: date, expected: str) -> None:
+    hour, minute = map(int, expected.split(":"))
+    right = datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC)
+    assert abs(daylight(point, day)[1] - right) < timedelta(minutes=3)
+
+
+def test_fr43_sunrise() -> None:
+    rise, _ = daylight(Point(8.54, 47.37), date(2027, 12, 21))
+    assert abs(rise - datetime(2027, 12, 21, 7, 9, tzinfo=UTC)) < timedelta(minutes=3)

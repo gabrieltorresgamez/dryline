@@ -2,12 +2,13 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, NamedTuple, Protocol
+
+type Curviness = Literal["direct", "some", "most"]
 
 
-@dataclass(frozen=True, slots=True)
-class Point:
-    """A position in WGS84 degrees."""
+class Point(NamedTuple):
+    """A position in WGS84 degrees. A tuple, because a search makes 100,000 of them."""
 
     lon: float
     lat: float
@@ -20,6 +21,16 @@ class Leg:
     metres: float
     seconds: float
     line: tuple[Point, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Roads:
+    """Which roads the rider likes (FR6)."""
+
+    curviness: Curviness = "most"
+    motorways: bool = False
+    tolls: bool = True  # In Switzerland, nearly only roads that need the motorway sticker.
+    unpaved: bool = False
 
 
 class NoRouteError(Exception):
@@ -36,4 +47,12 @@ class Router(Protocol):
 
         The roads at the places to avoid are not used.
         """
+        ...
+
+
+class Engine(Router, Protocol):
+    """The router with the usual roads, and others for riders who like something else."""
+
+    def preferring(self, roads: Roads) -> Router:
+        """The same roads, chosen by what this rider likes."""
         ...

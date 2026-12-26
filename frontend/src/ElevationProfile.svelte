@@ -2,18 +2,22 @@
   import type { Loop } from "./api";
   import { heightProfile, type Height } from "./swisstopo";
 
-  let { loop }: { loop: Loop } = $props();
+  let { loop, onheights }: { loop: Loop; onheights: (loop: Loop, heights: Height[]) => void } =
+    $props();
 
   let heights = $state.raw<Height[]>([]);
   let missing = $state(false);
 
   $effect(() => {
     const current = new AbortController();
-    heights = [];
+    heights = loop.heights ?? [];
     missing = false;
+    if (loop.heights) return; // From this device
     heightProfile(loop.line, AbortSignal.any([current.signal, AbortSignal.timeout(15000)]))
       .then((found) => {
-        if (!current.signal.aborted) heights = found;
+        if (current.signal.aborted) return;
+        heights = found;
+        onheights(loop, found);
       })
       .catch(() => {
         if (!current.signal.aborted) missing = true;

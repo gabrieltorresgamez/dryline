@@ -12,6 +12,7 @@ from dryline.core.routing import Leg, NoRouteError, Point, Router
 DEFAULT_BREAK = timedelta(minutes=15)
 RIDING_PER_BREAK = timedelta(minutes=90)
 ENTRIES_TRIED = 3
+FAR_TOO_LONG = 1.15  # Of the maximum. Joining the loop elsewhere never saved that much.
 FASTEST = 25.0  # Metres per second in a straight line. No way to a loop is quicker.
 
 
@@ -25,6 +26,7 @@ class Ride:
     max_riding: timedelta
     breaks: timedelta | None = None
     include_unknown: bool = False  # Also loops over passes without a current status (FR22)
+    end: Point | None = None  # None: back to the start (FR5)
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +128,8 @@ def suggest(
             usable.append(Suggestion(loop, crossed, legs, riding, breaks, stops, possible))
             is_short = riding <= ride.max_riding and riding + breaks <= ride.window
             is_open = all(statuses[name].state == "open" for name in crossed)
-            if is_too_long or (is_short and (is_open or not is_known)):
+            is_far_too_long = is_too_long or riding > ride.max_riding * FAR_TOO_LONG
+            if is_far_too_long or (is_short and (is_open or not is_known)):
                 break  # Another way to the same loop wouldn't help.
         if not usable and not blocked:
             unreachable += 1

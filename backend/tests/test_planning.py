@@ -7,8 +7,18 @@ import pytest
 
 from dryline.core.closures import Closure, statuses
 from dryline.core.content import Loop, Pass, PassStatus, Waypoint
-from dryline.core.planning import Ride, Suggestions, Track, default_breaks, suggest, track
+from dryline.core.judging import Limits, Spot, Weather, assess
+from dryline.core.planning import (
+    Ride,
+    Suggestion,
+    Suggestions,
+    Track,
+    default_breaks,
+    suggest,
+    track,
+)
 from dryline.core.routing import Leg, NoRouteError, Point, Router
+from dryline.planner import rank_of
 
 DAY = date(2027, 7, 3)
 HOUR = timedelta(hours=1)
@@ -102,6 +112,27 @@ def test_fr3_another_entry_is_used_if_the_nearest_has_no_road() -> None:
     router = StraightRouter(no_road_at=CORNERS[0])
     (found,) = plan(ride(40, 40), TRACKS, a_pass(), router).fitting
     assert found.legs[1].line[0] != CORNERS[0]
+
+
+@pytest.mark.parametrize(("extra_hours", "tried"), [(1, 2), (4, 1)])
+def test_qr2_another_entry_is_only_tried_if_the_first_is_nearly_short_enough(
+    extra_hours: float, tried: int
+) -> None:
+    """The way to the first corner takes longer than its distance suggests."""
+    starts: list[Point] = []
+
+    class SlowThere(StraightRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            legs = super().route(stops, avoid)
+            if stops[0] == Point(7.9, 47.0):
+                starts.append(stops[1])
+                if stops[1] == CORNERS[0]:
+                    return (replace(legs[0], seconds=legs[0].seconds + extra_hours * 3600),)
+            return legs
+
+    found = plan(ride(20, 14, 0), TRACKS, a_pass(), SlowThere())
+    assert len(set(starts)) == tried
+    assert not found.fitting and len(found.too_long) == 1
 
 
 def test_a_start_without_a_road_is_an_error_and_not_an_empty_answer() -> None:
@@ -210,3 +241,21 @@ def test_fr22_a_way_over_known_passes_is_preferred_to_an_unknown_one() -> None:
     asked = replace(ride(40, 40), include_unknown=False)
     (found,) = plan(asked, TRACKS, passes, ROUTER).fitting
     assert found.passes == ("pass",)
+
+
+def test_fr17_riding_first_puts_more_passes_before_less_rain_but_never_before_the_limit() -> None:
+    def ride(passes: int, rain: float, limits: Limits) -> tuple[float, ...]:
+        names = tuple(str(i) for i in range(passes))
+        legs = (Leg(1000.0, 60.0, (Point(8.0, 47.0), Point(8.1, 47.0))),)
+        loop = Loop("x", "X", "", False, names, ())
+        found = Suggestion(loop, names, legs, timedelta(hours=1), timedelta(), ())
+        now = datetime(2027, 7, 3, 9, tzinfo=UTC)
+        spot = Spot(Point(8.0, 47.0), (0, 0), 400.0, 0.0, 0.0)
+        weather = Weather(spot, now, now, rain, 50.0, 15.0, 10.0, False, now, True)
+        return rank_of(found, assess((weather,), now, now, limits), limits)
+
+    riding, weather = Limits(rain=1, is_riding_first=True), Limits(rain=1)
+    assert ride(3, 0.8, riding) < ride(1, 0.0, riding)
+    assert ride(3, 0.8, weather) > ride(1, 0.0, weather)
+    assert ride(3, 2.0, riding) > ride(1, 0.0, riding)
+    assert ride(3, 2.0, riding) > ride(1, 1.5, riding)

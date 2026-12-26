@@ -43,7 +43,6 @@ DEFAULT_HTTP_TIMEOUT_S = 10.0
 MAX_DOWNLOAD_S = 30.0
 DEFAULT_MAX_CACHE_ENTRIES = 5_000
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
-_CHUNK_SIZE = 64 * 1024
 
 _HOURLY_FIELDS = (
     "time",
@@ -71,7 +70,7 @@ def _build_url(cells: Sequence[Cell]) -> str:
     return (
         f"{ENDPOINT}?latitude={lats}&longitude={lons}"
         "&hourly=precipitation,precipitation_probability,temperature_2m,wind_gusts_10m,weather_code"
-        "&models=meteoswiss_icon_seamless&forecast_days=6"
+        "&models=meteoswiss_icon_seamless&forecast_days=6&past_days=1"
         "&timeformat=unixtime&timezone=UTC&wind_speed_unit=kmh"
     )
 

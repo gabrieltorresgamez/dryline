@@ -4,6 +4,7 @@ import {
   rideOver,
   type Position,
   type Ride,
+  type Roads,
   type Start,
   type Suggestions,
   type Waypoint,
@@ -41,9 +42,10 @@ export function allStops({ waypoints, end }: Own, start: Start): Waypoint[] {
   return [ends[0]!, ...waypoints, ends[1]!];
 }
 
-export function calculate(own: Own, ride: Ride): Promise<Suggestions> {
+/** At the best time to leave, or exactly at the first one. */
+export function calculate(own: Own, ride: Ride, isExact = false): Promise<Suggestions> {
   const stops = allStops(own, ride.start).map((stop) => stop.position);
-  return rideOver(stops, ride, own.name);
+  return rideOver(stops, isExact ? { ...ride, back: undefined } : ride, own.name);
 }
 
 /** Puts it where it makes the ride longer by the least. */
@@ -62,6 +64,7 @@ export function insert(own: Own, start: Start, added: Waypoint): Waypoint[] {
 export async function fromFile(
   file: Imported,
   chosen: Start | null,
+  roads: Roads,
 ): Promise<{ own: Own; start: Start }> {
   const notes: string[] = [];
   if (file.more) notes.push("The file has more than one ride. Only the first one is used.");
@@ -74,7 +77,7 @@ export async function fromFile(
     let line = stops;
     for (let off = 3; line.length > MAX_POINTS; off *= 2) line = thin(stops, off);
     const rounded = line.map((point) => point.map((value) => Number(value.toFixed(5))) as Position);
-    const { stops: followed, missed_metres: missed } = await followTrack(rounded);
+    const { stops: followed, missed_metres: missed } = await followTrack(rounded, roads);
     stops = followed;
     if (missed > 100) {
       notes.push(

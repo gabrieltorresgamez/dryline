@@ -5,6 +5,8 @@ export const MAP_STYLE =
   "https://vectortiles.geo.admin.ch/styles/ch.swisstopo.lightbasemap.vt/style.json";
 
 const MAX_PLACES = 6;
+/** Municipalities. Their point is the middle of the whole area, for Chur high above the town. */
+const AREA = "gg25";
 
 export async function searchPlaces(text: string, signal: AbortSignal): Promise<Start[]> {
   const query = new URLSearchParams({
@@ -18,10 +20,18 @@ export async function searchPlaces(text: string, signal: AbortSignal): Promise<S
   if (!answer.ok) throw new Error(`search failed: ${answer.status}`);
   const { results } = await answer.json();
   const places = new Map<string, Start>();
+  const areas: Start[] = [];
   for (const { attrs } of results as { attrs: Attributes }[]) {
     const name = plainText(attrs.label);
-    if (isUseful(attrs) && !places.has(name)) {
-      places.set(name, { name, position: [attrs.lon, attrs.lat] });
+    const place: Start = { name, position: [attrs.lon, attrs.lat] };
+    if (attrs.origin === AREA) areas.push(place);
+    else if (isUseful(attrs) && !places.has(name)) places.set(name, place);
+  }
+  const towns = new Set([...places.keys()].map((name) => name.split(" - ")[0]));
+  for (const { name, position } of areas) {
+    if (!towns.has(name)) {
+      const full = `${name}, middle of the area`;
+      places.set(full, { name: full, position });
     }
   }
   return [...places.values()].slice(0, MAX_PLACES);
