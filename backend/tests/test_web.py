@@ -14,7 +14,7 @@ from httpx2 import Response
 from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, NoClosures
-from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint
+from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
 from dryline.core.places import Station
 from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour
@@ -96,6 +96,7 @@ def a_planner(
     closures: Closures | None = None,
     *,
     show_drafts: bool = False,
+    stations: Sequence[Station] = (),
 ) -> Planner:
     return Planner(
         router,
@@ -104,7 +105,7 @@ def a_planner(
         FakeForecasts(hour),
         lambda _: 400.0,
         closures or NoClosures(),
-        [Station("Shell", Point(8.8, 47.0))],
+        stations or [Station("Shell", Point(8.8, 47.0))],
         show_drafts=show_drafts,
     )
 
@@ -117,6 +118,7 @@ def an_app(
     show_drafts: bool = False,
     hour: Hour | None = None,
     closures: Closures | None = None,
+    stations: Sequence[Station] = (),
     **options: float,
 ) -> FastAPI:
     def load() -> Planner:
@@ -126,6 +128,7 @@ def an_app(
             hour,
             closures,
             show_drafts=show_drafts,
+            stations=stations,
         )
 
     return create_app(web_dir, load, **options)  # type: ignore[arg-type]
@@ -247,6 +250,38 @@ def ask(app: FastAPI, **changes: object) -> Response:
     with TestClient(app) as client:
         until_ready(client)
         return client.post("/api/suggestions", json=RIDE | changes)
+
+
+class HourRouter(FakeRouter):
+    """50 km/h in a straight line."""
+
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        metres = [distance_metres(a, b) for a, b in pairwise(stops)]
+        return tuple(
+            Leg(far, far / 50_000 * 3600, pair)
+            for far, pair in zip(metres, pairwise(stops), strict=True)
+        )
+
+
+def test_fr2_generated_loops_have_their_own_answer(tmp_path: Path) -> None:
+    stations = [
+        Station("", Point(8.1 + x / 10, 46.7 + y / 12)) for x in range(13) for y in range(9)
+    ]
+    app = an_app(tmp_path, HourRouter, stations=stations)
+    with TestClient(app) as client:
+        until_ready(client)
+        answer = client.post("/api/generated", json=RIDE).json()
+        outside = {"start": {"lon": 6.0, "lat": 45.0}}
+        assert client.post("/api/generated", json=RIDE | outside).status_code == 422
+    assert answer["loops"]
+    for loop in answer["loops"]:
+        assert 0.85 * 6 * 3600 <= loop["riding_seconds"] <= 6 * 3600
+        assert "Nobody has checked" in loop["description"]
+        assert loop["line"][0] == loop["line"][-1] == [8.5402, 47.3782]
+        assert len(loop["forecast"]["rank"]) == 4
+    assert [loop["forecast"]["rank"] for loop in answer["loops"]] == sorted(
+        loop["forecast"]["rank"] for loop in answer["loops"]
+    )
 
 
 def test_fr3_suggests_a_loop_with_the_way_there_and_back(tmp_path: Path) -> None:

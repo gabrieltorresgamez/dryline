@@ -1,3 +1,11 @@
+<script module lang="ts">
+  export interface Making {
+    isBusy: boolean;
+    count: number;
+    problem: string;
+  }
+</script>
+
 <script lang="ts">
   import type { Snippet } from "svelte";
   import type { Loop, Suggestions } from "./api";
@@ -10,17 +18,30 @@
   let {
     found,
     busy,
+    making,
     onunknown,
     actions,
     selected = $bindable(),
   }: {
     found: Suggestions;
     busy: boolean;
+    /** Loops that Dryline makes for this ride, besides the ones picked by hand. */
+    making: Making;
     onunknown: () => void;
     /** What the rider can do with the selected loop. */
     actions: Snippet<[Loop]>;
     selected: Loop | null;
   } = $props();
+
+  const said = $derived.by(() => {
+    const { isBusy, count, problem } = making;
+    if (isBusy) return found.loops.length ? "Looking for more loops…" : "This takes a few seconds.";
+    const made = "made by Dryline for your start and times, not picked by hand.";
+    if (count && count === found.loops.length) return `M${made.slice(1)}`;
+    if (count) return `${count === 1 ? "One of them is" : `${count} of them are`} ${made}`;
+    if (problem || found.loops.length) return "";
+    return "Dryline found no good round trip for your start and times. Try other times, or another start.";
+  });
 
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
 </script>
@@ -29,16 +50,20 @@
   <h2 id="loops-title" tabindex="-1">
     {#if found.loops.length === 1}One loop fits your day
     {:else if found.loops.length}{found.loops.length} loops fit your day
+    {:else if making.isBusy}Looking for loops…
     {:else if found.unknown.length}No loop is known to be open
-    {:else if !found.available}There are no loops yet
     {:else}No loop fits your day{/if}
   </h2>
 
-  {#if !found.available}
-    <p>Loops are picked by hand, and none has been published so far.</p>
-  {:else if !found.loops.length && !found.unknown.length && found.shortest}
+  <p role="status" class={{ hidden: !said }}>{said}</p>
+  {#if making.problem}
+    <p class="problem">Dryline couldn't make loops for your start and times. {making.problem}</p>
+  {/if}
+  {#if !found.available && !making.isBusy}
+    <p>Loops picked by hand can appear here too, but none has been published so far.</p>
+  {:else if !found.loops.length && !making.isBusy && !found.unknown.length && found.shortest}
     <p>
-      The shortest from here is {found.shortest.name}. It takes
+      The shortest one picked by hand is {found.shortest.name}. It takes
       {duration(found.shortest.riding_seconds)} of riding{found.shortest.break_seconds
         ? ` and ${duration(found.shortest.break_seconds)} of breaks`
         : ""}. Leave earlier, ride longer, or start closer to it.

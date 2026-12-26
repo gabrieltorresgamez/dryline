@@ -4,7 +4,7 @@ A feed only ever adds closures. A pass that is missing from it is not open.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import pairwise
@@ -121,6 +121,19 @@ def on_the_way(
         elif min(metres) <= NEARBY_METRES:
             possible.append(closure)
     return closed, tuple(possible)
+
+
+def ridden_places(
+    line: Sequence[Point], passes: Iterable[Point], road: Closure | None
+) -> tuple[Point, ...]:
+    """Where the ride crosses these passes and uses this closed road, so a better way avoids that.
+
+    Not the places of the passes and closures themselves: an old road can run beside the main one.
+    """
+    places = [*passes]
+    if road:
+        places += [one for one in road.line if distance_to_line_metres(one, line) <= ROUTE_METRES]
+    return tuple(min(line, key=lambda point: distance_metres(point, place)) for place in places)
 
 
 def _is_ridden(a: Point, b: Point, line: Sequence[Point]) -> bool:

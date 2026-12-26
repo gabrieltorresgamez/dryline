@@ -38,6 +38,7 @@ RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
 SWITZERLAND = ZoneInfo("Europe/Zurich")
+GENERATED_AT_ONCE = 2  # Leaves a thread for everything that must answer quickly (QR2).
 WEATHER_STEPS = 24  # Along the route, for the screen
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
@@ -185,6 +186,7 @@ class ForecastAnswer(BaseModel):
     top_height: float | None
     top_temperature: float | None
     parts: list[WeatherAnswer]
+    rank: list[float]  # To sort loops from several answers. Lower is better (FR14).
 
 
 class WaypointAnswer(BaseModel):
@@ -280,6 +282,7 @@ def _forecast_answer(found: Assessment, taken: timedelta, end: datetime) -> Fore
         top_height=top.spot.height,
         top_temperature=top.temperature,
         parts=[_part(part) for part in parts],
+        rank=list(found.rank),
     )
 
 
@@ -385,6 +388,7 @@ def create_app(
     stop = threading.Event()
     # Routes get their own three threads. On the 40 web threads, memory grew to 1.6 GB.
     pool = ThreadPoolExecutor(3, thread_name_prefix="route")
+    generating = asyncio.Semaphore(GENERATED_AT_ONCE)
 
     def keep_fresh(planner: Planner) -> None:
         """Until the app stops. A failure keeps the loops and pass statuses from before (C8)."""
@@ -595,10 +599,8 @@ def create_app(
             seconds_to_meeting=there.total_seconds(),
         )
 
-    @app.post("/api/suggestions", response_model=SuggestionAnswer)
-    async def suggestions(request: SuggestionRequest) -> Response:
-        if planner is None:
-            raise HTTPException(503, STILL_LOADING)
+    def asked(request: SuggestionRequest) -> tuple[Ride, datetime, datetime, datetime]:
+        """The ride, when the rider can leave, has to be back, and now."""
         leave, back, now = times(request.date, request.leave, request.back)
         ride = Ride(
             start=Point(request.start.lon, request.start.lat),
@@ -610,11 +612,28 @@ def create_app(
             else timedelta(minutes=request.break_minutes),
             include_unknown=request.include_unknown,
         )
+        return ride, leave, back, now
+
+    @app.post("/api/suggestions", response_model=SuggestionAnswer)
+    async def suggestions(request: SuggestionRequest) -> Response:
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        ride, leave, back, now = asked(request)
         found = await in_pool(
             partial(planner.find, ride, leave),
             "No road leads from your start to a loop. Choose a place closer to a road.",
         )
         # Not in the pool: a slow weather service must not hold up the routes (QR9).
+        return await asyncio.to_thread(rank, planner, found, leave, back, now)
+
+    @app.post("/api/generated", response_model=SuggestionAnswer)
+    async def generated(request: SuggestionRequest) -> Response:
+        """Loops made for this ride. Separate, because the curated ones are ready sooner (QR2)."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        ride, leave, back, now = asked(request)
+        async with generating:
+            found = await in_pool(partial(planner.generate, ride, leave))
         return await asyncio.to_thread(rank, planner, found, leave, back, now)
 
     @app.get("/api/host")
