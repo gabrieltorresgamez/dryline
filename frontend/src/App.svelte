@@ -972,7 +972,13 @@
           {selected}
           {radar}
           {hasPlaces}
-          bind:share
+          bind:share={
+            () => share,
+            (next) => {
+              // On a phone, the list has no chart that could say something about the place.
+              if (isWide.current || view !== "loops" || isOpen) share = next;
+            }
+          }
           waypoints={view === "own" && own ? own.waypoints : []}
           onpick={pick}
           onmove={view === "own" && !sharing ? moveWaypoint : undefined}

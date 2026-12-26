@@ -84,6 +84,7 @@
     ];
   });
 
+  let isUnfolded = $state(true);
   let plot = $state<HTMLElement>();
 
   function point(event: PointerEvent) {
@@ -99,8 +100,18 @@
   const STEPS = 200;
 </script>
 
-<details class="plus" open>
-  <summary><h2 class="meta-small">Elevation and weather</h2></summary>
+<section>
+  <h2>
+    <button
+      type="button"
+      class="plus meta-small"
+      aria-expanded={isUnfolded}
+      onclick={() => (isUnfolded = !isUnfolded)}
+    >
+      Elevation and weather
+    </button>
+  </h2>
+  <!-- Also while the chart is folded away, for places that are chosen on the map. -->
   <p class="said meta-small">
     {#if said}
       {#each said as one (one)}<span>{one}</span>{/each}
@@ -110,80 +121,84 @@
     {:else if isKnown(parts) && loop.forecast.is_old}No rain along the way in the old forecast
     {:else}Rain along the way, {isKnown(parts) ? "not fully known" : "unknown"}{/if}
   </p>
-  <div class="chart">
-    {#if heights.length}
-      <div class="axis label">
-        <span>{Math.round(top)} m</span><span>{Math.round(bottom)} m</span>
-      </div>
-    {/if}
-    <!-- The field in it does the same with the keyboard. -->
-    <!-- svelte-ignore a11y_no_static_element_interactions -->
-    <div
-      class="plot"
-      bind:this={plot}
-      onpointerdown={point}
-      onpointermove={point}
-      onpointerleave={leave}
-    >
+  {#if isUnfolded}
+    <div class="chart">
       {#if heights.length}
-        <svg
-          viewBox="0 0 {WIDTH} {HEIGHT}"
-          preserveAspectRatio="none"
-          role="img"
-          aria-label="From {Math.round(bottom)} to {Math.round(top)} metres above sea level"
-        >
-          <polygon points="0,{HEIGHT} {line} {WIDTH},{HEIGHT}" />
-          <polyline points={line} />
-        </svg>
-      {:else}
-        <p class="none meta-small" role="status">
-          {missing
-            ? "The elevation profile isn't available right now. The loop itself isn't affected."
-            : "Loading the elevation…"}
-        </p>
-      {/if}
-      {#if hasStrip}
-        <div class="bars" aria-hidden="true">
-          {#each parts as part (part.from_metres)}
-            <span
-              style:flex-grow={part.to_metres - part.from_metres || 1}
-              class={{ missing: !part.is_complete }}
-            >
-              {#if part.rain}<i style:height="{wetness(part.rain)}%"></i>{/if}
-            </span>
-          {/each}
+        <div class="axis label">
+          <span>{Math.round(top)} m</span><span>{Math.round(bottom)} m</span>
         </div>
       {/if}
-      <input
-        type="range"
-        min="0"
-        max={STEPS}
-        value={Math.round((share ?? 0) * STEPS)}
-        aria-label="Place along the ride"
-        aria-valuetext={said ? said.join(", ") : "None chosen"}
-        oninput={({ currentTarget }) => (share = Number(currentTarget.value) / STEPS)}
-        onblur={() => (share = null)}
-      />
-      {#if share !== null}
-        <div class="here" style:left="{share * 100}%">
-          {#if height !== null}<i style:top="{(1 - level(height)) * 5}rem"></i>{/if}
-        </div>
-      {/if}
+      <!-- The field in it does the same with the keyboard. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="plot"
+        bind:this={plot}
+        onpointerdown={point}
+        onmousedown={(event) => event.preventDefault()}
+        onpointermove={point}
+        onpointerleave={leave}
+      >
+        {#if heights.length}
+          <svg
+            viewBox="0 0 {WIDTH} {HEIGHT}"
+            preserveAspectRatio="none"
+            role="img"
+            aria-label="From {Math.round(bottom)} to {Math.round(top)} metres above sea level"
+          >
+            <polygon points="0,{HEIGHT} {line} {WIDTH},{HEIGHT}" />
+            <polyline points={line} />
+          </svg>
+        {:else}
+          <p class="none meta-small" role="status">
+            {missing
+              ? "The elevation profile isn't available right now. The loop itself isn't affected."
+              : "Loading the elevation…"}
+          </p>
+        {/if}
+        {#if hasStrip}
+          <div class="bars" aria-hidden="true">
+            {#each parts as part (part.from_metres)}
+              <span
+                style:flex-grow={part.to_metres - part.from_metres || 1}
+                class={{ missing: !part.is_complete }}
+              >
+                {#if part.rain}<i style:height="{wetness(part.rain)}%"></i>{/if}
+              </span>
+            {/each}
+          </div>
+        {/if}
+        <input
+          type="range"
+          min="0"
+          max={STEPS}
+          value={Math.round((share ?? 0) * STEPS)}
+          aria-label="Place along the ride"
+          aria-valuetext={said ? said.join(", ") : "None chosen"}
+          oninput={({ currentTarget }) => (share = Number(currentTarget.value) / STEPS)}
+          onfocus={() => (share ??= 0)}
+          onblur={() => (share = null)}
+        />
+        {#if share !== null}
+          <div class="here" style:left="{share * 100}%">
+            {#if height !== null}<i style:top="{(1 - level(height)) * 5}rem"></i>{/if}
+          </div>
+        {/if}
+      </div>
+      <div class="distance label">
+        <span>
+          0 km{#if parts.length}, {clock(parts[0]!.earliest)}{/if}
+        </span>
+        <span>
+          {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
+        </span>
+      </div>
     </div>
-    <div class="distance label">
-      <span>
-        0 km{#if parts.length}, {clock(parts[0]!.earliest)}{/if}
-      </span>
-      <span>
-        {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
-      </span>
-    </div>
-  </div>
-  <WeatherNumbers {loop} />
-</details>
+    <WeatherNumbers {loop} />
+  {/if}
+</section>
 
 <style>
-  .plus {
+  section {
     padding: 0 var(--gutter);
   }
 
@@ -197,14 +212,14 @@
     flex-wrap: wrap;
     align-content: start;
     gap: 0 var(--space-3);
-    min-height: 1lh;
+    min-height: 2lh;
     margin-bottom: var(--space-2);
     font-variant-numeric: tabular-nums;
   }
 
   @media (width < 40rem) {
     .said {
-      min-height: 3lh;
+      min-height: 4lh;
     }
   }
 

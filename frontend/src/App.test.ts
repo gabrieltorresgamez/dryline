@@ -773,6 +773,22 @@ test("FR24, FR15, QR18: the chart tells what is known about each place on the ri
   expect(said()).toBe("None chosen");
 });
 
+test("FR24: the place is gone with the ride, and its text stays while the chart is folded", async () => {
+  const other = { ...MADE, line: [START, [8.6, 47.4], START] } as Loop;
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [LOOP, other] });
+  await findLoops();
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+  const choose = () => fireEvent.input(screen.getByRole("slider"), { target: { value: "50" } });
+  await choose();
+  await fireEvent.click(screen.getByRole("button", { name: "Elevation and weather" }));
+  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.getByText("50 km")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: /Ricken/ }));
+  await vi.waitFor(() => expect(screen.queryByText("50 km")).toBeNull());
+  await fireEvent.click(screen.getByRole("button", { name: "Elevation and weather" }));
+  expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("None chosen");
+});
+
 test("FR24: the chart follows the mouse, and stays where a finger was", async () => {
   await findLoops();
   await screen.findByRole("img", { name: /metres above sea level/ });

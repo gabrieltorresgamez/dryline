@@ -164,19 +164,31 @@ h2[tabindex="-1"] {
 }
 
 /* Opens what is below a line of text. */
-.plus > summary {
+.plus > summary,
+button.plus {
   display: flex;
   align-items: center;
   min-height: var(--control-height);
   cursor: pointer;
 }
 
-.plus > summary::before {
+button.plus {
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  text-align: left;
+}
+
+.plus > summary::before,
+button.plus::before {
   width: 1.25rem;
   content: "+";
 }
 
-.plus[open] > summary::before {
+.plus[open] > summary::before,
+button.plus[aria-expanded="true"]::before {
   content: "−";
 }
 
