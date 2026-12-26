@@ -38,10 +38,10 @@ PLACES = spots(RIDE, lambda point: 1900.0 if point == TOP else 400.0)
 def weather_of(
     changes: Mapping[tuple[Point, int], Hour | None] | None = None, height: float = 400.0
 ) -> dict[Cell, Forecast]:
-    """Fine weather from 5 to 20 o'clock, with changes by place and hour."""
+    """Fine weather until 20 o'clock, also the day before, with changes by place and hour."""
     found = {}
     for place in (VALLEY, TOP):
-        hours: dict[datetime, Hour] = {NINE.replace(hour=h): FINE for h in range(5, 21)}
+        hours: dict[datetime, Hour] = {NINE + i * H: FINE for i in range(-33, 12)}
         for (where, hour), change in (changes or {}).items():
             if where == place and change is None:
                 del hours[NINE.replace(hour=hour)]
@@ -350,6 +350,14 @@ def test_fr43_roads_stay_wet_for_longer_when_it_is_cold_and_after_snow() -> None
     assert a_wet({(TOP, 5): SNOW}) == (TOP, 10)
 
 
+def test_fr43_the_drying_time_counts_from_the_first_possible_arrival() -> None:
+    """After 6 hours, the arrival is only known to 90 minutes, here from 14:15 to 15:45."""
+    for hour, is_wet in ((11, True), (10, False)):
+        forecasts = weather_of({(VALLEY, hour): SHOWER})
+        found = wet_road(judge(PLACES, NINE, 6 * H, 0 * H, forecasts), forecasts)
+        assert isinstance(found, Weather) == is_wet
+
+
 def test_fr43_the_rain_during_the_ride_is_not_named_again() -> None:
     assert a_wet({(TOP, hour): SHOWER for hour in (9, 10, 11)}) is None
 
@@ -358,6 +366,9 @@ def test_fr43_qr18_missing_hours_are_unknown_and_not_dry() -> None:
     assert a_wet({(VALLEY, 7): None}) == "unknown"
     assert a_wet({(VALLEY, 7): None, (TOP, 9): SHOWER}) == (TOP, 10)
     assert wet_road(judge(PLACES, NINE, 4 * H, 0 * H, {}), {}) == "unknown"
+    # Snow from the night before could still be there.
+    assert a_wet({(VALLEY, 1): None}) == "unknown"
+    assert a_wet({(TOP, 2): replace(SHOWER, temperature=None)}) == "unknown"
 
 
 @pytest.mark.parametrize(

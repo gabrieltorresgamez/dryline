@@ -23,12 +23,13 @@ class Nearby:
         self._first: dict[tuple[int, int], float] = {}
         self._repeat = repeat_metres
         self._visits: dict[tuple[int, int], list[float]] = {}  # Later ones
-        east = math.cos(math.radians(line[0].lat))  # For the whole way, good enough here.
-        self._lon = self._lat / east
+        # The same width for all squares, good enough here.
+        self._lon = self._lat / math.cos(math.radians(line[0].lat))
         ridden = 0.0
         self._add(line[0], ridden)
         for a, b in pairwise(line):
             # Flat, because the exact distance is slow and the squares are rough anyway.
+            east = math.cos(math.radians(a.lat))
             length = METRES_PER_DEGREE * math.hypot((b.lon - a.lon) * east, b.lat - a.lat)
             steps = math.ceil(length / metres)
             for i in range(1, steps + 1):

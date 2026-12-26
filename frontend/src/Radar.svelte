@@ -12,7 +12,10 @@
   let isOn = $state(false);
   let isMissing = $state(false);
   let now = $state(Date.now());
-  const isOld = $derived(image !== null && now - Date.parse(image.measured) > OLD_AFTER);
+  // The clock of the phone can be wrong.
+  const isOld = $derived(
+    image !== null && (image.is_old || now - Date.parse(image.measured) > OLD_AFTER),
+  );
 
   let asked = 0;
 

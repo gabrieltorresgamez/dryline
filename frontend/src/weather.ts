@@ -1,5 +1,5 @@
 import type { Loop, Part, PassStatus, Suggestions } from "./api";
-import { isoDate } from "./format";
+import { swissDate } from "./format";
 
 export const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
 
@@ -43,7 +43,7 @@ function withoutExpired(found: Suggestions, today: string): Suggestions {
 
 /** The page can stay open for hours. Gives back the same object as long as nothing got old. */
 export function aged(before: Suggestions, now: number): Suggestions {
-  const found = withoutExpired(before, isoDate(new Date(now)));
+  const found = withoutExpired(before, swissDate(now));
   const { closures_checked: checked } = found;
   const closures_old = checked !== null && now - Date.parse(checked) > OLD_AFTER;
   let changed = closures_old !== (found.closures_old ?? false);

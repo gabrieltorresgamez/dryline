@@ -595,6 +595,25 @@ def test_fr16_leaving_starts_now_if_the_time_has_passed(
     assert none["loops"] == []
 
 
+def test_fr30_today_is_left_out_if_the_ride_takes_longer_than_what_is_left(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    class AtTwo(datetime):
+        @classmethod
+        def now(cls, tz: tzinfo | None = None) -> "AtTwo":
+            return cls(2027, 7, 3, 12, 2, tzinfo=UTC)  # 14:02 in Switzerland
+
+    monkeypatch.setattr("dryline.web.datetime", AtTwo)
+    a, b = (
+        {"lon": 8.5402, "lat": 47.3782},
+        {"lon": 8.9, "lat": 47.0},
+    )  # About 2 hours there and back
+    body = {"stops": [a, b, a], "days": ["2027-07-03", "2027-07-04"], "leave": "09:00"}
+    for back, days in (("15:30", ["2027-07-04"]), ("20:00", ["2027-07-03", "2027-07-04"])):
+        answer = post(an_app(tmp_path, HourRouter), "/api/days", body | {"back": back}).json()
+        assert [one["date"] for one in answer] == days
+
+
 def test_qr9_a_hanging_weather_service_does_not_hold_up_routes(tmp_path: Path) -> None:
     release = threading.Event()
     waiting = threading.Semaphore(0)
@@ -923,6 +942,8 @@ def test_fr30_a_saved_ride_gets_an_outlook_for_each_day(tmp_path: Path) -> None:
     closed = content(status=PassStatus("closed", "https://x.ch/", date(2026, 1, 1), None))
     answer = post(an_app(tmp_path, FakeRouter, closed), "/api/days", body).json()
     assert answer[0]["is_closed"]
+    backwards = body | {"leave": "17:00", "back": "09:00"}
+    assert post(an_app(tmp_path, FakeRouter), "/api/days", backwards).status_code == 422
     too_many = body | {"days": [str(today + timedelta(days=i)) for i in range(6)]}
     assert post(an_app(tmp_path, FakeRouter), "/api/days", too_many).status_code == 422
 

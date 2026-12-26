@@ -16,6 +16,7 @@ from typing import Any
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.core.planning import Suggestions
+from dryline.logs import set_up_logs
 from dryline.planner import HereGenerator
 
 log = logging.getLogger(__name__)
@@ -23,8 +24,9 @@ log = logging.getLogger(__name__)
 _generator: HereGenerator  # In each helper process
 
 
-def end_with_app() -> None:
-    """Otherwise a helper process would stay when a signal ends the app."""
+def become_helper() -> None:
+    """Private logs like in the app (QR11), and an end when a signal ends the app."""
+    set_up_logs()
     app = multiprocessing.parent_process()
 
     def wait() -> None:
@@ -36,7 +38,7 @@ def end_with_app() -> None:
 
 
 def _start(package: Path) -> None:
-    end_with_app()
+    become_helper()
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # The app stops its helpers itself.
     heights = HeightReader.from_package(package)
     router = ValhallaRouter(package / "tiles.tar", at_once=1)

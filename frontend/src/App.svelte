@@ -17,7 +17,7 @@
   } from "./api";
   import ElevationProfile from "./ElevationProfile.svelte";
   import Export from "./Export.svelte";
-  import { dayName, duration, isoDate, minutesLater, nextSaturday } from "./format";
+  import { dayName, duration, minutesLater, nextSaturday, swissDate } from "./format";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
   import LoopDetails from "./LoopDetails.svelte";
@@ -197,7 +197,7 @@
     showSaved(saved);
     view = "own";
     await focus("own-title");
-    if (date < isoDate(new Date())) return;
+    if (date < swissDate()) return;
     const next = { ...asked, date, limits, fuel: fuelOf(bike) };
     const worked = await show(
       () => calculate(plan, next),
@@ -267,11 +267,11 @@
     const leave = clock(new Date(now).toISOString());
     const { limits } = entries;
     const roads = ride?.roads ?? shared!.roads;
-    const breakMinutes = ride?.breakMinutes === 0 ? 0 : null; // Those before are over.
+    const breakMinutes = (ride ?? shared)?.breakMinutes === 0 ? 0 : null; // Those before are over.
     let asked: Ride;
     const worked = await show(
       async () => {
-        const plain = { start, end: left.end, date: isoDate(new Date(now)), leave, roads, limits };
+        const plain = { start, end: left.end, date: swissDate(now), leave, roads, limits };
         // Nobody knows what is left in the tank now.
         asked = { ...plain, back: "23:59", maxRidingMinutes: 0, breakMinutes, fuel: null };
         const answer = await calculate(left, asked, true);
@@ -337,11 +337,13 @@
       making = { isBusy: false, count: made.loops.length, problem: "" };
       if (!suggestions) return;
       const now = Date.now();
-      const before = suggestions.loops;
+      // Those made before, without unknown passes, are replaced.
+      const before = suggestions.loops.filter((loop) => !loop.isGenerated);
       // The direct way can be what is left of the ride anyway.
-      const isNew = (loop: Loop) => !before.some((one) => Math.abs(one.metres - loop.metres) < 200);
+      const isNew = (loop: Loop) =>
+        loop.id !== "direct" || !before.some((one) => Math.abs(one.metres - loop.metres) < 200);
       const added = leaveTrip ? { ...made, loops: made.loops.filter(isNew) } : made;
-      suggestions = together(aged(suggestions, now), aged(added, now), asked);
+      suggestions = together(aged({ ...suggestions, loops: before }, now), aged(added, now), asked);
       if (view !== "loops") return;
       found = suggestions;
       selected = found.loops.find((loop) => loop.id === selected?.id) ?? found.loops[0] ?? null;
@@ -606,7 +608,7 @@
 {/snippet}
 
 {#snippet updating(plan: Own, loop: Loop, day: string)}
-  {#if !leaveTrip && day === isoDate(new Date())}
+  {#if !leaveTrip && day === swissDate()}
     <button
       type="button"
       class="control"

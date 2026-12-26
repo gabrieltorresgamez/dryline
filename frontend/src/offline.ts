@@ -4,6 +4,8 @@ import type { Position } from "./api";
 const MAP = "map";
 const TILES = "map-tiles";
 const HOST = "https://vectortiles.geo.admin.ch";
+const MAP_HOSTS = /^https:\/\/vectortiles\d?\.geo\.admin\.ch\//; // The same files are on all.
+const TILE = /\/tiles\/.*\.pbf$/; // Letters are in .pbf files too.
 const SOURCES = ["ch.swisstopo.base.vt", "ch.swisstopo.relief.vt"];
 const FIRST_ZOOM = 6;
 /** One more would be three times as much to download. */
@@ -46,7 +48,8 @@ export async function keepMap(line: Position[]): Promise<void> {
   const used = performance
     .getEntriesByType("resource")
     .map(({ name }) => name)
-    .filter((url) => url.startsWith(HOST) && !url.endsWith(".pbf"));
+    .filter((url) => MAP_HOSTS.test(url) && !TILE.test(url))
+    .map((url) => url.replace(MAP_HOSTS, `${HOST}/`));
   await Promise.all([...new Set(used)].map((url) => map.add(url)));
   const open = tilesAlong(line);
   await Promise.all(

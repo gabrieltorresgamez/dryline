@@ -438,6 +438,9 @@ def test_fr5_the_direct_way_and_others_that_use_the_time() -> None:
 def test_fr5_a_direct_way_that_takes_too_long_is_only_named() -> None:
     found = search(0.5, end=END)
     assert (found.fitting, [one.loop.name for one in found.too_long]) == ((), ["Direct way"])
+    assert not found.avoids_unknown
+    middle = Point((START.lon + END.lon) / 2, (START.lat + END.lat) / 2)
+    assert search(0.5, [(middle, None)], end=END).avoids_unknown  # Perhaps it is why.
 
 
 def test_fr5_an_end_close_to_the_start_still_gives_other_ways() -> None:

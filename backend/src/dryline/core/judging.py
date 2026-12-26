@@ -249,17 +249,19 @@ def wet_road(
             is_unknown = True
             continue
         correction = ((one.spot.height or 0.0) - forecast.height) * COOLING_PER_METRE
-        last = one.latest.replace(minute=0, second=0, microsecond=0)
+        stays_wet = DRY_HOURS if one.temperature >= WARM_CELSIUS else COLD_DRY_HOURS
+        first = one.earliest.replace(minute=0, second=0, microsecond=0)
         for since in range(1, SNOW_HOURS + 1):
-            hour = forecast.hours.get(last - since * HOUR)
-            if since > (DRY_HOURS if one.temperature >= WARM_CELSIUS else COLD_DRY_HOURS) and (
-                not hour or hour.temperature is None or hour.temperature - correction > ICE_CELSIUS
-            ):
-                continue
+            hour = forecast.hours.get(first - since * HOUR)
             if hour is None or hour.rain is None:
                 is_unknown = True
             elif hour.rain >= WET_MM:
-                return one
+                if since <= stays_wet:
+                    return one
+                if hour.temperature is None:
+                    is_unknown = True
+                elif hour.temperature - correction <= ICE_CELSIUS:  # Snow
+                    return one
     return "unknown" if is_unknown else None
 
 
