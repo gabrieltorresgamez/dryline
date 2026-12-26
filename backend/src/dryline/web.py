@@ -1052,6 +1052,14 @@ def create_app(
             ],
         )
 
+    @app.get("/api/heights")
+    async def heights() -> Response:
+        """For the mountain shadows on the map. The same for everybody, so no place is sent."""
+        if planner is None or not planner.grid:
+            raise HTTPException(503, "The heights aren't available right now.")
+        headers = {"Content-Encoding": "gzip", "Cache-Control": "public, max-age=604800"}
+        return Response(planner.grid, media_type="application/octet-stream", headers=headers)
+
     @app.get("/api/source")
     async def source() -> RedirectResponse:
         return RedirectResponse(source_url)

@@ -151,8 +151,10 @@ class Planner:
         show_drafts: bool = False,
         generator: Generator | None = None,
         horizon: Horizon | None = None,  # None: whether the sun shines stays unknown.
+        grid: bytes = b"",
     ) -> None:
         self.router = router
+        self.grid = grid  # Of heights, as the browser gets it (FR53)
         self._area = area
         self._forecasts = forecasts
         self._height = height
