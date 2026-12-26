@@ -13,20 +13,26 @@
 
   // Shows the start in the field, also when it was set on the map.
   $effect(() => {
-    if (start) text = start.name;
+    if (!start) return;
+    text = start.name;
+    close();
   });
 
   function type() {
     start = null;
     close();
-    clearTimeout(timer);
     if (text.trim().length > 1) timer = setTimeout(search, 250);
   }
 
-  function close() {
+  function stop() {
+    clearTimeout(timer);
     searching?.abort();
     places = [];
     active = -1;
+  }
+
+  function close() {
+    stop();
     problem = "";
   }
 
@@ -44,14 +50,16 @@
   }
 
   function choose(place: Start) {
-    clearTimeout(timer);
     close();
     start = place;
   }
 
   function key(event: KeyboardEvent) {
     if (event.key === "Escape") close();
-    if (!places.length) return;
+    if (!places.length) {
+      if (event.key === "ArrowDown" && !start) type();
+      return;
+    }
     if (event.key === "ArrowDown") active = (active + 1) % places.length;
     else if (event.key === "ArrowUp") active = (active <= 0 ? places.length : active) - 1;
     else if (event.key === "Enter") choose(places[Math.max(active, 0)]!);
@@ -61,12 +69,16 @@
 
   function locate() {
     close();
+    const before = { start, text };
+    const outdated = () => start !== before.start || text !== before.text;
     const failed = () => {
+      if (outdated()) return;
       problem = "Your location isn't available. Type a place, or tap the map.";
     };
     if (!navigator.geolocation) return failed();
     navigator.geolocation.getCurrentPosition(
       ({ coords }) => {
+        if (outdated()) return;
         choose({ name: "Your location", position: [coords.longitude, coords.latitude] });
       },
       failed,
@@ -93,7 +105,8 @@
       bind:value={text}
       oninput={type}
       onkeydown={key}
-      onblur={() => (places = [])}
+      onfocus={() => !start && type()}
+      onblur={stop}
     />
     <button type="button" class="control icon" aria-label="Use your location" onclick={locate}>
       <svg viewBox="0 0 24 24" aria-hidden="true">

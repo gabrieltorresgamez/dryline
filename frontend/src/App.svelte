@@ -28,20 +28,25 @@
       document.getElementById("loops-title")?.focus();
     } catch (error) {
       problem = error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+      busy = false;
+      await tick();
+      document.getElementById("find")?.focus(); // It lost the focus while it was disabled.
     } finally {
       busy = false;
     }
   }
 
-  function change() {
+  async function change() {
     editing = true;
     found = null;
     selected = null;
+    await tick();
+    document.getElementById("ride")?.focus();
   }
 
   function pick(position: [number, number]) {
-    if (busy) return;
-    if (!editing) change();
+    // While loops are shown, a tap would throw them away by accident.
+    if (busy || !editing) return;
     start = { name: "Position on the map", position };
   }
 </script>
@@ -56,8 +61,7 @@
   <div class="panel">
     <!-- Hidden instead of removed, so your entries stay. -->
     <div hidden={!editing}>
-      <RideForm bind:start {busy} onsubmit={find} />
-      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+      <RideForm bind:start bind:problem {busy} onsubmit={find} />
     </div>
     {#if !editing && ride && found}
       <div class="summary">
@@ -71,7 +75,14 @@
     {/if}
   </div>
   <div class="view">
-    <div class="map"><RideMap {start} loops={found?.loops ?? []} {selected} onpick={pick} /></div>
+    <div class="map">
+      <RideMap
+        start={ride && !editing ? ride.start : start}
+        loops={found?.loops ?? []}
+        {selected}
+        onpick={pick}
+      />
+    </div>
     {#if selected}<ElevationProfile loop={selected} />{/if}
   </div>
 </main>
@@ -118,10 +129,6 @@
     align-content: start;
     gap: var(--space-6);
     padding: var(--space-6) var(--gutter);
-  }
-
-  .problem {
-    margin-top: var(--space-4);
   }
 
   .summary {

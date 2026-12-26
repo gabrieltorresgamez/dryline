@@ -59,7 +59,7 @@ export interface Height {
   height: number;
 }
 
-const MAX_CORNERS = 2000; // The service refuses more than 5,000.
+const MAX_CORNERS = 4900; // The service refuses more than 5,000.
 
 export async function heightProfile(line: Position[], signal: AbortSignal): Promise<Height[]> {
   const step = Math.max(1, Math.ceil(line.length / MAX_CORNERS));
