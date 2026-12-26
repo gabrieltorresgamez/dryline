@@ -28,7 +28,7 @@ The folder `data` holds nothing that you need to back up. It can all be download
 
 **New map data:** run `make map` again every few months, then restart the container. If you use `MAP_PACKAGE_URL`, delete the folder `map` in the data folder first.
 
-**New version:** run `git pull`, build the image again, and start a new container with the same data folder. Loops and pass statuses update on their own.
+**New version:** run `git pull`, build the image again, and start a new container with the same data folder. If `docker logs dryline` then says that it needs a new map package, run `make map` too, and restart. With `MAP_PACKAGE_URL`, the package at that address has to be a new one. Loops and pass statuses update on their own.
 
 ## Several instances
 

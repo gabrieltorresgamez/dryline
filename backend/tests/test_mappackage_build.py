@@ -6,6 +6,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import shutil
 import threading
 import zipfile
 from datetime import date, timedelta
@@ -38,7 +39,7 @@ from dryline.mappackage.build import (
     build_package,
     is_unpaved,
 )
-from dryline.mappackage.manifest import MapPackageError, verify_package
+from dryline.mappackage.manifest import REQUIRED_FILES, MapPackageError, verify_package
 from dryline.planner import HereGenerator
 
 
@@ -54,8 +55,8 @@ def built_package(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) -> None:
     manifest = verify_package(built_package)
-    assert manifest.format == 3
-    assert set(manifest.files.keys()) == {"tiles.tar", "heights.bin", "places.json", "border.json"}
+    assert manifest.format == 4
+    assert set(manifest.files.keys()) == REQUIRED_FILES
     assert manifest.heights.columns == 5
     assert manifest.heights.rows == 5
     assert manifest.heights.nodata == -32768
@@ -125,6 +126,14 @@ def test_c13_build_heights_readable_from_package(built_package: Path) -> None:
         h = reader.height(8.5402, 47.3782)
         assert h is not None
         assert 390.0 <= h <= 480.0
+
+
+def test_fr13_the_app_uses_the_tunnels_of_the_package(built_package: Path, tmp_path: Path) -> None:
+    for name in ("manifest.json", "heights.bin"):
+        shutil.copy(built_package / name, tmp_path)
+    (tmp_path / "tunnels.json").write_text("[[8.5375,47.38,77]]")
+    with HeightReader.from_package(tmp_path) as reader:
+        assert reader.height(8.5375, 47.38) == 77
 
 
 def test_fr49_build_border_readable_from_package(built_package: Path) -> None:

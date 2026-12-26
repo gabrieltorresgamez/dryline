@@ -1,4 +1,6 @@
 import ast
+import subprocess
+import sys
 from pathlib import Path
 
 import dryline.core
@@ -32,3 +34,9 @@ def test_qr16_core_uses_only_itself_and_pure_standard_library() -> None:
             for name in names:
                 inside = name == "dryline.core" or name.startswith("dryline.core.")
                 assert inside or name.split(".")[0] in PURE, f"{file.name} imports {name}"
+
+
+def test_qr20_the_app_starts_without_what_only_the_map_build_needs() -> None:
+    """The container doesn't have osmium."""
+    code = "import sys; sys.modules['osmium'] = None; import dryline.__main__"
+    subprocess.run([sys.executable, "-c", code], check=True)
