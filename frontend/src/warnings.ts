@@ -46,7 +46,21 @@ export function warnings(loop: Loop): Warning[] {
       text: "There can be rain, ice, storms, or strong wind that isn't shown here.",
     });
   }
-  const unknown = loop.passes.filter((pass) => pass.status !== "open").map((pass) => pass.name);
+  const closed = loop.passes.filter((pass) => pass.status === "closed");
+  if (closed.length) {
+    found.push({
+      title: "Closed",
+      text: `${closed.map((pass) => `${pass.name}, as of ${longDate(pass.date!)}`).join("; ")}. Your stops leave no way around it.`,
+    });
+  }
+  if (loop.closed_road) {
+    const { metres, updated } = loop.closed_road;
+    found.push({
+      title: "Closed road",
+      text: `Around ${kilometres(metres)} from the start, reported by the Federal Roads Office. Last change: ${longDate(updated)}. Your stops leave no way around it.`,
+    });
+  }
+  const unknown = loop.passes.filter((pass) => pass.status === "unknown").map((pass) => pass.name);
   if (unknown.length) {
     found.push({
       title: "Pass status unknown",

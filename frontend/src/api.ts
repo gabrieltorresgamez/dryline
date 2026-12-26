@@ -5,6 +5,11 @@ export interface Start {
   position: Position;
 }
 
+export interface Waypoint extends Start {
+  /** An unchanged stop of a published loop. All others can show where the rider lives. */
+  isPublic: boolean;
+}
+
 export interface Ride {
   start: Start;
   date: string;
@@ -57,9 +62,20 @@ export interface Loop {
   break_seconds: number;
   passes: PassStatus[];
   /** Only nearby, at one place, or at certain hours, so they may not affect the ride. */
-  possible_closures: { metres: number; updated: string; is_part_time: boolean }[];
+  possible_closures: Closure[];
+  /** Only if the rider's own stops leave no way around it. */
+  closed_road: Closure | null;
+  /** Without the start and the end. */
+  waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
   line: Position[];
+}
+
+export interface Closure {
+  /** From the start of the ride. */
+  metres: number;
+  updated: string;
+  is_part_time: boolean;
 }
 
 export interface PassStatus {
@@ -88,22 +104,13 @@ export interface Suggestions {
 
 export class ApiError extends Error {}
 
-export async function findLoops(ride: Ride): Promise<Suggestions> {
-  const [lon, lat] = ride.start.position;
+async function post<Answer>(path: string, body: object): Promise<Answer> {
   let answer: Response;
   try {
-    answer = await fetch("/api/suggestions", {
+    answer = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        start: { lon, lat },
-        date: ride.date,
-        leave: ride.leave,
-        back: ride.back,
-        max_riding_minutes: ride.maxRidingMinutes,
-        break_minutes: ride.breakMinutes,
-        include_unknown: ride.includeUnknown ?? false,
-      }),
+      body: JSON.stringify(body),
     });
   } catch {
     throw new ApiError("Dryline can't be reached. Check your connection and try again.");
@@ -117,6 +124,79 @@ export async function findLoops(ride: Ride): Promise<Suggestions> {
   throw new ApiError(
     typeof detail === "string" ? detail : "Something went wrong. Check your entries and try again.",
   );
+}
+
+/** What went wrong, in words for the rider. */
+export const message = (error: unknown) =>
+  error instanceof ApiError ? error.message : "Something went wrong. Try again.";
+
+const place = ([lon, lat]: Position) => ({ lon, lat });
+
+export function findLoops(ride: Ride): Promise<Suggestions> {
+  return post("/api/suggestions", {
+    start: place(ride.start.position),
+    date: ride.date,
+    leave: ride.leave,
+    back: ride.back,
+    max_riding_minutes: ride.maxRidingMinutes,
+    break_minutes: ride.breakMinutes,
+    include_unknown: ride.includeUnknown ?? false,
+  });
+}
+
+/** One ride over these stops. Without a time to be back, it leaves exactly at the given time. */
+export async function rideOver(
+  stops: Position[],
+  ride: { date: string; leave: string; back?: string; breakMinutes: number | null },
+  name: string,
+): Promise<Suggestions> {
+  const found = await post<Suggestions>("/api/rides", {
+    stops: stops.map(place),
+    date: ride.date,
+    leave: ride.leave,
+    back: ride.back ?? null,
+    break_minutes: ride.breakMinutes,
+  });
+  // The name stays in the browser, because it can come from a private file.
+  return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };
+}
+
+export function followTrack(
+  points: Position[],
+): Promise<{ stops: Position[]; missed_metres: number }> {
+  return post("/api/tracks", { points });
+}
+
+export interface MeetingPoint {
+  name: string;
+  lon: number;
+  lat: number;
+  metres_from_start: number;
+  /** Less than 2 km from the start, so it hints at where the rider lives. */
+  is_close: boolean;
+}
+
+const sharedStops = (stops: Waypoint[]) =>
+  stops.map((stop) => ({ ...place(stop.position), is_public: stop.isPublic }));
+
+export async function meetingPoints(stops: Waypoint[]): Promise<MeetingPoint[]> {
+  const answer = await post<{ proposed: MeetingPoint[] }>("/api/shared-stops", {
+    stops: sharedStops(stops),
+  });
+  return answer.proposed;
+}
+
+/** What others see of the ride, which never includes its start. */
+export function stopsForOthers(
+  stops: Waypoint[],
+  meeting: Position,
+  end: Position | null,
+): Promise<{ stops: Position[]; seconds_to_meeting: number }> {
+  return post("/api/shared-stops", {
+    stops: sharedStops(stops),
+    meeting: place(meeting),
+    end: end && place(end),
+  });
 }
 
 /** The notices of whoever runs this instance. Without an answer, there are no links. */

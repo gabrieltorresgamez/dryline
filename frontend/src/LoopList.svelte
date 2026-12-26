@@ -1,30 +1,28 @@
 <script lang="ts">
-  import type { Loop, Ride, Suggestions } from "./api";
-  import { duration, kilometres, longDate } from "./format";
-  import Export from "./Export.svelte";
+  import type { Snippet } from "svelte";
+  import type { Loop, Suggestions } from "./api";
+  import { duration, isLink, longDate } from "./format";
+  import LoopDetails from "./LoopDetails.svelte";
+  import LoopFacts from "./LoopFacts.svelte";
+  import Sources from "./Sources.svelte";
   import Warning from "./Warning.svelte";
-  import { warnings } from "./warnings";
-  import { clock, dayAndClock, outlook } from "./weather";
 
   let {
-    ride,
     found,
     busy,
     onunknown,
+    actions,
     selected = $bindable(),
   }: {
-    ride: Ride;
     found: Suggestions;
     busy: boolean;
     onunknown: () => void;
+    /** What the rider can do with the selected loop. */
+    actions: Snippet<[Loop]>;
     selected: Loop | null;
   } = $props();
 
-  const isLink = (source: string | null) => /^https?:/.test(source ?? "");
-  const open = (loop: Loop) => loop.passes.filter((pass) => pass.status === "open" && pass.source);
-
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
-  const fetched = $derived(found.loops.flatMap((loop) => loop.forecast.fetched ?? []).sort());
 </script>
 
 <section aria-labelledby="loops-title">
@@ -88,67 +86,22 @@
       <li>
         <button
           type="button"
+          class="choice"
           aria-pressed={selected?.id === loop.id}
           onclick={() => (selected = loop)}
         >
           <span class="heading-sm">
             {loop.name}{#if loop.draft}<span class="draft label">Draft</span>{/if}
           </span>
-          <span class="facts meta-small">
-            {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding,
-            {loop.break_seconds ? `${duration(loop.break_seconds)} breaks` : "no breaks"}.
-          </span>
-          <span class="meta-small">
-            {loop.forecast.outlook === "unknown" ? "Leave" : "Best departure"}
-            {clock(loop.forecast.departure)}, back around
-            {clock(loop.forecast.back)}.
-          </span>
-          <span class="meta-small">{outlook(loop)}</span>
+          <LoopFacts {loop} />
         </button>
-        {#if selected?.id === loop.id}
-          <p>{loop.description}</p>
-        {/if}
-        {#each warnings(loop) as warning (warning.title)}
-          <Warning title={warning.title}>{warning.text}</Warning>
-        {/each}
-        {#if selected?.id === loop.id}
-          {#each open(loop) as pass (pass.name)}
-            <p class="meta-small">
-              {pass.name}: open, as of {longDate(pass.date!)}, <a href={pass.source}>source</a>.
-            </p>
-          {/each}
-          <Export {loop} {ride} />
-        {/if}
+        <LoopDetails {loop} isSelected={selected?.id === loop.id}>
+          {@render actions(loop)}
+        </LoopDetails>
       </li>
     {/each}
   </ul>
-  {#if found.loops.length}
-    {#if fetched.length}
-      <p>
-        <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from
-        <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a> models (<a
-          href="https://creativecommons.org/licenses/by/4.0/"
-        >
-          CC BY 4.0
-        </a>), fetched on {dayAndClock(fetched[0]!)}. A forecast can be wrong, and more so for later
-        days.
-      </p>
-    {/if}
-    <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
-  {/if}
-  {#if found.closures_checked}
-    {#if found.closures_old}
-      <Warning title="Old list of closed roads">
-        A road on your way can have been closed since then.
-      </Warning>
-    {/if}
-    <p>
-      Closed roads checked on {dayAndClock(found.closures_checked)}. The list is incomplete. Data
-      source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP).
-    </p>
-  {:else if found.available}
-    <p>The list of closed roads isn't available right now, so a road on your way can be closed.</p>
-  {/if}
+  <Sources {found} />
 </section>
 
 <style>
@@ -183,7 +136,7 @@
     gap: var(--space-3);
   }
 
-  li > button:first-child {
+  .choice {
     display: grid;
     gap: var(--space-2);
     width: 100%;
@@ -197,21 +150,16 @@
     cursor: pointer;
   }
 
-  li > button[aria-pressed="true"] {
+  .choice[aria-pressed="true"] {
     border-color: var(--ink);
     background: var(--canvas-soft);
     box-shadow: inset 0 0 0 1px var(--ink);
   }
 
   @media (hover: hover) and (pointer: fine) {
-    li > button:first-child:hover {
+    .choice:hover {
       background: var(--canvas-soft);
     }
-  }
-
-  .facts {
-    color: var(--ink-muted);
-    font-variant-numeric: tabular-nums;
   }
 
   .draft {
