@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestone 2. All items are built, and the gate reviews are open.
+**Now:** milestone 3. Next item: 3.1. Milestone 2 waits to be merged.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -43,6 +43,8 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [x] 2.5 Warnings, and dates beyond the forecast (FR18, FR44, QR7, QR18). Evidence: tests, and the real app with ice in the real forecast and a date in February. Storms, strong gusts, and an old forecast were only seen with faked answers.
 
 **Gate:** recorded weather with rain, ice, storms, and missing data gives the right ranking and warnings. One case has a pass road much higher than its forecast point, and still warns of ice.
+
+**Passed** on 26 December 2026, in `test_weather_gate.py`. The recording has rain, ice, and missing hours. The storm is added, because it has none. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed, among them missing weather shown as "No rain", and an ice warning missed on a warming morning. The fixes were tested, but not reviewed again.
 
 ## 3. Pass status and export
 
