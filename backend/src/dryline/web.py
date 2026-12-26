@@ -60,6 +60,7 @@ from dryline.core.own import MAX_STOPS, OwnRide
 from dryline.core.places import PlaceKind
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, Router
+from dryline.core.sun import Look, look_of, mean, mostly_sunny
 from dryline.core.weather import strongest
 from dryline.limits import TRACK_PATH, AnswerHeaders, LimitRequests, Network, RateLimit
 from dryline.mappackage.manifest import MapPackageError
@@ -314,6 +315,7 @@ class WeatherAnswer(BaseModel):
     gusts: float | None
     wind: float | None  # km/h, the strongest mean. null: not fully known
     wind_from: float | None  # Degrees clockwise from north
+    sun: Look | None  # null: not known. Mountain shadows only, without trees and buildings
     thunderstorm: bool | None
     ice: bool
     strong_gusts: bool
@@ -342,6 +344,8 @@ class ForecastAnswer(BaseModel):
     wet: WetAnswer | None  # FR43
     sunset: datetime | None  # Only if part of the ride is after it
     sunrise: datetime | None  # Only if part of the ride is before it
+    is_sunny: bool  # Mostly. False also if that isn't known
+    shadow_from: datetime | None  # From when on a sunny ride stays in the shadow of mountains
     rank: list[float]  # To sort loops from several answers. Lower is better (FR14).
 
 
@@ -450,6 +454,7 @@ def _part(weather: Sequence[Weather]) -> WeatherAnswer:
         gusts=_worst(one.gusts for one in weather),
         wind=round(wind.speed) if wind else None,
         wind_from=wind.direction if wind else None,
+        sun=look_of(mean([one.sun for one in weather])),
         thunderstorm=_worst(one.thunderstorm for one in weather),
         ice=any(one.is_ice_possible for one in weather),
         strong_gusts=any(one.has_strong_gusts for one in weather),
@@ -468,6 +473,7 @@ def _forecast_answer(
     day = found.departure.astimezone(SWITZERLAND).date()
     morning, _ = daylight(weather[0].spot.point, day)
     _, evening = daylight(weather[-1].spot.point, day)
+    is_sunny, shadow_from = (False, None) if found.is_old else mostly_sunny(weather)
     wet = found.wet
     if wet == "unknown":
         wet_answer = WetAnswer(metres=None, earliest=None)
@@ -488,6 +494,8 @@ def _forecast_answer(
         wet=wet_answer if wet else None,
         sunset=evening if weather[-1].latest > evening else None,
         sunrise=morning if found.departure < morning else None,
+        is_sunny=is_sunny,
+        shadow_from=shadow_from,
         rank=list(rank),
     )
 

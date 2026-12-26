@@ -97,6 +97,11 @@ def outlook(loop: LoopAnswer) -> str:
     forecast = loop.forecast
     parts, top = forecast.parts, forecast.top_temperature
     at_the_top = "" if top is None else f" {degrees(top)} at the highest point."
+    sunny = ""
+    if forecast.is_sunny:
+        until = forecast.shadow_from
+        after = f" until around {clock(until)}, then in mountain shadow" if until else ""
+        sunny = f" Mostly sunny{after}."
     if forecast.outlook == "dry":
         chances = [part.rain_probability for part in parts]
         most = max((chance or 0 for chance in chances), default=0)
@@ -105,7 +110,7 @@ def outlook(loop: LoopAnswer) -> str:
             if None in chances
             else f"with {'up to ' if most else ''}{most:g}% chance of rain"
         )
-        return f"Dry all the way, {chance}.{at_the_top}"
+        return f"Dry all the way, {chance}.{at_the_top}{sunny}"
     gaps = ""
     if forecast.has_gaps:
         gaps = (
@@ -124,7 +129,7 @@ def outlook(loop: LoopAnswer) -> str:
             f"({'chance unknown' if likely is None else f'{likely:g}%'})"
         )
     if forecast.outlook == "within":
-        return f"Within your limits: {rainy}.{at_the_top}"
+        return f"Within your limits: {rainy}.{at_the_top}{sunny}"
     if forecast.outlook == "over":
         reasons = [rainy] if "rain" in forecast.over and rainy else []
         coldest = _worst(parts, _cold)

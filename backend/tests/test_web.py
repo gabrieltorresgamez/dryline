@@ -121,6 +121,7 @@ def a_planner(
         stations or [Station("Shell", Point(8.8, 47.0))],
         places=places,
         show_drafts=show_drafts,
+        horizon=lambda asked: [0.0] * len(asked),
     )
 
 
@@ -291,7 +292,7 @@ def test_fr2_generated_loops_have_their_own_answer(tmp_path: Path) -> None:
         assert 0.85 * 6 * 3600 <= loop["riding_seconds"] <= 6 * 3600
         assert "Nobody has checked" in loop["description"]
         assert loop["line"][0] == loop["line"][-1] == [8.5402, 47.3782]
-        assert len(loop["forecast"]["rank"]) == 4
+        assert len(loop["forecast"]["rank"]) == 5
     assert [loop["forecast"]["rank"] for loop in answer["loops"]] == sorted(
         loop["forecast"]["rank"] for loop in answer["loops"]
     )
@@ -539,6 +540,17 @@ def test_fr14_each_loop_comes_with_its_weather(tmp_path: Path) -> None:
     assert forecast["parts"][0]["least_rain"] == 0
     assert (forecast["parts"][0]["wind"], forecast["parts"][0]["wind_from"]) == (12, 225)
     assert forecast["is_beyond"] is False
+
+
+@pytest.mark.parametrize(("sunshine", "look"), [(1.0, "sunny"), (0.0, "cloudy"), (None, None)])
+def test_fr51_qr18_each_loop_says_if_it_is_sunny(
+    tmp_path: Path, sunshine: float | None, look: str | None
+) -> None:
+    app = an_app(tmp_path, FakeRouter, hour=replace(DRY, sunshine=sunshine))
+    forecast = ask(app, date=TOMORROW).json()["loops"][0]["forecast"]
+    assert forecast["parts"][0]["sun"] == look
+    assert (forecast["is_sunny"], forecast["shadow_from"]) == (look == "sunny", None)
+    assert forecast["rank"][-1] == (-1 if look == "sunny" else 0)
 
 
 def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path: Path) -> None:

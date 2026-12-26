@@ -43,6 +43,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -60,6 +61,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -68,11 +70,13 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": true,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
       },
-      "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
+      "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point. Mostly sunny.",
       "warnings": []
     },
     {
@@ -118,6 +122,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -126,6 +131,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -176,6 +183,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -184,6 +192,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -234,6 +244,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -251,6 +262,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -259,11 +271,13 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": true,
+          "shadow_from": "2027-07-03T13:20:00Z",
           "sunrise": null,
           "rank": [0, 0]
         }
       },
-      "outlook": "Within your limits: rain from around 10:30, up to 1.3 mm/h (chance unknown). 3.4 °C at the highest point.",
+      "outlook": "Within your limits: rain from around 10:30, up to 1.3 mm/h (chance unknown). 3.4 °C at the highest point. Mostly sunny until around 15:20, then in mountain shadow.",
       "warnings": []
     },
     {
@@ -309,6 +323,7 @@
               "gusts": 60.5,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": true,
               "ice": true,
               "strong_gusts": true,
@@ -326,6 +341,7 @@
               "gusts": 75,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": true,
               "ice": true,
               "strong_gusts": true,
@@ -337,6 +353,8 @@
             "earliest": "2027-07-03T08:30:00Z"
           },
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -408,6 +426,7 @@
               "gusts": 60.5,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": true,
               "ice": true,
               "strong_gusts": true,
@@ -425,6 +444,7 @@
               "gusts": 75,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": true,
               "ice": true,
               "strong_gusts": true,
@@ -436,6 +456,8 @@
             "earliest": "2027-07-03T09:00:00Z"
           },
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -507,6 +529,7 @@
               "gusts": null,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": null,
               "ice": false,
               "strong_gusts": false,
@@ -518,6 +541,8 @@
             "earliest": null
           },
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -573,6 +598,7 @@
               "gusts": null,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": null,
               "ice": false,
               "strong_gusts": false,
@@ -581,6 +607,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -636,6 +664,7 @@
               "gusts": null,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": null,
               "ice": false,
               "strong_gusts": false,
@@ -644,6 +673,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -699,6 +730,7 @@
               "gusts": null,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": null,
               "ice": false,
               "strong_gusts": false,
@@ -707,6 +739,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -762,6 +796,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -779,6 +814,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -787,6 +823,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": true,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -842,6 +880,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -859,6 +898,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -867,6 +907,8 @@
           ],
           "wet": null,
           "sunset": "2027-07-03T13:00:00Z",
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": "2027-07-03T09:00:00Z",
           "rank": [0, 0]
         }
@@ -1009,6 +1051,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -1026,6 +1069,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -1034,6 +1078,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }
@@ -1115,6 +1161,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -1132,6 +1179,7 @@
               "gusts": 20,
               "wind": null,
               "wind_from": null,
+              "sun": null,
               "thunderstorm": false,
               "ice": false,
               "strong_gusts": false,
@@ -1140,6 +1188,8 @@
           ],
           "wet": null,
           "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
           "sunrise": null,
           "rank": [0, 0]
         }

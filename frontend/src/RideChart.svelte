@@ -10,6 +10,7 @@
     isKnown,
     mostRain,
     SOME_CHANCE,
+    sunAlong,
     windAlong,
     windOf,
   } from "./weather";
@@ -61,8 +62,11 @@
     wettest > 0 || hasChances || (isKnown(parts) && parts.some((part) => !part.is_complete)),
   );
 
-  // Few enough for three digits each on a small phone.
-  const winds = $derived(windAlong(parts, loop.metres, 6));
+  const STRETCHES = 6; // Few enough for an arrow and three digits each on a small phone.
+  const suns = $derived(sunAlong(parts, loop.metres, STRETCHES));
+  const hasSun = $derived(suns.some(Boolean)); // A row of only "?" would say nothing.
+  const hasShadow = $derived(suns.some((sun) => sun === "shadow" || sun === "part_shadow"));
+  const winds = $derived(windAlong(parts, loop.metres, STRETCHES));
   const hasWind = $derived(parts.some((part) => windOf(part) !== "unknown"));
 
   const WIDTH = 1000;
@@ -125,6 +129,22 @@
 {#snippet arrow(from: number)}
   <svg class="arrow" viewBox="0 0 12 12" style:rotate="{from + 180}deg" aria-hidden="true">
     <path d="M6 11V1M2.5 4.5 6 1l3.5 3.5" />
+  </svg>
+{/snippet}
+
+{#snippet sky(look: NonNullable<Part["sun"]>)}
+  <svg class={["sky", look]} viewBox="0 0 16 16" aria-hidden="true">
+    {#if look === "sunny" || look === "part_shadow" || look === "mixed"}
+      <circle cx="8" cy="8" r="3" />
+      <path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5 13 13M3 13l1.5-1.5M11.5 4.5 13 3" />
+    {/if}
+    {#if look === "shadow" || look === "part_shadow"}
+      <path class="solid" d="M1 15 7 5l3 4.5L11.5 8 15 15z" />
+    {:else if look === "cloudy" || look === "mixed"}
+      <path class="cover" d="M4.5 14a3 3 0 0 1 0-6 4 4 0 0 1 7.3 1A2.5 2.5 0 0 1 12 14z" />
+    {:else if look === "dark"}
+      <path d="M13 10A6 6 0 0 1 6 3a6 6 0 1 0 7 7z" />
+    {/if}
   </svg>
 {/snippet}
 
@@ -200,8 +220,17 @@
             {/each}
           </div>
         {/if}
+        {#if hasSun}
+          <div class="stretches label" aria-hidden="true">
+            {#each suns as sun, i (i)}
+              <span>
+                {#if sun}{@render sky(sun)}{:else}?{/if}
+              </span>
+            {/each}
+          </div>
+        {/if}
         {#if hasWind}
-          <div class="winds label" aria-hidden="true">
+          <div class="stretches label" aria-hidden="true">
             {#each winds as part, i (i)}
               <span>
                 {#if !part}?{:else}
@@ -238,11 +267,14 @@
           {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
         </span>
       </div>
-      {#if hasRange || hasChances || hasWind}
+      {#if hasRange || hasChances || hasShadow || hasWind}
         <p class="key label">
           {#if hasRange}<span><i></i>Rain that depends on place and time</span>{/if}
           {#if hasChances}
             <span><b></b>0.0 mm/h, but {SOME_CHANCE}% chance or more</span>
+          {/if}
+          {#if hasShadow}
+            <span>{@render sky("shadow")}Mountain shadow, without trees and buildings</span>
           {/if}
           {#if hasWind}<span>{@render arrow(270)}Strongest wind in km/h, north up</span>{/if}
         </p>
@@ -388,20 +420,21 @@
     height: 0.75rem;
   }
 
-  .winds {
+  .stretches {
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     padding-top: 0.375rem;
     font-variant-numeric: tabular-nums;
   }
 
-  .winds span {
+  .stretches span {
     display: flex;
     align-items: center;
     justify-content: center;
     gap: 0.25rem;
   }
 
+  .sky,
   .arrow {
     flex: none;
     width: 0.875rem;
@@ -409,6 +442,20 @@
     fill: none;
     stroke: var(--ink);
     stroke-width: 1.5;
+  }
+
+  .stretches .sky,
+  .key .sky {
+    width: 1.125rem;
+    height: 1.125rem;
+  }
+
+  .sky .solid {
+    fill: var(--ink);
+  }
+
+  .sky .cover {
+    fill: var(--canvas);
   }
 
   /* Never looks like a dry stretch. */

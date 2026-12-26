@@ -4,7 +4,8 @@ Recorded fixture backend/tests/data/open_meteo.json:
 - Source: Open-Meteo (MeteoSwiss ICON seamless model), licensed under CC BY 4.0.
 - Recorded on: 26 December 2026.
 - Public places: Klausen pass (46.8681, 8.8554) and Zürich main station (47.3782, 8.5402).
-- open_meteo_wind.json is the same for the Klausen pass only, recorded later that day with wind.
+- open_meteo_wind.json is the same for the Klausen pass only, recorded later that day with wind
+  and sunshine.
 """
 
 from __future__ import annotations
@@ -141,6 +142,38 @@ def test_fr13_recorded_answer_shifts_hours_keeps_height_and_nulls() -> None:
     assert last_hour.thunderstorm is None
 
 
+@pytest.mark.parametrize(
+    ("seconds", "share"),
+    [
+        ([900, 0], 0.25),
+        ([3600, 0], 1.0),
+        ([None, 0], None),
+        ([-1, 0], None),
+        ([3601, 0], None),
+        ([900], None),
+        ("bad", None),
+        (None, None),
+    ],
+)
+def test_fr51_qr18_sunshine_is_a_share_of_the_hour_or_unknown(seconds: Any, share: Any) -> None:
+    two = [1798275600, 1798279200]
+    answer = _location_payload(
+        times=two, rain=[0, 0], prob=[1, 1], temp=[5, 6], gusts=[9, 9], code=[3, 3]
+    )
+    if seconds is not None:
+        answer["hourly"]["sunshine_duration"] = seconds
+    urls: list[str] = []
+
+    def fetch(url: str, _timeout: float) -> bytes:
+        urls.append(url)
+        return json.dumps(answer).encode()
+
+    hours = OpenMeteo(fetch=fetch).get([KLAUSEN])[KLAUSEN].hours
+    assert "sunshine_duration" in urls[0]
+    before = hours[datetime.fromtimestamp(two[0] - 3600, tz=UTC)]  # It is for the hour before.
+    assert (before.sunshine, before.rain) == (share, 0)
+
+
 def test_fr13_the_recorded_wind_is_the_stronger_end_of_each_hour() -> None:
     raw = (DATA_FILE.parent / "open_meteo_wind.json").read_bytes()
     column = json.loads(raw)["hourly"]
@@ -159,6 +192,13 @@ def test_fr13_the_recorded_wind_is_the_stronger_end_of_each_hour() -> None:
         strong = i if speeds[i] >= speeds[i + 1] else i + 1
         assert hours[first + timedelta(hours=i)].wind == Wind(speeds[strong], directions[strong])
     assert hours[first + timedelta(hours=len(speeds) - 2)].wind is None  # Beyond the horizon
+
+    # The sunshine is for the hour before (FR14).
+    sunshine = column["sunshine_duration"]
+    i = next(i for i, seconds in enumerate(sunshine) if seconds)
+    assert hours[first + timedelta(hours=i - 1)].sunshine == sunshine[i] / 3600
+    assert hours[first + timedelta(hours=i - 2)].sunshine == 0
+    assert hours[first + timedelta(hours=len(sunshine) - 2)].sunshine is None
 
 
 @pytest.mark.parametrize(

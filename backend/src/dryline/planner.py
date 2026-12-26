@@ -25,6 +25,7 @@ from dryline.core.own import OwnRide, follow, own_ride
 from dryline.core.places import Place, Station, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
+from dryline.core.sun import Horizon, advantage, with_sun
 from dryline.core.weather import Forecasts
 
 FORECAST_REACH = timedelta(days=5)  # The model ends at most 120 hours from now.
@@ -78,10 +79,12 @@ class Ranked:
 
 def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[float, ...]:
     """Lower is better (FR14). Missing data never counts as good weather, whatever comes first."""
+    # The sun only decides between rides that are equal in everything else (FR15, FR18).
+    sun = 0.0 - advantage(weather)  # Without a -0
     if not limits.is_riding_first or weather.outlook == "over":  # Then, the driest is the best.
-        return weather.rank
+        return *weather.rank, sun
     outlook, gaps, *others = weather.rank
-    return outlook, gaps, -round(riding_quality(ride), 1), *others
+    return outlook, gaps, -round(riding_quality(ride), 1), *others, sun
 
 
 class Generator(Protocol):
@@ -147,11 +150,13 @@ class Planner:
         places: Sequence[Place] = (),
         show_drafts: bool = False,
         generator: Generator | None = None,
+        horizon: Horizon | None = None,  # None: whether the sun shines stays unknown.
     ) -> None:
         self.router = router
         self._area = area
         self._forecasts = forecasts
         self._height = height
+        self._horizon = horizon
         self._closures = closures
         self._stations = stations
         self._places = (
@@ -336,6 +341,8 @@ class Planner:
             best = best_departure(
                 its, leave, back, one.riding, one.breaks, forecasts, now, end, limits
             )
+            if self._horizon:
+                best = with_sun(best, forecasts, self._horizon)
             assessed.append((one, replace(best, wet=wet_road(best.weather, forecasts))))
         # Equal weather keeps their order: the longest or the best first.
         assessed.sort(key=lambda pair: rank_of(pair[0], pair[1], limits))
