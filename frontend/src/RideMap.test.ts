@@ -4,9 +4,10 @@ import type { Loop } from "./api";
 import RideMap from "./RideMap.svelte";
 
 // jsdom has no WebGL, so this map only keeps what it is told.
-const { shown, gestures, turn, calls, placed } = vi.hoisted(() => ({
+const { shown, gestures, turn, calls, placed, offered } = vi.hoisted(() => ({
   calls: {} as Record<string, (event: unknown) => void>,
   placed: [] as unknown[],
+  offered: { id: "" as unknown, text: "" },
   shown: {} as Record<string, { features: { properties: { sign?: string } }[] }>,
   gestures: { isOn: false, enable: () => {}, disable: () => {} },
   turn: new EventTarget(),
@@ -35,6 +36,12 @@ vi.mock("maplibre-gl", () => {
     addControl() {}
     addLayer() {}
     addImage() {}
+    setFilter(_: string, filter: unknown[]) {
+      offered.id = filter[2];
+    }
+    getCanvas() {
+      return document.createElement("canvas");
+    }
     setMaxZoom() {}
     resize() {}
     remove() {}
@@ -45,6 +52,15 @@ vi.mock("maplibre-gl", () => {
     }
   }
   class Other {}
+  class Popup {
+    setLngLat = () => this;
+    addTo = () => this;
+    remove = () => (offered.text = "");
+    setText = (text: string) => {
+      offered.text = text;
+      return this;
+    };
+  }
   class Marker {
     setLngLat(place: unknown) {
       placed.push(place);
@@ -60,7 +76,7 @@ vi.mock("maplibre-gl", () => {
   return {
     Map,
     Marker,
-    Popup: Other,
+    Popup,
     NavigationControl: Other,
     AttributionControl: Other,
     setWorkerUrl: () => {},
@@ -145,4 +161,43 @@ test("FR24: the map and the chart show the same place on the ride", async () => 
   await rerender({ selected: RIDE });
   await rerender({ share: null });
   expect(placed.at(-1)).toBeNull();
+});
+
+test("QR21: a grey ride can be chosen on the map, but not where the orange one is", async () => {
+  const grey = {
+    ...RIDE,
+    id: "grey",
+    name: "Ibergeregg",
+    metres: 98_000,
+    line: [
+      [8.5, 47],
+      [8.6, 47.05],
+      [8.7, 47.05],
+    ],
+  } as unknown as Loop;
+  const chosen: string[] = [];
+  const props = { start: null, loops: [RIDE, grey], selected: RIDE, onpick: () => false };
+  const { rerender } = render(RideMap, {
+    ...props,
+    onselect: (loop: Loop) => chosen.push(loop.name),
+  });
+  await vi.waitFor(() => expect(shown.others?.features).toHaveLength(1));
+  const at = (lng: number, lat: number) => ({
+    lngLat: { lng, lat },
+    point: { x: lng * 1000, y: lat * 1000 },
+  });
+  calls.mousemove!(at(8.69, 47.053));
+  expect(offered).toEqual({ id: "grey", text: "Click to select: Ibergeregg (98 km)" });
+  calls.mouseout!({});
+  expect(offered).toEqual({ id: "", text: "" });
+  calls.click!(at(8.55, 47.025)); // Both use this road.
+  calls.click!(at(8.69, 47.075)); // Between them
+  expect(chosen).toEqual([]);
+  calls.click!(at(8.69, 47.053));
+  expect(chosen).toEqual(["Ibergeregg"]);
+  calls.mousemove!(at(8.69, 47.053));
+  await rerender({ onselect: undefined }); // For example while a place is picked
+  expect(offered.text).toBe("");
+  calls.click!(at(8.69, 47.053));
+  expect(chosen).toHaveLength(1);
 });
