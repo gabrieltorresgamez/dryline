@@ -58,6 +58,7 @@
     };
     helper.onerror = fail;
     helper.onmessage = ({ data: picture }: MessageEvent<Uint8ClampedArray<ArrayBuffer> | null>) => {
+      if (isGone) return;
       if (picture) draw.putImageData(new ImageData(picture, WIDTH, HEIGHT), 0, 0);
       shadows = picture && { canvas, corners: AREA };
       shown = { ...asked!, isNight: !picture };
@@ -93,6 +94,9 @@
     now = Date.now();
   }
 </script>
+
+<!-- The page may have slept for hours. -->
+<svelte:document onvisibilitychange={() => (now = Date.now())} />
 
 <div class="shadows">
   <button type="button" class="control" aria-pressed={isOn} onclick={toggle}>

@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
 import App from "./App.svelte";
+import Radar from "./Radar.svelte";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
@@ -2535,4 +2536,25 @@ test("FR53, QR9: without the heights, the app says so and everything else works"
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Mountain shadows" }));
   expect(await screen.findByText("The mountain shadows aren't available right now.")).toBeTruthy();
+});
+
+test("FR52, QR18: a radar image that arrives after its switch is gone doesn't appear", async () => {
+  let answer = (_: Response) => {};
+  answers["/api/radar"] = () => new Promise<Response>((resolve) => (answer = resolve)) as never;
+  const images: unknown[] = [];
+  const { unmount } = render(Radar, {
+    get image() {
+      return null;
+    },
+    set image(value) {
+      images.push(value);
+    },
+  });
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
+  await tick();
+  unmount();
+  images.length = 0;
+  answer(Response.json({ measured: new Date().toISOString(), is_old: false }));
+  await new Promise((resolve) => setTimeout(resolve, 20));
+  expect(images).toEqual([]);
 });
