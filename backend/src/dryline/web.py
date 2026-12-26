@@ -20,6 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, model_validator
+from starlette.types import Scope
 
 from dryline.adapters.radar import CORNERS as RADAR_CORNERS
 from dryline.adapters.radar import (
@@ -58,7 +59,7 @@ from dryline.core.own import MAX_STOPS, OwnRide
 from dryline.core.places import PlaceKind
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, Router
-from dryline.limits import TRACK_PATH, LimitRequests, Network, RateLimit
+from dryline.limits import TRACK_PATH, AnswerHeaders, LimitRequests, Network, RateLimit
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
 from dryline.settings import DEFAULT_SOURCE_URL
@@ -242,10 +243,9 @@ class SharedStopsAnswer(BaseModel):
 
 
 class HostAnswer(BaseModel):
-    """The notices of whoever runs this instance (C4)."""
+    """What whoever runs this instance adds (C4)."""
 
     legal_url: str | None
-    privacy_url: str | None
 
 
 class RadarStepAnswer(BaseModel):
@@ -733,6 +733,7 @@ def create_app(
     )
     app.add_middleware(GZipMiddleware)
     app.add_middleware(LimitRequests, limit=RateLimit(requests_per_minute), trusted=trusted_proxies)
+    app.add_middleware(AnswerHeaders)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -1002,7 +1003,7 @@ def create_app(
 
     @app.get("/api/host")
     async def host() -> HostAnswer:
-        return HostAnswer(legal_url=legal_url, privacy_url=privacy_url)
+        return HostAnswer(legal_url=legal_url)
 
     @app.get("/api/radar", response_model=RadarAnswer)
     async def radar_meta(response: Response) -> RadarAnswer:
@@ -1026,8 +1027,21 @@ def create_app(
     async def source() -> RedirectResponse:
         return RedirectResponse(source_url)
 
+    class Pages(StaticFiles):
+        """The built-in privacy notice names the author, so that of another host replaces it (C9).
+
+        Here, because the path is already in its shortest form, whatever the browser asked for.
+        """
+
+        async def get_response(self, path: str, scope: Scope) -> Response:
+            if path in ("privacy", "privacy.html"):
+                if privacy_url:
+                    return RedirectResponse(privacy_url)
+                path = "privacy.html"
+            return await super().get_response(path, scope)
+
     if web_dir.is_dir():
-        app.mount("/", StaticFiles(directory=web_dir, html=True))
+        app.mount("/", Pages(directory=web_dir, html=True))
     else:
         log.warning("the web interface is missing, only the API is served")
     return app

@@ -2,7 +2,7 @@
   import { onMount, tick } from "svelte";
   import {
     findLoops,
-    hostNotices,
+    legalNotice,
     type Loop,
     makeLoops,
     message,
@@ -845,35 +845,14 @@
     <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
   </p>
   <p>
-    <a href="/api/source">Source code</a> (AGPL-3.0)
-    {#await hostNotices() then { legal_url, privacy_url }}
-      {#if legal_url}· <a href={legal_url}>Legal notice</a>{/if}
-      {#if privacy_url}· <a href={privacy_url}>Privacy</a>{/if}
+    <a href="/api/source">Source code</a> (AGPL-3.0) · <a href="/privacy">Privacy</a>
+    {#await legalNotice() then url}
+      {#if url}· <a href={url}>Legal notice</a>{/if}
     {/await}
   </p>
 </footer>
 
 <style>
-  header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    padding: var(--space-3) var(--gutter);
-    border-bottom: 1px solid var(--hairline);
-  }
-
-  .wordmark {
-    display: flex;
-    align-items: center;
-    height: var(--control-height);
-    color: var(--ink);
-    text-decoration: none;
-  }
-
-  .wordmark span {
-    color: var(--accent);
-  }
-
   .panel {
     display: grid;
     grid-template-columns: minmax(0, 1fr);

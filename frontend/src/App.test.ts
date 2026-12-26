@@ -133,7 +133,7 @@ beforeEach(() => {
     "/api/suggestions": () => Response.json(FOUND),
     "/api/generated": () => Response.json(NONE),
     "profile.json": () => Response.json(PROFILE),
-    "/api/host": () => Response.json({ legal_url: null, privacy_url: null }),
+    "/api/host": () => Response.json({ legal_url: null }),
   };
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
     if (url !== "/api/host") asked.push({ url, body: String(options?.body) }); // Asked at the start.
@@ -817,12 +817,11 @@ test("QR18, QR19: an old list of closed roads and the place of a closure are nam
 });
 
 test("C4: links to the notices of the host if they are set", async () => {
-  answers["/api/host"] = () =>
-    Response.json({ legal_url: "https://example.org/l", privacy_url: null });
+  answers["/api/host"] = () => Response.json({ legal_url: "https://example.org/l" });
   render(App);
   const link = await screen.findByRole("link", { name: "Legal notice" });
   expect(link.getAttribute("href")).toBe("https://example.org/l");
-  expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
+  expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
 });
 
 /** The rider's own ride, and what the server makes of a shared one. */

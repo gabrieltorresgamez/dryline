@@ -3,12 +3,15 @@
 import asyncio
 import ipaddress
 import math
+import posixpath
 import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Sequence
+from contextlib import AbstractAsyncContextManager, nullcontext
+from weakref import WeakValueDictionary
 
-from starlette.datastructures import Headers
+from starlette.datastructures import Headers, MutableHeaders
 from starlette.responses import JSONResponse
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -18,6 +21,7 @@ MAX_BODY_BYTES = 20_000  # The longest valid request has less than 10,000.
 MAX_TRACK_BYTES = 100_000  # For the points of a GPX file
 MAX_ADDRESSES = 50_000
 CLEAN_SECONDS = 60.0
+MOST_AT_ONCE = 4  # Per address. More wait, because many riders can share one.
 TRACK_PATH = "/api/tracks"
 TOO_MANY = "Too many requests. Wait a minute and try again."
 TOO_LARGE = "The request is too large."
@@ -34,6 +38,8 @@ class RateLimit:
         self._monotonic = monotonic
         self._full_at: OrderedDict[str, float] = OrderedDict()  # The longest unused first.
         self._lock = threading.Lock()
+        # An address leaves with its last request (QR11).
+        self._running: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
 
     def wait_seconds(self, address: str) -> float:
         """0 if the request may pass, otherwise the time until the next one may."""
@@ -49,6 +55,15 @@ class RateLimit:
             self._full_at[address] = full_at
             self._full_at.move_to_end(address)
             return 0.0
+
+    def turn(self, address: str) -> AbstractAsyncContextManager[None]:
+        """Waits until few enough requests of this address are running."""
+        if self._per_minute == 0:
+            return nullcontext()
+        running = self._running.get(address)
+        if running is None:
+            self._running[address] = running = asyncio.Semaphore(MOST_AT_ONCE)
+        return running
 
     def _drop_old(self, now: float) -> None:
         while self._full_at:
@@ -122,7 +137,8 @@ class LimitRequests:
         headers = Headers(scope=scope)
         forwarded = ",".join(headers.getlist("x-forwarded-for"))
         peer = scope["client"][0] if scope.get("client") else ""
-        wait = self._limit.wait_seconds(client_address(peer, forwarded, self._trusted))
+        address = client_address(peer, forwarded, self._trusted)
+        wait = self._limit.wait_seconds(address)
         self._clean_later()
         if wait:
             retry = {"Retry-After": str(math.ceil(wait))}
@@ -150,4 +166,30 @@ class LimitRequests:
             is_read = True
             return {"type": "http.request", "body": bytes(body), "more_body": False}
 
-        await self._app(scope, replay, send)
+        # Otherwise one address could keep all threads busy, and nobody else would get an answer.
+        # Only from here on, so that slow uploads don't hold up others with the same address.
+        async with self._limit.turn(address):
+            await self._app(scope, replay, send)
+
+
+class AnswerHeaders:
+    """Which answers browsers may keep, and that no other site may show the app inside its own."""
+
+    def __init__(self, app: ASGIApp) -> None:
+        self._app = app
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        async def with_headers(message: Message) -> None:
+            if message["type"] == "http.response.start":
+                headers = MutableHeaders(scope=message)
+                headers["X-Content-Type-Options"] = "nosniff"
+                headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+                # The names of these files change with their content. Everything else is asked for
+                # again, or an old page could look for files that an update has removed.
+                path = posixpath.normpath(scope["path"])
+                is_lasting = path.startswith("/assets/") and message["status"] in (200, 304)
+                lasting = "public, max-age=31536000, immutable"
+                headers.setdefault("Cache-Control", lasting if is_lasting else "no-cache")
+            await send(message)
+
+        await self._app(scope, receive, with_headers)
