@@ -117,6 +117,11 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 
 The map reaches a little beyond the border, and the engine uses roads there. Of 17 starts near the border, one was affected: from Boncourt, the way to the loops runs 23 km through France. It takes over 13 hours, more than the form allows, so nobody sees it yet. Free waypoints and generated loops need a solution, for example leaving out roads abroad when the map package is built.
 
+**Small limits of the forecast** (FR18, C11)
+
+- When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
+- The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
+
 ## Decision log
 
 | Date | Decision | Why |
