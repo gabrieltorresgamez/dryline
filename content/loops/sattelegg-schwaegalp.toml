@@ -1,12 +1,12 @@
 name = "Sattelegg and Schwägalp"
-description = "From Einsiedeln over the Sattelegg (1190 m) to the Linth plain, then through the Toggenburg and over the Schwägalp (1351 m). Back by Hemberg and Rapperswil."
+description = "From Einsiedeln over the Sattelegg (1190 m) to the Linth plain, then through the Toggenburg and over the Schwägalp (1299 m). Back by Hemberg and Rapperswil."
 draft = false
 passes = ["sattelegg", "schwaegalp"]
 
 [[waypoints]]
 name = "Einsiedeln"
-lon = 8.7494
-lat = 47.131
+lon = 8.76502
+lat = 47.1313
 
 [[waypoints]]
 name = "Sattelegg"
@@ -30,18 +30,18 @@ lat = 47.3
 
 [[waypoints]]
 name = "Nesslau"
-lon = 9.2002
-lat = 47.2233
+lon = 9.19479
+lat = 47.22964
 
 [[waypoints]]
 name = "Schwägalp"
-lon = 9.3192
-lat = 47.2559
+lon = 9.3036
+lat = 47.2535
 
 [[waypoints]]
 name = "Urnäsch"
-lon = 9.2814
-lat = 47.3165
+lon = 9.27921
+lat = 47.31529
 
 [[waypoints]]
 name = "Hemberg"

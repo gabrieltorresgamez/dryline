@@ -11,8 +11,8 @@ A status needs a source that you read yourself:
 [status]
 state = "open"               # or "closed", which has no expiry date
 source = "https://..."       # the official page
-date = 2027-06-20            # when you read it
-expires = 2027-07-10
+date = 2026-06-20            # when you read it
+expires = 2026-07-10
 ```
 
 An open status lasts at most 7 days, or 30 days if all of it lies between June and September.
