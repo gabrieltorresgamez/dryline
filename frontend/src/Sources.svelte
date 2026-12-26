@@ -6,12 +6,14 @@
 
   let {
     found,
-    loop = null,
+    loops,
   }: {
     found: Suggestions;
-    /** The ride on the screen, to say how new everything is. A list only gets the warnings. */
-    loop?: Loop | null;
+    /** Those on the screen. The oldest forecast counts. */
+    loops: Loop[];
   } = $props();
+
+  const fetched = $derived(loops.flatMap((loop) => loop.forecast.fetched ?? []).sort()[0]);
 
   const when = (iso: string) =>
     swissDate(Date.parse(iso)) === swissDate() ? clock(iso) : dayAndClock(iso);
@@ -27,10 +29,10 @@
     It isn't available right now, so a road on your way can be closed.
   </Warning>
 {/if}
-{#if loop}
+{#if loops.length}
   <p class="meta-small">
-    {#if loop.forecast.fetched}
-      Forecast {when(loop.forecast.fetched)} (<a href="https://open-meteo.com/">Open-Meteo</a>)
+    {#if fetched}
+      Forecast {when(fetched)} (<a href="https://open-meteo.com/">Open-Meteo</a>)
     {:else}No forecast{/if}
     · {found.closures_checked ? `Closures ${when(found.closures_checked)}` : "Closures unknown"}
   </p>

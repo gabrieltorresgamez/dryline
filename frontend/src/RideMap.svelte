@@ -364,8 +364,10 @@
       .setData(lines(loops.filter((loop) => loop !== current)));
     map.getSource<GeoJSONSource>("route")!.setData(lines(current ? [current] : []));
     if (!current) return;
+    const before = isMoved;
     isMoved = true; // One fit is enough if the size changes now.
     map.resize(); // The elevation below it may have just appeared.
+    isMoved = before;
     fit(true);
   });
 

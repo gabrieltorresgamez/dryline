@@ -13,7 +13,7 @@
   import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
-  import { brief } from "./warnings";
+  import { onCard } from "./warnings";
   import { clock, outlook } from "./weather";
 
   let {
@@ -67,6 +67,7 @@
   /** The label on each card says it too. */
   const isObvious = $derived(!isRest && !making.isBusy && making.count > 0);
   const MOST = 3; // Warnings on a card. The ride itself names all of them.
+  const cards = $derived(found.loops.map((loop) => ({ loop, ...onCard(loop, MOST) })));
   const what = $derived(isOneWay ? "ride" : "loop");
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
 </script>
@@ -158,7 +159,7 @@
   {/if}
 
   <ul>
-    {#each found.loops as loop (loop.id)}
+    {#each cards as { loop, shown, more } (loop.id)}
       <li>
         <button
           id="open-{loop.id}"
@@ -180,9 +181,9 @@
           <span class="meta-small">
             {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(loop)}
           </span>
-          {#if brief(loop).length}
+          {#if shown.length}
             <span class="dangers label">
-              {#each brief(loop).slice(0, MOST) as danger (danger)}
+              {#each shown as danger (danger)}
                 <span>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2v1" />
@@ -190,8 +191,8 @@
                   {danger}
                 </span>
               {/each}
-              {#if brief(loop).length > MOST}
-                <span class="rest">+{brief(loop).length - MOST} more</span>
+              {#if more}
+                <span class="rest">+{more} more</span>
               {/if}
             </span>
           {/if}
@@ -199,7 +200,7 @@
       </li>
     {/each}
   </ul>
-  <Sources {found} />
+  <Sources {found} loops={found.loops} />
 </section>
 
 <style>

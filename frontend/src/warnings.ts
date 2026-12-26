@@ -21,6 +21,19 @@ const URGENT = [
 const urgency = ({ title }: Warning) =>
   URGENT.includes(title) ? URGENT.indexOf(title) : URGENT.length;
 
+const ABOUT_DATA = ["Old forecast", "Incomplete forecast"];
+
+/** The first few for a card, and always whether the forecast can be trusted (QR18). */
+export function onCard(loop: Loop, most: number): { shown: string[]; more: number } {
+  const all = brief(loop);
+  const data = all.filter((title) => ABOUT_DATA.includes(title));
+  const others = all.filter((title) => !ABOUT_DATA.includes(title));
+  return {
+    shown: [...others.slice(0, most), ...data],
+    more: Math.max(others.length - most, 0),
+  };
+}
+
 export function brief(loop: Loop): string[] {
   const passes = (status: string) =>
     loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, setContext, tick } from "svelte";
+  import { onMount, setContext, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import {
     findLoops,
@@ -108,21 +108,40 @@
   let sharing = $state(false);
   let busy = $state(false);
   let problem = $state("");
-  let listener = $state.raw<((place: Start) => void) | null>(null);
+  /** Who gets a tapped place. It can say what became of it. */
+  let listener = $state.raw<((place: Start) => string | void) | null>(null);
+  /** Gets the place where the rider is, as long as the screen asks for it. */
+  let lost: ((place: Start) => void) | null = null;
+  /** Shown on the map after a tap, while the map covers everything else. */
+  let heard = $state("");
   let run = 0;
 
   /** The way back of the phone closes it too. */
   function openMap() {
     if (isMapOpen) return;
     opener = document.activeElement as HTMLElement | null;
+    heard = "";
     isMapOpen = wasMapOpen = true;
     history.pushState(null, "");
     void focus("close-map");
   }
 
-  const closeMap = () => history.back();
+  let isClosing = false; // A second tap would leave the app.
+  function closeMap() {
+    if (isClosing) return;
+    isClosing = true;
+    history.back();
+  }
+
+  // A turned phone shows the map beside the panel.
+  $effect(() => {
+    if (!isSide.current) return;
+    wasMapOpen = true; // It stays when the keyboard takes away the height.
+    if (untrack(() => isMapOpen)) closeMap();
+  });
 
   async function mapClosed() {
+    isClosing = false;
     if (!isMapOpen) return;
     isMapOpen = false;
     await tick();
@@ -230,12 +249,14 @@
     }
     told = "Saved. Loading the map along it…";
     const current = run;
+    const before = wipes;
     let result = "Saved. You can open it without a network, with the map along it.";
     try {
       await keepMap(loop.line);
     } catch {
       result = "Saved, but the map along it isn't available without a network.";
     }
+    if (before !== wipes) return dropMaps(linesOf(rides));
     if (current === run && selected?.id === loop.id) told = result;
   }
 
@@ -268,11 +289,13 @@
     await focus("own-title");
     if (date < swissDate()) return;
     const next = { ...asked, date, limits, fuel: fuelOf(bike) };
+    const before = wipes;
     const worked = await show(
       () => calculate(plan, next),
       () => (ride = next),
     );
-    if (worked && ride === next && selected) void keepOpened({ own: plan, ride: next }, selected);
+    if (worked && before === wipes && ride === next && selected)
+      void keepOpened({ own: plan, ride: next }, selected);
   }
 
   function showSaved(saved: Saved) {
@@ -291,14 +314,18 @@
 
   const linesOf = (all: Saved[]) => all.map((one) => one.found.loops[0]!.line);
 
+  /** Whatever is still loading must not be kept after that. */
+  let wipes = 0;
   function forgetEverything() {
+    wipes++;
+    told = "";
     dropEverything();
     rides = [];
     hasPreferences = false;
     entries = loadPreferences();
     window.applyTheme();
     void dropMaps([]);
-    void focus("ride");
+    if (view === "form") void focus("ride");
   }
 
   const LOST = "Your location isn't available. Tap the map where you are.";
@@ -314,8 +341,9 @@
     } catch {
       if (current !== run) return;
       problem = LOST;
-      listener = ({ position }) => {
-        listener = null;
+      lost = ({ position }) => {
+        lost = null;
+        problem = "";
         if (isMapOnTop) closeMap();
         void takeRest(plan, loop, position);
       };
@@ -486,6 +514,7 @@
 
   async function open(file: File, asked: Omit<Ride, "start" | "end">) {
     let opened: Awaited<ReturnType<typeof fromFile>>;
+    const before = wipes;
     const worked = await show(
       async () => {
         opened = await fromFile(await readGpx(file), start, asked.roads);
@@ -501,7 +530,7 @@
         view = "own";
       },
     );
-    if (worked && view === "own" && own && ride && selected)
+    if (worked && before === wipes && view === "own" && own && ride && selected)
       void keepOpened({ own, ride }, selected);
     await focus(worked ? "own-title" : "file");
   }
@@ -605,6 +634,7 @@
     if (!isRideLink(location.hash)) return;
     leaveTrip = null;
     stopSearch();
+    const before = wipes;
     shared = null;
     ride = null; // The shared one has its own times and roads.
     found = null;
@@ -621,8 +651,9 @@
       () => {},
     );
     if (view !== "shared") return;
-    if (found && selected) void keepOpened(null, selected);
-    else {
+    if (found && selected) {
+      if (before === wipes) void keepOpened(null, selected);
+    } else {
       const saved = rides.find((one) => one.hash === location.hash);
       if (saved && shared) showSaved(saved); // Without a network
     }
@@ -655,8 +686,8 @@
   function pick(position: Position): boolean {
     const place = { name: "Position on the map", position };
     if (view !== "form") {
-      const needed = listener; // It can be gone after the call.
-      needed?.(place); // While loops are shown, a tap would throw them away by accident.
+      const needed = problem === LOST ? lost : listener; // It can be gone after the call.
+      heard = needed?.(place) ?? ""; // While loops are shown, a tap would throw them away by accident.
       return needed !== null;
     }
     if (!busy) {
@@ -673,6 +704,7 @@
       return place ? `Your ${name}: ${place.name}` : `Tap to pick the ${name}`;
     }
     if (problem === LOST) return LOST;
+    if (heard) return heard;
     if (sharing) return "Tap to pick the place";
     return view === "own" ? "Tap to add a waypoint, or drag a number" : "";
   });
@@ -818,7 +850,10 @@
             type="button"
             class="primary"
             disabled={busy}
-            onclick={() => (sharing = true)}
+            onclick={() => {
+              if (problem === LOST) problem = ""; // Now a tap means the meeting point.
+              sharing = true;
+            }}
           >
             Share
           </button>
@@ -932,7 +967,7 @@
                 {@render sharePanel(selected, ownOf(selected))}
                 {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
               </LoopDetails>
-              <Sources {found} loop={selected} />
+              <Sources {found} loops={[selected]} />
               {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
             </section>
           {:else if view === "loops" && ride && found}
@@ -986,7 +1021,7 @@
               <button type="button" class="control" onclick={backToLoops}>
                 {suggestions ? `Back to the ${ride.end ? "rides" : "loops"}` : "Find loops instead"}
               </button>
-              <Sources {found} loop={selected} />
+              <Sources {found} loops={[selected]} />
               {#if isWide.current}{@render rideActions(selected, own, false)}{/if}
             </section>
           {:else if view === "shared"}
@@ -1015,7 +1050,7 @@
                 <button type="button" class="control" onclick={openLink}>Try again</button>
               {/if}
               <button type="button" class="control" onclick={leaveLink}>Plan your own ride</button>
-              {#if found}<Sources {found} loop={selected} />{/if}
+              {#if found && selected}<Sources {found} loops={[selected]} />{/if}
               {#if isWide.current && shared && selected}
                 {@render sharedActions(selected, shared)}
               {/if}
@@ -1072,7 +1107,10 @@
               {isOpen || view !== "loops" ? "Back to the ride" : "Back to routes"}
             {/if}
           </button>
-          <p role="status">{tapping || selected?.name}</p>
+          <div>
+            {#if problem && problem !== LOST}<p role="alert">{problem}</p>{/if}
+            <p role="status">{problem && problem !== LOST ? "" : tapping || selected?.name}</p>
+          </div>
         </div>
       {/if}
       <div class="map">
@@ -1092,7 +1130,9 @@
             }
             waypoints={view === "own" && own ? own.waypoints : []}
             onpick={pick}
-            onselect={view === "loops" && !sharing && !listener ? selectLoop : undefined}
+            onselect={view === "loops" && !sharing && !listener && problem !== LOST
+              ? selectLoop
+              : undefined}
             onmove={view === "own" && !sharing ? moveWaypoint : undefined}
           />{/if}
         <div class="layers" bind:offsetHeight={layersHeight}>
@@ -1300,11 +1340,15 @@
     border-bottom: 1px solid var(--hairline);
   }
 
-  .top p {
+  .top div {
     flex: 1;
     min-width: 0;
     font: var(--text-meta-small);
     overflow-wrap: anywhere;
+  }
+
+  .top [role="alert"] {
+    font-weight: 600;
   }
 
   .show-map {

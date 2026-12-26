@@ -1865,7 +1865,12 @@ test("QR17, QR21: on a phone, the map only opens when the rider asks for it", as
   expect(document.querySelector<HTMLElement>(".side")!.inert).toBe(true);
   expect(screen.getByText("Tap to pick the start")).toBeTruthy();
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("close-map"));
-  await fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  const back = vi.spyOn(history, "back");
+  const done = screen.getByRole("button", { name: "Done" });
+  done.click();
+  done.click(); // Would leave the app
+  expect(back).toHaveBeenCalledTimes(1);
+  back.mockRestore();
   await vi.waitFor(() => expect(isOpen()).toBe(false));
   await vi.waitFor(() => expect(document.activeElement).toBe(button));
 
@@ -2124,6 +2129,38 @@ test("FR29, FR46: a ride that was only opened keeps its map too", async () => {
   await vi.waitFor(() => expect(tiles.size).toBeGreaterThan(20));
   expect(added).toEqual([letters.replace("vectortiles3", "vectortiles")]);
   vi.restoreAllMocks();
+});
+
+test("QR7, QR18: a card says that its forecast is old, however many warnings come first", async () => {
+  const forecast = {
+    ...FORECAST,
+    outlook: "over" as const,
+    over: ["rain" as const],
+    is_old: true,
+    sunset: "2027-07-03T19:00:00Z",
+    parts: [{ ...PART, rain: 1, thunderstorm: true, ice: true, strong_gusts: true }],
+  };
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, forecast }] });
+  await findLoops();
+  const card = await screen.findByRole("button", { name: /Details/ });
+  expect(text(card)).toMatch(/Thunderstorm possible.*Ice possible.*Old forecast.*\+\d more/);
+  expect(screen.getByText(/^\s*Forecast Saturday 3 July, 08:00/)).toBeTruthy();
+});
+
+test("FR29: a ride that is still loading isn't kept after everything was deleted", async () => {
+  await saveAndReturn();
+  let arrive = () => {};
+  answers["/api/rides"] = () =>
+    new Promise((done) => (arrive = () => done(Response.json({ ...FOUND, loops: [LOOP] }))));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  arrive();
+  await vi.waitFor(() => expect(document.querySelector('[aria-busy="false"]')).toBeTruthy());
+  await new Promise((done) => setTimeout(done));
+  expect(localStorage.getItem("dryline-rides")).toBeNull();
 });
 
 test("FR29: settings can be deleted without any saved ride", async () => {
