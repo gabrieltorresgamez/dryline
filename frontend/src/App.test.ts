@@ -6,6 +6,7 @@ import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
 import { aged, degrees } from "./weather";
+import { brief } from "./warnings";
 
 const PART: Part = {
   from_metres: 0,
@@ -192,8 +193,12 @@ test("FR1, FR3: sends the ride details and lists the loops that fit", async () =
     break_minutes: null,
   });
   const loop = screen.getByRole("button", { name: /Klausen/, current: true });
-  expect(text(loop)).toContain("200 km, 4 h 30 min riding, 45 min breaks");
-  expect(text(loop)).toContain("Best departure 10:30, back around 15:45");
+  expect(text(loop)).toContain("200 km, 4 h 30 min riding");
+  expect(text(loop)).toContain("10:30 to around 15:45");
+  await fireEvent.click(loop);
+  const { textContent } = document.body;
+  expect(textContent).toMatch(/200 km, 4 h 30 min riding,\s+45 min breaks/);
+  expect(textContent).toMatch(/Best departure\s+10:30, back around\s+15:45/);
 });
 
 test("QR6, QR19: the list names the dangers of each ride, and a ride opens on its own", async () => {
@@ -202,6 +207,8 @@ test("QR6, QR19: the list names the dangers of each ride, and a ride opens on it
     Response.json({ ...FOUND, loops: [LOOP, { ...MADE, forecast: icy }] });
   await findLoops();
   await screen.findByRole("heading", { name: "2 loops fit your day" });
+  const two = LOOP.passes.map((pass) => ({ ...pass, status: "unknown" as const }));
+  expect(brief({ ...LOOP, passes: [...two, ...two] })).toContain("2 unknown passes");
   const [klausen, ricken] = screen.getAllByRole("button", { name: /Details/ });
   expect(text(klausen!)).toContain("Unknown pass: Klausen");
   expect(text(klausen!)).not.toContain("Ice possible");
@@ -1247,11 +1254,10 @@ test("FR5: a destination gives rides that end there, not loops", async () => {
   expect(sent("/api/suggestions")).toEqual([]);
   expect(sent("/api/generated")[0].end).toEqual({ lon: 9.53, lat: 46.85 });
   expect(screen.getByText(/Zürich \(ZH\) to Chur \(GR\)/)).toBeTruthy();
-  expect(text(screen.getByRole("button", { name: /Direct way/ }))).toContain("there around");
-
   // Changing it keeps the end.
   answers["/api/rides"] = () => Response.json({ ...FOUND, loops: [DIRECT] });
   await openLoop();
+  expect(document.body.textContent).toMatch(/Best departure\s+[\d:]+, there around/);
   await fireEvent.click(screen.getByRole("button", { name: "Change waypoints" }));
   await fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
