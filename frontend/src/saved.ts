@@ -1,6 +1,7 @@
 import {
   DEFAULT_LIMITS,
   DEFAULT_ROADS,
+  type FuelRange,
   type Limits,
   type Ride,
   type Roads,
@@ -8,6 +9,14 @@ import {
 } from "./api";
 import { thin } from "./gpx";
 import { allStops, type Own } from "./own";
+
+/** The range in kilometres, and the reserve in percent. */
+export interface Bike {
+  full: number | null;
+  /** At the start. null: a full tank. */
+  left: number | null;
+  reserve: number;
+}
 
 /** What the rider enters besides the places. */
 export interface Preferences {
@@ -18,6 +27,7 @@ export interface Preferences {
   breaks: string;
   roads: Roads;
   limits: Limits;
+  bike: Bike;
 }
 
 /** A ride on this device, as it was last seen. Everything in it can be shown without a network. */
@@ -45,6 +55,7 @@ export const DEFAULT_PREFERENCES: Preferences = {
   breaks: "auto",
   roads: DEFAULT_ROADS,
   limits: DEFAULT_LIMITS,
+  bike: { full: null, left: null, reserve: 20 }, // FR10
 };
 
 function read<Kept>(key: string, otherwise: Kept): Kept {
@@ -75,8 +86,14 @@ export function loadPreferences(): Preferences {
     ...kept,
     roads: { ...DEFAULT_ROADS, ...kept.roads },
     limits: { ...DEFAULT_LIMITS, ...kept.limits },
+    // What was left in the tank last time says nothing about today.
+    bike: { ...DEFAULT_PREFERENCES.bike, ...kept.bike, left: null },
   };
 }
+
+/** As the server wants it. */
+export const fuelOf = ({ full, left, reserve }: Bike): FuelRange | null =>
+  full ? { full_km: full, remaining_km: left ?? full, reserve: reserve / 100 } : null;
 
 export const keepPreferences = (preferences: Preferences) => write(PREFERENCES, preferences);
 

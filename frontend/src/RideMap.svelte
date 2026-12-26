@@ -1,10 +1,12 @@
 <script lang="ts">
-  import type { GeoJSONSource, Map, Marker } from "maplibre-gl";
+  import type { GeoJSONSource, Map, Marker, Popup } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount } from "svelte";
-  import type { Loop, Position, Start, Waypoint } from "./api";
+  import type { Loop, Position, RadarImage, Start, Waypoint } from "./api";
+  import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
+  import { hours, KINDS } from "./Stops.svelte";
   import { MAP_STYLE } from "./swisstopo";
 
   let {
@@ -12,6 +14,7 @@
     end = null,
     loops,
     selected,
+    radar = null,
     waypoints = [],
     onpick,
     onmove,
@@ -20,9 +23,11 @@
     end?: Start | null;
     loops: Loop[];
     selected: Loop | null;
+    radar?: RadarImage | null;
     /** Numbered, and the rider can drag them. */
     waypoints?: Waypoint[];
-    onpick: (position: Position) => void;
+    /** Gives back whether the place was needed. If not, the tap can show what is there. */
+    onpick: (position: Position) => boolean;
     onmove?: (index: number, position: Position) => void;
   } = $props();
 
@@ -40,6 +45,7 @@
   let ready = $state(false);
   let missing = $state(false);
   let MarkerClass: typeof Marker | undefined;
+  let PopupClass: typeof Popup | undefined;
   let fitted = false;
 
   /** Without a network, there are no closer tiles than those of a saved ride. */
@@ -56,6 +62,7 @@
         if (gone) return;
         maplibre.setWorkerUrl(workerUrl);
         MarkerClass = maplibre.Marker;
+        PopupClass = maplibre.Popup;
         created = new maplibre.Map({
           container,
           style: MAP_STYLE,
@@ -75,7 +82,9 @@
               '<a href="https://www.swisstopo.admin.ch">© swisstopo</a>, routes: <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>',
           }),
         );
-        created.on("click", ({ lngLat }) => onpick([lngLat.lng, lngLat.lat]));
+        created.on("click", ({ lngLat, point }) => {
+          if (!onpick([lngLat.lng, lngLat.lat])) tell(point);
+        });
         let styled = false;
         created.on("style.load", () => (styled = true));
         // One missing tile is no problem, but a missing style or layer is.
@@ -114,7 +123,99 @@
     line("others", "others", OTHER, 3);
     line("route-outline", "route", OUTLINE, 8);
     line("route", "route", ROUTE, 4);
+    target.addSource("places", { type: "geojson", data: empty });
+    for (const kind of ["fuel", "rest", "fill"])
+      target.addImage(kind, sign(kind), { pixelRatio: 2 });
+    target.addLayer({
+      id: "places",
+      source: "places",
+      type: "symbol",
+      layout: {
+        "icon-image": ["get", "sign"],
+        "symbol-sort-key": ["get", "order"], // Where they don't all fit, the most important stay.
+      },
+    });
   }
+
+  /** The letter that road signs use, on a plate. Where to fill up is the other way round. */
+  function sign(kind: string): ImageData {
+    const size = kind === "fill" ? 56 : 40;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const draw = canvas.getContext("2d")!;
+    const [plate, letter] = kind === "fill" ? [OUTLINE, "#fffefb"] : ["#fffefb", OUTLINE];
+    draw.fillStyle = plate;
+    draw.strokeStyle = OUTLINE;
+    draw.lineWidth = 3;
+    draw.beginPath();
+    draw.roundRect(2, 2, size - 4, size - 4, 8);
+    draw.fill();
+    draw.stroke();
+    draw.fillStyle = letter;
+    draw.font = `600 ${size * 0.6}px sans-serif`;
+    draw.textAlign = "center";
+    draw.textBaseline = "middle";
+    draw.fillText(kind === "rest" ? "P" : "F", size / 2, size / 2 + 2);
+    return draw.getImageData(0, 0, size, size);
+  }
+
+  /** What the sign on the map stands for. The list beside it says the same. */
+  function tell(point: { x: number; y: number }) {
+    if (!map || !PopupClass || !selected) return;
+    const REACH = 20; // Gloves
+    const [hit] = map.queryRenderedFeatures(
+      [
+        [point.x - REACH, point.y - REACH],
+        [point.x + REACH, point.y + REACH],
+      ],
+      { layers: ["places"] },
+    );
+    const place = hit && selected.places[hit.properties.index];
+    if (!place) return;
+    const kind = place.name === KINDS[place.kind] ? "" : KINDS[place.kind];
+    const text = [place.name, kind, `After ${kilometres(place.metres)}`, hours(place)];
+    new PopupClass({ closeButton: false, offset: 12 })
+      .setLngLat([place.lon, place.lat])
+      .setText(text.filter(Boolean).join(". "))
+      .addTo(map);
+  }
+
+  $effect(() => {
+    if (!map || !ready || !radar) return;
+    const target = map;
+    const { image: url, corners: coordinates } = radar;
+    target.addSource("radar", { type: "image", url, coordinates });
+    target.addLayer(
+      {
+        id: "radar",
+        source: "radar",
+        type: "raster",
+        paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 },
+      },
+      "others",
+    );
+    return () => {
+      if (!target.getSource("radar")) return; // The map is gone.
+      target.removeLayer("radar");
+      target.removeSource("radar");
+    };
+  });
+
+  $effect(() => {
+    if (!map || !ready) return;
+    const fill = selected?.fuel?.stops ?? [];
+    map.getSource<GeoJSONSource>("places")!.setData({
+      type: "FeatureCollection",
+      features: (selected?.places ?? []).map(({ kind, lon, lat }, index) => {
+        const sign = fill.includes(index) ? "fill" : kind === "fuel" ? "fuel" : "rest";
+        return {
+          type: "Feature",
+          properties: { index, sign, order: ["fill", "fuel", "rest"].indexOf(sign) },
+          geometry: { type: "Point", coordinates: [lon, lat] },
+        };
+      }),
+    });
+  });
 
   // Spreading into Math.min fails in Safari above 65,000 points.
   const least = (values: number[]) => values.reduce((a, b) => Math.min(a, b));
@@ -248,6 +349,11 @@
   .map :global(.maplibregl-ctrl-attrib) {
     color: #201515;
     font: var(--text-label);
+  }
+
+  .map :global(.maplibregl-popup-content) {
+    color: #201515;
+    font: var(--text-meta-small);
   }
 
   .map :global(.maplibregl-ctrl-attrib a) {

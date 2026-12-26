@@ -4,7 +4,8 @@
   import Select from "./Select.svelte";
   import PlaceField from "./PlaceField.svelte";
   import Preferences from "./Preferences.svelte";
-  import type { Preferences as Kept } from "./saved";
+  import Fuel from "./Fuel.svelte";
+  import { fuelOf, type Preferences as Kept } from "./saved";
 
   let {
     start = $bindable(),
@@ -44,7 +45,7 @@
 
   /** Everything except the places, or nothing if something is wrong. */
   function times(): Omit<Ride, "start" | "end"> | undefined {
-    const { leave, back, riding, breaks, roads, limits } = entries;
+    const { leave, back, riding, breaks, roads, limits, bike } = entries;
     if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
       document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
@@ -54,6 +55,10 @@
     } else if (back <= leave) {
       problem = `The time to be ${end ? "there" : "back"} must be after the time you leave.`;
       document.getElementById("back")?.focus();
+    } else if (bike.full && (bike.full < 50 || bike.full > 1000)) {
+      complain("full", "Enter a range from 50 to 1,000 km, or leave it empty.");
+    } else if (bike.full && bike.left !== null && (bike.left < 0 || bike.left > bike.full)) {
+      complain("left", "Enter a range at the start from 0 km up to that of a full tank.");
     } else {
       return {
         date,
@@ -63,8 +68,15 @@
         breakMinutes: breaks === "auto" ? null : Number(breaks),
         roads: { ...roads },
         limits: { ...limits },
+        fuel: fuelOf(bike),
       };
     }
+  }
+
+  function complain(id: string, text: string) {
+    problem = text;
+    document.querySelector<HTMLDetailsElement>("#fuel")!.open = true;
+    document.getElementById(id)?.focus();
   }
 
   function submit(event: SubmitEvent) {
@@ -142,6 +154,7 @@
       <p class="meta-small">Automatic adds 15 min for every 1 h 30 min of riding.</p>
     {/if}
     <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
+    <Fuel bind:bike={entries.bike} />
     {#if problem}
       <p class="problem" role="alert">{problem}</p>
     {/if}
@@ -178,16 +191,6 @@
     margin: 0;
     padding: 0;
     border: 0;
-  }
-
-  .pair {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: var(--space-3);
-  }
-
-  .pair > div {
-    min-width: 0;
   }
 
   .meta-small {

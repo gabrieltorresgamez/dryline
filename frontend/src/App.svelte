@@ -7,6 +7,7 @@
     makeLoops,
     message,
     type Position,
+    type RadarImage,
     type Ride,
     rideOver,
     type Start,
@@ -25,10 +26,12 @@
   import { dropMaps, keepMap } from "./offline";
   import { calculate, fromFile, type Own } from "./own";
   import RideForm from "./RideForm.svelte";
+  import Radar from "./Radar.svelte";
   import RideMap from "./RideMap.svelte";
   import {
     drop,
     dropEverything,
+    fuelOf,
     keep,
     keepPreferences,
     loadPreferences,
@@ -54,6 +57,7 @@
   let rides = $state.raw(loadRides());
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
+  let radar = $state.raw<RadarImage | null>(null);
   let told = $state("");
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
@@ -150,16 +154,16 @@
     ride = asked;
     date = day ?? asked.date;
     const { leave, back, roads } = asked;
-    const { limits } = entries; // They belong to the rider, not to the ride.
+    const { limits, bike } = entries; // They belong to the rider, not to the ride.
     const breaks = asked.breakMinutes === null ? "auto" : String(asked.breakMinutes);
-    entries = { leave, back, riding: asked.maxRidingMinutes, breaks, roads, limits };
+    entries = { leave, back, riding: asked.maxRidingMinutes, breaks, roads, limits, bike };
     suggestions = null;
     problem = "";
     showSaved(saved);
     view = "own";
     await focus("own-title");
     if (date < isoDate(new Date())) return;
-    const next = { ...asked, date, limits };
+    const next = { ...asked, date, limits, fuel: fuelOf(bike) };
     const worked = await show(
       () => calculate(plan, next),
       () => (ride = next),
@@ -355,7 +359,8 @@
       () => {
         const read = (shared = fromLink(location.hash));
         const { date, time, breakMinutes, stops, name, roads } = read;
-        return rideOver(stops, { date, leave: time, breakMinutes, roads }, name);
+        const fuel = fuelOf(entries.bike);
+        return rideOver(stops, { date, leave: time, breakMinutes, roads, fuel }, name);
       },
       () => {},
     );
@@ -390,13 +395,18 @@
     return () => clearInterval(timer);
   });
 
-  function pick(position: Position) {
+  /** Gives back whether the place was needed for something. */
+  function pick(position: Position): boolean {
     const place = { name: "Position on the map", position };
-    if (view === "form") {
-      if (busy) return;
+    if (view !== "form") {
+      listener?.(place); // While loops are shown, a tap would throw them away by accident.
+      return listener !== null;
+    }
+    if (!busy) {
       if (aim === "end") end = place;
       else start = place;
-    } else listener?.(place); // While loops are shown, a tap would throw them away by accident.
+    }
+    return true;
   }
 
   const marked = $derived.by((): Start | null => {
@@ -640,11 +650,13 @@
         end={markedEnd}
         loops={found?.loops ?? []}
         {selected}
+        {radar}
         waypoints={view === "own" && own ? own.waypoints : []}
         onpick={pick}
         onmove={view === "own" && !sharing ? moveWaypoint : undefined}
       />
     </div>
+    <Radar bind:image={radar} />
     {#if selected}
       <ElevationProfile loop={selected} />
       <WeatherAlong loop={selected} />
