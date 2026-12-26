@@ -22,14 +22,15 @@ from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
+from dryline.core.judging import Spot, Weather
 from dryline.core.places import Place, Station
 from dryline.core.planning import Ride
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
-from dryline.core.weather import Cell, Forecast, Hour, Wind
+from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import USUAL_ROADS, Found, Planner
-from dryline.web import MOST_WAITING, create_app
+from dryline.web import MOST_WAITING, _part, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
@@ -546,6 +547,22 @@ def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path:
     assert loop["forecast"]["parts"][0]["rain"] is None
     assert loop["forecast"]["parts"][0]["least_rain"] is None
     assert loop["forecast"]["parts"][0]["wind"] is None
+
+
+def test_fr15_qr18_a_part_has_the_least_rain_of_all_its_places_or_none() -> None:
+    now = datetime.now(UTC)
+
+    def least(*values: float | None) -> float | None:
+        spot = Spot(Point(8.5, 47.4), cell_of(Point(8.5, 47.4)), 400.0, 0.0, 0.0)
+        return _part(
+            [
+                Weather(spot, now, now, 2.0, 50.0, 9.0, 9.0, False, now, True, least_rain=value)
+                for value in values
+            ]
+        ).least_rain
+
+    assert least(1.0, 0.4, 2.0) == 0.4
+    assert least(1.0, None, 0.4) is None
 
 
 def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:

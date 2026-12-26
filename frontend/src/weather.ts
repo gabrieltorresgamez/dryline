@@ -81,8 +81,9 @@ export function mostRain(parts: Part[]): string {
 /** A chance from here on is marked in the chart, even where the forecast has no rain. */
 export const SOME_CHANCE = 30; // %
 
+/** Not if an hour is missing, because it could have rain (QR18). */
 export const hasOnlyAChance = (part: Part) =>
-  part.rain === 0 && (part.rain_probability ?? 0) >= SOME_CHANCE;
+  part.least_rain === 0 && part.rain === 0 && (part.rain_probability ?? 0) >= SOME_CHANCE;
 
 /** From the least to the most rain in one part and its arrival window. */
 export function rainRange({ rain: most, least_rain: least }: Part): string {
@@ -125,18 +126,19 @@ export function conditions(part: Part, isOld: boolean): string[] {
   ];
 }
 
+/** The highest chance, for a ride without rain (FR15). */
+export function chanceOf(parts: Part[]): string {
+  const chances = parts.map((part) => part.rain_probability);
+  if (chances.includes(null)) return "but the chance of rain is unknown";
+  const most = Math.max(...chances.map((chance) => chance!));
+  return `with ${most ? "up to " : ""}${most}% chance of rain`;
+}
+
 /** One sentence that gives the reason for the order (FR14, FR15). */
 export function outlook({ forecast }: Loop): string {
   const { parts, top_temperature: top, is_beyond: beyond } = forecast;
   const atTheTop = top === null ? "" : ` ${degrees(top)} at the highest point.`;
-  if (forecast.outlook === "dry") {
-    const chances = parts.map((part) => part.rain_probability);
-    const most = Math.max(...chances.map((chance) => chance ?? 0));
-    const chance = chances.includes(null)
-      ? "but the chance of rain is unknown"
-      : `with ${most ? "up to " : ""}${most}% chance of rain`;
-    return `Dry all the way, ${chance}.${atTheTop}`;
-  }
+  if (forecast.outlook === "dry") return `Dry all the way, ${chanceOf(parts)}.${atTheTop}`;
   // Without this, missing warnings would look like safe conditions (QR18).
   const gaps = !forecast.has_gaps
     ? ""

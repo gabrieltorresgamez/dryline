@@ -799,7 +799,7 @@ test("FR15, FR24: the chart shows the range of the rain, and a chance of rain fr
   expect(bars.map((bar) => bar?.tagName)).toEqual([undefined, "B", "I"]);
   expect((bars[2] as HTMLElement).style.getPropertyValue("--certain")).toMatch(/^33\.3/);
   expect(screen.getByText("Rain that depends on place and time")).toBeTruthy();
-  expect(screen.getByText("No rain, but a chance of 30% or more")).toBeTruthy();
+  expect(screen.getByText("0.0 mm/h, but a chance of 30% or more")).toBeTruthy();
   // The numbers and the reason for the order still name the most.
   expect(screen.getByRole("cell", { name: "0.4–1.2 mm/h", hidden: true })).toBeTruthy();
   expect(screen.getAllByText(/up to 1\.2 mm\/h/).length).toBeGreaterThan(0);
@@ -849,10 +849,28 @@ test("QR18: without any wind, there are no arrows", async () => {
   expect(document.querySelector(".winds")).toBeNull();
 });
 
-test("FR15: a ride without rain names the chance in the chart", async () => {
-  withForecast({}, { rain_probability: 45 });
+test.each([
+  [{ rain_probability: 45 }, {}, "No rain along the way, with up to 45% chance of rain"],
+  [{ rain_probability: null }, {}, "No rain along the way, but the chance of rain is unknown"],
+  [
+    { rain_probability: 80 },
+    { is_old: true, outlook: "unknown" as const },
+    "No rain along the way in the old forecast, with up to 80% chance of rain",
+  ],
+])("FR15, QR18: without rain, the chart names the chance: %o", async (part, forecast, said) => {
+  withForecast(forecast, part);
   await findLoops();
-  expect(await screen.findByText(/No rain along the way, but up to 45% chance/)).toBeTruthy();
+  await screen.findByRole("slider", { name: "Place along the ride" });
+  expect(text(document.querySelector<HTMLElement>(".said")!)).toBe(said);
+});
+
+test("QR18: a place with a missing hour isn't marked as one without rain", async () => {
+  const gap = { least_rain: null, rain_probability: 40, is_complete: false };
+  withForecast({ outlook: "unknown", has_gaps: true }, gap);
+  await findLoops();
+  await screen.findByRole("slider", { name: "Place along the ride" });
+  expect(document.querySelector(".bars .missing")).toBeTruthy();
+  expect(document.querySelector(".bars b")).toBeNull();
 });
 
 test("FR24: the place is gone with the ride, and its text stays while the chart is folded", async () => {
@@ -1523,7 +1541,9 @@ test("QR18: an old forecast within the limits is no longer within them", () => {
 test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
   withForecast({ outlook: "over", over: ["cold"] }, { temperature: 2 });
   await findLoops();
-  expect(await screen.findByText("No rain along the way")).toBeTruthy();
+  expect(
+    await screen.findByText("No rain along the way, with up to 10% chance of rain"),
+  ).toBeTruthy();
 });
 
 const TODAY = new Date();
