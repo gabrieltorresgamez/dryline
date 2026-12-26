@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import { svelteTesting } from "@testing-library/svelte/vite";
 import type { Plugin } from "vite";
@@ -7,11 +7,13 @@ import { defineConfig } from "vitest/config";
 
 /** The service worker needs the names of all files, which only the build knows (FR46). */
 function serviceWorker(): Plugin {
+  let files: string[] = [];
   return {
     name: "service-worker",
     apply: "build",
+    enforce: "post", // Vite takes empty files out again before that.
     generateBundle(_, bundle) {
-      const files = [
+      files = [
         "/favicon.svg",
         "/theme.js",
         ...Object.keys(bundle)
@@ -25,6 +27,11 @@ function serviceWorker(): Plugin {
         .digest("hex");
       const values = `const FILES = ${JSON.stringify(files)};\nconst VERSION = "${version.slice(0, 12)}";\n`;
       this.emitFile({ type: "asset", fileName: "sw.js", source: values + code });
+    },
+    writeBundle({ dir }) {
+      // One missing file, and browsers don't install the service worker at all.
+      const missing = files.filter((name) => !existsSync(dir + name));
+      if (missing.length) this.error(`the service worker lists missing files: ${missing.join()}`);
     },
   };
 }
