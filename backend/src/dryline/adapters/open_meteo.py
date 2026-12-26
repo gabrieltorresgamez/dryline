@@ -22,7 +22,7 @@ from dryline.adapters.answers import (
     parse_retry_after,
     read_limited,
 )
-from dryline.core.weather import Cell, Forecast, Hour, centre_of
+from dryline.core.weather import Cell, Forecast, Hour, Wind, centre_of, strongest
 
 logger = logging.getLogger(__name__)
 
@@ -52,6 +52,7 @@ _HOURLY_FIELDS = (
     "wind_gusts_10m",
     "weather_code",
 )
+_WIND_FIELDS = ("wind_speed_10m", "wind_direction_10m")  # Only shown, so they may be missing.
 _THUNDERSTORM_CODES = frozenset({95, 96, 97, 99})
 
 type FetchFn = Callable[[str, float], bytes]
@@ -69,7 +70,7 @@ def _build_url(cells: Sequence[Cell]) -> str:
     lons = ",".join(str(p.lon) for p in points)
     return (
         f"{ENDPOINT}?latitude={lats}&longitude={lons}"
-        "&hourly=precipitation,precipitation_probability,temperature_2m,wind_gusts_10m,weather_code"
+        f"&hourly={','.join((*_HOURLY_FIELDS[1:], *_WIND_FIELDS))}"
         "&models=meteoswiss_icon_seamless&forecast_days=6&past_days=1"
         "&timeformat=unixtime&timezone=UTC&wind_speed_unit=kmh"
     )
@@ -96,6 +97,22 @@ def _parse_thunderstorm(value: Any) -> bool | None:
     return value in _THUNDERSTORM_CODES
 
 
+def _parse_winds(hourly: dict[str, Any], count: int) -> list[Wind | None]:
+    speeds, directions = (hourly.get(field) for field in _WIND_FIELDS)
+    if not isinstance(speeds, list) or not isinstance(directions, list):
+        return [None] * count
+    if len(speeds) != count or len(directions) != count:
+        return [None] * count
+    winds: list[Wind | None] = []
+    for i in range(count):
+        speed, direction = _finite_float(speeds[i]), _finite_float(directions[i])
+        if speed is None or direction is None or speed < 0.0 or not 0.0 <= direction <= 360.0:
+            winds.append(None)
+        else:
+            winds.append(Wind(speed, direction))
+    return winds
+
+
 def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
     if not isinstance(item, dict):
         return None
@@ -116,6 +133,7 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
     if n == 0 or any(len(col) != n for col in lists[1:]):
         return None
 
+    winds = _parse_winds(hourly, n)
     hours: dict[datetime, Hour] = {}
     for i in range(n):
         ts = times[i]
@@ -124,7 +142,8 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
         try:
             # Precipitation, probability, gusts, and rain weather_code cover the preceding hour,
             # so time T belongs to the hour starting at T - 1 h. temperature_2m is for the moment T,
-            # so the hour gets the colder of its two ends, or an ice warning could be missed.
+            # so the hour gets the colder of its two ends, or an ice warning could be missed. The
+            # wind is for the moment T too, so the hour gets the stronger of its two ends.
             hour_start = datetime.fromtimestamp(ts - 3600, tz=UTC)
         except (OverflowError, OSError, ValueError):
             return None
@@ -144,6 +163,7 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
         ends = [_finite_float(temps[i])]
         ends.append(_finite_float(temps[i - 1]) if i and times[i - 1] == ts - 3600 else None)
         known = [end for end in ends if end is not None]
+        blowing = [winds[i], winds[i - 1] if i and times[i - 1] == ts - 3600 else None]
 
         hours[hour_start] = Hour(
             rain=rain,
@@ -151,6 +171,7 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
             temperature=min(known) if len(known) == 2 else None,
             gusts=gust,
             thunderstorm=_parse_thunderstorm(codes[i]),
+            wind=strongest(blowing),
         )
 
     return Forecast(height=elevation, fetched=fetched, hours=hours)

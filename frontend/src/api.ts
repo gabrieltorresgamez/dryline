@@ -77,6 +77,10 @@ export interface Part {
   rain_probability: number | null;
   temperature: number | null;
   gusts: number | null;
+  /** The strongest mean wind in km/h. Null: not fully known. Missing in older saved rides. */
+  wind?: number | null;
+  /** Where it blows from, in degrees clockwise from north. */
+  wind_from?: number | null;
   thunderstorm: boolean | null;
   ice: boolean;
   strong_gusts: boolean;

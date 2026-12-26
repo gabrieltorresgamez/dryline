@@ -2,7 +2,16 @@
   import type { Loop, Part } from "./api";
   import { kilometres } from "./format";
   import { heightProfile, type Height } from "./swisstopo";
-  import { clock, conditions, hasOnlyAChance, isKnown, mostRain, SOME_CHANCE } from "./weather";
+  import {
+    clock,
+    conditions,
+    hasOnlyAChance,
+    isKnown,
+    mostRain,
+    SOME_CHANCE,
+    windAlong,
+    windOf,
+  } from "./weather";
   import WeatherNumbers from "./WeatherNumbers.svelte";
 
   let {
@@ -52,6 +61,10 @@
       chances.length > 0 ||
       (isKnown(parts) && parts.some((part) => !part.is_complete)),
   );
+
+  // Few enough for three digits each on a small phone.
+  const winds = $derived(windAlong(parts, loop.metres, 6));
+  const hasWind = $derived(parts.some((part) => windOf(part) !== "unknown"));
 
   const WIDTH = 1000;
   const HEIGHT = 100;
@@ -108,6 +121,13 @@
 
   const STEPS = 200;
 </script>
+
+<!-- It points where the wind blows to, with north at the top like on the map. -->
+{#snippet arrow(from: number)}
+  <svg class="arrow" viewBox="0 0 12 12" style:rotate="{from + 180}deg" aria-hidden="true">
+    <path d="M6 11V1M2.5 4.5 6 1l3.5 3.5" />
+  </svg>
+{/snippet}
 
 <section>
   <h2>
@@ -182,6 +202,19 @@
             {/each}
           </div>
         {/if}
+        {#if hasWind}
+          <div class="winds label" aria-hidden="true">
+            {#each winds as part, i (i)}
+              <span>
+                {#if !part}?{:else}
+                  {#if part.wind}
+                    {@render arrow(part.wind_from!)}
+                  {/if}{part.wind}
+                {/if}
+              </span>
+            {/each}
+          </div>
+        {/if}
         <input
           type="range"
           min="0"
@@ -207,12 +240,13 @@
           {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
         </span>
       </div>
-      {#if hasRange || chances.length}
+      {#if hasRange || chances.length || hasWind}
         <p class="key label">
           {#if hasRange}<span><i></i>Rain that depends on place and time</span>{/if}
           {#if chances.length}
             <span><b></b>No rain, but a chance of {SOME_CHANCE}% or more</span>
           {/if}
+          {#if hasWind}<span>{@render arrow(270)}Strongest wind in km/h, north up</span>{/if}
         </p>
       {/if}
     </div>
@@ -282,7 +316,7 @@
     min-height: 5rem;
   }
 
-  svg {
+  .plot > svg {
     display: block;
     width: 100%;
     height: 5rem;
@@ -353,6 +387,29 @@
 
   .key i {
     height: 0.75rem;
+  }
+
+  .winds {
+    display: grid;
+    grid-template-columns: repeat(6, 1fr);
+    padding-top: 0.375rem;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .winds span {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.25rem;
+  }
+
+  .arrow {
+    flex: none;
+    width: 0.875rem;
+    height: 0.875rem;
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.5;
   }
 
   /* Never looks like a dry stretch. */

@@ -60,6 +60,7 @@ from dryline.core.own import MAX_STOPS, OwnRide
 from dryline.core.places import PlaceKind
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, Router
+from dryline.core.weather import strongest
 from dryline.limits import TRACK_PATH, AnswerHeaders, LimitRequests, Network, RateLimit
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
@@ -311,6 +312,8 @@ class WeatherAnswer(BaseModel):
     rain_probability: float | None
     temperature: float | None
     gusts: float | None
+    wind: float | None  # km/h, the strongest mean. null: not fully known
+    wind_from: float | None  # Degrees clockwise from north
     thunderstorm: bool | None
     ice: bool
     strong_gusts: bool
@@ -432,6 +435,7 @@ def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None
 def _part(weather: Sequence[Weather]) -> WeatherAnswer:
     least = [one.least_rain for one in weather if one.least_rain is not None]
     chances = [one.rain_probability for one in weather if one.rain_probability is not None]
+    wind = strongest(one.wind for one in weather)
     return WeatherAnswer(
         from_metres=weather[0].spot.metres,
         to_metres=weather[-1].spot.metres,
@@ -444,6 +448,8 @@ def _part(weather: Sequence[Weather]) -> WeatherAnswer:
             (one.temperature for one in weather if one.temperature is not None), default=None
         ),
         gusts=_worst(one.gusts for one in weather),
+        wind=round(wind.speed) if wind else None,
+        wind_from=wind.direction if wind else None,
         thunderstorm=_worst(one.thunderstorm for one in weather),
         ice=any(one.is_ice_possible for one in weather),
         strong_gusts=any(one.has_strong_gusts for one in weather),

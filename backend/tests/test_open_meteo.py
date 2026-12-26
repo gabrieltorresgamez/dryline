@@ -4,6 +4,7 @@ Recorded fixture backend/tests/data/open_meteo.json:
 - Source: Open-Meteo (MeteoSwiss ICON seamless model), licensed under CC BY 4.0.
 - Recorded on: 26 December 2026.
 - Public places: Klausen pass (46.8681, 8.8554) and Zürich main station (47.3782, 8.5402).
+- open_meteo_wind.json is the same for the Klausen pass only, recorded later that day with wind.
 """
 
 from __future__ import annotations
@@ -24,7 +25,7 @@ import pytest
 from dryline.adapters.answers import ResponseTooLargeError
 from dryline.adapters.open_meteo import OpenMeteo
 from dryline.core.routing import Point
-from dryline.core.weather import Cell, Forecasts, cell_of, centre_of
+from dryline.core.weather import Cell, Forecasts, Wind, cell_of, centre_of
 
 DATA_FILE = Path(__file__).parent / "data" / "open_meteo.json"
 KLAUSEN = cell_of(Point(lon=8.8554, lat=46.8681))
@@ -138,6 +139,50 @@ def test_fr13_recorded_answer_shifts_hours_keeps_height_and_nulls() -> None:
     assert last_hour.temperature is None
     assert last_hour.gusts is None
     assert last_hour.thunderstorm is None
+
+
+def test_fr13_the_recorded_wind_is_the_stronger_end_of_each_hour() -> None:
+    raw = (DATA_FILE.parent / "open_meteo_wind.json").read_bytes()
+    column = json.loads(raw)["hourly"]
+    urls: list[str] = []
+
+    def fetch(url: str, _timeout: float) -> bytes:
+        urls.append(url)
+        return raw
+
+    hours = OpenMeteo(now=FakeClock().now, fetch=fetch).get([KLAUSEN])[KLAUSEN].hours
+    assert "wind_speed_10m,wind_direction_10m" in urls[0]
+    first = datetime.fromtimestamp(column["time"][0], tz=UTC)
+    assert hours[first - timedelta(hours=1)].wind is None  # Only one known end
+    speeds, directions = column["wind_speed_10m"], column["wind_direction_10m"]
+    for i in (10, 34):
+        strong = i if speeds[i] >= speeds[i + 1] else i + 1
+        assert hours[first + timedelta(hours=i)].wind == Wind(speeds[strong], directions[strong])
+    assert hours[first + timedelta(hours=len(speeds) - 2)].wind is None  # Beyond the horizon
+
+
+@pytest.mark.parametrize(
+    "wind",
+    [
+        {},
+        {"wind_speed_10m": [10.0, 12.0]},
+        {"wind_speed_10m": [10.0], "wind_direction_10m": [90]},
+        {"wind_speed_10m": [10.0, -1.0], "wind_direction_10m": [90, 90]},
+        {"wind_speed_10m": [10.0, 12.0], "wind_direction_10m": [90, 361]},
+        {"wind_speed_10m": [10.0, 12.0], "wind_direction_10m": [None, 90]},
+        {"wind_speed_10m": "bad", "wind_direction_10m": "bad"},
+    ],
+)
+def test_qr18_without_a_valid_wind_only_the_wind_is_unknown(wind: dict[str, Any]) -> None:
+    two = [1798275600, 1798279200]
+    answer = _location_payload(
+        times=two, rain=[0, 0], prob=[1, 1], temp=[5, 6], gusts=[9, 9], code=[3, 3]
+    )
+    answer["hourly"] |= wind
+    adapter = OpenMeteo(fetch=lambda _url, _timeout: json.dumps(answer).encode())
+    hour = adapter.get([KLAUSEN])[KLAUSEN].hours[datetime.fromtimestamp(two[0], tz=UTC)]
+    assert hour.wind is None
+    assert (hour.rain, hour.gusts) == (0, 9)
 
 
 def test_fr13_single_location_object_and_thunderstorm_codes() -> None:
