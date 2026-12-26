@@ -1,0 +1,407 @@
+"""The entrance for chatbots (FR39, FR40, QR25)."""
+
+import asyncio
+import json
+import subprocess
+import sys
+from base64 import urlsafe_b64decode
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from dataclasses import replace
+from datetime import UTC, date, datetime, time, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+from anyio import move_on_after
+from fastapi.testclient import TestClient
+from mcp.server.mcpserver.exceptions import ToolError
+from starlette.responses import JSONResponse
+from starlette.types import Receive, Scope, Send
+from test_web import RIDE, FakeContent, FakeRouter, a_planner, an_app, content, until_ready
+
+from dryline.chatbot import Chatbot, LinkRequest, TotalLimit, _next_five_minutes, _ride, to_link
+from dryline.core.closures import Closure, Disruption
+from dryline.core.content import PassStatus
+from dryline.core.planning import Ride
+from dryline.core.weather import Hour
+from dryline.logs import set_up_logs
+from dryline.planner import Found, Planner
+from dryline.web import LoopAnswer, OwnRideRequest, PlaceAnswer, Position
+from dryline.wording import opening_hours, outlook, warnings
+
+PAGE = "https://dryline.example/"
+SHARED = json.loads((Path(__file__).parent / "wording.json").read_text(encoding="utf-8"))
+HEADERS = {"Accept": "application/json, text/event-stream"}
+HOME = {"lon": 8.5402, "lat": 47.3782}
+SHELL = {"name": "Shell", "lon": 8.8, "lat": 47.0}
+STOPS = [
+    HOME,
+    {"lon": 8.8, "lat": 47.0},
+    {"lon": 8.9, "lat": 47.1},
+    {"lon": 9.0, "lat": 47.0},
+    HOME,
+]
+WHOLE: dict[str, Any] = {"stops": STOPS, "date": "2027-07-03", "leave": "09:00", "back": "17:00"}
+
+NEWEST = {
+    "io.modelcontextprotocol/protocolVersion": "2026-07-28",
+    "io.modelcontextprotocol/clientInfo": {"name": "test", "version": "1"},
+    "io.modelcontextprotocol/clientCapabilities": {},
+}
+
+
+@contextmanager
+def a_chatbot(tmp_path: Path, calls: int = 100, **options: Any) -> Iterator[TestClient]:
+    app = an_app(
+        tmp_path,
+        FakeRouter,
+        options.pop("content", None),
+        mcp_calls_per_hour=calls,
+        public_url=PAGE,  # type: ignore[arg-type]
+        **options,
+    )
+    with TestClient(app, headers=HEADERS) as client:
+        until_ready(client)
+        yield client
+
+
+def rpc(client: TestClient, method: str, params: dict[str, Any]) -> dict[str, Any]:
+    body = {"jsonrpc": "2.0", "id": 1, "method": method, "params": params}
+    answer = client.post("/mcp", json=body)
+    assert answer.status_code == 200, answer.text
+    result: dict[str, Any] = answer.json()["result"]
+    return result
+
+
+def fails(client: TestClient, tool: str, arguments: dict[str, Any]) -> str:
+    result = rpc(client, "tools/call", {"name": tool, "arguments": arguments})
+    assert result["isError"]
+    text: str = result["content"][0]["text"]
+    return text
+
+
+def call(client: TestClient, tool: str, arguments: dict[str, Any]) -> dict[str, Any]:
+    result = rpc(client, "tools/call", {"name": tool, "arguments": arguments})
+    assert not result.get("isError"), result
+    answer: dict[str, Any] = json.loads(result["content"][0]["text"])
+    return answer
+
+
+@pytest.mark.parametrize("case", SHARED["cases"], ids=lambda case: case["name"])
+def test_fr40_the_chatbot_uses_the_words_of_the_app(case: dict[str, Any]) -> None:
+    loop = LoopAnswer.model_validate(case["loop"])
+    assert outlook(loop) == case["outlook"]
+    assert [one._asdict() for one in warnings(loop)] == case["warnings"]
+
+
+def test_fr40_the_chatbot_names_opening_hours_like_the_app() -> None:
+    for case in SHARED["hours"]:
+        assert opening_hours(PlaceAnswer.model_validate(case["place"])) == case["text"]
+
+
+def test_fr40_fuel_stops_say_whether_they_are_open() -> None:
+    fuel = {"places": [SHARED["hours"][0]["place"]], "fuel": {"stops": [0], "gaps": []}}
+    loop = LoopAnswer.model_validate(SHARED["cases"][0]["loop"] | fuel)
+    home = Position.model_validate(HOME)
+    ride = _ride(loop, home, home, is_one_way=False, is_fixed=True)
+    assert ride["fuel_stops"] == ["Shell, 1 km from the start. Opening hours unknown"]
+
+
+def test_fr39_the_chatbot_makes_the_links_of_the_app() -> None:
+    stops = [(8.75, 47.13), (8.851234, 46.87), (7.44, 46.95)]
+    ride = LinkRequest.model_validate(
+        {
+            "stops": [HOME, STOPS[1]],
+            "date": "2027-07-03",
+            "leave": "09:00",
+            "back": "17:00",
+            "name": 'Über den Pass 🏍 "x"',
+            "meeting": SHELL,
+            "end": {"name": "Bern", "lon": 7.44, "lat": 46.95},
+            "break_minutes": 0,
+            "roads": {"curviness": "some", "motorways": True, "tolls": False, "unpaved": True},
+        }
+    )
+    assert to_link(PAGE, ride, stops, time(10, 15), True) == SHARED["link"]
+
+
+def test_qr25_it_is_off_by_default(tmp_path: Path) -> None:
+    with TestClient(an_app(tmp_path, FakeRouter), headers=HEADERS) as client:
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        assert client.post("/mcp", json=body).status_code in (404, 405)
+    code = "import sys, dryline.__main__; assert not any(m.startswith('mcp') for m in sys.modules)"
+    subprocess.run([sys.executable, "-c", code], check=True)
+
+
+def test_qr25_all_tools_are_read_only(tmp_path: Path) -> None:
+    with a_chatbot(tmp_path) as client:
+        tools = rpc(client, "tools/list", {})["tools"]
+        assert [tool["name"] for tool in tools] == [
+            "suggest_rides",
+            "check_ride",
+            "check_passes",
+            "find_meeting_points",
+            "create_link",
+        ]
+        assert all(tool["annotations"]["readOnlyHint"] for tool in tools)
+        assert client.get("/mcp").status_code == 405
+        hello = {
+            "protocolVersion": "2025-06-18",
+            "capabilities": {},
+            "clientInfo": {"name": "test", "version": "1"},
+        }
+        assert "Unknown" in rpc(client, "initialize", hello)["instructions"]
+
+
+def test_qr25_all_chatbots_together_have_their_own_limit(tmp_path: Path) -> None:
+    now = 0.0
+    limit = TotalLimit(2, lambda: now)
+    assert [limit.take() for _ in range(3)] == [True, True, False]
+    now = 3600.0
+    assert [limit.take() for _ in range(3)] == [True, True, False]
+
+    with a_chatbot(tmp_path, calls=1) as client:
+        call(client, "check_passes", {"date": "2027-07-03"})
+        assert "Too many questions" in fails(client, "suggest_rides", {"ride": RIDE})
+        # Riders in the app aren't affected.
+        assert client.post("/api/suggestions", json=RIDE).status_code == 200
+
+
+@pytest.mark.parametrize(
+    ("tool", "change"),
+    [
+        ("suggest_rides", {"start": {"lon": 8.5, "lat": 95}}),
+        ("suggest_rides", {"max_riding_minutes": 0}),
+        ("suggest_rides", {"limits": {"rain": 51}}),
+        ("suggest_rides", {"start": {"lon": 2.35, "lat": 48.85}}),
+        ("check_ride", {"stops": [HOME] * 53}),
+        ("check_ride", {"leave": "09:00+02:00"}),
+        ("find_meeting_points", {"stops": [HOME]}),
+        ("create_link", {"name": "x" * 81}),
+        ("create_link", {"name": "  "}),
+        ("create_link", {"end": None, "stops": STOPS[:-1]}),
+    ],
+)
+def test_qr25_the_input_checks_are_those_of_the_app(
+    tmp_path: Path, tool: str, change: dict[str, Any], capfd: pytest.CaptureFixture[str]
+) -> None:
+    good: dict[str, Any] = {
+        "suggest_rides": RIDE,
+        "create_link": {**WHOLE, "name": "Ride", "meeting": SHELL},
+    }.get(tool, WHOLE)
+    with a_chatbot(tmp_path) as client:
+        set_up_logs()
+        fails(client, tool, {"ride": {**good, **change}})
+        too_large = client.post("/mcp", content=b"x" * 20_001)
+        assert too_large.status_code == 413
+
+
+def test_qr11_a_failure_is_logged_without_places(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    def broken(self: Planner, ride: Ride, *_: object) -> Found:
+        raise RuntimeError(f"no way from {ride.start}")
+
+    monkeypatch.setattr(Planner, "find", broken)
+    with a_chatbot(tmp_path) as client:
+        set_up_logs()
+        answer = call(client, "suggest_rides", {"ride": RIDE})
+        assert "Some rides are missing" in answer["notes"][0]
+        fails(client, "8.5402", {})
+    logged = "".join(capfd.readouterr())
+    assert "a part of the rides can't be suggested" in logged
+    assert "8.5" not in logged
+
+
+def test_qr25_a_question_that_nobody_waits_for_still_counts_as_running(tmp_path: Path) -> None:
+    running = most = 0
+
+    async def slow(scope: Scope, receive: Receive, send: Send) -> None:
+        nonlocal running, most
+        running += 1
+        most = max(most, running)
+        await asyncio.sleep(0.05)
+        running -= 1
+        await JSONResponse({"detail": "x"}, 422)(scope, receive, send)
+
+    async def ask() -> None:
+        chatbot = Chatbot(slow, lambda: None, PAGE, "", 100)
+        ride = OwnRideRequest.model_validate(WHOLE)
+
+        async def impatient() -> None:
+            with move_on_after(0.01), suppress(ToolError):
+                await chatbot.check_ride(ride)
+
+        for _ in range(3):
+            await asyncio.gather(impatient(), impatient())
+
+    asyncio.run(ask())
+    assert most == 1
+
+
+def test_qr25_no_connection_stays_open(tmp_path: Path) -> None:
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "subscriptions/listen",
+        "params": {"notifications": {"toolsListChanged": True}, "_meta": NEWEST},
+    }
+    headers = {"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "subscriptions/listen"}
+    with a_chatbot(tmp_path) as client:
+        assert "not found" in client.post("/mcp", json=body, headers=headers).text
+
+
+def test_qr25_chatbots_do_not_use_up_a_limit_for_each_other(tmp_path: Path) -> None:
+    """Two requests inside the app for each question. Only the questions count."""
+    with a_chatbot(tmp_path, requests_per_minute=5) as client:
+        for _ in range(5):
+            notes = call(client, "suggest_rides", {"ride": RIDE})["notes"]
+            assert not any("Some rides are missing" in note for note in notes)
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        assert client.post("/mcp", json=body).status_code == 429
+
+
+def test_fr39_a_meeting_time_exists_when_the_clocks_change() -> None:
+    before = datetime(2027, 3, 28, 0, 58, tzinfo=UTC)
+    assert _next_five_minutes(before) == time(3, 0)
+    assert _next_five_minutes(before - timedelta(minutes=3)) == time(1, 55)
+
+
+def test_fr39_a_meeting_after_midnight_is_refused(tmp_path: Path) -> None:
+    ride = {**WHOLE, "leave": "23:58", "back": "23:59", "name": "x", "meeting": SHELL}
+    with a_chatbot(tmp_path) as client:
+        assert "on the next day" in fails(client, "create_link", {"ride": ride})
+
+
+def test_qr25_other_websites_cannot_use_it(tmp_path: Path) -> None:
+    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+    with a_chatbot(tmp_path) as client:
+        evil = client.post("/mcp", json=body, headers={"Origin": "https://evil.example"})
+        assert evil.status_code == 403
+        own = client.post("/mcp", json=body, headers={"Origin": PAGE.rstrip("/")})
+        assert own.status_code == 200
+
+
+def test_fr40_suggestions_are_those_of_the_app(tmp_path: Path) -> None:
+    with a_chatbot(tmp_path) as client:
+        answer = call(client, "suggest_rides", {"ride": RIDE})
+        (loop,) = client.post("/api/suggestions", json=RIDE).json()["loops"]
+    ride = next(one for one in answer["rides"] if one["name"] == loop["name"])
+    assert [one["title"] for one in ride["warnings"]] == [
+        "Incomplete forecast",
+        "Pass status unknown",
+    ]
+    assert "No forecast is available yet" in ride["summary"]
+    assert ride["passes"] == [{"name": "Klausen", "status": "unknown"}]
+    assert ride["stops"] == [HOME, *loop["waypoints"], HOME]
+    assert any("closed roads isn't available" in note for note in answer["notes"])
+    # C3 and C10
+    credits = " ".join(answer["credits"])
+    for name in ("OpenStreetMap", "swisstopo", "Open-Meteo", "MeteoSwiss", "FEDRO", "CC BY-SA"):
+        assert name in credits
+    assert answer["source_code"] == "https://github.com/gabrieltorresgamez/dryline"
+
+
+def test_fr40_what_is_left_out_is_named(tmp_path: Path) -> None:
+    careful = {**RIDE, "include_unknown": False}
+    with a_chatbot(tmp_path) as client:
+        notes = " ".join(call(client, "suggest_rides", {"ride": careful})["notes"])
+    assert "whether these passes are open: Klausen" in notes
+    closed = content(status=PassStatus("closed", "https://x.ch", date(2027, 1, 1)))
+    with a_chatbot(tmp_path, content=closed) as client:
+        notes = " ".join(call(client, "suggest_rides", {"ride": RIDE})["notes"])
+    assert (
+        "Left out: Test loop. Klausen is closed, as of 1 January 2027, source: https://x.ch."
+        in notes
+    )
+
+
+def test_fr40_the_age_of_all_data_is_named(tmp_path: Path) -> None:
+    class OldFeed:
+        disruptions: tuple[Disruption, ...] = ()
+        current: tuple[Closure, ...] = ()
+        checked = datetime.now(UTC) - timedelta(hours=4)
+
+    tomorrow = (datetime.now(UTC) + timedelta(days=1)).date().isoformat()
+    rain = Hour(1.5, 80.0, 12.0, 20.0, False)
+    with a_chatbot(tmp_path, closures=OldFeed(), hour=rain) as client:
+        answer = call(client, "check_ride", {"ride": {**WHOLE, "date": tomorrow}})
+    assert "Over your limit: rain from" in answer["ride"]["summary"]
+    assert answer["ride"]["forecast_fetched"]
+    assert answer["ride"]["weather"][0]["rain_mm_per_h"] == 1.5
+    assert any("This list is old" in note for note in answer["notes"])
+
+
+def test_fr39_a_pass_is_only_open_with_a_source(tmp_path: Path) -> None:
+    ask = {"date": "2027-07-03", "names": ["klaus", "Pragel"]}
+    with a_chatbot(tmp_path) as client:
+        answer = call(client, "check_passes", ask)
+        (klausen,) = answer["passes"]
+        assert klausen["status"] == "unknown"
+        assert "doesn't know a pass called 'Pragel'" in answer["notes"][0]
+        assert any("Unknown means" in note for note in answer["notes"])
+    status = PassStatus("open", "https://example.org/", date(2027, 7, 1), date(2027, 7, 20))
+    with a_chatbot(tmp_path, content=content(status=status)) as client:
+        (klausen,) = call(client, "check_passes", ask)["passes"]
+        assert klausen["status"] == "open"
+        assert klausen["source"] == "https://example.org/"
+        assert (klausen["as_of"], klausen["valid_until"]) == ("2027-07-01", "2027-07-20")
+        later = call(client, "check_passes", {"date": "2027-08-01"})["passes"]
+        assert later[0]["status"] == "unknown"
+
+
+def test_fr39_a_link_starts_at_the_meeting_point_and_needs_the_warnings_confirmed(
+    tmp_path: Path,
+) -> None:
+    ride = {**WHOLE, "name": "Sunday", "meeting": SHELL}
+    with a_chatbot(tmp_path) as client:
+        (shell,) = call(client, "find_meeting_points", {"ride": WHOLE})["meeting_points"]
+        assert (shell["name"], shell["warning"]) == ("Shell", None)
+        first = call(client, "create_link", {"ride": ride})
+        assert first["link"] is None
+        titles = [one["title"] for one in first["warnings"]]
+        assert titles == ["Incomplete forecast", "Pass status unknown"]
+        some = call(client, "create_link", {"ride": {**ride, "confirmed_warnings": titles[:1]}})
+        assert some["link"] is None  # QR19
+        answer = call(client, "create_link", {"ride": {**ride, "confirmed_warnings": titles}})
+        home = fails(client, "create_link", {"ride": {**ride, "meeting": {"name": "x", **HOME}}})
+    assert answer["link"].startswith(f"{PAGE}#ride=2.")
+    assert answer["forecast_fetched"] is None
+    assert answer["leave_own_start_by"] == "09:04"  # A minute away, and everyone leaves at 09:05.
+    assert "others don't see it" in home
+
+
+def test_fr35_a_link_never_contains_the_start(tmp_path: Path) -> None:
+    ride = {**WHOLE, "name": "Sunday", "meeting": SHELL}
+    ride["confirmed_warnings"] = ["Incomplete forecast", "Pass status unknown"]
+    with a_chatbot(tmp_path) as client:
+        link = call(client, "create_link", {"ride": ride})["link"]
+    text = link.split(".")[-2]
+    shared = json.loads(urlsafe_b64decode(text + "=" * (-len(text) % 4)))
+    assert shared[1] == "Shell"
+    assert shared[6] is True  # Its stops come from a published loop, which has to be credited.
+    assert shared[8][:2] == [880000, 4700000]
+    assert not {854020, 4737820} & set(shared[8])
+
+
+def test_c3_a_start_on_a_published_loop_does_not_make_it_that_loop(tmp_path: Path) -> None:
+    corner, other = STOPS[1], {"lon": 8.85, "lat": 47.05}
+    ride = {**WHOLE, "stops": [corner, other, STOPS[0], corner], "name": "x"}
+    ride |= {"meeting": {"name": "Station", **other}}
+    ride["confirmed_warnings"] = ["Incomplete forecast", "Pass status unknown"]
+    with a_chatbot(tmp_path) as client:
+        link = call(client, "create_link", {"ride": ride})["link"]
+    text = link.split(".")[-2]
+    assert json.loads(urlsafe_b64decode(text + "=" * (-len(text) % 4)))[6] is False
+
+
+def test_c3_a_ride_over_a_pass_does_not_count_as_a_published_loop() -> None:
+    base = content()
+    first, second, third = (stop.point for stop in base.loops["test"].waypoints)
+    on_pass = replace(base.passes["klausen"], point=first)
+    store = FakeContent(replace(base, passes={"klausen": on_pass}))
+    assert a_planner(FakeRouter(), store).published_stops() == (
+        frozenset({second, third}),
+        frozenset({first}),
+    )

@@ -14,6 +14,7 @@ def test_c6_defaults_work_without_any_variable() -> None:
     assert settings.requests_per_minute == 60
     assert settings.trusted_proxies == ()
     assert settings.radar is True
+    assert settings.mcp_calls_per_hour == 0  # QR25
 
 
 def test_c6_settings_come_from_the_environment() -> None:
@@ -26,6 +27,8 @@ def test_c6_settings_come_from_the_environment() -> None:
             "TRUSTED_PROXIES": "10.0.0.1, 172.16.0.0/12",
             "FEDRO_TOKEN": "secret",
             "RADAR": "false",
+            "MCP_CALLS_PER_HOUR": "60",
+            "PUBLIC_URL": "https://dryline.example",
         }
     )
     assert settings.port == 9000
@@ -36,6 +39,8 @@ def test_c6_settings_come_from_the_environment() -> None:
     assert settings.fedro_token == "secret"
     assert "secret" not in repr(settings)
     assert settings.radar is False
+    assert settings.mcp_calls_per_hour == 60
+    assert settings.public_url == "https://dryline.example"
 
 
 @pytest.mark.parametrize(
@@ -58,6 +63,12 @@ def test_c6_settings_come_from_the_environment() -> None:
         {"LEGAL_NOTICE_URL": "javascript:x"},
         {"PRIVACY_NOTICE_URL": "javascript:x"},
         {"RADAR": "maybe"},
+        {"MCP_CALLS_PER_HOUR": "60"},
+        {"MCP_CALLS_PER_HOUR": "-1", "PUBLIC_URL": "https://x.example"},
+        {"PUBLIC_URL": "x.example"},
+        {"PUBLIC_URL": "https://x.example/rides"},
+        {"PUBLIC_URL": "https://x.example/?a=b"},
+        {"PUBLIC_URL": "https://x.example#a"},
     ],
 )
 def test_c6_wrong_settings_name_the_variable(env: dict[str, str]) -> None:
