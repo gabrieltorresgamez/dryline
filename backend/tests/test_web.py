@@ -742,9 +742,24 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
 UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None, "expires": None}
 
 
-def test_c4_the_notices_of_the_host_are_linked(tmp_path: Path) -> None:
-    app = create_app(tmp_path, lambda: a_planner(FakeRouter(), FakeContent(content())))
-    assert TestClient(app).get("/api/host").json() == {"legal_url": None, "privacy_url": None}
+def test_c4_c9_the_notice_of_the_host_replaces_the_one_that_names_the_author(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "privacy.html").write_text("Gabriel")
+    app = an_app(tmp_path, FakeRouter)
+    assert TestClient(app).get("/api/host").json() == {"legal_url": None}
+    assert TestClient(app).get("/privacy").text == "Gabriel"
+
+    app = create_app(
+        tmp_path,
+        lambda: a_planner(FakeRouter(), FakeContent(content())),
+        legal_url="https://x.ch/legal",
+        privacy_url="https://x.ch/privacy",
+    )
+    assert TestClient(app).get("/api/host").json() == {"legal_url": "https://x.ch/legal"}
+    for path in ("/privacy", "/privacy.html"):
+        answer = TestClient(app).get(path, follow_redirects=False)
+        assert (answer.status_code, answer.headers["location"]) == (307, "https://x.ch/privacy")
 
 
 DAY = {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}

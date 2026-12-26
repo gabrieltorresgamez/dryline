@@ -406,12 +406,12 @@ export async function radarNow(): Promise<RadarImage> {
   return answer.json();
 }
 
-/** The notices of whoever runs this instance. Without an answer, there are no links. */
-export async function hostNotices(): Promise<{ legal_url?: string; privacy_url?: string }> {
+/** That of whoever runs this instance. Without an answer, there is no link. */
+export async function legalNotice(): Promise<string | null> {
   try {
     const answer = await fetch("/api/host");
-    return answer.ok ? await answer.json() : {};
+    return answer.ok ? (await answer.json()).legal_url : null;
   } catch {
-    return {};
+    return null;
   }
 }

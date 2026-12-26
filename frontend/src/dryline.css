@@ -37,6 +37,26 @@ p {
   text-wrap: pretty;
 }
 
+header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-3) var(--gutter);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.wordmark {
+  display: flex;
+  align-items: center;
+  height: var(--control-height);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.wordmark span {
+  color: var(--accent);
+}
+
 ::selection {
   background: var(--selection);
   color: var(--ink);

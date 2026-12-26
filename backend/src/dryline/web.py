@@ -17,7 +17,7 @@ from zoneinfo import ZoneInfo
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import FileResponse, JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, model_validator
 
@@ -242,10 +242,9 @@ class SharedStopsAnswer(BaseModel):
 
 
 class HostAnswer(BaseModel):
-    """The notices of whoever runs this instance (C4)."""
+    """What whoever runs this instance adds (C4)."""
 
     legal_url: str | None
-    privacy_url: str | None
 
 
 class RadarStepAnswer(BaseModel):
@@ -1002,7 +1001,7 @@ def create_app(
 
     @app.get("/api/host")
     async def host() -> HostAnswer:
-        return HostAnswer(legal_url=legal_url, privacy_url=privacy_url)
+        return HostAnswer(legal_url=legal_url)
 
     @app.get("/api/radar", response_model=RadarAnswer)
     async def radar_meta(response: Response) -> RadarAnswer:
@@ -1025,6 +1024,14 @@ def create_app(
     @app.get("/api/source")
     async def source() -> RedirectResponse:
         return RedirectResponse(source_url)
+
+    @app.get("/privacy", response_model=None)
+    @app.get("/privacy.html", response_model=None)
+    async def privacy() -> Response:
+        """The built-in notice names the author, so that of another host replaces it (C9)."""
+        if privacy_url:
+            return RedirectResponse(privacy_url)
+        return FileResponse(web_dir / "privacy.html")
 
     if web_dir.is_dir():
         app.mount("/", StaticFiles(directory=web_dir, html=True))
