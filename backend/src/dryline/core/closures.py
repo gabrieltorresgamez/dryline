@@ -35,11 +35,17 @@ class Closures(Protocol):
         """Never waits, and never raises. Empty if the feed is off or was never loaded."""
         ...
 
+    @property
+    def checked(self) -> datetime | None:
+        """When the feed last answered. None: closures aren't checked."""
+        ...
+
 
 class NoClosures:
     """Without a token for the feed."""
 
     current: tuple[Closure, ...] = ()
+    checked: datetime | None = None
 
 
 def during(closures: Sequence[Closure], leave: datetime, back: datetime) -> tuple[Closure, ...]:

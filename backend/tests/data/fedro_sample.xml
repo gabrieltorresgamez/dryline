@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  100% MADE-UP DATEX II 2.2.3 SOAP fixture for Dryline unit tests.
+  Contains NO real FEDRO data and NO real TMC location codes.
+  All situation IDs, codes (101..106), and coordinates are fictional.
+-->
+<soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+  <soap:Body>
+    <d2LogicalModel xmlns="http://datex2.eu/schema/2/2_0"
+                    xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+                    modelBaseVersion="2">
+      <payloadPublication xsi:type="SituationPublication" lang="de">
+        <!-- 1. Winter closure over a 4-point chain (101 -> 104), with duplicate record -->
+        <situation id="SYN-WINTER-CHAIN">
+          <situationRecord xsi:type="RoadOrCarriagewayOrLaneManagement" id="REC-1A" version="1">
+            <situationRecordVersionTime>2026-12-26T07:30:00Z</situationRecordVersionTime>
+            <validity>
+              <validityStatus>active</validityStatus>
+              <validityTimeSpecification>
+                <overallStartTime>2026-11-01T00:00:00+01:00</overallStartTime>
+              </validityTimeSpecification>
+              <validityExtension>
+                <elementEnumerationExtension>
+                  <element>validityStatus</element>
+                  <value>untilFurtherNotice</value>
+                </elementEnumerationExtension>
+              </validityExtension>
+            </validity>
+            <groupOfLocations xsi:type="Linear">
+              <alertCLinear xsi:type="AlertCMethod4Linear">
+                <alertCMethod4PrimaryPointLocation>
+                  <alertCLocation>
+                    <specificLocation>101</specificLocation>
+                  </alertCLocation>
+                </alertCMethod4PrimaryPointLocation>
+                <alertCMethod4SecondaryPointLocation>
+                  <alertCLocation>
+                    <specificLocation>104</specificLocation>
+                  </alertCLocation>
+                </alertCMethod4SecondaryPointLocation>
+              </alertCLinear>
+            </groupOfLocations>
+            <generalPublicComment>
+              <comment><values><value lang="de">Freigegeben: Wintersperre Fantasiepass</value></values></comment>
+            </generalPublicComment>
+            <roadOrCarriagewayOrLaneManagementType>closedPermanentlyForTheWinter</roadOrCarriagewayOrLaneManagementType>
+          </situationRecord>
+          <!-- Duplicate closure in the same situation (roadClosed with identical times/location) -->
+          <situationRecord xsi:type="RoadOrCarriagewayOrLaneManagement" id="REC-1B" version="1">
+            <situationRecordVersionTime>2026-12-26T07:30:00Z</situationRecordVersionTime>
+            <validity>
+              <validityStatus>active</validityStatus>
+              <validityTimeSpecification>
+                <overallStartTime>2026-11-01T00:00:00+01:00</overallStartTime>
+              </validityTimeSpecification>
+            </validity>
+            <groupOfLocations xsi:type="Linear">
+              <alertCLinear xsi:type="AlertCMethod4Linear">
+                <alertCMethod4PrimaryPointLocation>
+                  <alertCLocation>
+                    <specificLocation>101</specificLocation>
+                  </alertCLocation>
+                </alertCMethod4PrimaryPointLocation>
+                <alertCMethod4SecondaryPointLocation>
+                  <alertCLocation>
+                    <specificLocation>104</specificLocation>
+                  </alertCLocation>
+                </alertCMethod4SecondaryPointLocation>
+              </alertCLinear>
+            </groupOfLocations>
+            <roadOrCarriagewayOrLaneManagementType>roadClosed</roadOrCarriagewayOrLaneManagementType>
+          </situationRecord>
+        </situation>
+
+        <!-- 2. Night-only closure with TPEG coordinates and two validPeriods -->
+        <situation id="SYN-NIGHT-TPEG">
+          <situationRecord xsi:type="RoadOrCarriagewayOrLaneManagement" id="REC-2" version="1">
+            <situationRecordVersionTime>2026-12-26T07:45:00Z</situationRecordVersionTime>
+            <validity>
+              <validityStatus>definedByValidityTimeSpec</validityStatus>
+              <validityTimeSpecification>
+                <overallStartTime>2026-12-26T20:00:00Z</overallStartTime>
+                <overallEndTime>2026-12-29T05:00:00Z</overallEndTime>
+                <validPeriod>
+                  <startOfPeriod>2026-12-26T20:00:00Z</startOfPeriod>
+                  <endOfPeriod>2026-12-27T05:00:00Z</endOfPeriod>
+                </validPeriod>
+                <validPeriod>
+                  <startOfPeriod>2026-12-27T20:00:00Z</startOfPeriod>
+                </validPeriod>
+              </validityTimeSpecification>
+              <validityExtension>
+                <elementEnumerationExtension>
+                  <element>validityStatus</element>
+                  <value>duringTheNight</value>
+                </elementEnumerationExtension>
+              </validityExtension>
+            </validity>
+            <groupOfLocations xsi:type="Linear">
+              <tpegLinearLocation>
+                <from>
+                  <pointCoordinates>
+                    <latitude>46.51000</latitude>
+                    <longitude>8.21000</longitude>
+                  </pointCoordinates>
+                </from>
+                <to>
+                  <pointCoordinates>
+                    <latitude>46.52000</latitude>
+                    <longitude>8.22000</longitude>
+                  </pointCoordinates>
+                </to>
+              </tpegLinearLocation>
+            </groupOfLocations>
+            <roadOrCarriagewayOrLaneManagementType>carriagewayClosures</roadOrCarriagewayOrLaneManagementType>
+          </situationRecord>
+        </situation>
+      </payloadPublication>
+    </d2LogicalModel>
+  </soap:Body>
+</soap:Envelope>

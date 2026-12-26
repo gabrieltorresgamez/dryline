@@ -26,7 +26,11 @@
 
 <button type="button" class="primary" onclick={start}>Save as GPX</button>
 
-<dialog bind:this={dialog} aria-labelledby="confirm-title" onclose={() => (asking = false)}>
+<dialog
+  bind:this={dialog}
+  aria-labelledby="confirm-title"
+  onclose={() => (asking = dialog?.open ?? false)}
+>
   {#if asking}
     <div class="content">
       <h2 id="confirm-title">Before you save this ride</h2>

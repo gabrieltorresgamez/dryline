@@ -493,9 +493,12 @@ def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
 def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
     class Feed:
         current = (Closure((Point(8.9, 47.0),), datetime(2027, 7, 1, tzinfo=UTC), None, NOW),)
+        checked = NOW
 
     answer = ask(an_app(tmp_path, FakeRouter, closures=Feed())).json()
     assert (answer["loops"], answer["closed"]) == ([], ["Test loop"])
+    assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
+    assert ask(an_app(tmp_path, FakeRouter)).json()["closures_checked"] is None
 
 
 NOW = datetime(2027, 7, 1, tzinfo=UTC)

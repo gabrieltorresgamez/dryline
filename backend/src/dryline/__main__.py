@@ -2,14 +2,16 @@
 
 import os
 import sys
+import threading
 
 import uvicorn
 
+from dryline.adapters.fedro import FedroClosures
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.open_meteo import OpenMeteo
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.content import ContentSource, check_tracks
-from dryline.core.closures import NoClosures
+from dryline.core.closures import Closures, NoClosures
 from dryline.logs import set_up_logs
 from dryline.mappackage.border import read_border
 from dryline.mappackage.load import ensure_package
@@ -26,6 +28,10 @@ def main() -> None:
     set_up_logs()
 
     forecasts = OpenMeteo(settings.weather_calls_per_day)
+    closures: Closures = NoClosures()
+    if settings.fedro_token:
+        feed = closures = FedroClosures(settings.fedro_token)
+        threading.Thread(target=feed.run, args=(threading.Event(),), daemon=True).start()
 
     def load_planner() -> Planner:
         package = ensure_package(settings.data_dir, settings.map_package_url)
@@ -44,7 +50,7 @@ def main() -> None:
             content,
             forecasts,
             lambda point: heights.height(point.lon, point.lat),
-            NoClosures(),
+            closures,
             show_drafts=settings.show_drafts,
         )
 
