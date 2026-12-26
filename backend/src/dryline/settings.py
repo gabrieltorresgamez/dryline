@@ -4,6 +4,11 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+from dryline.content.files import ContentError
+from dryline.content.git import check_branch, check_repository
+
+DEFAULT_SOURCE_URL = "https://github.com/gabrieltorresgamez/dryline"
+
 
 class SettingsError(Exception):
     pass
@@ -15,6 +20,11 @@ class Settings:
     data_dir: Path
     web_dir: Path
     map_package_url: str | None
+    content_dir: Path
+    content_repository: str | None
+    content_branch: str
+    show_drafts: bool
+    source_url: str
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -22,11 +32,32 @@ class Settings:
         if not port.isdecimal() or not 0 < int(port) < 65536:
             raise SettingsError("PORT must be a number from 1 to 65535")
         url = env.get("MAP_PACKAGE_URL") or None
-        if url and not url.startswith(("https://", "http://")):
-            raise SettingsError("MAP_PACKAGE_URL must start with https:// or http://")
+        source_url = env.get("SOURCE_URL") or DEFAULT_SOURCE_URL
+        for name, address in (("MAP_PACKAGE_URL", url), ("SOURCE_URL", source_url)):
+            if address and not address.startswith(("https://", "http://")):
+                raise SettingsError(f"{name} must start with https:// or http://")
+        repository = env.get("CONTENT_REPOSITORY") or None
+        branch = env.get("CONTENT_BRANCH") or "main"
+        if repository:
+            try:
+                check_repository(repository)
+            except ContentError as error:
+                raise SettingsError(f"CONTENT_REPOSITORY: {error}") from None
+            try:
+                check_branch(branch)
+            except ContentError as error:
+                raise SettingsError(f"CONTENT_BRANCH: {error}") from None
+        drafts = env.get("SHOW_DRAFTS") or "false"
+        if drafts not in ("true", "false"):
+            raise SettingsError("SHOW_DRAFTS must be true or false")
         return cls(
             port=int(port),
             data_dir=Path(env.get("DATA_DIR") or "data"),
             web_dir=Path(env.get("WEB_DIR") or "../frontend/dist"),
             map_package_url=url,
+            content_dir=Path(env.get("CONTENT_DIR") or "../content"),
+            content_repository=repository,
+            content_branch=branch,
+            show_drafts=drafts == "true",
+            source_url=source_url,
         )

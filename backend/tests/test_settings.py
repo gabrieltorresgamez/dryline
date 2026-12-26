@@ -9,6 +9,7 @@ def test_c6_defaults_work_without_any_variable() -> None:
     settings = Settings.from_env({})
     assert settings.port == 8000
     assert settings.map_package_url is None
+    assert settings.show_drafts is False
 
 
 def test_c6_settings_come_from_the_environment() -> None:
@@ -25,7 +26,18 @@ def test_c6_settings_come_from_the_environment() -> None:
 
 
 @pytest.mark.parametrize(
-    "env", [{"PORT": "http"}, {"PORT": "0"}, {"PORT": "70000"}, {"MAP_PACKAGE_URL": "file:///x"}]
+    "env",
+    [
+        {"PORT": "http"},
+        {"PORT": "0"},
+        {"PORT": "70000"},
+        {"MAP_PACKAGE_URL": "file:///x"},
+        {"CONTENT_REPOSITORY": "ssh://example.org/x"},
+        {"CONTENT_REPOSITORY": "https://[x"},
+        {"CONTENT_BRANCH": "--x", "CONTENT_REPOSITORY": "https://example.org/x"},
+        {"SHOW_DRAFTS": "maybe"},
+        {"SOURCE_URL": "javascript:x"},
+    ],
 )
 def test_c6_wrong_settings_name_the_variable(env: dict[str, str]) -> None:
     with pytest.raises(SettingsError, match=next(iter(env))):
