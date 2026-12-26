@@ -14,7 +14,7 @@ Everything you write on GitHub is public. Never use your home, a private route, 
 - The coordinates of each place. Open [map.geo.admin.ch](https://map.geo.admin.ch) and zoom in until you see the road. Right-click on it, or press and hold on a phone. "WGS 84 (lat/lon)" shows the latitude first (about 46 to 48), then the longitude (about 6 to 10). "Elevation" is the height.
 - At least one pass that the loop crosses. Its name in the file is the file name in [`content/passes`](content/passes) without `.toml`, such as `sattelegg`. If the pass is missing, [add it](#add-a-pass) in your copy before you send the proposal.
 
-**2. Create the file.** Open [`content/loops`](content/loops) and choose "Add file", then "Create new file". GitHub makes your own copy of the project for you. Name the file after the loop, only with small letters, digits, and hyphens, such as `sattelegg-schwaegalp.toml`. Write "ae" for "ä". Then fill in this example:
+**2. Create the file.** Open [`content/loops`](content/loops) and choose "Add file", then "Create new file". GitHub makes your own copy of the project for you. Name the file after the loop, only with small letters, digits, and hyphens, such as `sattelegg-etzel.toml`. Write "ae" for "ä". Then fill in this example:
 
 ```toml
 name = "Sattelegg and Etzel"
