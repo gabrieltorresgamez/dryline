@@ -40,7 +40,7 @@
   // Light rain stays visible, and 2 mm/h or more fills the height.
   const SCALE = 2;
   const wetness = (value: number) => Math.max(8, Math.min(value / SCALE, 1) * 100);
-  const wettest = $derived(Math.max(...parts.map((part) => part.rain ?? 0)));
+  const wettest = $derived(Math.max(0, ...parts.map((part) => part.rain ?? 0)));
   // An empty strip would say nothing that the text doesn't.
   const hasStrip = $derived(
     wettest > 0 || (isKnown(parts) && parts.some((part) => !part.is_complete)),
@@ -50,7 +50,7 @@
   const HEIGHT = 100;
   const top = $derived(Math.max(...heights.map((point) => point.height)));
   const bottom = $derived(Math.min(...heights.map((point) => point.height)));
-  const length = $derived(heights.at(-1)?.distance ?? 1);
+  const length = $derived(heights.at(-1)?.distance || 1);
   /** From 0 at the lowest point to 1 at the highest. */
   const level = (height: number) => (height - bottom) / Math.max(top - bottom, 1);
   const line = $derived(
@@ -67,8 +67,9 @@
     if (share === null || !heights.length) return null;
     const at = share * length;
     const next = heights.findIndex(({ distance }) => distance >= at);
-    const [a, b] = [heights[Math.max(next - 1, 0)]!, heights.at(next)!];
-    const part = (at - a.distance) / (b.distance - a.distance || 1);
+    if (next < 1) return heights.at(next)!.height;
+    const [a, b] = [heights[next - 1]!, heights[next]!];
+    const part = (at - a.distance) / (b.distance - a.distance);
     return a.height + part * (b.height - a.height);
   });
 
@@ -86,6 +87,7 @@
 
   let isUnfolded = $state(true);
   let plot = $state<HTMLElement>();
+  let before: number | null = null;
 
   function point(event: PointerEvent) {
     const { left, width } = plot!.getBoundingClientRect();
@@ -133,7 +135,11 @@
       <div
         class="plot"
         bind:this={plot}
-        onpointerdown={point}
+        onpointerdown={(event) => {
+          before = share;
+          point(event);
+        }}
+        onpointercancel={() => (share = before)}
         onmousedown={(event) => event.preventDefault()}
         onpointermove={point}
         onpointerleave={leave}
@@ -255,8 +261,11 @@
   }
 
   /* The same height, so the map keeps its size and the whole ride stays in sight. */
-  svg,
   .none {
+    min-height: 5rem;
+  }
+
+  svg {
     display: block;
     width: 100%;
     height: 5rem;

@@ -301,7 +301,7 @@
   });
 
   let here: Marker | undefined;
-  const isLooking = $derived(share !== null);
+  const isLooking = $derived(share !== null && !!way);
   $effect(() => {
     if (!map || !MarkerClass || !isLooking) return;
     const element = document.createElement("div");
