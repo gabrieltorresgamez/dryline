@@ -78,6 +78,19 @@ export function mostRain(parts: Part[]): string {
   return `up to ${rain(amount!)} (${chance === null ? "chance unknown" : `${chance}%`})`;
 }
 
+/** The worst that is known for one part of the ride. What is missing is named (QR18). */
+export function conditions(part: Part, isOld: boolean): string[] {
+  const { temperature, gusts } = part;
+  return [
+    `${clock(part.earliest)}–${clock(part.latest)}`,
+    part.rain === null ? "rain unknown" : `rain ${mostRain([part])}`,
+    temperature === null ? "temperature unknown" : `down to ${degrees(temperature)}`,
+    gusts === null ? "gusts unknown" : `gusts up to ${Math.round(gusts)} km/h`,
+    ...(part.is_complete ? [] : ["gaps in the forecast"]),
+    ...(isOld ? ["old forecast"] : []),
+  ];
+}
+
 /** One sentence that gives the reason for the order (FR14, FR15). */
 export function outlook({ forecast }: Loop): string {
   const { parts, top_temperature: top, is_beyond: beyond } = forecast;
