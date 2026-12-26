@@ -841,6 +841,15 @@ test("FR24, QR18: arrows show the strongest wind of each stretch, or that it is 
   expect(screen.getByRole("cell", { name: "0 km/h", hidden: true })).toBeTruthy();
 });
 
+test("QR18: a calm stretch says 0, without an arrow", async () => {
+  withForecast({ parts: [{ ...PART, to_metres: 200_000, wind: 0, wind_from: 0 }] });
+  await findLoops();
+  await screen.findByText(/Strongest wind in km\/h/);
+  const shown = [...document.querySelectorAll(".winds span")];
+  expect(shown.map((one) => one.textContent.trim())).toEqual(Array(6).fill("0"));
+  expect(document.querySelector(".winds svg")).toBeNull();
+});
+
 test("QR18: without any wind, there are no arrows", async () => {
   withForecast({ parts: [{ ...PART, wind: null, wind_from: null }] });
   await findLoops();
