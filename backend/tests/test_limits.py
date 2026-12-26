@@ -47,7 +47,13 @@ def test_qr11_the_last_address_is_forgotten_without_another_request(
 
     async def once() -> None:
         guard = limits.LimitRequests(app, limit, ())
-        scope = {"type": "http", "method": "POST", "headers": [], "client": ("192.0.2.1", 1)}
+        scope = {
+            "type": "http",
+            "method": "POST",
+            "path": "/",
+            "headers": [],
+            "client": ("192.0.2.1", 1),
+        }
 
         async def receive() -> dict[str, object]:
             return {"type": "http.request", "body": b""}

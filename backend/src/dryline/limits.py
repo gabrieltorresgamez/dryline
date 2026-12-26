@@ -14,9 +14,11 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
-MAX_BODY_BYTES = 20_000  # The longest valid request has less than 5,000.
+MAX_BODY_BYTES = 20_000  # The longest valid request has less than 10,000.
+MAX_TRACK_BYTES = 100_000  # For the points of a GPX file
 MAX_ADDRESSES = 50_000
 CLEAN_SECONDS = 60.0
+TRACK_PATH = "/api/tracks"
 TOO_MANY = "Too many requests. Wait a minute and try again."
 TOO_LARGE = "The request is too large."
 
@@ -136,7 +138,7 @@ class LimitRequests:
                 return
             body += message.get("body", b"")
             more = message.get("more_body", False)
-            if len(body) > MAX_BODY_BYTES:
+            if len(body) > (MAX_TRACK_BYTES if scope["path"] == TRACK_PATH else MAX_BODY_BYTES):
                 await JSONResponse({"detail": TOO_LARGE}, 413)(scope, receive, send)
                 return
         is_read = False

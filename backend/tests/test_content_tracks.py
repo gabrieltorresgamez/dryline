@@ -21,7 +21,7 @@ class _FakeRouter:
         self._fail_on = fail_on
         self._offset_lat = offset_lat
 
-    def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         self.calls.append(list(stops))
         if self._fail_on and self._fail_on in stops:
             raise NoRouteError("no road")
@@ -93,7 +93,7 @@ def test_fr32_check_tracks_names_all_bad_loops() -> None:
     far = Point(lon=8.6000, lat=47.4500)
 
     class _MixedRouter:
-        def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
             if stops[0] == far:
                 raise NoRouteError("no road")
             return (Leg(metres=100.0, seconds=10.0, line=(p0, p1)),)
