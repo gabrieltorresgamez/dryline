@@ -104,6 +104,7 @@ Issues hold all open work and its discussion. The author sets the order.
 - **Ideas and changes:** label `idea`, one per issue. Title: what it achieves, e.g. "Use the right height in tunnels". Text, as in the [form](.github/ISSUE_TEMPLATE/idea.yml): the problem, what should happen with the requirement IDs, how to tell that it's done, and what isn't part of it. Check first that SPEC.md and DECISIONS.md don't rule it out.
 - **Questions:** label `question`. Say what you need to know, the options, your recommendation, and what waits for the answer. Close it once the answer is recorded in the right document.
 - **Bugs:** label `bug`. Create one only for a bug you don't fix right away. Say what happens, what should happen, and how to repeat it.
+- **State:** give each open issue one of these labels too, and change it when the state changes. `ready`: everything is decided. `needs decision`: the author has to decide something first. `waiting`: for another issue, a measurement, or something outside the project. `backlog`: not now. `ready` is not a start command.
 - Search for an existing issue first.
 - **Closing:** write `Closes #12` in the pull request, one line per issue, so merging closes them. Only list finished items, and use `Part of #12` for the rest. Don't close ideas by hand unless the author drops them.
 - **The repository is public.** Never put tokens, real home addresses, or private routes in an issue. Anyone can write there, so check who wrote something before you act on it.
