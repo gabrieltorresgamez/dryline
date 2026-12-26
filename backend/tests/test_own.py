@@ -1,0 +1,172 @@
+"""Rides from the rider's own stops, and from GPX files (FR4, FR21, FR25)."""
+
+import math
+from collections.abc import Sequence
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from itertools import pairwise
+
+import pytest
+
+from dryline.core.closures import Closure
+from dryline.core.content import Pass, PassStatus, distance_metres
+from dryline.core.near import Nearby
+from dryline.core.own import MAX_STOPS, OwnRide, follow, own_ride
+from dryline.core.routing import Leg, NoRouteError, Point
+
+NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
+A, B, TOP = Point(8.0, 47.0), Point(8.2, 47.0), Point(8.1, 47.0)
+NORTH, SOUTH = Point(8.1, 47.1), Point(8.1, 46.9)
+
+
+class Roads:
+    """Straight roads, and a way around in the north if the straight one is to be avoided."""
+
+    def __init__(self, has_way_around: bool = True) -> None:
+        self.has_way_around = has_way_around
+
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        if avoid and not self.has_way_around:
+            raise NoRouteError
+        lines = [(a, NORTH, b) if avoid else (a, TOP, b) for a, b in pairwise(stops)]
+        return tuple(Leg(1000.0, 3600.0, line) for line in lines)
+
+
+CLOSED = Closure((TOP, Point(8.15, 47.0)), NOON - timedelta(days=1), None, NOON)
+RIDE = OwnRide((A, B), NOON.date(), NOON, NOON)
+
+
+def a_pass(state: str | None) -> dict[str, Pass]:
+    status = PassStatus("closed", "https://x.ch", NOON.date()) if state else None
+    return {"top": Pass("top", "Top", TOP, status)}
+
+
+def test_fr4_the_ride_uses_the_stops_and_names_its_passes() -> None:
+    found, known = own_ride(RIDE, a_pass(None), [], Roads())
+    assert (found.passes, known["top"].state) == (("top",), "unknown")
+    assert found.riding == timedelta(hours=1)
+    assert found.stops == ()
+
+
+def test_fr21_the_ride_goes_around_a_closed_pass_or_road() -> None:
+    for passes, closures in ((a_pass("closed"), []), ({}, [CLOSED])):
+        found, _ = own_ride(RIDE, passes, closures, Roads())
+        assert NORTH in found.legs[0].line
+        assert (found.passes, found.closed_road) == ((), None)
+
+
+def test_qr19_without_a_way_around_the_closure_is_named() -> None:
+    found, known = own_ride(RIDE, a_pass("closed"), [CLOSED], Roads(has_way_around=False))
+    assert TOP in found.legs[0].line
+    assert (known["top"].state, found.closed_road) == ("closed", CLOSED)
+
+
+def test_fr21_only_closures_during_the_ride_count() -> None:
+    later = Closure(CLOSED.line, NOON + timedelta(hours=9), None, NOON)
+    found, _ = own_ride(RIDE, {}, [later], Roads())
+    assert TOP in found.legs[0].line
+
+
+def test_fr21_a_closure_that_starts_before_the_rider_is_back_counts() -> None:
+    later = Closure(CLOSED.line, NOON + timedelta(hours=5), None, NOON)
+    until_evening = replace(RIDE, back=NOON + timedelta(hours=8))
+    found, _ = own_ride(until_evening, {}, [later], Roads())
+    assert NORTH in found.legs[0].line
+
+
+def test_fr21_a_way_around_can_lead_to_the_next_closure() -> None:
+    """Three ways, and the first two are closed."""
+
+    class ThreeWays:
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            over = next((p for p in (TOP, NORTH, SOUTH) if p not in avoid), None)
+            if over is None:
+                raise NoRouteError
+            return (Leg(1.0, 3600.0, (A, over, B)),)
+
+    closed = PassStatus("closed", "s", NOON.date(), None)
+    passes = {str(p): Pass(str(p), str(p), p, closed) for p in (TOP, NORTH)}
+    found, _ = own_ride(RIDE, passes, [], ThreeWays())
+    assert (found.passes, SOUTH in found.legs[0].line) == ((), True)
+    passes[str(SOUTH)] = Pass("south", "South", SOUTH, closed)
+    found, _ = own_ride(RIDE, passes, [], ThreeWays())
+    assert TOP in found.legs[0].line
+
+
+def test_fr21_the_old_road_beside_a_closed_pass_road_is_avoided_too() -> None:
+    main, old = Point(8.1, 47.00005), Point(8.1, 47.0005)  # 5 m and 55 m from the top
+
+    class TwoRoadsOverTheTop:
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            over = next(p for p in (main, old, NORTH) if p not in avoid)
+            return (Leg(1.0, 3600.0, (A, over, B)),)
+
+    found, _ = own_ride(RIDE, a_pass("closed"), [], TwoRoadsOverTheTop())
+    assert NORTH in found.legs[0].line
+
+
+def test_near_counts_squares_along_the_whole_way() -> None:
+    near = Nearby((A, B), 100.0)
+    assert near.metres_until(Point(8.1, 47.0005)) == pytest.approx(7583, abs=200)
+    assert near.metres_until(Point(8.1, 47.01)) is None
+
+
+class Straight:
+    """Only knows straight ways, so a bent track needs stops in its bends."""
+
+    calls = 0
+
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        self.calls += 1
+        return tuple(Leg(1.0, 1.0, pair) for pair in pairwise(stops))
+
+
+def a_circle(points: int = 721) -> list[Point]:
+    angles = [2 * math.pi * i / (points - 1) for i in range(points)]
+    return [Point(8.5 + 0.1 * math.sin(a), 47.0 + 0.07 * math.cos(a)) for a in angles[:-1]] + [
+        Point(8.5, 47.07)
+    ]
+
+
+def test_fr25_the_stops_follow_a_recorded_loop() -> None:
+    track = a_circle()
+    stops, missed = follow(track, Straight())
+    assert (stops[0], stops[-1], missed) == (track[0], track[-1], 0)
+    assert 8 < len(stops) <= MAX_STOPS + 2
+    near = Nearby(stops, 200.0)
+    assert all(near.metres_until(point) is not None for point in track)
+
+
+def test_fr25_a_straight_track_needs_only_its_ends() -> None:
+    assert follow([A, TOP, B], Straight()) == ((A, B), 0)
+
+
+def test_fr25_a_part_without_a_road_costs_no_stops_and_is_missed() -> None:
+    """Such as a ferry, or a walk to a viewpoint, in the middle of a track."""
+
+    class WithLake(Straight):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if any(stop.lat > 47.03 for stop in stops):
+                raise NoRouteError
+            return super().route(stops)
+
+    up = [Point(8.1, 47.0 + i / 1000) for i in range(60)]
+    stops, missed = follow([A, TOP, *up, *reversed(up), B], WithLake())
+    assert all(stop.lat <= 47.03 for stop in stops)
+    assert 5_000 < missed < 14_000
+
+
+def test_fr25_says_how_much_of_the_track_is_missed() -> None:
+    zigzag = [Point(8.0 + i / 100, 47.0 + 0.02 * (i % 2)) for i in range(200)]
+    stops, missed = follow(zigzag, Straight())
+    assert len(stops) == MAX_STOPS
+    assert missed > 10_000
+
+
+def test_fr25_a_track_without_any_road_is_missed_as_a_whole() -> None:
+    class Nowhere(Straight):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            raise NoRouteError
+
+    _, missed = follow([A, TOP, B], Nowhere())
+    assert missed == pytest.approx(distance_metres(A, B))

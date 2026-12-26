@@ -1,0 +1,91 @@
+"""Tests for reading fuel stations from places.json (FR8, FR28, FR49)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+
+from dryline.core.area import Area
+from dryline.core.places import Station
+from dryline.core.routing import Point
+from dryline.mappackage.manifest import MapPackageError
+from dryline.mappackage.places import MAX_STATION_NAME_LENGTH, read_stations
+
+_BOX = (
+    (8.50, 47.35),
+    (8.60, 47.35),
+    (8.60, 47.45),
+    (8.50, 47.45),
+    (8.50, 47.35),
+)
+
+
+@pytest.fixture
+def sample_area() -> Area:
+    return Area.from_rings([_BOX])
+
+
+def test_fr28_fr49_read_stations_filters_kind_area_and_names(
+    tmp_path: Path, sample_area: Area
+) -> None:
+    long_name = "A" * 100
+    places = [
+        {"kind": "fuel", "lon": 8.54, "lat": 47.38, "name": "Garage Nord", "brand": "Shell"},
+        {"kind": "fuel", "lon": 8.55, "lat": 47.39, "brand": "Avia"},
+        {"kind": "fuel", "lon": 8.56, "lat": 47.40, "name": "   ", "brand": "BP"},
+        {"kind": "fuel", "lon": 8.57, "lat": 47.41},
+        {"kind": "fuel", "lon": 8.58, "lat": 47.42, "name": long_name},
+        # Outside area -> skipped
+        {"kind": "fuel", "lon": 8.70, "lat": 47.40, "name": "Abroad Fuel"},
+        # Non-fuel kinds -> skipped
+        {"kind": "services", "lon": 8.54, "lat": 47.38, "name": "Raststätte"},
+        {"kind": "rest_area", "lon": 8.54, "lat": 47.38, "name": "Aussicht"},
+        {"kind": "picnic_site", "lon": 8.54, "lat": 47.38, "name": "Waldrast"},
+    ]
+    (tmp_path / "places.json").write_text(json.dumps(places), encoding="utf-8")
+
+    stations = read_stations(tmp_path, sample_area)
+    assert stations == (
+        Station(name="Garage Nord", point=Point(lon=8.54, lat=47.38)),
+        Station(name="Avia", point=Point(lon=8.55, lat=47.39)),
+        Station(name="BP", point=Point(lon=8.56, lat=47.40)),
+        Station(name="Fuel station", point=Point(lon=8.57, lat=47.41)),
+        Station(name="A" * MAX_STATION_NAME_LENGTH, point=Point(lon=8.58, lat=47.42)),
+    )
+
+
+def test_fr28_read_stations_accepts_empty_list(tmp_path: Path, sample_area: Area) -> None:
+    (tmp_path / "places.json").write_text("[]", encoding="utf-8")
+    assert read_stations(tmp_path, sample_area) == ()
+
+
+@pytest.mark.parametrize(
+    "payload",
+    [
+        "not json",
+        "{}",
+        "[123]",
+        json.dumps([{"lon": 8.54, "lat": 47.38}]),
+        json.dumps([{"kind": 1, "lon": 8.54, "lat": 47.38}]),
+        json.dumps([{"kind": "fuel", "lon": True, "lat": 47.38}]),
+        json.dumps([{"kind": "fuel", "lon": "8.54", "lat": 47.38}]),
+        json.dumps([{"kind": "fuel", "lon": 8.54}]),
+        json.dumps([{"kind": "fuel", "lon": 8.54, "lat": 47.38, "name": 42}]),
+        json.dumps([{"kind": "fuel", "lon": 8.54, "lat": 47.38, "brand": ["Shell"]}]),
+        '[{"kind":"fuel","lon":NaN,"lat":47.38}]',
+        '[{"kind":"fuel","lon":8.54,"lat":Infinity}]',
+    ],
+)
+def test_fr28_read_stations_rejects_broken_files(
+    tmp_path: Path, sample_area: Area, payload: str
+) -> None:
+    (tmp_path / "places.json").write_text(payload, encoding="utf-8")
+    with pytest.raises(MapPackageError, match=r"places\.json"):
+        read_stations(tmp_path, sample_area)
+
+
+def test_fr28_read_stations_rejects_missing_file(tmp_path: Path, sample_area: Area) -> None:
+    with pytest.raises(MapPackageError, match=r"places\.json"):
+        read_stations(tmp_path, sample_area)

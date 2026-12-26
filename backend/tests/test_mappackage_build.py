@@ -14,6 +14,7 @@ import osmium
 import pytest
 import valhalla
 from mapfixture import (
+    FIXTURE_ABROAD_POINTS,
     FIXTURE_LOOP_POINTS,
     build_test_map_package,
     write_fixture_heights,
@@ -21,10 +22,11 @@ from mapfixture import (
 )
 
 from dryline.adapters.heights import HeightReader
-from dryline.core.routing import Point
+from dryline.adapters.valhalla import ValhallaRouter
+from dryline.core.routing import NoRouteError, Point
 from dryline.mappackage import build
 from dryline.mappackage.border import read_border
-from dryline.mappackage.build import build_border, build_package
+from dryline.mappackage.build import _filter_roads_to_border, build_border, build_package
 from dryline.mappackage.manifest import MapPackageError, verify_package
 
 
@@ -117,6 +119,104 @@ def test_fr49_build_border_readable_from_package(built_package: Path) -> None:
     area = read_border(built_package)
     assert area.contains(Point(8.5375, 47.3800)) is True
     assert area.contains(Point(8.6000, 47.4000)) is False
+
+
+def test_fr49_filter_keeps_inside_near_border_and_admin_drops_abroad(tmp_path: Path) -> None:
+    osm = write_fixture_osm(tmp_path / "tiny.osm.pbf")
+    border_path = tmp_path / "border.json"
+    build_border(osm, border_path)
+    filtered = tmp_path / "filtered.osm.pbf"
+    _filter_roads_to_border(osm, border_path, filtered)
+
+    way_ids: set[int] = set()
+    rel_ids: set[int] = set()
+    for obj in osmium.FileProcessor(filtered):
+        if isinstance(obj, osmium.osm.Way):
+            way_ids.add(obj.id)
+        elif isinstance(obj, osmium.osm.Relation):
+            rel_ids.add(obj.id)
+
+    # Roads inside and grazing the border within 100 m stay; non-road ways and admin relation stay.
+    assert {10, 11, 12, 13, 14, 15, 20, 30, 41}.issubset(way_ids)
+    assert 51701 in rel_ids
+    # Road well abroad and ferry leaving the border are dropped.
+    assert 40 not in way_ids
+    assert 42 not in way_ids
+
+
+def test_fr49_built_tiles_exclude_abroad_roads(built_package: Path) -> None:
+    router = ValhallaRouter(built_package / "tiles.tar")
+    stops = [Point(lon=lon, lat=lat) for lon, lat in FIXTURE_ABROAD_POINTS]
+    with pytest.raises(NoRouteError):
+        router.route(stops)
+
+
+def test_fr49_filter_drops_way_with_missing_node_location(tmp_path: Path) -> None:
+    osm = tmp_path / "missing_node.osm.pbf"
+    writer = osmium.SimpleWriter(str(osm))
+    try:
+        for nid, lon, lat in (
+            (1, 8.53, 47.375),
+            (2, 8.54, 47.375),
+            (301, 8.52, 47.37),
+            (302, 8.555, 47.37),
+            (303, 8.555, 47.39),
+            (304, 8.52, 47.39),
+        ):
+            writer.add_node(osmium.osm.mutable.Node(id=nid, location=(lon, lat)))
+        writer.add_way(osmium.osm.mutable.Way(id=10, nodes=[1, 2], tags={"highway": "secondary"}))
+        # References node 999 which does not exist -> no location -> counts as abroad.
+        writer.add_way(osmium.osm.mutable.Way(id=11, nodes=[1, 999], tags={"highway": "secondary"}))
+        writer.add_way(osmium.osm.mutable.Way(id=30, nodes=[301, 302, 303, 304, 301]))
+        writer.add_relation(
+            osmium.osm.mutable.Relation(
+                id=51701,
+                members=[("w", 30, "outer")],
+                tags={"type": "boundary", "ISO3166-1": "CH"},
+            )
+        )
+    finally:
+        writer.close()
+
+    border_path = tmp_path / "border.json"
+    build_border(osm, border_path)
+    filtered = tmp_path / "filtered.osm.pbf"
+    _filter_roads_to_border(osm, border_path, filtered)
+
+    way_ids = {obj.id for obj in osmium.FileProcessor(filtered) if isinstance(obj, osmium.osm.Way)}
+    assert 10 in way_ids
+    assert 11 not in way_ids
+
+
+def test_fr49_filter_aborts_when_no_highway_ways_remain(tmp_path: Path) -> None:
+    osm = tmp_path / "only_abroad.osm.pbf"
+    writer = osmium.SimpleWriter(str(osm))
+    try:
+        for nid, lon, lat in (
+            (1, 8.60, 47.375),
+            (2, 8.61, 47.375),
+            (301, 8.52, 47.37),
+            (302, 8.555, 47.37),
+            (303, 8.555, 47.39),
+            (304, 8.52, 47.39),
+        ):
+            writer.add_node(osmium.osm.mutable.Node(id=nid, location=(lon, lat)))
+        writer.add_way(osmium.osm.mutable.Way(id=10, nodes=[1, 2], tags={"highway": "secondary"}))
+        writer.add_way(osmium.osm.mutable.Way(id=30, nodes=[301, 302, 303, 304, 301]))
+        writer.add_relation(
+            osmium.osm.mutable.Relation(
+                id=51701,
+                members=[("w", 30, "outer")],
+                tags={"type": "boundary", "ISO3166-1": "CH"},
+            )
+        )
+    finally:
+        writer.close()
+
+    border_path = tmp_path / "border.json"
+    build_border(osm, border_path)
+    with pytest.raises(MapPackageError, match="no highway ways"):
+        _filter_roads_to_border(osm, border_path, tmp_path / "filtered.osm.pbf")
 
 
 def test_fr49_build_aborts_when_border_relation_is_missing(tmp_path: Path) -> None:

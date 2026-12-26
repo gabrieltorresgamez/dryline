@@ -21,7 +21,7 @@ class StraightRouter:
     def __init__(self, no_road_at: Point | None = None) -> None:
         self.no_road_at = no_road_at
 
-    def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         if self.no_road_at in stops:
             raise NoRouteError
         return tuple(

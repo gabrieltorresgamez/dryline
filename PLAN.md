@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 2 and 3 wait to be merged. Next item: 4.1.
+**Now:** milestones 2 and 3 wait to be merged. Milestone 4 has passed its gate and waits too. Next item: 5.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -60,11 +60,13 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 4. Editing and sharing
 
-- [ ] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes, and routes that leave Switzerland], QR14 [GPX])
-- [ ] 4.2 Meeting point from fuel stations (FR28, FR35)
-- [ ] 4.3 Share links, with warnings confirmed first (FR27, FR37 [sharing], FR45, QR19 [sharing])
+- [x] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes, and routes that leave Switzerland], QR14 [GPX]). Evidence: tests, and the real app at 360 and 1280 px. On the real map, five recorded rides are followed within 0.5 km of their length, and a ferry or a walk in a track is reported as missed. With each known pass closed in turn, 201 of 207 rides go around it. The other 6 cross the Bernina, which has no way around. Not checked: files from real devices.
+- [x] 4.2 Meeting point from fuel stations (FR28, FR35). Evidence: tests, and real stations in the app.
+- [x] 4.3 Share links, with warnings confirmed first (FR27, FR37 [sharing], FR45, QR19 [sharing]). Evidence: tests, and links and files opened again in the app. Not checked: the share menu of a phone, Safari, Firefox, and a screen reader.
 
 **Gate:** a test proves that no shared link or file contains the start location.
+
+**Passed** on 26 December 2026, in `test_meeting.py` (2,000 random rides, also from A to B) and `App.test.ts` (the finished link and file). One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed. The worst was that a ride from A to B could be shared with the rider's own start as its public end. The fixes were tested, but not reviewed again.
 
 ## 5. Generated round trips
 
@@ -78,7 +80,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [ ] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46)
 - [ ] 6.3 Fuel and rest stops (FR8, FR9, FR10)
 - [ ] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21)
-- [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36, FR43)
+- [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43)
 - [ ] 6.6 Rain radar (FR19, QR18 [radar])
 
 **Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
@@ -116,10 +118,6 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 **Is GitHub's speed enough for generated loops?** (QR3, milestone 5)
 
 The gate reached 41 to 46 routes per second on GitHub's machine, against about 120 on the development machine. Two loops per second need about 100. Milestone 5 has to need fewer routes per loop, answer some from the cache, or name the hardware that QR3 is measured on.
-
-**Routes can leave Switzerland on their way** (FR49, items 4.1 and 5)
-
-The map reaches a little beyond the border, and the engine uses roads there. Of 17 starts near the border, one was affected: from Boncourt, the way to the loops runs 23 km through France. It takes over 13 hours, more than the form allows, so nobody sees it yet. Free waypoints and generated loops need a solution, for example leaving out roads abroad when the map package is built.
 
 **Small limits of the forecast** (FR18, C11)
 
@@ -175,3 +173,13 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | The GPX file credits OpenStreetMap and the loops, not swisstopo, FEDRO, or the forecast | Only roads and loops are in the file |
 | 2026-12-26 | One confirmation covers all warnings of a ride, also a missing or old forecast | QR19 asks for a confirmation. Several in a row would only be clicked away |
 | 2026-12-26 | 60 searches per minute and address, and at most 20 kB per request. Hosts can change the first | The spec leaves it open. A rider needs a few, and friends can share one address |
+| 2026-12-26 | Roads abroad are left out when the map package is built, except within 100 m of the border | Otherwise a ride could go through France (FR49). It costs 2.4 km of main roads inside Switzerland, at the crossings |
+| 2026-12-26 | An own ride goes around closed passes and roads by itself. If its stops leave no way around, it is shown with a warning that has to be confirmed | FR21 asks to avoid closures, but the rider chose these stops |
+| 2026-12-26 | An opened GPX file is followed with up to 50 waypoints, and the app says how much of it is missed | So the rider can change it like any other ride, and it gets times, weather, and warnings. A track itself can't be edited |
+| 2026-12-26 | Without a start, an opened file starts and ends where the file does. With one, the way there and back is added | FR25 wants both |
+| 2026-12-26 | Shared rides leave out the rider's own stops before the meeting point, on the last part home, and within 2 km of the start. Stops of a published loop stay | The rider's own stops can show where they live, even without the start itself (FR35) |
+| 2026-12-26 | The name of an opened file isn't shared. The rider can enter one | It can be something like "From home to work" |
+| 2026-12-26 | The meeting time is the suggested departure plus the way there, rounded up to 5 minutes | FR36 comes with it, because the way there is known anyway |
+| 2026-12-26 | The ride in a link is after the "#", with a version and a checksum | Browsers don't send that part, so it is in no log. Opening the link sends the shared stops to calculate the ride |
+| 2026-12-26 | To go around a closed pass, the engine leaves out the road that the ride uses there, up to 6 times in a row | An old road can run beside the main one, and one way around can lead to the next closed pass |
+| 2026-12-26 | The first and last point of an opened file are private like the own start | The file may have been recorded from home |

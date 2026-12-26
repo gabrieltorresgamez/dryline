@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import date, timedelta
 
 from dryline.core.closures import Closure, on_the_way
-from dryline.core.content import KnownStatus, Loop, Pass, passes_on
+from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, passes_on
 from dryline.core.routing import Leg, NoRouteError, Point, Router
 
 DEFAULT_BREAK = timedelta(minutes=15)
@@ -47,7 +47,9 @@ class Suggestion:
     legs: tuple[Leg, ...]
     riding: timedelta
     breaks: timedelta
+    stops: tuple[Waypoint, ...]  # In order, without the start and the end.
     possible_closures: tuple[Closure, ...] = ()  # The rider has to check them.
+    closed_road: Closure | None = None  # Only on the rider's own rides.
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,7 +111,7 @@ def suggest(
             continue
         usable = []
         blocked = []
-        for there, around, back in options:
+        for there, around, back, stops in options:
             crossed = _with_passes_on((there, back), candidate.passes, passes)
             legs = (there, *around, back)
             # At once, because a closed road can start on the way there and end on the loop.
@@ -119,7 +121,7 @@ def suggest(
                 continue
             riding = timedelta(seconds=sum(leg.seconds for leg in legs))
             breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
-            usable.append(Suggestion(loop, crossed, legs, riding, breaks, possible))
+            usable.append(Suggestion(loop, crossed, legs, riding, breaks, stops, possible))
         if not usable:
             closed.append(blocked[0])  # Of the quickest way.
             continue
@@ -156,8 +158,11 @@ def _with_passes_on(
 
 def _ways_there_and_back(
     start: Point, candidate: Track, router: Router
-) -> list[tuple[Leg, tuple[Leg, ...], Leg]]:
-    """The way there, the loop from where it is joined, and the way home. The quickest first."""
+) -> list[tuple[Leg, tuple[Leg, ...], Leg, tuple[Waypoint, ...]]]:
+    """The way there, the loop from where it is joined, the way home, and the stops.
+
+    The quickest first.
+    """
     waypoints = [waypoint.point for waypoint in candidate.loop.waypoints]
     # shortcut: six routes per loop, limit it to nearby loops once there are more than about 30.
     nearest = sorted(range(len(waypoints)), key=lambda i: _distance(start, waypoints[i]))
@@ -168,7 +173,9 @@ def _ways_there_and_back(
             (back,) = router.route([waypoints[i], start])
         except NoRouteError:
             continue
-        options.append((there, (*candidate.legs[i:], *candidate.legs[:i]), back))
+        named = candidate.loop.waypoints
+        around = (*candidate.legs[i:], *candidate.legs[:i])
+        options.append((there, around, back, (*named[i:], *named[: i + 1])))
     return sorted(options, key=lambda option: option[0].seconds + option[2].seconds)
 
 

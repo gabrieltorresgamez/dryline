@@ -2,7 +2,20 @@
   import type { Start } from "./api";
   import { searchPlaces } from "./swisstopo";
 
-  let { start = $bindable() }: { start: Start | null } = $props();
+  let {
+    id,
+    label,
+    place = $bindable(null),
+    onchoose,
+    canLocate = false,
+  }: {
+    id: string;
+    label: string;
+    place?: Start | null;
+    /** To collect several places. The field is empty again after each one. */
+    onchoose?: (place: Start) => void;
+    canLocate?: boolean;
+  } = $props();
 
   let text = $state("");
   let places = $state<Start[]>([]);
@@ -11,15 +24,15 @@
   let searching: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
 
-  // Shows the start in the field, also when it was set on the map.
+  // Shows the place in the field, also when it was set on the map.
   $effect(() => {
-    if (!start) return;
-    text = start.name;
+    if (!place) return;
+    text = place.name;
     close();
   });
 
   function type() {
-    start = null;
+    place = null;
     close();
     if (text.trim().length > 1) timer = setTimeout(search, 250);
   }
@@ -45,19 +58,22 @@
       if (!found.length) problem = "No place found. Check the spelling, or tap the map.";
     } catch {
       if (current.signal.aborted) return;
-      problem = "The address search isn't available. Tap the map, or use your location.";
+      problem = `The address search isn't available. Tap the map${canLocate ? ", or use your location" : ""}.`;
     }
   }
 
-  function choose(place: Start) {
+  function choose(chosen: Start) {
     close();
-    start = place;
+    if (onchoose) {
+      text = "";
+      onchoose(chosen);
+    } else place = chosen;
   }
 
   function key(event: KeyboardEvent) {
     if (event.key === "Escape") close();
     if (!places.length) {
-      if (event.key === "ArrowDown" && !start) type();
+      if (event.key === "ArrowDown" && !place) type();
       return;
     }
     if (event.key === "ArrowDown") active = (active + 1) % places.length;
@@ -69,8 +85,8 @@
 
   function locate() {
     close();
-    const before = { start, text };
-    const outdated = () => start !== before.start || text !== before.text;
+    const before = { place, text };
+    const outdated = () => place !== before.place || text !== before.text;
     const failed = () => {
       if (outdated()) return;
       problem = "Your location isn't available. Type a place, or tap the map.";
@@ -88,49 +104,51 @@
 </script>
 
 <div class="field">
-  <label for="start">Start</label>
+  <label for={id}>{label}</label>
   <div class="row">
     <input
-      id="start"
+      {id}
       class="control"
       type="text"
       role="combobox"
       autocomplete="off"
       placeholder="Place or address"
       aria-expanded={places.length > 0}
-      aria-controls="places"
+      aria-controls="{id}-places"
       aria-autocomplete="list"
-      aria-activedescendant={active >= 0 ? `place-${active}` : undefined}
-      aria-describedby="start-help"
+      aria-activedescendant={active >= 0 ? `${id}-${active}` : undefined}
+      aria-describedby="{id}-help"
       bind:value={text}
       oninput={type}
       onkeydown={key}
-      onfocus={() => !start && type()}
+      onfocus={() => !place && type()}
       onblur={stop}
     />
-    <button type="button" class="control icon" aria-label="Use your location" onclick={locate}>
-      <svg viewBox="0 0 24 24" aria-hidden="true">
-        <path d="M12 3v4m0 10v4M3 12h4m10 0h4" />
-        <circle cx="12" cy="12" r="5" />
-      </svg>
-    </button>
+    {#if canLocate}
+      <button type="button" class="control icon" aria-label="Use your location" onclick={locate}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3v4m0 10v4M3 12h4m10 0h4" />
+          <circle cx="12" cy="12" r="5" />
+        </svg>
+      </button>
+    {/if}
   </div>
-  <ul id="places" role="listbox" aria-label="Places" hidden={!places.length}>
-    {#each places as place, i (i)}
+  <ul id="{id}-places" role="listbox" aria-label="Places" hidden={!places.length}>
+    {#each places as found, i (i)}
       <!-- The keyboard works in the input, which owns this list. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
       <li
-        id="place-{i}"
+        id="{id}-{i}"
         role="option"
         aria-selected={i === active}
         onpointerdown={(event) => event.preventDefault()}
-        onclick={() => choose(place)}
+        onclick={() => choose(found)}
       >
-        {place.name}
+        {found.name}
       </li>
     {/each}
   </ul>
-  <p id="start-help" class="meta-small" role="status">{problem || "Or tap the map."}</p>
+  <p id="{id}-help" class="meta-small" role="status">{problem || "Or tap the map."}</p>
 </div>
 
 <style>

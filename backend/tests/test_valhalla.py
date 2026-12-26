@@ -126,6 +126,15 @@ def test_fr2_round_trip_returns_three_legs(router: ValhallaRouter) -> None:
     assert _haversine_metres(P0, legs[-1].line[-1]) < 100.0
 
 
+def test_fr21_the_way_leaves_out_a_place_to_avoid(router: ValhallaRouter) -> None:
+    stops = [Point(*FIXTURE_LOOP_POINTS[0]), Point(*FIXTURE_LOOP_POINTS[1])]
+    (direct,) = router.route(stops)
+    middle = Point((stops[0].lon + stops[1].lon) / 2, (stops[0].lat + stops[1].lat) / 2)
+    (around,) = router.route(stops, [middle])
+    assert around.metres > direct.metres * 1.5
+    assert min(_haversine_metres(middle, point) for point in around.line) > 100
+
+
 def test_qr15_stop_too_far_from_road_raises_no_route_error(router: ValhallaRouter) -> None:
     assert SEARCH_CUTOFF_METRES == 2000
     # ~5 km east of the tiny road loop (well within Valhalla's default 35 km search_cutoff).
