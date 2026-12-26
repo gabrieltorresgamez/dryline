@@ -91,6 +91,24 @@ export function rainRange({ rain: most, least_rain: least }: Part): string {
   return least < most ? `${least.toFixed(1)}–${rain(most)}` : rain(most);
 }
 
+const DIRECTIONS = "north north-east east south-east south south-west west north-west".split(" ");
+
+/** "12 km/h from the south-west" */
+export function windOf({ wind, wind_from: from }: Part): string {
+  if (typeof wind !== "number" || typeof from !== "number") return "unknown";
+  return wind ? `${wind} km/h from the ${DIRECTIONS[Math.round(from / 45) % 8]}` : "0 km/h";
+}
+
+/** The strongest wind in each of a few equal stretches. Undefined: not known everywhere there. */
+export function windAlong(parts: Part[], metres: number, count: number): (Part | undefined)[] {
+  return Array.from({ length: count }, (_, i) => {
+    const [from, to] = [(i / count) * metres, ((i + 1) / count) * metres];
+    const there = parts.filter((part) => part.from_metres < to && part.to_metres > from);
+    if (there.some((part) => windOf(part) === "unknown")) return undefined;
+    return worst(there, (part) => part.wind!);
+  });
+}
+
 /** The worst that is known for one part of the ride. What is missing is named (QR18). */
 export function conditions(part: Part, isOld: boolean): string[] {
   const { temperature, gusts, rain_probability: chance } = part;
@@ -100,6 +118,7 @@ export function conditions(part: Part, isOld: boolean): string[] {
       ? "rain unknown"
       : `rain ${rainRange(part)} (${chance === null ? "chance unknown" : `${chance}%`})`,
     temperature === null ? "temperature unknown" : `down to ${degrees(temperature)}`,
+    `wind ${windOf(part).replace(/^(?=\d)/, "up to ")}`,
     gusts === null ? "gusts unknown" : `gusts up to ${Math.round(gusts)} km/h`,
     ...(part.is_complete ? [] : ["gaps in the forecast"]),
     ...(isOld ? ["old forecast"] : []),

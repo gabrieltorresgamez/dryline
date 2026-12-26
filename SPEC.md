@@ -80,7 +80,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 
 | ID | Priority | Requirement |
 |---|---|---|
-| FR24 | Must | The user can view a route on a map with its weather and elevation profile. |
+| FR24 | Must | The user can view a route on a map with its weather, including wind speed and direction, and elevation profile. |
 | FR25 | Must | The user can import GPX, and export a personal GPX that includes the way from and to their start location. |
 | FR26 | Must | All functions work without an account. |
 | FR27 | Must | The user can share a ride by a link that contains the route, meeting point, date, and departure time. The link shows the current forecast and current warnings, and nothing is stored on the server. |

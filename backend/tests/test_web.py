@@ -25,7 +25,7 @@ from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, dist
 from dryline.core.places import Place, Station
 from dryline.core.planning import Ride
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
-from dryline.core.weather import Cell, Forecast, Hour
+from dryline.core.weather import Cell, Forecast, Hour, Wind
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import USUAL_ROADS, Found, Planner
@@ -521,7 +521,7 @@ def test_c8_new_content_that_could_not_be_calculated_is_tried_again() -> None:
 
 
 TOMORROW = (date.today() + timedelta(days=1)).isoformat()
-DRY = Hour(0.0, 5.0, 15.0, 20.0, False)
+DRY = Hour(0.0, 5.0, 15.0, 20.0, False, Wind(12.4, 225.0))
 
 
 def test_fr14_each_loop_comes_with_its_weather(tmp_path: Path) -> None:
@@ -536,6 +536,7 @@ def test_fr14_each_loop_comes_with_its_weather(tmp_path: Path) -> None:
     assert forecast["parts"][-1]["to_metres"] == answer["loops"][0]["metres"]
     assert forecast["parts"][0]["rain_probability"] == 5
     assert forecast["parts"][0]["least_rain"] == 0
+    assert (forecast["parts"][0]["wind"], forecast["parts"][0]["wind_from"]) == (12, 225)
     assert forecast["is_beyond"] is False
 
 
@@ -544,6 +545,7 @@ def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path:
     assert loop["forecast"]["outlook"] == "unknown"
     assert loop["forecast"]["parts"][0]["rain"] is None
     assert loop["forecast"]["parts"][0]["least_rain"] is None
+    assert loop["forecast"]["parts"][0]["wind"] is None
 
 
 def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:
