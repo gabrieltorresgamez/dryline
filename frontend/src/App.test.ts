@@ -1,3 +1,4 @@
+import { tick } from "svelte";
 import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
@@ -166,7 +167,10 @@ beforeEach(() => {
   });
 });
 
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 async function chooseZurich() {
   const start = screen.getByRole("combobox", { name: "Start" });
@@ -557,12 +561,32 @@ test("FR38: a late location doesn't replace the start you chose", async () => {
 test("FR26: leaving the field stops the search, and coming back repeats it", async () => {
   render(App);
   const start = screen.getByRole("combobox", { name: "Start" });
+  start.focus();
   await fireEvent.input(start, { target: { value: "Zürich" } });
-  await fireEvent.blur(start);
+  start.blur();
   await new Promise((done) => setTimeout(done, 300));
   expect(asked).toEqual([]);
-  await fireEvent.focus(start);
+  start.focus();
   expect(await screen.findByRole("option", { name: "Zürich (ZH)" })).toBeTruthy();
+});
+
+test("QR17: a place can be chosen when the tap moves the focus to it, as in Firefox", async () => {
+  render(App);
+  const start = screen.getByRole<HTMLInputElement>("combobox", { name: "Start" });
+  start.focus();
+  await fireEvent.input(start, { target: { value: "Zürich" } });
+  const option = await screen.findByRole("option", { name: "Zürich (ZH)" });
+  option.focus();
+  await tick();
+  expect(document.activeElement).toBe(option);
+  await fireEvent.click(option);
+  expect(start.value).toBe("Zürich (ZH)");
+  // Leaving the field still closes the list.
+  await fireEvent.input(start, { target: { value: "Zürich" } });
+  (await screen.findByRole("option", { name: "Zürich (ZH)" })).focus();
+  screen.getByLabelText("Date").focus();
+  await tick();
+  expect(screen.queryByRole("option", { name: "Zürich (ZH)" })).toBeNull();
 });
 
 test("QR6: the focus stays in place after Change and after an error", async () => {
@@ -1873,6 +1897,8 @@ test("QR9, QR18: without a current radar image, the app says so", async () => {
 
 /** A ride for today, and the rider is on its way to the Klausen. */
 async function startTrip(getCurrentPosition: unknown) {
+  // In the evening, no time would be left for a later way.
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date().setHours(10, 0, 0, 0) });
   vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } });
   render(App);
   await chooseZurich();
