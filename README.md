@@ -8,6 +8,7 @@ It is a planning aid: road signs and actual conditions always come first.
 
 - **Run it yourself:** [HOSTING.md](HOSTING.md)
 - **What it does and why:** [SPEC.md](SPEC.md) and [TECHNOLOGIES.md](TECHNOLOGIES.md)
-- **What is still open, and why things are as they are:** [PLAN.md](PLAN.md)
+- **Known limits and decisions:** [DECISIONS.md](DECISIONS.md)
+- **What comes next, ideas, and bugs:** [issues](https://github.com/gabrieltorresgamez/dryline/issues)
 
 The code is under the [AGPL-3.0](LICENSE), and the loops under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

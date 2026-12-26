@@ -1,41 +1,37 @@
-# Dryline: build plan
+# Dryline: decisions and known limits
 
-What is still open, and why things are as they are. Priorities stay as in [SPEC.md](SPEC.md). How to work is in [AGENTS.md](AGENTS.md).
+Why things are as they are, and what doesn't work well yet. What Dryline must do is in [SPEC.md](SPEC.md). What is still to do is in the [issues](https://github.com/gabrieltorresgamez/dryline/issues).
 
-**Start given:** yes, by the author in the working session on 26 December 2026, for milestones 0 to 7.
+Milestones 0 to 7 are built, and all Must and Should features exist. Dryline is called a beta until QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured (#40, #41, #54).
 
-**Now:** milestones 0 to 7 are built and merged, apart from what comes after the beta. All Must and Should features exist. The author puts the beta online.
+Numbers such as 3.1 mean items of these milestones. Their text and evidence are in the Git history (`git show a5d3c7e23ee7:PLAN.md`) and in the pull requests.
 
-Numbers such as 3.1 mean items of finished milestones. Their text and evidence are in the Git history of this file (last complete version: `git show a5d3c7e23ee7:PLAN.md`) and in the pull requests.
+## Known limits
 
-C1, C2, and C12 (free, cheap to run, English only) apply to every item.
+### Pass status (FR33)
 
-## 7. After the beta is out
+- Until #1 is solved, rides over passes without a current status are left out unless the rider asks for them. This also affects passes that stay open in winter, such as Sattelegg, and low ones such as Ricken and Hirzel.
+- The author has to protect `main` on GitHub, so that only maintainers can publish loops and pass statuses (QR13).
 
-- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. The author does both, and what is wrong gets corrected (#45)
-- [ ] 7.3 A dependable source for pass status, by the end of March 2027 (FR33, #1)
-- [ ] 7.5 Measure how reliably the author's instance runs (QR8)
+### The forecast (FR18, C11)
 
-**Gate:** QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured. Until then, Dryline is called a beta.
+- When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
+- Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. Each forecast is used for two hours, so a day full of searches needs about 6,000 to 9,000 of the 9,000 calls (estimated, not measured). One hour gets at most a sixth of them, so someone who asks for forecasts everywhere can empty one hour, but needs six to empty the day. The app then says that the forecast is missing. If that happens often, see #46.
+- Two instances with the same FEDRO token fetch the whole list twice a day, and FEDRO wants once at most. The guide tells hosts to ask FEDRO first.
+- The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
 
-## 8. Ideas
+### Generated loops (FR2)
 
-The author chooses which one is built, and when. The first two are small and recommended.
+- Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
+- Unpaved roads are avoided as far as the map knows them. A ride can still use one if there is no other way, and the app doesn't say so.
+- The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
+- Above a tunnel, the height model gives the mountain. This causes needless warnings about unknown high roads, for example in the Gotschna tunnel between Davos and Klosters, and loops avoid that road unless the rider allows unknown ones. The weather also uses the wrong height there. To solve it, the map package has to say where tunnels are (#48).
+- The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
 
-- [ ] 8.1 The right height in tunnels, see "Small limits of generated loops" (FR13, FR18)
-- [ ] 8.2 Open a ride in Google Maps (FR50)
-- [ ] 8.3 A guide for people who want to propose loops (FR34)
-- [ ] 8.4 Use through a chatbot, by MCP (FR39, FR40, QR25, C3, C10)
-- [ ] 8.5 Multi-day tours (FR7). Wait until riders ask
-- [ ] 8.6 Routes up to 50 km abroad (FR48). Wait until riders ask
+### The closed roads (FR21)
 
-## What only the author can provide
-
-- Approval of any further loops, after riding or checking them
-- Recorded rides and test users (7.2)
-- Permission from a source for pass statuses (7.3)
-- Protection of `main` on GitHub, so that only maintainers can publish loops and pass statuses (QR13)
-- Hosting, domain, and the decision to publish, also for the map package and the container image
+- FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned. Roadworks beside it aren't shown either.
+- Winter barriers can be several kilometres below the top. If FEDRO names only the barrier, the pass itself isn't marked as closed, but a ride along that road gets a warning.
 
 ## Never checked
 
@@ -46,43 +42,13 @@ The author chooses which one is built, and when. The first two are small and rec
 - FEDRO messages about reopened or withdrawn closures, jams, and hazards on a real ride. Only made-up ones were tested
 - Real rain on the radar map, and whether a road that is called wet really is
 
-## Open problems
-
-**Who renews the pass statuses?** (FR33, by the end of March 2027, [issue 1](https://github.com/gabrieltorresgamez/dryline/issues/1))
-
-By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Since rides also cross low passes such as Ricken and Hirzel, those need a current status too, or their loops are left out. Ideas, none of them decided:
-
-- Get permission from IG Alpenpässe or the cantons to use their status. This solves it best.
-- Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
-- Let low passes that rarely close have a longer expiry. This changes FR33, so it needs the author's OK.
-
-**Small limits of the forecast** (FR18, C11)
-
-- When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
-- Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. Each forecast is used for two hours, so a day full of searches needs about 6,000 to 9,000 of the 9,000 calls (estimated, not measured). One hour gets at most a sixth of them, so someone who asks for forecasts everywhere can empty one hour, but needs six to empty the day. The app then says that the forecast is missing. If that happens often, see the question in #46.
-- Two instances with the same FEDRO token fetch the whole list twice a day, and FEDRO wants once at most. The guide tells hosts to ask FEDRO first.
-- The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
-
-**Small limits of generated loops** (FR2)
-
-- Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
-- Unpaved roads are avoided as far as the map knows them. A ride can still use one if there is no other way, and the app doesn't say so.
-- The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
-- Above a tunnel, the height model gives the mountain. This causes needless warnings about unknown high roads, for example in the Gotschna tunnel between Davos and Klosters, and loops avoid that road unless the rider allows unknown ones. The weather also uses the wrong height there. To solve it, the map package has to say where tunnels are.
-- The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
-
-**Small limits of the closed roads** (FR21)
-
-- FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned. Roadworks beside it aren't shown either.
-- Winter barriers can be several kilometres below the top. If FEDRO names only the barrier, the pass itself isn't marked as closed, but a ride along that road gets a warning.
-
 ## Decision log
 
 | Date | Decision | Why |
 |---|---|---|
 | 2026-12-26 | Curated loops before generated ones | Useful sooner, and generated loops aren't reliable yet |
 | 2026-12-26 | Models may push branches and open pull requests, but never merge | The author stays in control, and the 2 GB test needs GitHub |
-| 2026-12-26 | Limits for pass status, ice, and rain agreed (FR33, FR18, FR15) | Renewing the statuses still needs a solution, see Open problems |
+| 2026-12-26 | Limits for pass status, ice, and rain agreed (FR33, FR18, FR15) | Renewing the statuses still needs a solution, see #1 |
 | 2026-12-26 | One GitHub issue per plan item, closed by the pull request | The author can follow and comment without reading code |
 | 2026-12-26 | A small swisstopo height model in the map package | Without it, ice warnings on passes can be wrong |
 | 2026-12-26 | The three loops in 1.2 are approved | The author approved the choice of passes. The exact waypoints come with 1.2; other passes or a clearly different route need a new approval |
@@ -177,4 +143,4 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | The author's instance only answers requests from Switzerland, and the privacy notice says so | Decided by the author (#44) |
 | 2026-12-26 | The public launch starts as a beta. Recorded rides, test users, and the source for pass statuses come after it | Decided by the author (#1, #45). Until then, passes without a current status are shown as unknown, never as open |
 | 2026-12-26 | Fuel prices and the chatbot's own maps and views were dropped (FR11, FR41, FR42). MCP stays an idea | Decided by the author. No open Swiss source for fuel prices was found |
-| 2026-12-26 | Finished milestones are removed from this file | Git and the pull requests keep them, and the open work is easier to see |
+| 2026-12-26 | Open work lives only in issues, and PLAN.md became this file. An issue starts no work: the author says in the working session which one is built | Decided by the author. Two lists would soon disagree |
