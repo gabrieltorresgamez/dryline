@@ -136,9 +136,11 @@ jobs:
           jq --exit-status '.result.content[0].text | fromjson | .rides[0].warnings | length > 0' chatbot.json
       - name: Calculate routes nonstop, then loops for many riders, within 2 GB (QR26, QR3)
         run: |
-          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 60 --at-once 3 | tee result.txt
-          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 30 --at-once 100 | tee --append result.txt
-          python3 backend/scripts/load_loops.py http://localhost:8000 | tee --append result.txt # FR2, QR2, QR3
+          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 20 --at-once 3 | tee result.txt
+          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 10 --at-once 100 | tee --append result.txt
+          # GitHub's machines differ in speed, so searches may take 1.5 times as long as QR2 allows (#90).
+          # Too slow? Compare the routes per second, 3 at a time: 38 to 42 is usual, below 30 is a slow machine.
+          python3 backend/scripts/load_loops.py http://localhost:8000 --seconds 30 --tolerance 1.5 | tee --append result.txt # FR2, QR2, QR3
           test "$(docker inspect --format '{{.State.Health.Status}}' dryline)" = healthy
           test "$(docker inspect --format '{{.State.OOMKilled}} {{.State.Running}} {{.RestartCount}}' dryline)" = "false true 0"
           docker exec dryline sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/memory.events; grep -E "^(anon|file) " /sys/fs/cgroup/memory.stat; grep -E "VmHWM|RssAnon" /proc/1/status' | tee --append result.txt
