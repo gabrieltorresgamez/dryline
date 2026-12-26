@@ -145,6 +145,8 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | The map sets the start only while the entries are open | Otherwise one accidental tap throws the loops away |
 | 2026-12-26 | Arrival windows are 15% of the time since departure each way, at most 45 minutes, with breaks spread evenly | The widest that QR1 allows, so that rain is rather found than missed. Recorded rides can narrow it |
 | 2026-12-26 | Strong gusts start at 60 km/h | The spec leaves it open. Riders can change it with FR17 |
-| 2026-12-26 | Order: dry, then unknown, then wet. Within each, fewer hazards, then less rain, then the longest ride | A missing forecast may not count as dry, but it isn't known rain either. SPEC.md leaves the weighing within the limits open |
+| 2026-12-26 | Order: dry, then unknown, then wet. Within each, fewer gaps in the forecast, then fewer hazards, then less rain, then the longest ride | A missing forecast may not count as dry, but it isn't known rain either. SPEC.md leaves the weighing within the limits open |
 | 2026-12-26 | Ricken and Hemberg are fine in the loops. Newly found passes may be added without asking if they are real, their point is on the road, and motorcycles can ride them | The author said so in the working session |
 | 2026-12-26 | 30 passes added, found by calculating the ways to our loops from 42 places | Each is a "Strassenpass" or "Pass" at swisstopo and lies within 5 m of a road that the engine uses for motorcycles. Hemberg isn't added, because swisstopo lists it only as a village. Bans for certain days or noise weren't checked |
+| 2026-12-26 | Each hour gets the colder of the temperatures at its start and its end | Open-Meteo gives temperatures for the full hour. A review showed a missed ice warning on a warming morning |
+| 2026-12-26 | If the time to leave has passed, the ride starts now | Otherwise the app suggested a departure in the past |

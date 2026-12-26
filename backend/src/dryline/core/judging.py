@@ -31,6 +31,7 @@ class Spot:
     cell: Cell
     height: float | None
     share: float
+    metres: float  # From the start. Not the share of the distance, because passes are slow.
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,7 +46,7 @@ class Weather:
     latest: datetime
     rain: float | None  # mm/h, rounded to 0.1
     rain_probability: float | None
-    temperature: float | None  # The lowest, at the height of the road
+    temperature: float | None  # The lowest, at the height of the road, rounded to 0.1
     gusts: float | None
     thunderstorm: bool | None
     fetched: datetime | None
@@ -61,29 +62,34 @@ class Weather:
 
 
 def spots(legs: Sequence[Leg], height: Height) -> tuple[Spot, ...]:
-    """Places along the ride, at most two minutes apart, always with the start and the end."""
+    """Places about two minutes apart, always with the start, the highest point, and the end."""
     total = sum(leg.seconds for leg in legs)
-    found: list[Spot] = []
-
-    def add(point: Point, seconds: float) -> None:
-        share = seconds / total if total else 0.0
-        found.append(Spot(point, cell_of(point), height(point), share))
-
-    done = 0.0
-    last = -math.inf
+    every: list[tuple[Point, float, float]] = []  # With the seconds and metres so far.
+    done = metres = 0.0
     for leg in legs:
         steps = [_flat_distance(a, b) for a, b in zip(leg.line, leg.line[1:], strict=False)]
         whole = sum(steps)
         gone = 0.0
         for point, step in zip(leg.line, (0.0, *steps), strict=True):
             gone += step
-            now = done + leg.seconds * (gone / whole if whole else 0.0)
-            if now - last >= SPOT_SECONDS:
-                add(point, now)
-                last = now
+            part = gone / whole if whole else 0.0
+            every.append((point, done + leg.seconds * part, metres + leg.metres * part))
         done += leg.seconds
-    if legs and legs[-1].line and last < total:
-        add(legs[-1].line[-1], total)
+        metres += leg.metres
+
+    heights = [height(point) for point, _, _ in every]
+    highest = max(
+        range(len(every)),
+        key=lambda i: -math.inf if (value := heights[i]) is None else value,
+        default=0,
+    )
+    found: list[Spot] = []
+    last = -math.inf
+    for i, (point, seconds, so_far) in enumerate(every):
+        if seconds - last >= SPOT_SECONDS or i in (highest, len(every) - 1):
+            share = seconds / total if total else 0.0
+            found.append(Spot(point, cell_of(point), heights[i], share, so_far))
+            last = seconds
     return tuple(found)
 
 
@@ -133,7 +139,7 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
         latest,
         rain=round(max(rain), 1) if rain else None,
         rain_probability=max(probability, default=None),
-        temperature=min(temperatures) - correction if temperatures else None,
+        temperature=round(min(temperatures) - correction, 1) if temperatures else None,
         gusts=max(gusts, default=None),
         thunderstorm=any(storms) if storms else None,
         fetched=forecast.fetched,
@@ -172,10 +178,15 @@ class Assessment:
         )
 
     @property
-    def rank(self) -> tuple[int, int, float]:
-        """Lower is better. Between equal ones, the riding decides."""
-        rain = sum(one.rain or 0.0 for one in self.weather) / max(len(self.weather), 1)
-        return _ORDER[self.outlook], self.hazards, round(rain, 2)
+    def rank(self) -> tuple[int, int, int, float]:
+        """Lower is better. Between equal ones, the riding decides.
+
+        Gaps come before hazards and rain, so that missing data never looks like better weather.
+        """
+        gaps = sum(not one.is_complete for one in self.weather)
+        rain = _known(one.rain for one in self.weather)
+        average = sum(rain) / max(len(rain), 1)
+        return _ORDER[self.outlook], gaps, self.hazards, round(average, 2)
 
 
 def assess(weather: tuple[Weather, ...], departure: datetime, now: datetime) -> Assessment:

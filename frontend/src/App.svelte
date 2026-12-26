@@ -7,6 +7,7 @@
   import RideForm from "./RideForm.svelte";
   import RideMap from "./RideMap.svelte";
   import ThemeSelect from "./ThemeSelect.svelte";
+  import { aged } from "./weather";
   import WeatherAlong from "./WeatherAlong.svelte";
 
   let start = $state<Start | null>(null);
@@ -37,6 +38,20 @@
     }
   }
 
+  /** A forecast can get old while the page stays open. */
+  function age() {
+    if (!found) return;
+    const now = aged(found, Date.now());
+    if (now === found) return;
+    found = now;
+    selected = now.loops.find((loop) => loop.id === selected?.id) ?? null;
+  }
+
+  $effect(() => {
+    const timer = setInterval(age, 60_000);
+    return () => clearInterval(timer);
+  });
+
   async function change() {
     editing = true;
     found = null;
@@ -51,6 +66,8 @@
     start = { name: "Position on the map", position };
   }
 </script>
+
+<svelte:document onvisibilitychange={age} />
 
 <header>
   <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>

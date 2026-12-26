@@ -9,16 +9,16 @@
   const SCALE = 2;
   const height = (value: number) => Math.max(8, Math.min(value / SCALE, 1) * 100);
   const most = $derived(Math.max(...parts.map((part) => part.rain ?? 0)));
+  const hasGaps = $derived(parts.some((part) => !part.is_complete));
   // An empty strip would say nothing that the title doesn't.
-  const hasStrip = $derived(
-    most > 0 || (isKnown(parts) && parts.some((part) => part.rain === null)),
-  );
+  const hasStrip = $derived(most > 0 || (isKnown(parts) && hasGaps));
 </script>
 
 <section aria-labelledby="weather-title">
   <h2 id="weather-title" class="label">
     {#if most}Rain along the way, up to {rain(most)}
-    {:else if parts.every((part) => part.rain === 0)}No rain along the way
+    {:else if loop.forecast.outlook === "dry"}No rain along the way
+    {:else if isKnown(parts) && loop.forecast.is_old}No rain along the way in the old forecast
     {:else}Rain along the way, {isKnown(parts) ? "not fully known" : "unknown"}{/if}
   </h2>
   {#if hasStrip}
@@ -26,7 +26,7 @@
       {#each parts as part (part.from_metres)}
         <span
           style:flex-grow={part.to_metres - part.from_metres || 1}
-          class={{ missing: part.rain === null }}
+          class={{ missing: !part.is_complete }}
         >
           {#if part.rain}<i style:height="{height(part.rain)}%"></i>{/if}
         </span>
@@ -39,6 +39,11 @@
   {#if isKnown(parts)}
     <details>
       <summary class="meta-small">Weather in numbers</summary>
+      {#if hasGaps}
+        <p class="meta-small">
+          Gaps: a part of the forecast is missing there, so the weather can be worse.
+        </p>
+      {/if}
       <!-- Focusable, because a keyboard has to be able to scroll it. -->
       <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
       <div class="scroll" role="region" aria-label="Weather in numbers" tabindex="0">
@@ -56,7 +61,9 @@
           <tbody>
             {#each parts as part (part.from_metres)}
               <tr>
-                <th scope="row">{clock(part.earliest)}–{clock(part.latest)}</th>
+                <th scope="row">
+                  {clock(part.earliest)}–{clock(part.latest)}{#if !part.is_complete}, gaps{/if}
+                </th>
                 <td>{Math.round(part.from_metres / 1000)}–{Math.round(part.to_metres / 1000)}</td>
                 <td>{part.rain === null ? "unknown" : rain(part.rain)}</td>
                 <td>{part.rain_probability === null ? "unknown" : `${part.rain_probability}%`}</td>

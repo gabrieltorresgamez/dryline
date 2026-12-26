@@ -9,6 +9,7 @@
   const unknown = (loop: Loop) =>
     loop.passes.filter((pass) => pass.status !== "open").map((pass) => pass.name);
 
+  const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
   const fetched = $derived(found.loops.flatMap((loop) => loop.forecast.fetched ?? []).sort());
 </script>
 
@@ -34,8 +35,11 @@
     <p>Left out because a pass is closed: {found.closed.join("; ")}.</p>
   {/if}
 
-  {#if found.loops.length && found.loops.every((loop) => loop.forecast.outlook === "wet")}
-    <p>No loop stays dry. The driest comes first.</p>
+  {#if outlooks.length && !outlooks.includes("dry") && outlooks.includes("wet")}
+    <p>
+      {outlooks.includes("unknown") ? "No loop is sure to stay dry." : "No loop stays dry."}
+      The ones with the fewest gaps and warnings come first, then the driest.
+    </p>
   {/if}
 
   <ul>
@@ -68,7 +72,7 @@
         {/each}
         {#if loop.forecast.is_old && loop.forecast.fetched}
           <Warning title="Old forecast">
-            It is from {dayAndClock(loop.forecast.fetched)}. A newer one isn't available right now.
+            It is from {dayAndClock(loop.forecast.fetched)}. Search again to check for a newer one.
           </Warning>
         {/if}
         {#if unknown(loop).length}

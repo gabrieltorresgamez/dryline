@@ -6,12 +6,13 @@ from typing import Protocol
 
 from dryline.core.area import Area
 from dryline.core.content import Content, Pass
-from dryline.core.judging import Assessment, Height, best_departure, spots
+from dryline.core.judging import Assessment, Height, Spot, best_departure, spots
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Router
 from dryline.core.weather import Forecasts
 
-FORECAST_REACH = timedelta(days=5)  # The model ends after 120 hours.
+FORECAST_REACH = timedelta(days=5)  # The model ends at most 120 hours from now.
+HOUR = timedelta(hours=1)
 
 
 class OutsideError(Exception):
@@ -29,6 +30,15 @@ class ContentStore(Protocol):
 class _Shown:
     content: Content
     tracks: tuple[Track, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """What fits, without the weather, and where each ride needs a forecast."""
+
+    suggestions: Suggestions
+    places: tuple[tuple[Spot, ...], ...]  # One for each fitting suggestion
+    passes: dict[str, Pass]
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,25 +87,35 @@ class Planner:
                 self._shown = self._calculate()
         return changed
 
-    def suggest(self, ride: Ride, leave: datetime, now: datetime) -> Ranked:
-        """Ride.window starts at leave. Both times need a time zone."""
+    def find(self, ride: Ride) -> Found:
+        """Needs only the map data, so it never waits for the network."""
         if not self._area.contains(ride.start):
             raise OutsideError
         shown = self._shown
         found = suggest(ride, shown.tracks, shown.content.passes, self.router)
-        places = [spots(one.legs, self._height) for one in found.fitting]
-        cells = {spot.cell for ride_places in places for spot in ride_places}
+        places = tuple(spots(one.legs, self._height) for one in found.fitting)
+        return Found(found, places, shown.content.passes)
+
+    def rank(self, found: Found, leave: datetime, back: datetime, now: datetime) -> Ranked:
+        """Can wait for forecasts for some seconds. The times need a time zone."""
+        fitting = found.suggestions.fitting
+        cells = {spot.cell for its in found.places for spot in its}
         too_early = leave - now > FORECAST_REACH
         forecasts = {} if too_early or not cells else self._forecasts.get(cells)
-        back = leave + ride.window
         assessed = [
-            (
-                one,
-                best_departure(its, leave, back, one.riding, one.breaks, forecasts, now),
-            )
-            for one, its in zip(found.fitting, places, strict=True)
+            (one, best_departure(its, leave, back, one.riding, one.breaks, forecasts, now))
+            for one, its in zip(fitting, found.places, strict=True)
         ]
         # They are already sorted by riding, which stays the order between equal weather.
         assessed.sort(key=lambda pair: pair[1].rank)
-        beyond = back - now > FORECAST_REACH
-        return Ranked(tuple(assessed), found, shown.content.passes, beyond)
+        # The model starts some hours before it is published, so its real end is earlier.
+        end = max(
+            (
+                start + HOUR
+                for forecast in forecasts.values()
+                for start, hour in forecast.hours.items()
+                if hour.rain is not None
+            ),
+            default=now + FORECAST_REACH,
+        )
+        return Ranked(tuple(assessed), found.suggestions, found.passes, back > end)
