@@ -18,6 +18,7 @@
   import ElevationProfile from "./ElevationProfile.svelte";
   import Export from "./Export.svelte";
   import { dayName, duration, minutesLater, nextSaturday, swissDate } from "./format";
+  import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
   import LoopDetails from "./LoopDetails.svelte";
@@ -655,6 +656,7 @@
         >
           Share
         </button>
+        <GoogleMaps {loop} roads={ride.roads} />
         {#if canEdit}
           <button type="button" class="control" onclick={() => edit(loop)}>Change waypoints</button>
         {/if}
@@ -798,6 +800,7 @@
                 way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
                 isFromLoop={shared.isFromLoop}
               />
+              <GoogleMaps loop={selected} roads={shared.roads} meeting={shared.meeting} />
               {@render saving(null, selected)}
               {@render updating(ownOfShared(shared), selected, shared.date)}
             </div>

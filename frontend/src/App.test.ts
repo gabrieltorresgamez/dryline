@@ -991,6 +991,42 @@ const LINK: Shared = {
   stops: SHARED_LINE,
 };
 
+test("FR50: Google gets the ride only after a notice, which says that the start is in it", async () => {
+  const opened = vi.fn();
+  vi.stubGlobal("open", opened);
+  await findLoops();
+  const button = await screen.findByRole("button", { name: "Traffic in Google Maps" });
+  await fireEvent.click(button);
+  const dialog = screen.getByRole("dialog", { name: "Before you open this ride in Google Maps" });
+  expect(text(dialog)).toContain("Your start location");
+  expect(text(dialog)).toContain("Google may choose other roads");
+  expect(text(dialog)).toContain("Pass status unknown"); // QR19
+  await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(opened).not.toHaveBeenCalled();
+  await fireEvent.click(button);
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, open it" }));
+  expect(opened).toHaveBeenCalledExactlyOnceWith(
+    expect.stringContaining("https://www.google.com/maps/dir/?api=1"),
+    "_blank",
+    "noopener,noreferrer",
+  );
+});
+
+test("FR50: with a meeting point, Google gets the ride from there on, without the start", async () => {
+  const opened = vi.fn();
+  vi.stubGlobal("open", opened);
+  answerOwnRides();
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Traffic in Google Maps" });
+  await vi.waitFor(() => expect(button.disabled).toBe(false));
+  await fireEvent.click(button);
+  expect(text(screen.getByRole("dialog"))).toContain("starts at the meeting point, Shell");
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, open it" }));
+  expect(opened).toHaveBeenCalledOnce();
+  expect(opened.mock.calls[0]![0]).not.toMatch(/8\.54|47\.38/);
+});
+
 test("FR27: a shared link shows the ride with its current forecast and warnings", async () => {
   answerOwnRides();
   location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
