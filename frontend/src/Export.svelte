@@ -8,12 +8,15 @@
     date,
     way,
     isFromLoop,
+    isMain = false,
   }: {
     loop: Loop;
     date: string;
     /** From where to where, for the description in the file. */
     way: string;
     isFromLoop: boolean;
+    /** Whether nothing on the screen is more important. */
+    isMain?: boolean;
   } = $props();
 </script>
 
@@ -21,7 +24,7 @@
   {#snippet children(ask)}
     <button
       type="button"
-      class="primary"
+      class={isMain ? "primary" : "control"}
       onclick={() => ask(() => save(fileName(loop, date), gpx(loop, way, isFromLoop)))}
     >
       Save as GPX

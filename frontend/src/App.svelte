@@ -46,6 +46,7 @@
   import SavedRides from "./SavedRides.svelte";
   import Share from "./Share.svelte";
   import SheetBar, { type Size } from "./SheetBar.svelte";
+  import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
@@ -79,6 +80,8 @@
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
+  /** Whether the list of loops shows only the selected one, with everything about it. */
+  let isOpen = $state(false);
   /** The list to go back to from the rider's own ride. */
   let suggestions = $state.raw<Suggestions | null>(null);
   let own = $state.raw<Own | null>(null);
@@ -121,6 +124,7 @@
       found = answer;
       selected = answer.loops[0] ?? null;
       sharing = false;
+      isOpen = false;
       makeRoom();
       next();
       return true;
@@ -191,7 +195,7 @@
     } catch {
       result = "Saved, but the map along it isn't available without a network.";
     }
-    if (current === run) told = result;
+    if (current === run && selected?.id === loop.id) told = result;
   }
 
   const isSaved = (id: string) => rides.some((one) => one.id === id && one.isFavourite);
@@ -278,7 +282,7 @@
   }
 
   async function takeRest(plan: Own, loop: Loop, here: Position) {
-    const whole = { view, own, ride, found, selected, suggestions, loaded, making };
+    const whole = { view, isOpen, own, ride, found, selected, suggestions, loaded, making };
     const now = Date.now();
     const start = { name: "Where you are", position: here };
     const left: Own = {
@@ -324,10 +328,14 @@
           problem = "";
           sharing = false;
           leaveTrip = null;
-          ({ view, own, ride, found, selected, suggestions, loaded, making } = whole);
+          ({ view, isOpen, own, ride, found, selected, suggestions, loaded, making } = whole);
           if (making.isBusy) void makeMore(ride!); // It was stopped by the update.
           age();
-          void focus(view === "loops" ? "loops-title" : `${view}-title`);
+          void focus(
+            view === "loops" && !isOpen
+              ? "loops-title"
+              : `${view === "loops" ? "loop" : view}-title`,
+          );
         };
         making = { isBusy: false, count: 0, problem: "" };
         if (isTrouble(found!.loops.at(-1)!)) void makeMore(asked);
@@ -376,10 +384,34 @@
       suggestions = together(aged({ ...suggestions, loops: before }, now), aged(added, now), asked);
       if (view !== "loops") return;
       found = suggestions;
-      selected = found.loops.find((loop) => loop.id === selected?.id) ?? found.loops[0] ?? null;
+      const same = found.loops.find((loop) => loop.id === selected?.id);
+      selected = same ?? found.loops[0] ?? null;
+      if (!same && isOpen) void closeLoop("loops-title"); // Not another one in its place.
     } catch (error) {
       if (!current.signal.aborted) making = { isBusy: false, count: 0, problem: message(error) };
     }
+  }
+  let opened = 0;
+
+  function openLoop(loop: Loop) {
+    selected = loop;
+    opened = run;
+    told = "";
+    problem = "";
+    isOpen = true;
+    void focus("loop-title");
+  }
+
+  async function closeLoop(next = selected ? `open-${selected.id}` : "loops-title") {
+    if (locating || run !== opened) {
+      run++; // An update from here belongs to this ride. A search from the list goes on.
+      busy = locating = false;
+    }
+    isOpen = false;
+    sharing = false;
+    problem = "";
+    listener = null;
+    await focus(next);
   }
 
   async function update(asked: Ride) {
@@ -493,6 +525,7 @@
     }
     found = suggestions;
     selected = found.loops[0] ?? null;
+    isOpen = false;
     view = "loops";
     age();
     void focus("loops-title");
@@ -644,14 +677,15 @@
     <button
       type="button"
       class="control"
+      aria-label={isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)
+        ? "Saved"
+        : "Save on this device"}
       disabled={busy ||
         loaded !== null ||
         isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)}
       onclick={() => saveRide(plan, loop)}
     >
-      {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)
-        ? "Saved"
-        : "Save on this device"}
+      {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash) ? "Saved" : "Save"}
     </button>
   {/snippet}
 
@@ -659,7 +693,7 @@
     {#if !leaveTrip && day === swissDate()}
       <button
         type="button"
-        class="control"
+        class="quiet"
         disabled={busy || locating}
         onclick={() => updateHere(plan, loop)}
       >
@@ -680,31 +714,40 @@
   {#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
     {#if ride}
       <div class="actions">
-        <Export
-          {loop}
-          date={ride.date}
-          way={`From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`}
-          isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
-        />
-        {@render saving({ own: planned, ride }, loop)}
-        {@render updating(planned, loop, ride.date)}
         {#if !sharing}
           <button
             id="share"
             type="button"
-            class="control"
+            class="primary"
             disabled={busy}
             onclick={() => (sharing = true)}
           >
             Share
           </button>
-          <GoogleMaps {loop} roads={ride.roads} />
-          {#if canEdit}
-            <button type="button" class="control" onclick={() => edit(loop)}>
-              Change waypoints
+        {/if}
+        <div class="more">
+          <Export
+            {loop}
+            date={ride.date}
+            way={`From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`}
+            isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
+          />
+          {@render saving({ own: planned, ride }, loop)}
+          {#if canEdit && !sharing}
+            <button
+              type="button"
+              class="control"
+              aria-label="Change waypoints"
+              onclick={() => edit(loop)}
+            >
+              Waypoints
             </button>
           {/if}
-        {/if}
+        </div>
+        <div class="links">
+          {#if !sharing}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
+          {@render updating(planned, loop, ride.date)}
+        </div>
       </div>
       <p role="status" class={{ hidden: !told }}>{told}</p>
       {#if sharing}
@@ -719,6 +762,7 @@
           }}
         />
       {/if}
+      {#if !isWide.current}{@render charts(loop)}{/if}
     {/if}
   {/snippet}
 
@@ -765,7 +809,33 @@
               }}
             />
           </div>
-          {#if view === "loops" && ride && found}
+          {#if view === "loops" && ride && found && isOpen && selected}
+            <section class="ride" aria-labelledby="loop-title">
+              <button type="button" class="control back" onclick={() => closeLoop()}>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
+                {found.loops.length > 1
+                  ? `All ${found.loops.length} ${ride.end ? "rides" : "loops"}`
+                  : "Back to the list"}
+              </button>
+              <h2 id="loop-title" tabindex="-1">{selected.name}</h2>
+              <p class="meta-small">
+                {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
+              </p>
+              <Tag loop={selected} />
+              <div class="facts">
+                <LoopFacts
+                  loop={selected}
+                  isOneWay={ride.end !== null}
+                  isFixed={selected.id === "rest"}
+                />
+              </div>
+              {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+              <LoopDetails loop={selected}>
+                {@render rideActions(selected, ownOf(selected), true)}
+              </LoopDetails>
+              <Sources {found} />
+            </section>
+          {:else if view === "loops" && ride && found}
             {@render summary()}
             <LoopList
               {found}
@@ -778,18 +848,10 @@
                 if (leaveTrip) void makeMore((ride = next));
                 else void find(next);
               }}
-              bind:selected={
-                () => selected,
-                (loop) => {
-                  selected = loop;
-                  sharing = false;
-                }
-              }
-            >
-              {#snippet actions(loop)}
-                {@render rideActions(loop, ownOf(loop), true)}
-              {/snippet}
-            </LoopList>
+              {selected}
+              onopen={openLoop}
+            />
+
             {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
           {:else if view === "own" && own && ride && found && selected}
             {@render summary()}
@@ -845,16 +907,25 @@
                 <LoopDetails loop={selected}>
                   <div class="actions">
                     <Export
+                      isMain
                       loop={selected}
                       date={shared.date}
                       way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
                       isFromLoop={shared.isFromLoop}
                     />
-                    <GoogleMaps loop={selected} roads={shared.roads} meeting={shared.meeting} />
-                    {@render saving(null, selected)}
-                    {@render updating(ownOfShared(shared), selected, shared.date)}
+                    <div class="more">{@render saving(null, selected)}</div>
+                    <div class="links">
+                      <GoogleMaps
+                        loop={selected}
+                        roads={shared.roads}
+                        meeting={shared.meeting}
+                        look="quiet"
+                      />
+                      {@render updating(ownOfShared(shared), selected, shared.date)}
+                    </div>
                   </div>
                   <p role="status" class={{ hidden: !told }}>{told}</p>
+                  {#if !isWide.current}{@render charts(selected)}{/if}
                 </LoopDetails>
               {:else if shared && problem}
                 <button type="button" class="control" onclick={openLink}>Try again</button>
@@ -864,7 +935,6 @@
             </section>
           {/if}
         </div>
-        {#if selected && !isWide.current}{@render charts(selected)}{/if}
         <section class="about meta-small" aria-label="About Dryline">
           <p>
             Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
@@ -953,6 +1023,7 @@
 
   .ride {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-5);
   }
 
@@ -978,13 +1049,45 @@
   .busy {
     opacity: 0.5;
   }
-
   .actions {
-    display: flex;
-    flex-wrap: wrap;
+    display: grid;
     gap: var(--space-3);
   }
 
+  .more {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+  }
+
+  /* As wide as there is room, and never cut. */
+  .more > :global(.control) {
+    flex: 1 0 auto;
+  }
+
+  .links {
+    display: flex;
+    flex-wrap: wrap;
+    column-gap: var(--space-5);
+  }
+
+  .back {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+  }
+
+  .back svg {
+    width: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+
+  .panel .charts {
+    margin-inline: calc(-1 * var(--gutter));
+    border-bottom: 1px solid var(--hairline);
+  }
   .map {
     position: relative;
     height: 60svh;

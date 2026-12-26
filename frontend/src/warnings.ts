@@ -7,6 +7,21 @@ export interface Warning {
   text: string;
 }
 
+/** Only the names, to compare rides. Never a colour alone (QR6). */
+export function brief(loop: Loop): string[] {
+  const passes = (status: string) =>
+    loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
+  const unknown = passes("unknown");
+  return warnings(loop).map(({ title }) => {
+    if (title === "Pass status unknown")
+      return unknown.length > 1
+        ? `${unknown.length} unknown passes`
+        : `Unknown pass: ${unknown[0]}`;
+    if (title === "Closed") return `Closed: ${passes("closed").join(", ")}`;
+    return title;
+  });
+}
+
 /** Everything the rider has to know, and has to confirm before the export (FR18, FR22, QR19). */
 export function warnings(loop: Loop): Warning[] {
   const { parts, is_old, has_gaps, fetched, wet, sunset, sunrise } = loop.forecast;

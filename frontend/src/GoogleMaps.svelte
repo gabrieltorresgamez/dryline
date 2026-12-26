@@ -7,12 +7,14 @@
     loop,
     roads,
     meeting = null,
+    look = "control",
   }: {
     /** null while it isn't ready. */
     loop: Loop | null;
     roads: Roads;
     /** Where the ride starts, if that isn't the rider's own start. */
     meeting?: string | null;
+    look?: "control" | "quiet";
   } = $props();
 
   const notice = $derived([
@@ -33,7 +35,7 @@
   {#snippet children(ask)}
     <button
       type="button"
-      class="control"
+      class={look}
       disabled={!loop}
       onclick={() =>
         ask(() => window.open(toGoogleMaps(loop!, roads), "_blank", "noopener,noreferrer"))}
