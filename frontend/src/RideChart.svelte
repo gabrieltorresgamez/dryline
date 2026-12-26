@@ -2,7 +2,15 @@
   import type { Loop, Part } from "./api";
   import { kilometres } from "./format";
   import { heightProfile, type Height } from "./swisstopo";
-  import { clock, conditions, hasOnlyAChance, isKnown, mostRain, SOME_CHANCE } from "./weather";
+  import {
+    chanceOf,
+    clock,
+    conditions,
+    hasOnlyAChance,
+    isKnown,
+    mostRain,
+    SOME_CHANCE,
+  } from "./weather";
   import WeatherNumbers from "./WeatherNumbers.svelte";
 
   let {
@@ -45,12 +53,10 @@
   const certain = ({ rain, least_rain: least }: Part) =>
     least ? (wetness(least) / wetness(rain!)) * 100 : least === 0 ? 0 : 100;
   const hasRange = $derived(parts.some((part) => part.rain && certain(part) < 100));
-  const chances = $derived(parts.filter(hasOnlyAChance).map((part) => part.rain_probability!));
+  const hasChances = $derived(parts.some(hasOnlyAChance));
   // An empty strip would say nothing that the text doesn't.
   const hasStrip = $derived(
-    wettest > 0 ||
-      chances.length > 0 ||
-      (isKnown(parts) && parts.some((part) => !part.is_complete)),
+    wettest > 0 || hasChances || (isKnown(parts) && parts.some((part) => !part.is_complete)),
   );
 
   const WIDTH = 1000;
@@ -125,9 +131,8 @@
     {#if said}
       {#each said as one (one)}<span>{one}</span>{/each}
     {:else if wettest}Rain along the way, {mostRain(parts)}
-    {:else if isKnown(parts) && !loop.forecast.has_gaps && !loop.forecast.is_old}No rain along the
-      way{#if chances.length}, but up to {Math.max(...chances)}% chance{/if}
-    {:else if isKnown(parts) && loop.forecast.is_old}No rain along the way in the old forecast
+    {:else if isKnown(parts) && !loop.forecast.has_gaps}
+      No rain along the way{loop.forecast.is_old ? " in the old forecast" : ""}, {chanceOf(parts)}
     {:else}Rain along the way, {isKnown(parts) ? "not fully known" : "unknown"}{/if}
   </p>
   {#if isUnfolded}
@@ -207,11 +212,11 @@
           {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
         </span>
       </div>
-      {#if hasRange || chances.length}
+      {#if hasRange || hasChances}
         <p class="key label">
           {#if hasRange}<span><i></i>Rain that depends on place and time</span>{/if}
-          {#if chances.length}
-            <span><b></b>No rain, but a chance of {SOME_CHANCE}% or more</span>
+          {#if hasChances}
+            <span><b></b>0.0 mm/h, but a chance of {SOME_CHANCE}% or more</span>
           {/if}
         </p>
       {/if}
