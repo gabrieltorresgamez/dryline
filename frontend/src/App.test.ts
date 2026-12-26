@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
 import App from "./App.svelte";
+import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
 import { aged, degrees } from "./weather";
@@ -1303,4 +1304,60 @@ test("QR9, QR18: without a current radar image, the app says so", async () => {
   answers["/api/radar"] = radarFrom(61);
   await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
   await screen.findByText("The rain radar isn't available right now.");
+});
+
+/** A ride for today, and the rider is on its way to the Klausen. */
+async function startTrip(getCurrentPosition: unknown) {
+  vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } });
+  render(App);
+  await chooseZurich();
+  const today = isoDate(new Date());
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: today } });
+  await fireEvent.input(screen.getByLabelText("Back by"), { target: { value: "23:59" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "On the way? Update from here" }),
+  );
+}
+const HERE = (done: PositionCallback) =>
+  done({ coords: { longitude: 8.75, latitude: 47.034 } } as GeolocationPosition);
+const DRY_WAY: Loop = { ...MADE, name: "Direct way", metres: 60_000, id: "direct" };
+
+test("FR20, QR21: at a stop, the rest of the ride gets a new forecast and a drier way", async () => {
+  const over: Forecast = { ...FORECAST, outlook: "over", over: ["rain"], rank: [2, 1, 0, 0] };
+  answerOwnRides({ ...LOOP, metres: 120_000, forecast: over });
+  answers["/api/generated"] = (body) =>
+    Response.json(JSON.parse(body).end ? { ...FOUND, loops: [DRY_WAY] } : NONE);
+  await startTrip(HERE);
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  await screen.findByText(/^There is something better than riding on/);
+  const names = screen.getAllByRole("button", { pressed: false }).map((one) => text(one));
+  expect(names.some((name) => name.includes("Direct way"))).toBe(true);
+
+  const [now, later] = sent("/api/rides");
+  // Einsiedeln is behind the rider, and the Klausen and the way home are still ahead.
+  expect(now.stops.map(({ lon }: { lon: number }) => lon)).toEqual([8.75, 8.85, 8.54]);
+  expect(now.back).toBeNull(); // Leaving right now
+  expect(later.back).toBe("23:59");
+  const made = sent("/api/generated").at(-1);
+  expect(made).toMatchObject({ start: { lon: 8.75 }, end: { lon: 8.54 } });
+  expect(made.fuel).toBeNull();
+
+  await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+});
+
+test("FR20: a ride without trouble stays as it is", async () => {
+  const open = LOOP.passes.map((one) => ({ ...one, status: "open" as const, date: "2027-07-01" }));
+  answerOwnRides({ ...LOOP, passes: open, forecast: { ...FORECAST, fetched: null } });
+  await startTrip(HERE);
+  await screen.findByText("Nothing on it needs your attention. Stay on your ride.");
+  expect(sent("/api/rides")).toHaveLength(1);
+  expect(sent("/api/generated")).toHaveLength(1); // Only the one for the whole ride.
+});
+
+test("FR20: without a location, the rider can tap the map", async () => {
+  await startTrip((_: unknown, failed: () => void) => failed());
+  // The hidden form has it too.
+  await screen.findAllByText("Your location isn't available. Tap the map where you are.");
 });

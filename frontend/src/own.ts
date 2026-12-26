@@ -42,9 +42,10 @@ export function allStops({ waypoints, end }: Own, start: Start): Waypoint[] {
   return [ends[0]!, ...waypoints, ends[1]!];
 }
 
-export function calculate(own: Own, ride: Ride): Promise<Suggestions> {
+/** At the best time to leave, or exactly at the first one. */
+export function calculate(own: Own, ride: Ride, isExact = false): Promise<Suggestions> {
   const stops = allStops(own, ride.start).map((stop) => stop.position);
-  return rideOver(stops, ride, own.name);
+  return rideOver(stops, isExact ? { ...ride, back: undefined } : ride, own.name);
 }
 
 /** Puts it where it makes the ride longer by the least. */
