@@ -245,7 +245,8 @@ test("QR9: a ride that is replaced while it is open leads back to the list", asy
   await fireEvent.click(await screen.findByRole("button", { name: /Direct way/ }));
   await screen.findByRole("heading", { name: "Direct way" });
   arrive();
-  await screen.findByRole("heading", { name: "The rest of your ride" });
+  const title = await screen.findByRole("heading", { name: "The rest of your ride" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(title));
 });
 
 test("FR1: shows the default for breaks", () => {

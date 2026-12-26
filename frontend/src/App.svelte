@@ -386,7 +386,7 @@
       found = suggestions;
       const same = found.loops.find((loop) => loop.id === selected?.id);
       selected = same ?? found.loops[0] ?? null;
-      if (!same && isOpen) void closeLoop(); // Not another one in its place.
+      if (!same && isOpen) void closeLoop("loops-title"); // Not another one in its place.
     } catch (error) {
       if (!current.signal.aborted) making = { isBusy: false, count: 0, problem: message(error) };
     }
@@ -402,7 +402,7 @@
     void focus("loop-title");
   }
 
-  async function closeLoop() {
+  async function closeLoop(next = selected ? `open-${selected.id}` : "loops-title") {
     if (locating || run !== opened) {
       run++; // An update from here belongs to this ride. A search from the list goes on.
       busy = locating = false;
@@ -411,7 +411,7 @@
     sharing = false;
     problem = "";
     listener = null;
-    await focus(selected ? `open-${selected.id}` : "loops-title");
+    await focus(next);
   }
 
   async function update(asked: Ride) {
@@ -811,7 +811,7 @@
           </div>
           {#if view === "loops" && ride && found && isOpen && selected}
             <section class="ride" aria-labelledby="loop-title">
-              <button type="button" class="control back" onclick={closeLoop}>
+              <button type="button" class="control back" onclick={() => closeLoop()}>
                 <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
                 {found.loops.length > 1
                   ? `All ${found.loops.length} ${ride.end ? "rides" : "loops"}`
@@ -913,9 +913,16 @@
                       way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
                       isFromLoop={shared.isFromLoop}
                     />
-                    <GoogleMaps loop={selected} roads={shared.roads} meeting={shared.meeting} />
-                    {@render saving(null, selected)}
-                    {@render updating(ownOfShared(shared), selected, shared.date)}
+                    <div class="more">{@render saving(null, selected)}</div>
+                    <div class="links">
+                      <GoogleMaps
+                        loop={selected}
+                        roads={shared.roads}
+                        meeting={shared.meeting}
+                        look="quiet"
+                      />
+                      {@render updating(ownOfShared(shared), selected, shared.date)}
+                    </div>
                   </div>
                   <p role="status" class={{ hidden: !told }}>{told}</p>
                   {#if !isWide.current}{@render charts(selected)}{/if}
