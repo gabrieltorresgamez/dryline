@@ -48,6 +48,15 @@ Roles as of 26 December 2026. They rest on vendor numbers and a few single tests
 | Small, clear chores | Claude Sonnet 5.6 or Gemini Helium | Sonnet sometimes acts without being asked |
 | Problems unsolved after two serious attempts, and disputes between reviewers | Claude Fable 5.2 | Costs twice as much as Opus per token |
 
+## Skills
+
+Use these if they are installed, and name the right one in each brief. Without them, follow the rules here. If a skill disagrees with SPEC.md or this file, the skill loses.
+
+- **ponytail** for all code: the smallest change that fully solves the task. "Smallest" never means dropping a requirement, a test, a warning, or accessibility.
+- **ponytail-review** for reviews of code, together with the requirement IDs, and **ponytail-audit** once before the first usable version and before the public launch.
+- **impeccable** for screens only. Use `shape` before a new screen, then `audit` and `polish` before the gate, and `harden` for errors and empty screens. Dryline is a tool, so its mode is "Operate": calm and clear.
+- **Limits for impeccable:** the look is already decided under "Design", so don't use it to choose new colours, fonts, or a new style. Don't run `init` or `document`, because they would create a second source of truth. If it needs a PRODUCT.md or DESIGN.md, write a few lines that only link to SPEC.md and "Design" here.
+
 ## Decide yourself
 
 Names, structure, libraries within the chosen technologies, wording, layout, test data, refactoring, and default values the spec leaves open. Choose the simplest option that fits the principles. If others might ask why, add a line to the decision log.
