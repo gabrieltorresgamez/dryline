@@ -1054,6 +1054,14 @@ def create_app(
             """It would keep a connection open for nothing."""
             return Response(status_code=405, headers={"Allow": "POST"})
 
+    preview = b'content="/og-image.png"'
+    page = web_dir / "index.html"
+    start_page: bytes | None = None
+    if public_url and page.is_file():
+        # Chat apps need the whole address. It never comes from the request, which anyone can forge.
+        whole = f'content="{public_url.rstrip("/")}/og-image.png"'.encode()
+        start_page = page.read_bytes().replace(preview, whole)
+
     class Pages(StaticFiles):
         """The built-in privacy notice names the author, so that of another host replaces it (C9).
 
@@ -1065,6 +1073,8 @@ def create_app(
                 if privacy_url:
                     return RedirectResponse(privacy_url)
                 path = "privacy.html"
+            if start_page and path in (".", "index.html"):
+                return Response(start_page, media_type="text/html")
             return await super().get_response(path, scope)
 
     if web_dir.is_dir():
