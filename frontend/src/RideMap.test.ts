@@ -104,6 +104,8 @@ test("FR8: the map shows fuel stations and rest stops only if they are wanted", 
   expect(shown.places!.features).toEqual([]);
   await rerender({ hasPlaces: true });
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
+  await rerender({ onlyFill: true }); // In the simple view (FR52)
+  expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
 });
 
 test("FR24: the map and the chart show the same place on the ride", async () => {

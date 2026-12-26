@@ -33,6 +33,7 @@
   import RideMap from "./RideMap.svelte";
   import {
     addHeights,
+    bikeOf,
     drop,
     dropEverything,
     fuelOf,
@@ -167,11 +168,15 @@
     share = null; // It was on another ride, or nothing would explain it any more.
   });
 
-  function setView(simple: boolean) {
+  function showView(simple: boolean) {
     isSimple = simple;
-    keepView(simple);
     radar = null; // Its switch is gone, or starts again.
     aim = "start"; // The other field is gone.
+  }
+
+  function setView(simple: boolean) {
+    showView(simple);
+    keepView(simple);
   }
 
   function setEnd(place: Start | null) {
@@ -335,7 +340,7 @@
     rides = [];
     hasPreferences = false;
     entries = loadPreferences();
-    isSimple = loadView();
+    showView(loadView());
     window.applyTheme();
     void dropMaps([]);
     if (view === "form") void focus("ride");
@@ -545,7 +550,7 @@
     );
     if (worked && before === wipes && view === "own" && own && ride && selected)
       void keepOpened({ own, ride }, selected);
-    await focus(worked ? "own-title" : "file");
+    await focus(worked ? "own-title" : isSimple ? "find" : "file");
   }
 
   function edit(loop: Loop) {
@@ -710,7 +715,13 @@
     return true;
   }
 
-  const others = $derived(unusual(entries));
+  /** Of the ride on the screen. The form can say something else by now. */
+  const others = $derived.by(() => {
+    if (!ride) return [];
+    const { breakMinutes, roads, limits, fuel } = ride;
+    const breaks = breakMinutes === null ? "auto" : String(breakMinutes);
+    return unusual({ breaks, roads, limits, bike: bikeOf(fuel) });
+  });
 
   /** What a tap on the map does while it covers the screen. */
   const tapping = $derived.by(() => {
@@ -1148,6 +1159,7 @@
             {selected}
             {radar}
             {hasPlaces}
+            onlyFill={isSimple}
             covered={layersHeight}
             bind:share={
               () => share,

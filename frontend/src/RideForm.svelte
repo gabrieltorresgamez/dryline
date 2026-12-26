@@ -5,7 +5,12 @@
   import { DEFAULT_PREFERENCES, fuelOf, type Preferences as Kept } from "./saved";
 
   /** What the simple view has no fields for, if it isn't as usual (FR52). */
-  export function unusual({ breaks, roads, limits, bike }: Kept): string[] {
+  export function unusual({
+    breaks,
+    roads,
+    limits,
+    bike,
+  }: Pick<Kept, "breaks" | "roads" | "limits" | "bike">): string[] {
     const { full, left, reserve } = bike;
     return [
       ...(breaks === "auto"
@@ -195,8 +200,9 @@
     <div onfocusin={() => (aim = "start")}>
       <PlaceField id="start" label="Start" bind:place={start} canLocate canTap={aim === "start"} />
     </div>
-    {#if isOneWay && !isSimple}
-      <div onfocusin={() => (aim = "end")}>
+    {#if isOneWay}
+      <!-- Hidden instead of removed, so what was typed stays. -->
+      <div hidden={isSimple} onfocusin={() => (aim = "end")}>
         <PlaceField id="destination" label="Destination" bind:place={end} canTap={aim === "end"} />
       </div>
     {/if}

@@ -2296,6 +2296,7 @@ test("FR20: updating a shared ride uses its own roads and breaks, not those of a
   location.hash = "";
 });
 
+const UPDATE = "On the way? Update from here";
 const SPECIAL = ["Fewer options", "Open a GPX file", "Weather in numbers", "Expand", "Rain radar"];
 
 test("FR52, QR5: new riders start with the simple view, and find loops without opening anything", async () => {
@@ -2305,8 +2306,11 @@ test("FR52, QR5: new riders start with the simple view, and find loops without o
   expect(screen.queryByLabelText("Breaks")).toBeNull();
   await screen.findByRole("heading", { name: "One loop fits your day" });
   await openLoop();
-  for (const name of [...SPECIAL, "Change waypoints", "Traffic in Google Maps"])
+  await vi.waitFor(() => expect(asked.some(({ url }) => url.includes("profile"))).toBe(true));
+  for (const name of [...SPECIAL, "Change waypoints", "Traffic in Google Maps", UPDATE]) {
     expect(screen.queryByText(name), name).toBeNull();
+    expect(screen.queryByRole("button", { name }), name).toBeNull();
+  }
   for (const name of ["Share", "Save GPX", "Save on this device"])
     expect(screen.getByRole("button", { name })).toBeTruthy();
   // Their first search kept settings, but that doesn't make them experts.
@@ -2403,4 +2407,81 @@ test("FR52, QR18, QR19: the simple view leaves out options, but no danger", asyn
   expect(screen.queryByText(/Fuel stations and rest stops/)).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "Save GPX" }));
   expect(await screen.findByRole("dialog")).toBeTruthy(); // The question before saving
+});
+
+/** The switch in the settings, which works beside every screen. */
+const fewer = () =>
+  fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);
+
+test("FR52, QR18: what only the full view can control doesn't stay behind", async () => {
+  answers["/api/radar"] = () =>
+    Response.json({
+      measured: new Date().toISOString(),
+      is_old: false,
+      image: "data:image/png;base64,",
+      corners: [],
+      steps: [],
+    });
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
+  await screen.findByText(/^Measured/);
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
+  await fireEvent.input(screen.getByRole("combobox", { name: "Destination" }), {
+    target: { value: "Bern, Bundes" },
+  });
+  await fewer();
+  expect(screen.queryByText(/^Measured/)).toBeNull();
+  expect(screen.queryByRole("combobox", { name: "Destination" })).toBeNull();
+  // A tap on the map now means the start.
+  expect(screen.getByText("Or tap the map.").id).toBe("start-help");
+  await fireEvent.click(document.getElementById("options")!);
+  expect(screen.getByRole("button", { name: "Rain radar", pressed: false })).toBeTruthy();
+  const typed = screen.getByRole<HTMLInputElement>("combobox", { name: "Destination" });
+  expect(typed.value).toBe("Bern, Bundes"); // Also what wasn't chosen yet
+});
+
+test("FR52: an own ride opens in the simple view, without the waypoints and Google Maps", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(screen.getByRole("button", { name: "Change waypoints" }));
+  await screen.findByRole("combobox", { name: "Add a waypoint" });
+  await fewer();
+  expect(screen.queryByRole("combobox", { name: "Add a waypoint" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "Klausen" })).toBeTruthy();
+  answers["/api/meeting"] = () => Response.json([]);
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  await screen.findByRole("button", { name: "Save shared GPX" });
+  expect(screen.queryByText("Traffic in Google Maps")).toBeNull();
+});
+
+test("FR52: beside a ride, the simple view names what that ride was made with", async () => {
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByLabelText("Motorways"));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  expect(screen.getAllByRole("button", { name: "More options", hidden: true })).not.toHaveLength(0);
+  expect(text(document.querySelector(".summary")!)).toContain("Also set: motorways");
+});
+
+test("FR52: after deleting everything, a tap on the map means the start again", async () => {
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
+  screen.getByRole("combobox", { name: "Destination" }).focus();
+  await tick();
+  expect(screen.getByText("Or tap the map.").id).toBe("destination-help");
+  await fireEvent.click(screen.getByLabelText("Motorways"));
+  await fireEvent.input(screen.getByRole("combobox", { name: "Destination" }), {
+    target: { value: "Zürich" },
+  });
+  await fireEvent.click(await screen.findByRole("option", { name: "Zürich (ZH)" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  expect(screen.getByText("Or tap the map.").id).toBe("start-help");
 });

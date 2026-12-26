@@ -98,6 +98,16 @@ export function loadPreferences(): Preferences {
 export const fuelOf = ({ full, left, reserve }: Bike): FuelRange | null =>
   full ? { full_km: full, remaining_km: left ?? full, reserve: reserve / 100 } : null;
 
+/** As the rider entered it. */
+export const bikeOf = (fuel: FuelRange | null): Bike =>
+  fuel
+    ? {
+        full: fuel.full_km,
+        left: fuel.remaining_km === fuel.full_km ? null : fuel.remaining_km,
+        reserve: Math.round(fuel.reserve * 100),
+      }
+    : DEFAULT_PREFERENCES.bike;
+
 /** Whether the rider's settings are on this device. */
 export const isKept = () => read<object | null>(PREFERENCES, null) !== null;
 
