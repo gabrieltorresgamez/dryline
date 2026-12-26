@@ -10,6 +10,7 @@ import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
+import osmium
 import pytest
 import valhalla
 from mapfixture import (
@@ -20,8 +21,10 @@ from mapfixture import (
 )
 
 from dryline.adapters.heights import HeightReader
+from dryline.core.routing import Point
 from dryline.mappackage import build
-from dryline.mappackage.build import build_package
+from dryline.mappackage.border import read_border
+from dryline.mappackage.build import build_border, build_package
 from dryline.mappackage.manifest import MapPackageError, verify_package
 
 
@@ -37,8 +40,8 @@ def built_package(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) -> None:
     manifest = verify_package(built_package)
-    assert manifest.format == 1
-    assert set(manifest.files.keys()) == {"tiles.tar", "heights.bin", "places.json"}
+    assert manifest.format == 2
+    assert set(manifest.files.keys()) == {"tiles.tar", "heights.bin", "places.json", "border.json"}
     assert manifest.heights.columns == 5
     assert manifest.heights.rows == 5
     assert manifest.heights.nodata == -32768
@@ -108,6 +111,49 @@ def test_c13_build_heights_readable_from_package(built_package: Path) -> None:
         h = reader.height(8.5402, 47.3782)
         assert h is not None
         assert 390.0 <= h <= 480.0
+
+
+def test_fr49_build_border_readable_from_package(built_package: Path) -> None:
+    area = read_border(built_package)
+    assert area.contains(Point(8.5375, 47.3800)) is True
+    assert area.contains(Point(8.6000, 47.4000)) is False
+
+
+def test_fr49_build_aborts_when_border_relation_is_missing(tmp_path: Path) -> None:
+    osm = write_fixture_osm(tmp_path / "no_border.osm.pbf", include_border=False)
+    asc = write_fixture_heights(tmp_path / "tiny.asc")
+    with pytest.raises(MapPackageError, match=r"51701|border"):
+        build_package(
+            out_dir=tmp_path / "map",
+            work_dir=tmp_path / "work",
+            osm_path=osm,
+            heights_path=asc,
+            threads=1,
+        )
+    assert not (tmp_path / "map").exists()
+
+
+def test_fr49_build_aborts_when_border_relation_is_incomplete(tmp_path: Path) -> None:
+    osm = tmp_path / "broken_border.osm.pbf"
+    writer = osmium.SimpleWriter(str(osm))
+    try:
+        writer.add_node(osmium.osm.mutable.Node(id=1, location=(8.52, 47.37)))
+        writer.add_node(osmium.osm.mutable.Node(id=2, location=(8.55, 47.37)))
+        writer.add_node(osmium.osm.mutable.Node(id=3, location=(8.55, 47.39)))
+        # Open way: cannot form a closed polygon area.
+        writer.add_way(osmium.osm.mutable.Way(id=10, nodes=[1, 2, 3]))
+        writer.add_relation(
+            osmium.osm.mutable.Relation(
+                id=51701,
+                members=[("w", 10, "outer")],
+                tags={"type": "boundary", "ISO3166-1": "CH"},
+            )
+        )
+    finally:
+        writer.close()
+
+    with pytest.raises(MapPackageError, match=r"51701|border"):
+        build_border(osm, tmp_path / "border.json")
 
 
 def test_c13_build_accepts_zipped_heights_and_replaces_existing_out(tmp_path: Path) -> None:

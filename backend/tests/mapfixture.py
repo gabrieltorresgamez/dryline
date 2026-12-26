@@ -17,7 +17,7 @@ FIXTURE_LOOP_POINTS: list[tuple[float, float]] = [
 ]
 
 
-def write_fixture_osm(path: Path) -> Path:
+def write_fixture_osm(path: Path, *, include_border: bool = True) -> Path:
     """Write a tiny made-up OSM PBF near Zürich with a routable loop and POIs."""
     if path.exists():
         path.unlink()
@@ -91,6 +91,17 @@ def write_fixture_osm(path: Path) -> Path:
         for nid, lon, lat in area_nodes:
             writer.add_node(osmium.osm.mutable.Node(id=nid, location=(lon, lat)))
 
+        if include_border:
+            # Made-up border box surrounding the road loop
+            border_nodes = [
+                (301, 8.5200, 47.3700),
+                (302, 8.5550, 47.3700),
+                (303, 8.5550, 47.3900),
+                (304, 8.5200, 47.3900),
+            ]
+            for nid, lon, lat in border_nodes:
+                writer.add_node(osmium.osm.mutable.Node(id=nid, location=(lon, lat)))
+
         # Connected roads forming a loop plus a cross-road
         road_tags = {"highway": "secondary", "surface": "asphalt", "maxspeed": "80"}
         roads = [
@@ -112,6 +123,26 @@ def write_fixture_osm(path: Path) -> Path:
                 tags={"amenity": "fuel", "name": "Tankstelle Süd"},
             )
         )
+
+        if include_border:
+            writer.add_way(
+                osmium.osm.mutable.Way(
+                    id=30,
+                    nodes=[301, 302, 303, 304, 301],
+                )
+            )
+            writer.add_relation(
+                osmium.osm.mutable.Relation(
+                    id=51701,
+                    members=[("w", 30, "outer")],
+                    tags={
+                        "type": "boundary",
+                        "boundary": "administrative",
+                        "admin_level": "2",
+                        "ISO3166-1": "CH",
+                    },
+                )
+            )
     finally:
         writer.close()
 
