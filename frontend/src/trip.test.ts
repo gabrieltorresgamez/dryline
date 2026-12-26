@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { Loop, Position } from "./api";
-import { ahead } from "./trip";
+import { ahead, isBetter } from "./trip";
 
 const at = (hour: number) => Date.UTC(2027, 6, 3, hour);
 /** East on one road, a round trip to the north, and back on the same road. About 76 km each. */
@@ -38,4 +38,10 @@ test("FR20: on a road that is ridden twice, the time tells which one it is", () 
   expect(names([8.7, 47], 9)).toEqual(["top", "home"]);
   expect(names([8.7, 47], 13)).toEqual(["home"]);
   expect(names([8.2, 47], 15)).toEqual([]);
+});
+
+test("FR20: less danger is better on the way, but more sun alone isn't", () => {
+  const ranked = (...rank: number[]) => ({ forecast: { rank } }) as Loop;
+  expect(isBetter(ranked(0, 0, 1, 0, -0.4), ranked(0, 0, 1, 0, -0.3))).toBe(false);
+  expect(isBetter(ranked(0, 0, 0, 0, 0), ranked(0, 0, 1, 0, -0.9))).toBe(true);
 });

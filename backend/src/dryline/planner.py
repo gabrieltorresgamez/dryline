@@ -25,7 +25,7 @@ from dryline.core.own import OwnRide, follow, own_ride
 from dryline.core.places import Place, Station, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
-from dryline.core.sun import Horizon, sunshine, with_sun
+from dryline.core.sun import Horizon, advantage, with_sun
 from dryline.core.weather import Forecasts
 
 FORECAST_REACH = timedelta(days=5)  # The model ends at most 120 hours from now.
@@ -80,7 +80,7 @@ class Ranked:
 def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[float, ...]:
     """Lower is better (FR14). Missing data never counts as good weather, whatever comes first."""
     # The sun only decides between rides that are equal in everything else (FR15, FR18).
-    sun = 0.0 if weather.is_old else 0.0 - sunshine(weather.weather)  # Without a -0
+    sun = 0.0 - advantage(weather)  # Without a -0
     if not limits.is_riding_first or weather.outlook == "over":  # Then, the driest is the best.
         return *weather.rank, sun
     outlook, gaps, *others = weather.rank

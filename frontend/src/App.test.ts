@@ -1585,6 +1585,9 @@ test("QR18: an old forecast within the limits is no longer within them", () => {
   const old = { ...LOOP, forecast: { ...FORECAST, outlook: "within" as const } };
   const found = aged({ ...FOUND, loops: [old] }, Date.parse(FORECAST.fetched!) + 4 * 3600_000);
   expect(found.loops[0]!.forecast).toMatchObject({ outlook: "unknown", rank: [1, 0, 0, 0] });
+  const sunny = { ...LOOP, forecast: { ...FORECAST, rank: [0, 0, 0, 0, -0.9] } };
+  const later = aged({ ...FOUND, loops: [sunny] }, Date.parse(FORECAST.fetched!) + 4 * 3600_000);
+  expect(later.loops[0]!.forecast.rank).toEqual([1, 0, 0, 0, 0]);
 });
 
 test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
