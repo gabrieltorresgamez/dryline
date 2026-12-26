@@ -81,6 +81,55 @@ def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[floa
     return outlook, gaps, -round(riding_quality(ride), 1), *others
 
 
+class Generator(Protocol):
+    def __call__(
+        self,
+        ride: Ride,
+        passes: dict[str, Pass],
+        statuses: dict[str, KnownStatus],
+        closures: tuple[Closure, ...],
+        road_places: tuple[Point, ...],
+        roads: Roads,
+        /,
+        *,
+        is_hurried: bool,
+    ) -> Suggestions: ...
+
+
+class HereGenerator:
+    """In this process."""
+
+    def __init__(self, router: Engine, height: Height) -> None:
+        self._router = router
+        self._height = height
+
+    def __call__(
+        self,
+        ride: Ride,
+        passes: dict[str, Pass],
+        statuses: dict[str, KnownStatus],
+        closures: tuple[Closure, ...],
+        road_places: tuple[Point, ...],
+        roads: Roads,
+        *,
+        is_hurried: bool,
+    ) -> Suggestions:
+        return generate(
+            ride,
+            passes,
+            statuses,
+            closures,
+            road_places,
+            preferring(self._router, roads),
+            self._height,
+            is_hurried=is_hurried,
+        )
+
+
+def preferring(router: Engine, roads: Roads) -> Router:
+    return router if roads == USUAL_ROADS else router.preferring(roads)
+
+
 class Planner:
     def __init__(
         self,
@@ -94,6 +143,7 @@ class Planner:
         *,
         places: Sequence[Place] = (),
         show_drafts: bool = False,
+        generator: Generator | None = None,
     ) -> None:
         self.router = router
         self._area = area
@@ -106,7 +156,8 @@ class Planner:
             if places
             else tuple(Place("fuel", one.name, one.point) for one in stations)
         )
-        self._road_places = spread(stations, STOPS_KM)
+        self._road_places = tuple(spread(stations, STOPS_KM))
+        self._generator = generator or HereGenerator(router, height)
         self._content = content
         self._show_drafts = show_drafts
         self._shown = self._calculate()
@@ -156,7 +207,7 @@ class Planner:
         return Found(found, places, passes, known, checked)
 
     def _router(self, roads: Roads) -> Router:
-        return self.router if roads == USUAL_ROADS else self.router.preferring(roads)
+        return preferring(self.router, roads)
 
     def generate(
         self,
@@ -170,15 +221,8 @@ class Planner:
         self._check_area([ride.start, *([ride.end] if ride.end else [])])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
-        found = generate(
-            ride,
-            passes,
-            known,
-            closures,
-            self._road_places,
-            self._router(roads),
-            self._height,
-            is_hurried=is_hurried,
+        found = self._generator(
+            ride, passes, known, closures, self._road_places, roads, is_hurried=is_hurried
         )
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)

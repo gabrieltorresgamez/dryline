@@ -53,7 +53,7 @@ class ValhallaRouter:
     _actors: queue.Queue[valhalla.Actor]
     _roads: Roads
 
-    def __init__(self, tiles: Path) -> None:
+    def __init__(self, tiles: Path, *, at_once: int = MAX_CONCURRENT_ROUTES) -> None:
         if not tiles.is_file():
             raise FileNotFoundError(f"tiles file not found: {tiles}")
         if tiles.stat().st_size == 0:
@@ -65,13 +65,13 @@ class ValhallaRouter:
 
         config = _build_config(tiles)
         self._roads = Roads()
-        self._actors = queue.Queue(maxsize=MAX_CONCURRENT_ROUTES)
+        self._actors = queue.Queue(maxsize=at_once)
 
         # Pass a temporary file path so pyvalhalla does not leak a NamedTemporaryFile(delete=False).
         with tempfile.TemporaryDirectory() as tmp_dir:
             config_path = Path(tmp_dir) / "valhalla.json"
             config_path.write_text(json.dumps(config), encoding="utf-8")
-            for _ in range(MAX_CONCURRENT_ROUTES):
+            for _ in range(at_once):
                 self._actors.put(valhalla.Actor(config_path))
 
     def preferring(self, roads: Roads) -> ValhallaRouter:
@@ -138,10 +138,7 @@ class ValhallaRouter:
             Leg(
                 metres=float(leg["summary"]["length"]) * 1000.0,
                 seconds=float(leg["summary"]["time"]) * TIME_FACTOR,
-                line=tuple(
-                    Point(lon=lon, lat=lat)
-                    for lon, lat in decode_polyline(leg["shape"], 6, "lnglat")
-                ),
+                line=tuple(map(Point._make, decode_polyline(leg["shape"], 6, "lnglat"))),
             )
             for leg in response["trip"]["legs"]
         )

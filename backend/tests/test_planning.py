@@ -114,6 +114,27 @@ def test_fr3_another_entry_is_used_if_the_nearest_has_no_road() -> None:
     assert found.legs[1].line[0] != CORNERS[0]
 
 
+@pytest.mark.parametrize(("extra_hours", "tried"), [(1, 2), (4, 1)])
+def test_qr2_another_entry_is_only_tried_if_the_first_is_nearly_short_enough(
+    extra_hours: float, tried: int
+) -> None:
+    """The way to the first corner takes longer than its distance suggests."""
+    starts: list[Point] = []
+
+    class SlowThere(StraightRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            legs = super().route(stops, avoid)
+            if stops[0] == Point(7.9, 47.0):
+                starts.append(stops[1])
+                if stops[1] == CORNERS[0]:
+                    return (replace(legs[0], seconds=legs[0].seconds + extra_hours * 3600),)
+            return legs
+
+    found = plan(ride(20, 14, 0), TRACKS, a_pass(), SlowThere())
+    assert len(set(starts)) == tried
+    assert not found.fitting and len(found.too_long) == 1
+
+
 def test_a_start_without_a_road_is_an_error_and_not_an_empty_answer() -> None:
     router = StraightRouter(no_road_at=Point(7.9, 47.0))
     with pytest.raises(NoRouteError):

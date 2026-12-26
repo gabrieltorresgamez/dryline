@@ -38,7 +38,7 @@ Needs: avoid motorways, prefer curves, close single roads per request, and run i
 
 | Option | For | Against |
 |---|---|---|
-| **Python with FastAPI** | Valhalla's Python package runs inside the app, so there is one process. Checks inputs and describes the API automatically. Good tools for weather data. | Slower for heavy calculations, though routing itself runs in C++. |
+| **Python with FastAPI** | Valhalla's Python package runs inside the app, so there is one program to start. For generated loops, the app starts two helper processes of its own. Checks inputs and describes the API automatically. Good tools for weather data. | Slower for heavy calculations, though routing itself runs in C++. |
 | TypeScript with Hono | One language for the whole app. | Valhalla would probably run as a second process. Fewer tools for weather data. |
 | Java or Kotlin | Fast, and the natural choice with GraphHopper. | More code and memory. Little benefit without GraphHopper. |
 
