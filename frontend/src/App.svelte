@@ -16,7 +16,6 @@
     together,
     type Waypoint,
   } from "./api";
-  import ElevationProfile from "./ElevationProfile.svelte";
   import Export from "./Export.svelte";
   import { dayName, duration, minutesLater, nextSaturday, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
@@ -27,6 +26,7 @@
   import LoopList, { type Making } from "./LoopList.svelte";
   import { dropMaps, keepMap } from "./offline";
   import { calculate, fromFile, type Own } from "./own";
+  import RideChart from "./RideChart.svelte";
   import RideForm from "./RideForm.svelte";
   import Radar from "./Radar.svelte";
   import RideMap from "./RideMap.svelte";
@@ -53,7 +53,6 @@
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
   import WaypointEditor from "./WaypointEditor.svelte";
   import { aged, clock, dayAndClock } from "./weather";
-  import WeatherAlong from "./WeatherAlong.svelte";
 
   let view = $state<"form" | "loops" | "own" | "shared">("form");
   let start = $state<Start | null>(null);
@@ -80,6 +79,12 @@
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
+  /** The place on the ride that the rider looks at, on the chart or on the map. */
+  let share = $state<number | null>(null);
+  const line = $derived(selected?.line);
+  $effect(() => {
+    if (line) share = null; // It was on another ride.
+  });
   /** Whether the list of loops shows only the selected one, with everything about it. */
   let isOpen = $state(false);
   /** The list to go back to from the rider's own ride. */
@@ -646,8 +651,7 @@
 
 {#snippet charts(loop: Loop)}
   <div class="charts">
-    <ElevationProfile {loop} onheights={keepHeights} />
-    <WeatherAlong {loop} />
+    <RideChart {loop} bind:share onheights={keepHeights} />
   </div>
 {/snippet}
 
@@ -968,6 +972,7 @@
           {selected}
           {radar}
           {hasPlaces}
+          bind:share
           waypoints={view === "own" && own ? own.waypoints : []}
           onpick={pick}
           onmove={view === "own" && !sharing ? moveWaypoint : undefined}

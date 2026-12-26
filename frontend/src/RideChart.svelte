@@ -1,0 +1,319 @@
+<script lang="ts">
+  import type { Loop } from "./api";
+  import { kilometres } from "./format";
+  import { heightProfile, type Height } from "./swisstopo";
+  import { clock, conditions, isKnown, mostRain } from "./weather";
+  import WeatherNumbers from "./WeatherNumbers.svelte";
+
+  let {
+    loop,
+    share = $bindable(),
+    onheights,
+  }: {
+    loop: Loop;
+    /** The place that the rider looks at, from 0 at the start to 1 at the end. */
+    share: number | null;
+    onheights: (loop: Loop, heights: Height[]) => void;
+  } = $props();
+
+  let heights = $state.raw<Height[]>([]);
+  let missing = $state(false);
+
+  $effect(() => {
+    const current = new AbortController();
+    heights = loop.heights ?? [];
+    missing = false;
+    if (loop.heights) return; // From this device
+    heightProfile(loop.line, AbortSignal.any([current.signal, AbortSignal.timeout(15000)]))
+      .then((found) => {
+        if (current.signal.aborted) return;
+        heights = found;
+        onheights(loop, found);
+      })
+      .catch(() => {
+        if (!current.signal.aborted) missing = true;
+      });
+    return () => current.abort();
+  });
+
+  const parts = $derived(loop.forecast.parts);
+  // Light rain stays visible, and 2 mm/h or more fills the height.
+  const SCALE = 2;
+  const wetness = (value: number) => Math.max(8, Math.min(value / SCALE, 1) * 100);
+  const wettest = $derived(Math.max(...parts.map((part) => part.rain ?? 0)));
+  // An empty strip would say nothing that the text doesn't.
+  const hasStrip = $derived(
+    wettest > 0 || (isKnown(parts) && parts.some((part) => !part.is_complete)),
+  );
+
+  const WIDTH = 1000;
+  const HEIGHT = 100;
+  const top = $derived(Math.max(...heights.map((point) => point.height)));
+  const bottom = $derived(Math.min(...heights.map((point) => point.height)));
+  const length = $derived(heights.at(-1)?.distance ?? 1);
+  /** From 0 at the lowest point to 1 at the highest. */
+  const level = (height: number) => (height - bottom) / Math.max(top - bottom, 1);
+  const line = $derived(
+    heights
+      .map(({ distance, height }) => {
+        const x = (distance / length) * WIDTH;
+        return `${x.toFixed(1)},${((1 - level(height)) * HEIGHT).toFixed(1)}`;
+      })
+      .join(" "),
+  );
+
+  /** The height at the chosen place, between the two points beside it. */
+  const height = $derived.by(() => {
+    if (share === null || !heights.length) return null;
+    const at = share * length;
+    const next = heights.findIndex(({ distance }) => distance >= at);
+    const [a, b] = [heights[Math.max(next - 1, 0)]!, heights.at(next)!];
+    const part = (at - a.distance) / (b.distance - a.distance || 1);
+    return a.height + part * (b.height - a.height);
+  });
+
+  /** What is known about the chosen place. */
+  const said = $derived.by(() => {
+    if (share === null) return null;
+    const metres = share * loop.metres;
+    const part = parts.find(({ to_metres: end }) => metres <= end) ?? parts.at(-1);
+    return [
+      kilometres(metres),
+      height === null ? "height unknown" : `${Math.round(height)} m`,
+      ...(part ? conditions(part, loop.forecast.is_old) : ["weather unknown"]),
+    ];
+  });
+
+  let plot = $state<HTMLElement>();
+
+  function point(event: PointerEvent) {
+    const { left, width } = plot!.getBoundingClientRect();
+    share = Math.max(0, Math.min(1, (event.clientX - left) / width));
+  }
+
+  /** A finger leaves when it is lifted, and the rider still wants to read. */
+  function leave(event: PointerEvent) {
+    if (event.pointerType === "mouse") share = null;
+  }
+
+  const STEPS = 200;
+</script>
+
+<details class="plus" open>
+  <summary><h2 class="meta-small">Elevation and weather</h2></summary>
+  <p class="said meta-small">
+    {#if said}
+      {#each said as one (one)}<span>{one}</span>{/each}
+    {:else if wettest}Rain along the way, {mostRain(parts)}
+    {:else if isKnown(parts) && !loop.forecast.has_gaps && !loop.forecast.is_old}No rain along the
+      way
+    {:else if isKnown(parts) && loop.forecast.is_old}No rain along the way in the old forecast
+    {:else}Rain along the way, {isKnown(parts) ? "not fully known" : "unknown"}{/if}
+  </p>
+  {#if missing}
+    <p class="meta-small" role="status">
+      The elevation profile isn't available right now. The loop itself isn't affected.
+    </p>
+  {:else if !heights.length}
+    <p class="meta-small" role="status">Loading the elevation…</p>
+  {/if}
+  {#if heights.length || hasStrip}
+    <div class="chart">
+      {#if heights.length}
+        <div class="axis label">
+          <span>{Math.round(top)} m</span><span>{Math.round(bottom)} m</span>
+        </div>
+      {/if}
+      <!-- The field in it does the same with the keyboard. -->
+      <!-- svelte-ignore a11y_no_static_element_interactions -->
+      <div
+        class="plot"
+        bind:this={plot}
+        onpointerdown={point}
+        onpointermove={point}
+        onpointerleave={leave}
+      >
+        {#if heights.length}
+          <svg
+            viewBox="0 0 {WIDTH} {HEIGHT}"
+            preserveAspectRatio="none"
+            role="img"
+            aria-label="From {Math.round(bottom)} to {Math.round(top)} metres above sea level"
+          >
+            <polygon points="0,{HEIGHT} {line} {WIDTH},{HEIGHT}" />
+            <polyline points={line} />
+          </svg>
+        {/if}
+        {#if hasStrip}
+          <div class="bars" aria-hidden="true">
+            {#each parts as part (part.from_metres)}
+              <span
+                style:flex-grow={part.to_metres - part.from_metres || 1}
+                class={{ missing: !part.is_complete }}
+              >
+                {#if part.rain}<i style:height="{wetness(part.rain)}%"></i>{/if}
+              </span>
+            {/each}
+          </div>
+        {/if}
+        <input
+          type="range"
+          min="0"
+          max={STEPS}
+          value={Math.round((share ?? 0) * STEPS)}
+          aria-label="Place along the ride"
+          aria-valuetext={said ? said.join(", ") : "None chosen"}
+          oninput={({ currentTarget }) => (share = Number(currentTarget.value) / STEPS)}
+          onblur={() => (share = null)}
+        />
+        {#if share !== null}
+          <div class="here" style:left="{share * 100}%">
+            {#if height !== null}<i style:top="{(1 - level(height)) * 5}rem"></i>{/if}
+          </div>
+        {/if}
+      </div>
+      <div class="distance label">
+        <span>
+          0 km{#if parts.length}, {clock(parts[0]!.earliest)}{/if}
+        </span>
+        <span>
+          {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
+        </span>
+      </div>
+    </div>
+  {/if}
+  <WeatherNumbers {loop} />
+</details>
+
+<style>
+  .plus {
+    padding: 0 var(--gutter);
+  }
+
+  .label {
+    color: var(--ink-muted);
+  }
+
+  /* Room for all lines, so nothing jumps while the rider looks along the way. */
+  .said {
+    display: flex;
+    flex-wrap: wrap;
+    align-content: start;
+    gap: 0 var(--space-3);
+    min-height: 1lh;
+    margin-bottom: var(--space-2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  @media (width < 40rem) {
+    .said {
+      min-height: 3lh;
+    }
+  }
+
+  .chart {
+    display: grid;
+    grid-template-columns: var(--chart-axis) 1fr;
+    gap: var(--space-2);
+  }
+
+  .axis,
+  .distance {
+    display: flex;
+    justify-content: space-between;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .axis {
+    flex-direction: column;
+    height: 5rem;
+    text-align: right;
+  }
+
+  .plot,
+  .distance {
+    grid-column: 2;
+  }
+
+  .plot {
+    position: relative;
+    cursor: crosshair;
+    touch-action: pan-y; /* Sideways it follows the finger. */
+    user-select: none;
+  }
+
+  svg {
+    display: block;
+    width: 100%;
+    height: 5rem;
+    border-bottom: 1px solid var(--border);
+    overflow: visible;
+  }
+
+  polygon {
+    fill: var(--canvas-soft);
+  }
+
+  polyline {
+    fill: none;
+    stroke: var(--ink);
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+    vector-effect: non-scaling-stroke;
+  }
+
+  .bars {
+    display: flex;
+    height: 2rem;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .bars span {
+    display: flex;
+    flex-basis: 0;
+    align-items: end;
+  }
+
+  .bars i {
+    width: 100%;
+    background: var(--chart-blue);
+  }
+
+  /* Never looks like a dry stretch. */
+  .missing {
+    background: repeating-linear-gradient(135deg, var(--border) 0 1px, transparent 1px 5px);
+  }
+
+  input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    margin: 0;
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .plot:has(:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .here {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border-left: 1px dashed var(--ink);
+    pointer-events: none;
+  }
+
+  .here i {
+    position: absolute;
+    width: 0.75rem;
+    height: 0.75rem;
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    background: var(--canvas);
+    translate: calc(-50% - 0.5px) -50%;
+  }
+</style>

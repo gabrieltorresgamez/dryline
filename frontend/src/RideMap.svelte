@@ -3,6 +3,7 @@
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount } from "svelte";
+  import { follow } from "./along";
   import type { Loop, Position, RadarImage, Start, Waypoint } from "./api";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
@@ -16,6 +17,7 @@
     selected,
     radar = null,
     hasPlaces = true,
+    share = $bindable(null),
     waypoints = [],
     onpick,
     onmove,
@@ -27,6 +29,8 @@
     radar?: RadarImage | null;
     /** Whether fuel stations and rest stops are shown. */
     hasPlaces?: boolean;
+    /** The place on the ride that the rider looks at, from 0 at the start to 1 at the end. */
+    share?: number | null;
     /** Numbered, and the rider can drag them. */
     waypoints?: Waypoint[];
     /** Gives back whether the place was needed. If not, the tap can show what is there. */
@@ -50,6 +54,9 @@
   let MarkerClass: typeof Marker | undefined;
   let PopupClass: typeof Popup | undefined;
   let fitted = false;
+  const REACH = 20; // Pixels, for gloves
+  const line = $derived(selected?.line);
+  const way = $derived(line && follow(line));
 
   /** Without a network, there are no closer tiles than those of a saved ride. */
   function limitZoom() {
@@ -93,7 +100,19 @@
           }),
         );
         created.on("click", ({ lngLat, point }) => {
-          if (!onpick([lngLat.lng, lngLat.lat])) tell(point);
+          if (onpick([lngLat.lng, lngLat.lat])) return;
+          tell(point);
+          look([lngLat.lng, lngLat.lat], point);
+          isTapped = true;
+        });
+        // After a tap, a phone also says that a mouse left. The rider still wants to read then.
+        let isTapped = false;
+        created.on("mousemove", ({ lngLat, point }) => {
+          isTapped = false;
+          look([lngLat.lng, lngLat.lat], point);
+        });
+        created.on("mouseout", () => {
+          if (!isTapped) share = null;
         });
         let styled = false;
         created.on("style.load", () => (styled = true));
@@ -169,10 +188,17 @@
     return draw.getImageData(0, 0, size, size);
   }
 
+  /** The chart shows the same place, if it is on the ride. */
+  function look(place: Position, { x, y }: { x: number; y: number }) {
+    if (!map || !way) return;
+    const closest = way.shareAt(place);
+    const on = map.project(way.placeAt(closest));
+    share = Math.hypot(on.x - x, on.y - y) <= REACH ? closest : null;
+  }
+
   /** What the sign on the map stands for. The list beside it says the same. */
   function tell(point: { x: number; y: number }) {
     if (!map || !PopupClass || !selected) return;
-    const REACH = 20; // Gloves
     const [hit] = map.queryRenderedFeatures(
       [
         [point.x - REACH, point.y - REACH],
@@ -274,6 +300,22 @@
     return () => pins.forEach((pin) => pin.remove());
   });
 
+  let here: Marker | undefined;
+  const isLooking = $derived(share !== null);
+  $effect(() => {
+    if (!map || !MarkerClass || !isLooking) return;
+    const element = document.createElement("div");
+    element.className = "here";
+    const added = new MarkerClass({ element }).setLngLat([0, 0]).addTo(map);
+    element.setAttribute("aria-hidden", "true"); // The chart says where it is.
+    here = added;
+    return () => added.remove();
+  });
+  // On its own, because it moves with every movement of the mouse.
+  $effect(() => {
+    if (map && isLooking && way) here?.setLngLat(way.placeAt(share!));
+  });
+
   $effect(() => {
     if (!map || !MarkerClass || !onmove) return;
     const target = map;
@@ -348,6 +390,15 @@
     font: var(--text-label);
     font-weight: 600;
     cursor: grab;
+  }
+
+  .map :global(.here) {
+    width: 1.125rem;
+    height: 1.125rem;
+    border: 4px solid #201515;
+    border-radius: 50%;
+    background: #fffefb;
+    pointer-events: none;
   }
 
   /* Gloves need larger controls than MapLibre's 29 px. */
