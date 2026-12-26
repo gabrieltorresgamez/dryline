@@ -8,6 +8,7 @@ It is a planning aid: road signs and actual conditions always come first.
 
 - **Run it yourself:** [HOSTING.md](HOSTING.md)
 - **What it does and why:** [SPEC.md](SPEC.md) and [TECHNOLOGIES.md](TECHNOLOGIES.md)
+- **Propose a loop or a correction:** [CONTRIBUTING.md](CONTRIBUTING.md)
 - **Known limits and decisions:** [DECISIONS.md](DECISIONS.md)
 - **What comes next, ideas, and bugs:** [issues](https://github.com/gabrieltorresgamez/dryline/issues)
 
