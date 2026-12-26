@@ -7,11 +7,14 @@
   let {
     own,
     start,
+    problem,
     onchange,
     listen,
   }: {
     own: Own;
     start: Start;
+    /** Why the last change was taken back. */
+    problem: string;
     onchange: (waypoints: Waypoint[]) => void;
     /** Who gets the next place that the rider taps on the map. */
     listen: (listener: ((place: Start) => void) | null) => void;
@@ -106,7 +109,7 @@
   </ol>
   <PlaceField id="waypoint" label="Add a waypoint" onchoose={add} />
   <p class="meta-small">You can also drag the numbers on the map.</p>
-  <p class="meta-small" role="status">{said}</p>
+  <p class="meta-small" role="status">{problem ? "" : said}</p>
 </section>
 
 <style>

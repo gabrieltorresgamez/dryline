@@ -53,7 +53,7 @@ export function toLink(ride: Shared, page: string): string {
 export const isRideLink = (hash: string) => hash.startsWith(MARK);
 
 export function fromLink(hash: string): Shared {
-  const [version = "", text = "", sum] = hash.slice(MARK.length).split(".");
+  const [version = "", text = "", sum, ...rest] = hash.slice(MARK.length, MAX_LINK).split(".");
   if (/^\d+$/.test(version) && version !== VERSION) {
     throw new ApiError(
       "This link is from another version of Dryline. Ask for a new one, or open it where it was made.",
@@ -61,7 +61,7 @@ export function fromLink(hash: string): Shared {
   }
   let content: unknown;
   try {
-    if (version !== VERSION || sum !== checksum(version + text)) throw new Error();
+    if (version !== VERSION || rest.length || sum !== checksum(version + text)) throw new Error();
     const bytes = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
     content = JSON.parse(
       new TextDecoder().decode(Uint8Array.from(bytes, (char) => char.charCodeAt(0))),
@@ -78,6 +78,12 @@ export function fromLink(hash: string): Shared {
   return { name, meeting, end, date, time, breakMinutes, isFromLoop, stops };
 }
 
+/** JavaScript would turn 30 February into 2 March. */
+function isDay(date: string): boolean {
+  const day = new Date(`${date}T00:00Z`);
+  return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
+}
+
 type Content = [string, string, string | null, string, string, number | null, boolean, number[]];
 
 /** Anyone can make a link, so nothing in it is trusted (QR14). */
@@ -88,10 +94,11 @@ function isValid(content: unknown): content is Content {
   return (
     isName(name) &&
     isName(meeting) &&
+    meeting !== "" &&
     (end === null || isName(end)) &&
     typeof date === "string" &&
     /^\d{4}-\d\d-\d\d$/.test(date) &&
-    !Number.isNaN(Date.parse(date)) &&
+    isDay(date) &&
     typeof time === "string" &&
     /^([01]\d|2[0-3]):[0-5]\d$/.test(time) &&
     (breaks === null ||
@@ -101,6 +108,8 @@ function isValid(content: unknown): content is Content {
     numbers.length >= 4 &&
     numbers.length <= 104 &&
     numbers.length % 2 === 0 &&
-    numbers.every((value) => Number.isInteger(value) && Math.abs(value) <= 180 * SCALE)
+    numbers.every(
+      (value, i) => Number.isInteger(value) && Math.abs(value) <= (i % 2 ? 90 : 180) * SCALE,
+    )
   );
 }

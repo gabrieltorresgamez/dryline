@@ -42,12 +42,21 @@ test("FR45: every damaged character is found, and other versions are named", () 
   }
   expect(() => fromLink(good.slice(0, -20))).toThrow(/damaged/);
   expect(() => fromLink("#ride=")).toThrow(/damaged/);
+  expect(() => fromLink(`${good}.more`)).toThrow(/damaged/);
   expect(() => fromLink(good.replace("#ride=1.", "#ride=2."))).toThrow(/another version/);
 });
 
 test("QR14: nothing in a link is trusted", () => {
   const bad: Partial<Record<keyof Shared, unknown>>[] = [
     { date: "2027-13-45" },
+    { date: "2027-02-30" },
+    { meeting: "" },
+    {
+      stops: [
+        [8.75, 47.13],
+        [8.75, 150],
+      ],
+    },
     { date: "tomorrow" },
     { time: "25:00" },
     { breakMinutes: -5 },

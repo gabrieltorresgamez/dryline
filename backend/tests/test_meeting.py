@@ -90,6 +90,16 @@ def test_fr35_the_own_start_is_refused_as_the_meeting_point() -> None:
         shared(a_ride(*LOOP), km(0.05))
 
 
+def test_fr35_nothing_after_the_public_end_is_shared() -> None:
+    ride = [Stop(HOME, False), *(Stop(km(x), False) for x in (8, 30, 45, 50, 55, 60))]
+    assert shared(ride, km(8), km(45)) == (km(8), km(30), km(45))
+
+
+def test_fr27_a_one_way_ride_keeps_stops_that_come_back_past_the_start() -> None:
+    curve = [Stop(HOME, False), *(Stop(p, False) for p in (km(25), km(0, 20), km(0, 30)))]
+    assert km(0, 20) in shared(curve, km(25), km(0, 22))
+
+
 def test_fr35_the_own_start_and_end_are_refused_as_the_public_end() -> None:
     hotel = km(0.3)
     ride = [Stop(HOME, False), Stop(km(30), False), Stop(hotel, False)]

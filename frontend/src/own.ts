@@ -67,6 +67,9 @@ export async function fromFile(
   if (file.more) notes.push("The file has more than one ride. Only the first one is used.");
 
   let stops = file.points;
+  if (stops.every((point) => metres(point, stops[0]!) < 1)) {
+    throw new ApiError("All points of this file are at the same place.");
+  }
   if (!file.isRoute || stops.length > MAX_STOPS) {
     let line = stops;
     for (let off = 3; line.length > MAX_POINTS; off *= 2) line = thin(stops, off);
@@ -79,8 +82,6 @@ export async function fromFile(
       );
     }
   }
-  if (stops.length < 2) throw new ApiError("All points of this file are at the same place.");
-
   const first = stops[0]!;
   const last = stops.at(-1)!;
   const fromChosen = chosen !== null && metres(chosen.position, first) > SAME_PLACE;

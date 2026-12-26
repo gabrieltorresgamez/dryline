@@ -374,6 +374,7 @@
           <WaypointEditor
             {own}
             start={ride.start}
+            {problem}
             onchange={change}
             listen={(next) => (listener = next)}
           />

@@ -96,6 +96,12 @@ test("FR25: planned stops are used as they are", async () => {
   expect(own.end).toBeNull();
 });
 
+test("FR25: a file that goes nowhere is refused", async () => {
+  await expect(
+    fromFile({ name: "R", points: [A, A, A], isRoute: false, more: 0 }, null),
+  ).rejects.toThrow(/same place/);
+});
+
 test("FR4: a new waypoint goes where it adds the least distance", () => {
   const stop = (position: Position): Waypoint => ({ name: "", position, isPublic: true });
   const start = { name: "S", position: [8, 47] as Position };

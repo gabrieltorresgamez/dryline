@@ -48,6 +48,8 @@ def test_fr21_a_ride_uses_a_closed_stretch_only_if_two_places_are_on_the_way() -
     across = (Point(8.1, 46.9), Point(8.1, 47.1))
     assert on_the_way(along, [CLOSED]) == (CLOSED, ())
     assert on_the_way(across, [CLOSED]) == (None, (CLOSED,))
+    second = replace(CLOSED, updated=NOON - 9 * H)
+    assert on_the_way(along, [CLOSED, second]) == (CLOSED, (second,))
 
 
 def test_qr19_a_ride_that_joins_or_passes_near_a_closed_road_is_warned() -> None:
