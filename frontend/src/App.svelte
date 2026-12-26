@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { onMount, tick } from "svelte";
+  import { onMount, setContext, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import {
     findLoops,
@@ -26,7 +26,8 @@
   import LoopList, { type Making } from "./LoopList.svelte";
   import { dropMaps, keepMap } from "./offline";
   import { calculate, fromFile, type Own } from "./own";
-  import RideChart from "./RideChart.svelte";
+  import RideChart, { type Dock } from "./RideChart.svelte";
+  import type { MapAccess } from "./PlaceField.svelte";
   import RideForm from "./RideForm.svelte";
   import Radar from "./Radar.svelte";
   import RideMap from "./RideMap.svelte";
@@ -45,7 +46,7 @@
   } from "./saved";
   import SavedRides from "./SavedRides.svelte";
   import Share from "./Share.svelte";
-  import SheetBar, { type Size } from "./SheetBar.svelte";
+  import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
   import type { Height } from "./swisstopo";
@@ -69,12 +70,24 @@
   let radar = $state.raw<RadarImage | null>(null);
   /** What the rider chose. Otherwise they only show if the range of the bike is known (FR8). */
   let wantsPlaces = $state<boolean | null>(null);
-  /** Only on phones, where the panel is below the map. */
-  let sheet = $state<Size>("half");
+  /** The size of the chart below the map. */
+  let dock = $state<Dock>("compact");
   // There is room for the heights and the weather below the map.
   const isWide = new MediaQuery("(width >= 60rem) and (height > 30rem)");
-  /** The height of the button of the form, which stays at the end of the panel. */
+  // The map is beside the panel. The same as in the styles below.
+  const isSide = new MediaQuery(
+    "(width >= 60rem) and (height >= 18rem), (width >= 40rem) and (height >= 18rem) and (height <= 30rem)",
+  );
+  /** Elsewhere, the map covers the screen when the rider asks for it. */
+  let isMapOpen = $state(false);
+  let wasMapOpen = $state(false); // Before, a phone loads no map.
+  const isMapOnTop = $derived(isMapOpen && !isSide.current);
+  let opener: HTMLElement | null = null;
+  /** The height of the buttons of the form or ride, which stay at the end of the panel. */
   let covered = $state(0);
+  let actionsHeight = $state(0);
+  let layersHeight = $state(48);
+  let showsStops = $state(false);
   let told = $state("");
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
@@ -95,16 +108,55 @@
   let sharing = $state(false);
   let busy = $state(false);
   let problem = $state("");
-  let listener = $state.raw<((place: Start) => void) | null>(null);
+  /** Who gets a tapped place. It can say what became of it. */
+  let listener = $state.raw<((place: Start) => string | void) | null>(null);
+  /** Gets the place where the rider is, as long as the screen asks for it. */
+  let lost: ((place: Start) => void) | null = null;
+  /** Shown on the map after a tap, while the map covers everything else. */
+  let heard = $state("");
   let run = 0;
 
-  /** Otherwise the map is too small for a ride. */
-  function makeRoom() {
-    if (sheet === "full") sheet = "half";
+  /** The way back of the phone closes it too. */
+  function openMap() {
+    if (isMapOpen) return;
+    opener = document.activeElement as HTMLElement | null;
+    heard = "";
+    isMapOpen = wasMapOpen = true;
+    history.pushState(null, "");
+    void focus("close-map");
   }
 
+  let isClosing = false; // A second tap would leave the app.
+  function closeMap() {
+    if (isClosing) return;
+    isClosing = true;
+    history.back();
+  }
+
+  // A turned phone shows the map beside the panel.
+  $effect(() => {
+    if (!isSide.current) return;
+    wasMapOpen = true; // It stays when the keyboard takes away the height.
+    if (untrack(() => isMapOpen)) closeMap();
+  });
+
+  async function mapClosed() {
+    isClosing = false;
+    if (!isMapOpen) return;
+    isMapOpen = false;
+    await tick();
+    if (opener?.isConnected) opener.focus();
+  }
+
+  setContext<MapAccess>("map", {
+    get isApart() {
+      return !isSide.current;
+    },
+    open: openMap,
+  });
+
   // On a phone, the list has no chart that could say something about the place.
-  const hasChart = $derived(isWide.current || view !== "loops" || isOpen);
+  const hasChart = $derived(isWide.current || view !== "loops" || isOpen || isMapOpen);
   const line = $derived(selected?.line);
   $effect(() => {
     void [line, hasChart];
@@ -134,7 +186,6 @@
       selected = answer.loops[0] ?? null;
       sharing = false;
       isOpen = false;
-      makeRoom();
       next();
       return true;
     } catch (error) {
@@ -198,12 +249,14 @@
     }
     told = "Saved. Loading the map along it…";
     const current = run;
+    const before = wipes;
     let result = "Saved. You can open it without a network, with the map along it.";
     try {
       await keepMap(loop.line);
     } catch {
       result = "Saved, but the map along it isn't available without a network.";
     }
+    if (before !== wipes) return dropMaps(linesOf(rides));
     if (current === run && selected?.id === loop.id) told = result;
   }
 
@@ -236,18 +289,19 @@
     await focus("own-title");
     if (date < swissDate()) return;
     const next = { ...asked, date, limits, fuel: fuelOf(bike) };
+    const before = wipes;
     const worked = await show(
       () => calculate(plan, next),
       () => (ride = next),
     );
-    if (worked && ride === next && selected) void keepOpened({ own: plan, ride: next }, selected);
+    if (worked && before === wipes && ride === next && selected)
+      void keepOpened({ own: plan, ride: next }, selected);
   }
 
   function showSaved(saved: Saved) {
     found = aged(saved.found, Date.now());
     selected = found.loops[0]!;
     loaded = saved.loaded;
-    makeRoom();
     sharing = false;
     told = "";
   }
@@ -260,15 +314,21 @@
 
   const linesOf = (all: Saved[]) => all.map((one) => one.found.loops[0]!.line);
 
+  /** Whatever is still loading must not be kept after that. */
+  let wipes = 0;
   function forgetEverything() {
+    wipes++;
+    told = "";
     dropEverything();
     rides = [];
     hasPreferences = false;
     entries = loadPreferences();
     window.applyTheme();
     void dropMaps([]);
-    void focus("ride");
+    if (view === "form") void focus("ride");
   }
+
+  const LOST = "Your location isn't available. Tap the map where you are.";
 
   /** The rest of a ride from where the rider is, and other ways if it needs them (FR20). */
   async function updateHere(plan: Own, loop: Loop) {
@@ -280,11 +340,14 @@
       if (current === run) void takeRest(plan, loop, here);
     } catch {
       if (current !== run) return;
-      problem = "Your location isn't available. Tap the map where you are.";
-      listener = ({ position }) => {
-        listener = null;
+      problem = LOST;
+      lost = ({ position }) => {
+        lost = null;
+        problem = "";
+        if (isMapOnTop) closeMap();
         void takeRest(plan, loop, position);
       };
+      if (!isSide.current) openMap();
     } finally {
       locating = false;
     }
@@ -411,6 +474,17 @@
     void focus("loop-title");
   }
 
+  /** Chosen on the map, from the list or while another one is open. */
+  async function selectLoop(loop: Loop) {
+    if (isOpen) {
+      void closeLoop();
+      return openLoop(loop);
+    }
+    selected = loop;
+    await tick();
+    document.getElementById(`open-${loop.id}`)?.scrollIntoView({ block: "nearest" });
+  }
+
   async function closeLoop(next = selected ? `open-${selected.id}` : "loops-title") {
     if (locating || run !== opened) {
       run++; // An update from here belongs to this ride. A search from the list goes on.
@@ -440,6 +514,7 @@
 
   async function open(file: File, asked: Omit<Ride, "start" | "end">) {
     let opened: Awaited<ReturnType<typeof fromFile>>;
+    const before = wipes;
     const worked = await show(
       async () => {
         opened = await fromFile(await readGpx(file), start, asked.roads);
@@ -455,7 +530,7 @@
         view = "own";
       },
     );
-    if (worked && view === "own" && own && ride && selected)
+    if (worked && before === wipes && view === "own" && own && ride && selected)
       void keepOpened({ own, ride }, selected);
     await focus(worked ? "own-title" : "file");
   }
@@ -559,6 +634,7 @@
     if (!isRideLink(location.hash)) return;
     leaveTrip = null;
     stopSearch();
+    const before = wipes;
     shared = null;
     ride = null; // The shared one has its own times and roads.
     found = null;
@@ -575,8 +651,9 @@
       () => {},
     );
     if (view !== "shared") return;
-    if (found && selected) void keepOpened(null, selected);
-    else {
+    if (found && selected) {
+      if (before === wipes) void keepOpened(null, selected);
+    } else {
       const saved = rides.find((one) => one.hash === location.hash);
       if (saved && shared) showSaved(saved); // Without a network
     }
@@ -609,8 +686,8 @@
   function pick(position: Position): boolean {
     const place = { name: "Position on the map", position };
     if (view !== "form") {
-      const needed = listener; // It can be gone after the call.
-      needed?.(place); // While loops are shown, a tap would throw them away by accident.
+      const needed = problem === LOST ? lost : listener; // It can be gone after the call.
+      heard = needed?.(place) ?? ""; // While loops are shown, a tap would throw them away by accident.
       return needed !== null;
     }
     if (!busy) {
@@ -620,9 +697,16 @@
     return true;
   }
 
-  // The smallest sheet has no room for what is wrong.
-  $effect(() => {
-    if (problem && sheet === "low") sheet = "half";
+  /** What a tap on the map does while it covers the screen. */
+  const tapping = $derived.by(() => {
+    if (view === "form") {
+      const [name, place] = aim === "end" ? ["destination", end] : ["start", start];
+      return place ? `Your ${name}: ${place.name}` : `Tap to pick the ${name}`;
+    }
+    if (problem === LOST) return LOST;
+    if (heard) return heard;
+    if (sharing) return "Tap to pick the place";
+    return view === "own" ? "Tap to add a waypoint, or drag a number" : "";
   });
 
   const hasPlaces = $derived(wantsPlaces ?? !!selected?.fuel);
@@ -651,18 +735,25 @@
 </script>
 
 <svelte:document onvisibilitychange={age} />
-<svelte:window onhashchange={openLink} />
+<svelte:window onhashchange={openLink} onpopstate={mapClosed} />
 
 {#snippet charts(loop: Loop)}
   <div class="charts">
-    <RideChart {loop} bind:share onheights={keepHeights} />
+    {#if isWide.current || !isSide.current}
+      <RideChart {loop} bind:share bind:dock onheights={keepHeights} />
+    {:else}
+      <RideChart {loop} bind:share onheights={keepHeights} />
+    {/if}
   </div>
 {/snippet}
 
-<div class="app" style:--covered="{covered}px">
-  <header>
+<div class="app" style:--covered="{view === 'form' ? covered : actionsHeight}px">
+  <header inert={isMapOnTop}>
     <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
-    <ThemeSelect />
+    <div class="settings">
+      <Settings hasAny={rides.length > 0 || hasPreferences} ondeleteall={forgetEverything} />
+      <ThemeSelect />
+    </div>
   </header>
 
   {#snippet summary()}
@@ -719,16 +810,50 @@
     {/if}
   {/snippet}
 
+  {#snippet stopsLink(loop: Loop)}
+    {#if isWide.current && loop.places.length}
+      <button
+        type="button"
+        class="quiet"
+        onclick={() => {
+          showsStops = true;
+          void focus("stops");
+        }}
+      >
+        Fuel & rest ({loop.places.length})
+      </button>
+    {/if}
+  {/snippet}
+
+  {#snippet sharePanel(loop: Loop, planned: Own)}
+    {#if sharing && ride}
+      <Share
+        {loop}
+        own={planned}
+        {ride}
+        listen={(next) => (listener = next)}
+        onclose={() => {
+          sharing = false;
+          void focus("share");
+        }}
+      />
+    {/if}
+  {/snippet}
+
   {#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
     {#if ride}
-      <div class="actions">
+      <div class="actions" bind:offsetHeight={actionsHeight}>
+        <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
         {#if !sharing}
           <button
             id="share"
             type="button"
             class="primary"
             disabled={busy}
-            onclick={() => (sharing = true)}
+            onclick={() => {
+              if (problem === LOST) problem = ""; // Now a tap means the meeting point.
+              sharing = true;
+            }}
           >
             Share
           </button>
@@ -754,42 +879,41 @@
         </div>
         <div class="links">
           {#if !sharing}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
+          {@render stopsLink(loop)}
           {@render updating(planned, loop, ride.date)}
         </div>
       </div>
-      <p role="status" class={{ hidden: !told }}>{told}</p>
-      {#if sharing}
-        <Share
-          {loop}
-          own={planned}
-          {ride}
-          listen={(next) => (listener = next)}
-          onclose={() => {
-            sharing = false;
-            void focus("share");
-          }}
-        />
-      {/if}
-      {#if !isWide.current}{@render charts(loop)}{/if}
     {/if}
+  {/snippet}
+
+  {#snippet sharedActions(loop: Loop, plan: Shared)}
+    <div class="actions" bind:offsetHeight={actionsHeight}>
+      <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
+      <Export
+        isMain
+        {loop}
+        date={plan.date}
+        way={`From ${plan.meeting} ${plan.end ? `to ${plan.end}` : "and back"}`}
+        isFromLoop={plan.isFromLoop}
+      />
+      <div class="more">{@render saving(null, loop)}</div>
+      <div class="links">
+        <GoogleMaps {loop} roads={plan.roads} meeting={plan.meeting} look="quiet" />
+        {@render stopsLink(loop)}
+        {@render updating(ownOfShared(plan), loop, plan.date)}
+      </div>
+    </div>
   {/snippet}
 
   <main>
     <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
-    <div class={["side", sheet]}>
-      <SheetBar bind:size={sheet} />
+    <div class="side" inert={isMapOnTop}>
       <div class="scroll">
-        <div class="panel">
+        <div class={["panel", view]}>
           <!-- Hidden instead of removed, so your entries stay. -->
-          <div hidden={view !== "form" || !(rides.length || hasPreferences)}>
-            {#if rides.length || hasPreferences}
-              <SavedRides
-                {rides}
-                limits={entries.limits}
-                onopen={openSaved}
-                ondelete={forget}
-                ondeleteall={forgetEverything}
-              />
+          <div hidden={view !== "form" || !rides.length}>
+            {#if rides.length}
+              <SavedRides {rides} limits={entries.limits} onopen={openSaved} ondelete={forget} />
             {/if}
           </div>
           <div hidden={view !== "form"}>
@@ -838,10 +962,13 @@
                 />
               </div>
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-              <LoopDetails loop={selected}>
-                {@render rideActions(selected, ownOf(selected), true)}
+              <LoopDetails loop={selected} bind:showsStops>
+                {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
+                {@render sharePanel(selected, ownOf(selected))}
+                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
               </LoopDetails>
-              <Sources {found} />
+              <Sources {found} loops={[selected]} />
+              {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
             </section>
           {:else if view === "loops" && ride && found}
             {@render summary()}
@@ -877,8 +1004,10 @@
                   {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
                 </p>
               {/if}
-              <LoopDetails loop={selected}>
-                {@render rideActions(selected, own, false)}
+              <LoopDetails loop={selected} bind:showsStops>
+                {#if !isWide.current}{@render rideActions(selected, own, false)}{/if}
+                {@render sharePanel(selected, own)}
+                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
               </LoopDetails>
               {#if !sharing}
                 <WaypointEditor
@@ -892,7 +1021,8 @@
               <button type="button" class="control" onclick={backToLoops}>
                 {suggestions ? `Back to the ${ride.end ? "rides" : "loops"}` : "Find loops instead"}
               </button>
-              <Sources {found} />
+              <Sources {found} loops={[selected]} />
+              {#if isWide.current}{@render rideActions(selected, own, false)}{/if}
             </section>
           {:else if view === "shared"}
             <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
@@ -912,81 +1042,100 @@
                 <div class="facts">
                   <LoopFacts loop={selected} isFixed isOneWay={shared.end !== null} />
                 </div>
-                <LoopDetails loop={selected}>
-                  <div class="actions">
-                    <Export
-                      isMain
-                      loop={selected}
-                      date={shared.date}
-                      way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
-                      isFromLoop={shared.isFromLoop}
-                    />
-                    <div class="more">{@render saving(null, selected)}</div>
-                    <div class="links">
-                      <GoogleMaps
-                        loop={selected}
-                        roads={shared.roads}
-                        meeting={shared.meeting}
-                        look="quiet"
-                      />
-                      {@render updating(ownOfShared(shared), selected, shared.date)}
-                    </div>
-                  </div>
-                  <p role="status" class={{ hidden: !told }}>{told}</p>
-                  {#if !isWide.current}{@render charts(selected)}{/if}
+                <LoopDetails loop={selected} bind:showsStops>
+                  {#if !isWide.current}{@render sharedActions(selected, shared)}{/if}
+                  {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
                 </LoopDetails>
               {:else if shared && problem}
                 <button type="button" class="control" onclick={openLink}>Try again</button>
               {/if}
               <button type="button" class="control" onclick={leaveLink}>Plan your own ride</button>
-              {#if found}<Sources {found} />{/if}
+              {#if found && selected}<Sources {found} loops={[selected]} />{/if}
+              {#if isWide.current && shared && selected}
+                {@render sharedActions(selected, shared)}
+              {/if}
             </section>
           {/if}
         </div>
-        <section class="about meta-small" aria-label="About Dryline">
+        <details class="about meta-small">
+          <summary>Planning aid only · Sources and privacy</summary>
           <p>
             Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
             while riding.
           </p>
-          <details>
-            <summary>Sources and privacy</summary>
-            <p>
-              Map, addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>.
-              Your browser loads them from there. Roads:
-              <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.
-              Loops picked by hand: Dryline contributors,
-              <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-            </p>
-            <p>
-              <a href="/api/source">Source code</a> (AGPL-3.0) · <a href="/privacy">Privacy</a>
-              {#await legalNotice() then url}
-                {#if url}· <a href={url}>Legal notice</a>{/if}
-              {/await}
-            </p>
-          </details>
-        </section>
+          <p>
+            <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from
+            <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a> models (<a
+              href="https://creativecommons.org/licenses/by/4.0/"
+            >
+              CC BY 4.0
+            </a>). A forecast can be wrong, and more so for later days. Rain radar: source
+            MeteoSwiss.
+          </p>
+          <p>
+            Closed roads: Federal Roads Office (FEDRO) Traffic Data Platform (TDP). The list is
+            incomplete, and Dryline only knows the passes that it names. Check any others on your
+            way yourself.
+          </p>
+          <p>
+            Map, addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>.
+            Your browser loads them from there. Roads:
+            <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.
+            Loops picked by hand: Dryline contributors,
+            <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+          </p>
+          <p>
+            <a href="/api/source">Source code</a> (AGPL-3.0) · <a href="/privacy">Privacy</a>
+            {#await legalNotice() then url}
+              {#if url}· <a href={url}>Legal notice</a>{/if}
+            {/await}
+          </p>
+        </details>
       </div>
+      {#if !isSide.current && view !== "form" && selected}
+        <button id="show-map" type="button" class="control show-map" onclick={openMap}>
+          Show map & weather
+        </button>
+      {/if}
     </div>
-    <div class="view">
+    <div class={["view", { open: isMapOpen }]}>
+      {#if !isSide.current}
+        <div class="top">
+          <button id="close-map" type="button" class="control back" onclick={closeMap}>
+            {#if tapping}Done{:else}
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
+              {isOpen || view !== "loops" ? "Back to the ride" : "Back to routes"}
+            {/if}
+          </button>
+          <div>
+            {#if problem && problem !== LOST}<p role="alert">{problem}</p>{/if}
+            <p role="status">{problem && problem !== LOST ? "" : tapping || selected?.name}</p>
+          </div>
+        </div>
+      {/if}
       <div class="map">
-        <RideMap
-          start={marked}
-          end={markedEnd}
-          loops={found?.loops ?? []}
-          {selected}
-          {radar}
-          {hasPlaces}
-          bind:share={
-            () => share,
-            (next) => {
-              if (hasChart) share = next;
+        {#if isSide.current || wasMapOpen}<RideMap
+            start={marked}
+            end={markedEnd}
+            loops={found?.loops ?? []}
+            {selected}
+            {radar}
+            {hasPlaces}
+            covered={layersHeight}
+            bind:share={
+              () => share,
+              (next) => {
+                if (hasChart) share = next;
+              }
             }
-          }
-          waypoints={view === "own" && own ? own.waypoints : []}
-          onpick={pick}
-          onmove={view === "own" && !sharing ? moveWaypoint : undefined}
-        />
-        <div class="layers">
+            waypoints={view === "own" && own ? own.waypoints : []}
+            onpick={pick}
+            onselect={view === "loops" && !sharing && !listener && problem !== LOST
+              ? selectLoop
+              : undefined}
+            onmove={view === "own" && !sharing ? moveWaypoint : undefined}
+          />{/if}
+        <div class="layers" bind:offsetHeight={layersHeight}>
           <Radar bind:image={radar} />
           {#if selected?.places.length}
             <button
@@ -1000,7 +1149,10 @@
           {/if}
         </div>
       </div>
-      {#if selected && isWide.current}{@render charts(selected)}{/if}
+      <!-- On a phone also before the map is opened, because a kept ride needs its heights. -->
+      {#if selected && (isWide.current || (!isSide.current && hasChart))}
+        {@render charts(selected)}
+      {/if}
     </div>
   </main>
 </div>
@@ -1035,10 +1187,15 @@
     overflow-wrap: anywhere;
   }
 
+  .settings {
+    display: flex;
+    gap: var(--space-2);
+  }
+
   .ride {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
-    gap: var(--space-5);
+    gap: var(--space-4);
   }
 
   .ride h2 {
@@ -1102,10 +1259,10 @@
     margin-inline: calc(-1 * var(--gutter));
     border-bottom: 1px solid var(--hairline);
   }
+
   .map {
     position: relative;
-    height: 60svh;
-    min-height: 6rem;
+    flex: 1 0 max(35%, 11rem);
   }
 
   .layers {
@@ -1127,12 +1284,8 @@
     border-top: 1px solid var(--hairline);
   }
 
-  .side > :global(.bar) {
-    display: none;
-  }
-
   .about {
-    padding: var(--space-3) var(--gutter) 0;
+    padding-inline: var(--gutter);
     border-top: 1px solid var(--hairline);
     color: var(--ink-muted);
   }
@@ -1148,81 +1301,87 @@
     cursor: pointer;
   }
 
-  /* Without one of the layouts below, the page scrolls as a whole: very small, or zoomed in a lot. */
-  .view {
-    order: -1;
-  }
-
+  /* Phones, and windows that are very small or zoomed in a lot: the page scrolls as a whole, and
+     the map covers it while it is open. */
   .app {
-    --go-position: static;
+    --go-position: sticky;
   }
 
-  main {
+  .view {
+    position: fixed;
+    z-index: 2;
+    inset: 0;
     display: flex;
     flex-direction: column;
+    overflow: auto; /* If it is very small */
+    visibility: hidden;
+    background: var(--canvas);
   }
 
-  /* Phones: the panel is a sheet, and the map has the rest. */
-  @media (width < 60rem) and (height > 30rem) {
+  .view.open {
+    visibility: visible;
+  }
+
+  :global(html:has(.view.open)) {
+    overflow: hidden;
+  }
+
+  :global(html) {
+    scroll-padding-block: var(--space-4) 9rem; /* For the buttons that stay in sight. */
+  }
+
+  .top {
+    display: flex;
+    flex: none;
+    gap: var(--space-3);
+    align-items: center;
+    min-height: 4.5rem;
+    padding: var(--space-2) var(--gutter);
+    border-bottom: 1px solid var(--hairline);
+  }
+
+  .top div {
+    flex: 1;
+    min-width: 0;
+    font: var(--text-meta-small);
+    overflow-wrap: anywhere;
+  }
+
+  .top [role="alert"] {
+    font-weight: 600;
+  }
+
+  .show-map {
+    position: var(--go-position);
+    z-index: 1;
+    bottom: var(--space-4);
+    display: block;
+    margin: var(--space-4) auto;
+    padding-inline: var(--space-5);
+    border-color: var(--ink);
+    background: var(--ink);
+    box-shadow: var(--elevation-2);
+    color: var(--canvas);
+  }
+
+  .view .charts {
+    flex: 0 1 auto;
+    max-height: 65%;
+    overflow: auto;
+  }
+
+  /* The buttons would cover everything else. */
+  @media (height < 20rem) {
     .app {
-      --go-position: sticky;
-
-      display: flex;
-      flex-direction: column;
-      height: 100dvh;
+      --go-position: static;
     }
 
-    main {
-      flex: 1;
-      min-height: 0;
+    :global(html) {
+      scroll-padding-block: var(--space-4);
     }
+  }
 
-    .view {
-      flex: 1 1 0;
-      min-height: 8.5rem; /* For the buttons on the map */
-    }
-
-    .map {
-      height: 100%;
-    }
-
-    .side {
-      position: relative;
-      z-index: 1; /* What is too high for a small map stays behind it. */
-      display: flex;
-      flex: 0 1 auto;
-      flex-direction: column;
-      min-height: 7rem;
-      border-top: 1px solid var(--border);
-      background: var(--canvas);
-    }
-
-    .side.low {
-      --go-position: static; /* It would cover all fields. */
-
-      height: 22%;
-    }
-
-    .side.half {
-      height: 58%;
-    }
-
-    .side.full {
-      height: 100%;
-    }
-
-    .side > :global(.bar) {
-      display: flex;
-    }
-
-    .scroll {
-      flex: 1;
-      min-height: 0;
-      overflow: auto;
-      overscroll-behavior: contain;
-      scroll-padding-block: var(--space-4) calc(var(--covered) + var(--space-4));
-    }
-
+  @media (width < 60rem) and (height > 30rem) {
     .panel {
       padding-top: var(--space-4);
     }
@@ -1261,21 +1420,12 @@
     }
 
     .view {
-      display: flex;
+      position: static;
       grid-area: 1 / 2 / -1 / 2;
-      flex-direction: column;
       min-width: 0;
+      visibility: visible;
       min-height: 0;
       border-left: 1px solid var(--hairline);
-    }
-
-    .map {
-      flex: 1;
-      min-height: 50%;
-    }
-
-    .charts {
-      overflow: auto;
     }
   }
 
@@ -1296,8 +1446,46 @@
     }
 
     .about {
-      max-height: 40%;
+      flex: none;
+      max-height: 60%;
       overflow: auto;
+    }
+
+    /* Always in sight, below everything about the ride. */
+    .ride .actions {
+      position: sticky;
+      z-index: 1;
+      bottom: 0;
+      grid-template-columns: 1fr auto;
+      gap: var(--space-2);
+      margin-inline: calc(-1 * var(--gutter));
+      padding: var(--space-3) var(--gutter) 0;
+      border-top: 1px solid var(--hairline);
+      background: var(--canvas);
+    }
+
+    .actions > :is(p, .links) {
+      grid-column: 1 / -1;
+    }
+
+    .actions .more > :global(.control) {
+      padding-inline: var(--space-2);
+    }
+
+    .actions .primary {
+      padding-inline: var(--space-3);
+    }
+
+    .panel {
+      gap: var(--space-4);
+      padding-top: var(--space-3);
+      --form-gap: 0.625rem; /* The whole form fits into 800 px. */
+      --label-gap: 0.25rem;
+    }
+
+    /* The buttons at its end are already at the edge. */
+    .panel.form::after {
+      content: none;
     }
   }
 </style>

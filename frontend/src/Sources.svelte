@@ -1,43 +1,46 @@
 <script lang="ts">
-  import type { Suggestions } from "./api";
+  import type { Loop, Suggestions } from "./api";
+  import { swissDate } from "./format";
   import Warning from "./Warning.svelte";
-  import { dayAndClock } from "./weather";
+  import { clock, dayAndClock } from "./weather";
 
-  let { found }: { found: Suggestions } = $props();
+  let {
+    found,
+    loops,
+  }: {
+    found: Suggestions;
+    /** Those on the screen. The oldest forecast counts. */
+    loops: Loop[];
+  } = $props();
 
-  const fetched = $derived(found.loops.flatMap((loop) => loop.forecast.fetched ?? []).sort());
+  const fetched = $derived(loops.flatMap((loop) => loop.forecast.fetched ?? []).sort()[0]);
+
+  const when = (iso: string) =>
+    swissDate(Date.parse(iso)) === swissDate() ? clock(iso) : dayAndClock(iso);
 </script>
 
-{#if found.loops.length}
-  {#if fetched.length}
-    <p>
-      <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from
-      <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a> models (<a
-        href="https://creativecommons.org/licenses/by/4.0/"
-      >
-        CC BY 4.0
-      </a>), fetched on {dayAndClock(fetched[0]!)}. A forecast can be wrong, and more so for later
-      days.
-    </p>
-  {/if}
-  <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
+{#if found.closures_checked && found.closures_old}
+  <Warning title="Old list of closed roads">
+    It is from {dayAndClock(found.closures_checked)}. A road on your way can have been closed since
+    then.
+  </Warning>
+{:else if !found.closures_checked && found.available}
+  <Warning title="No list of closed roads">
+    It isn't available right now, so a road on your way can be closed.
+  </Warning>
 {/if}
-{#if found.closures_checked}
-  {#if found.closures_old}
-    <Warning title="Old list of closed roads">
-      A road on your way can have been closed since then.
-    </Warning>
-  {/if}
-  <p>
-    Closed roads checked on {dayAndClock(found.closures_checked)}. The list is incomplete. Data
-    source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP).
+{#if loops.length}
+  <p class="meta-small">
+    {#if fetched}
+      Forecast {when(fetched)} (<a href="https://open-meteo.com/">Open-Meteo</a>)
+    {:else}No forecast{/if}
+    · {found.closures_checked ? `Closures ${when(found.closures_checked)}` : "Closures unknown"}
   </p>
-{:else if found.available}
-  <p>The list of closed roads isn't available right now, so a road on your way can be closed.</p>
 {/if}
 
 <style>
   p {
-    font: var(--text-meta);
+    color: var(--ink-muted);
+    font-variant-numeric: tabular-nums;
   }
 </style>

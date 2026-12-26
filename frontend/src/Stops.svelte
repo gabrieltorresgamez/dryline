@@ -21,7 +21,7 @@
   import type { Loop } from "./api";
   import { kilometres } from "./format";
 
-  let { loop }: { loop: Loop } = $props();
+  let { loop, isOpen = $bindable(false) }: { loop: Loop; isOpen?: boolean } = $props();
 
   const fill = $derived(loop.fuel?.stops.map((i) => loop.places[i]!) ?? []);
 </script>
@@ -44,8 +44,8 @@
   </div>
 {/if}
 {#if loop.places.length}
-  <details>
-    <summary>Fuel stations and rest stops ({loop.places.length})</summary>
+  <details bind:open={isOpen}>
+    <summary id="stops">Fuel stations and rest stops ({loop.places.length})</summary>
     <!-- Focusable, because a keyboard has to be able to scroll it. -->
     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
     <div class="scroll" role="region" aria-label="Fuel stations and rest stops" tabindex="0">

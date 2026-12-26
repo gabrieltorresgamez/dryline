@@ -104,12 +104,12 @@
     event.preventDefault();
     problem = "";
     if (!start) {
-      problem = "Choose a start from the list, or tap the map.";
+      problem = "Choose a start from the list, or on the map.";
       void focus("start");
       return;
     }
     if (isOneWay && !end) {
-      problem = "Choose a destination from the list, or tap the map.";
+      problem = "Choose a destination from the list, or on the map.";
       void focus("destination");
       return;
     }
@@ -194,14 +194,13 @@
       </div>
     </div>
     {#if entries.breaks === "auto"}
-      <p class="meta-small">Automatic adds 15 min for every 1 h 30 min of riding.</p>
+      <p class="meta-small">Automatic: 15 min for each 1 h 30 min of riding.</p>
     {/if}
     <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
     <Fuel bind:bike={entries.bike} />
     {#if !own}
       <p id="file-help" class="meta-small help">
-        You already have a route? Open it as a GPX file. With a start above, Dryline adds the way
-        there and back.
+        A GPX file gets the way there and back from your start.
       </p>
     {/if}
     <!-- Always in sight, also while the fields above are scrolled. -->
@@ -233,7 +232,7 @@
 <style>
   fieldset {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--form-gap, var(--space-4));
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -241,7 +240,7 @@
   }
 
   .meta-small {
-    margin-top: calc(-1 * var(--space-3));
+    margin-top: calc(0.25rem - var(--form-gap, var(--space-4)));
     color: var(--ink-muted);
   }
 
@@ -256,9 +255,9 @@
   .kind {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    border: 1px solid var(--border);
     border-radius: var(--radius-sm);
-    overflow: hidden;
+    background: var(--canvas-soft);
+    box-shadow: inset 0 0 0 1px var(--hairline);
   }
 
   .kind label {
@@ -283,9 +282,11 @@
     font: var(--text-meta);
   }
 
+  /* Quieter than the button that starts the search. */
   .kind input:checked + span {
-    background: var(--ink);
-    color: var(--canvas);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
     font-weight: 600;
   }
 
@@ -293,11 +294,6 @@
     outline: 2px solid var(--accent);
     outline-offset: -4px;
     border-radius: var(--radius-sm);
-  }
-
-  /* The accent is too close to the ink of the chosen one. */
-  .kind input:checked:focus-visible + span {
-    outline-color: var(--canvas);
   }
 
   .go {
@@ -308,7 +304,7 @@
     flex-wrap: wrap;
     gap: var(--space-3);
     margin-inline: calc(-1 * var(--gutter));
-    padding: var(--space-3) var(--gutter);
+    padding: var(--space-2) var(--gutter);
     border-top: 1px solid var(--hairline);
     background: var(--canvas);
   }
