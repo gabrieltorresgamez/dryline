@@ -57,7 +57,8 @@ export function aged(before: Suggestions, now: number): Suggestions {
       is_old: true,
       outlook: isGood ? ("unknown" as const) : outlook,
       // Behind the good ones, like on the server.
-      rank: isGood ? rank.with(0, 1) : rank,
+      // The sun of an old forecast doesn't count either. It comes last and is below 0.
+      rank: isGood ? rank.with(0, 1).with(-1, Math.max(rank.at(-1)!, 0)) : rank,
     };
     return { ...loop, forecast };
   });
@@ -109,7 +110,7 @@ export const SUN = {
   cloudy: "cloudy",
   part_shadow: "partly in mountain shadow",
   shadow: "in mountain shadow",
-  dark: "after dark",
+  dark: "dark",
 };
 export const sunOf = (part: Part) => (part.sun ? SUN[part.sun] : "sun unknown");
 

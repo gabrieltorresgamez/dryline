@@ -11,7 +11,17 @@ from dryline.core.content import Loop
 from dryline.core.judging import Limits, Spot, Weather, assess, daylight, judge
 from dryline.core.planning import Suggestion
 from dryline.core.routing import Leg, Point
-from dryline.core.sun import Horizon, Look, look_of, mean, mostly_sunny, sun_at, sunshine, with_sun
+from dryline.core.sun import (
+    Horizon,
+    Look,
+    advantage,
+    look_of,
+    mean,
+    mostly_sunny,
+    sun_at,
+    sunshine,
+    with_sun,
+)
 from dryline.core.weather import Forecast, Hour, Sun, cell_of
 from dryline.planner import rank_of
 
@@ -107,14 +117,29 @@ def in_order(*suns: Sun | None) -> list[Weather]:
 
 def test_fr14_the_reason_names_when_the_shadow_begins() -> None:
     assert mostly_sunny(in_order(SUNNY, SUNNY, SUNNY)) == (True, None)
-    then = NINE + 2 * H + H / 4
-    assert mostly_sunny(in_order(SUNNY, SUNNY, SHADOW, SHADOW, DARK)) == (True, then)
+    then = NINE + 3 * H + H / 4
+    assert mostly_sunny(in_order(SUNNY, SUNNY, SUNNY, SHADOW, SHADOW, DARK)) == (True, then)
     # It comes back, it was never sunny before, or it is too short to matter.
     assert mostly_sunny(in_order(SUNNY, SHADOW, SHADOW, SUNNY)) == (False, None)
     assert mostly_sunny(in_order(SHADOW, SHADOW)) == (False, None)
     assert mostly_sunny(in_order(*[SUNNY] * 11, SHADOW)) == (True, None)
+    # Most of the ride has to be before it.
+    assert mostly_sunny(in_order(SUNNY, *[SHADOW] * 9)) == (False, None)
+    # The same limit as for the parts in the chart, without rounding.
+    assert mostly_sunny(in_order(*[Sun(0.66, 0.0, 0.0)] * 3)) == (False, None)
     # The end of the day is said elsewhere (FR43).
     assert mostly_sunny(in_order(SUNNY, SUNNY, DARK, DARK)) == (False, None)
+
+
+def test_fr15_fr43_the_sun_never_outweighs_a_short_shower_or_a_wet_road() -> None:
+    dry = tuple(replace(one, sun=SUNNY, fetched=NINE) for one in ride() * 20)
+    limits = Limits(rain=1.0)
+    assert advantage(assess(dry, NINE, NINE, limits)) == 1
+    shower = assess((*dry, replace(dry[0], rain=0.1)), NINE, NINE, limits)
+    assert (shower.outlook, shower.rank[3]) == ("within", 0)  # Rounded away
+    assert advantage(shower) == 0
+    for wet in ("unknown", dry[0]):
+        assert advantage(replace(assess(dry, NINE, NINE), wet=wet)) == 0
 
 
 def test_fr14_fr15_fr18_the_sun_only_decides_between_equal_rides() -> None:
@@ -140,6 +165,9 @@ def test_fr14_fr15_fr18_the_sun_only_decides_between_equal_rides() -> None:
         for worse in every_worse:
             assert shady < rank(SUNNY, is_riding_first=is_riding_first, **worse)
         assert shady < rank(SUNNY, is_riding_first=is_riding_first, is_complete=False)
+        # Here everything else is equal after rounding, so the sun must not count.
+        for risk in ({"rain_probability": 30.0}, {"rain_probability": None}):
+            assert shady == rank(SUNNY, is_riding_first=is_riding_first, **risk)
     # An old forecast doesn't count as sunny.
     old = NINE + 4 * H
     assert rank(SUNNY, now=old) == rank(SHADOW, now=old)

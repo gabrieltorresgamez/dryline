@@ -24,6 +24,7 @@ MARGIN = 0.5
 MOST = 0.7
 SOME = 0.2
 SHORTEST_SHADOW = 0.1  # Of the ride, to be named in the reason
+LIKELY_RAIN = 30.0  # %, the same as for the mark in the chart
 
 
 def sun_at(point: Point, time: datetime) -> tuple[float, float]:
@@ -126,9 +127,20 @@ def look_of(sun: Sun | None) -> Look | None:
 
 
 def sunshine(weather: Sequence[Weather]) -> float:
-    """From 0 to 1, to choose between rides. Unknown counts as none, never as sunny (QR18)."""
+    """From 0 to 1. Unknown counts as none, never as sunny (QR18)."""
     sun = mean([one.sun for one in weather])
-    return round(sun.shining, 1) if sun and sun.shining is not None else 0.0
+    return sun.shining if sun and sun.shining is not None else 0.0
+
+
+def advantage(found: Assessment) -> float:
+    """What the sun adds when choosing between rides, 0 to 1.
+
+    Nothing if it may rain or the road may be wet, so that it never outweighs them (FR15, FR43).
+    """
+    may_rain = found.outlook != "dry" or any(
+        one.rain_probability is None or one.rain_probability >= LIKELY_RAIN for one in found.weather
+    )
+    return 0.0 if may_rain or found.wet else round(sunshine(found.weather), 1)
 
 
 def mostly_sunny(weather: Sequence[Weather]) -> tuple[bool, datetime | None]:
@@ -138,7 +150,9 @@ def mostly_sunny(weather: Sequence[Weather]) -> tuple[bool, datetime | None]:
     while end and looks[end - 1] in ("shadow", "dark"):
         end -= 1
     is_long = len(looks) - end >= SHORTEST_SHADOW * len(looks)
-    if end < len(looks) and looks[end] == "shadow" and is_long and sunshine(weather[:end]) >= MOST:
+    is_most = end >= len(looks) / 2
+    is_shadow = end < len(looks) and looks[end] == "shadow"
+    if is_shadow and is_long and is_most and sunshine(weather[:end]) >= MOST:
         first = weather[end]
         return True, first.earliest + (first.latest - first.earliest) / 2
     return sunshine(weather) >= MOST, None

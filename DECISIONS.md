@@ -19,6 +19,8 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 - Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. Each forecast is used for two hours, so a day full of searches needs about 6,000 to 9,000 of the 9,000 calls (estimated, not measured). One hour gets at most a sixth of them, so someone who asks for forecasts everywhere can empty one hour, but needs six to empty the day. The app then says that the forecast is missing. If that happens often, see #46.
 - Two instances with the same FEDRO token fetch the whole list twice a day, and FEDRO wants once at most. The guide tells hosts to ask FEDRO first.
 - The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
+- Mountains more than 10 km away in another country can be missing in the heights. Close to the border, a low sun may then be shown although such a mountain hides it.
+- In the hour of sunrise or sunset, a clear sky can show as "some sun", because the forecast gives the sunshine of the whole hour.
 
 ### Generated loops (FR2)
 
@@ -167,7 +169,7 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-26 | A place without rain gets a mark in the chart from a 30% chance of rain | Decided by the author. Every chance above 0% would mark about half of all dry places. The text and the numbers show every chance (#70, FR15) |
 | 2026-12-26 | The wind of a part is the strongest mean in the arrival window, with its direction at that time. It is only shown and never decides anything | The warnings and limits already use the gusts, which are stronger (FR18, #63). If a value is missing, the wind is unknown, and the ride can still count as dry, because wind says nothing about rain (QR18) |
 | 2026-12-26 | Mountain shadows are calculated with one height every 200 m, plus half a degree | Compared with swisstopo's fine heights at 23 places in deep valleys, sun or shadow was right at 98% of the times. The first and last sun were within 20 minutes on 94% of the days each, and both on the same day on 89%. `check_shadows.py` repeats it (#64) |
-| 2026-12-26 | Between rides with equal weather, the sunnier one comes first, before the longer one. Unknown or old sunshine counts as none | Decided by the author: the sun only chooses between equal rides. Rain, gaps, and dangers always come first (#64, FR14, FR15, FR18, QR18) |
+| 2026-12-26 | Between rides with equal weather, the sunnier one comes first, before the longer one. The sun counts for nothing if it is unknown or old, if any rain or a chance of 30% or more is forecast, or if the road may be wet | Decided by the author: the sun only chooses between equal rides. Rain, gaps, and dangers always come first (#64, FR14, FR15, FR18, QR18) |
 | 2026-12-26 | The sun doesn't change the suggested departure | It should only choose between rides (#64). Leaving later for the sun could also mean riding home in the dark |
 | 2026-12-26 | Only the forecast's sunshine duration is used, not its direct radiation | The duration already counts only sun that is strong enough to feel, and it needs no limit of our own (#64) |
 | 2026-12-26 | Where heights are missing within 10 km, such as close to the border, it stays unknown whether the sun shines | A mountain abroad could hide it (QR18). About 4% of the fuel stations and rest areas are affected |
