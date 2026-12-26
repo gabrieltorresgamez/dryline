@@ -155,7 +155,7 @@ def test_fr13_the_recorded_wind_is_the_stronger_end_of_each_hour() -> None:
     first = datetime.fromtimestamp(column["time"][0], tz=UTC)
     assert hours[first - timedelta(hours=1)].wind is None  # Only one known end
     speeds, directions = column["wind_speed_10m"], column["wind_direction_10m"]
-    for i in (10, 34):
+    for i in (10, 17):  # The wind falls in the first hour and rises in the second.
         strong = i if speeds[i] >= speeds[i + 1] else i + 1
         assert hours[first + timedelta(hours=i)].wind == Wind(speeds[strong], directions[strong])
     assert hours[first + timedelta(hours=len(speeds) - 2)].wind is None  # Beyond the horizon
@@ -169,6 +169,7 @@ def test_fr13_the_recorded_wind_is_the_stronger_end_of_each_hour() -> None:
         {"wind_speed_10m": [10.0], "wind_direction_10m": [90]},
         {"wind_speed_10m": [10.0, -1.0], "wind_direction_10m": [90, 90]},
         {"wind_speed_10m": [10.0, 12.0], "wind_direction_10m": [90, 361]},
+        {"wind_speed_10m": [10.0, 10**400], "wind_direction_10m": [90, 90]},
         {"wind_speed_10m": [10.0, 12.0], "wind_direction_10m": [None, 90]},
         {"wind_speed_10m": "bad", "wind_direction_10m": "bad"},
     ],

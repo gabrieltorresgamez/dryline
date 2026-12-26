@@ -122,7 +122,7 @@ export function conditions(part: Part, isOld: boolean): string[] {
       ? "rain unknown"
       : `rain ${rainRange(part)} (${chance === null ? "chance unknown" : `${chance}%`})`,
     temperature === null ? "temperature unknown" : `down to ${degrees(temperature)}`,
-    `wind ${windOf(part).replace(/^(?=\d)/, "up to ")}`,
+    `wind ${part.wind ? "up to " : ""}${windOf(part)}`,
     gusts === null ? "gusts unknown" : `gusts up to ${Math.round(gusts)} km/h`,
     ...(part.is_complete ? [] : ["gaps in the forecast"]),
     ...(isOld ? ["old forecast"] : []),
