@@ -1,12 +1,37 @@
+<script module lang="ts">
+  import { duration, swissDate } from "./format";
+  import Fuel, { entered } from "./Fuel.svelte";
+  import Preferences, { changes } from "./Preferences.svelte";
+  import { DEFAULT_PREFERENCES, fuelOf, type Preferences as Kept } from "./saved";
+
+  /** What the simple view has no fields for, if it isn't as usual (FR52). */
+  export function unusual({
+    breaks,
+    roads,
+    limits,
+    bike,
+  }: Pick<Kept, "breaks" | "roads" | "limits" | "bike">): string[] {
+    const { full, left, reserve } = bike;
+    return [
+      ...(breaks === "auto"
+        ? []
+        : [breaks === "0" ? "no breaks" : `${duration(Number(breaks) * 60)} of breaks`]),
+      ...changes(roads, limits),
+      ...(full
+        ? [`range of ${entered(bike)}`]
+        : [
+            ...(left === null ? [] : [`${left} km left at the start`]),
+            ...(reserve === DEFAULT_PREFERENCES.bike.reserve ? [] : [`${reserve}% reserve`]),
+          ]),
+    ];
+  }
+</script>
+
 <script lang="ts">
   import { tick } from "svelte";
   import type { Ride, Start } from "./api";
-  import { duration, swissDate } from "./format";
   import Select from "./Select.svelte";
   import PlaceField from "./PlaceField.svelte";
-  import Preferences from "./Preferences.svelte";
-  import Fuel from "./Fuel.svelte";
-  import { fuelOf, type Preferences as Kept } from "./saved";
 
   let {
     start = $bindable(),
@@ -19,6 +44,8 @@
     covered = $bindable(),
     busy,
     own,
+    isSimple,
+    onview,
     onsubmit,
     onfile,
     onloops,
@@ -37,6 +64,9 @@
     busy: boolean;
     /** The name of the rider's own ride, if they have one. */
     own: string | null;
+    /** Fewer fields. What the others hold still counts. */
+    isSimple: boolean;
+    onview: (isSimple: boolean) => void;
     onsubmit: (ride: Ride) => void;
     onfile: (file: File, ride: Omit<Ride, "start" | "end">) => void;
     /** Leaves the own ride. */
@@ -62,7 +92,7 @@
       problem = "Choose today or a later date.";
       void focus("date");
     } else if (back <= leave) {
-      problem = `The time to be ${isOneWay ? "there" : "back"} must be after the time you leave.`;
+      problem = `The time to be ${goesThere ? "there" : "back"} must be after the time you leave.`;
       void focus("back");
     } else if (bike.full !== null && (bike.full < 50 || bike.full > 1000)) {
       complain("full", "Enter a range from 50 to 1,000 km, or leave it empty.");
@@ -94,8 +124,22 @@
     document.getElementById(id)?.focus();
   }
 
-  function complain(id: string, text: string) {
+  // Without a destination, nothing was entered that the simple view could forget.
+  const goesThere = $derived(isOneWay && (!isSimple || end !== null));
+  const others = $derived([...(end ? [`to ${end.name}`] : []), ...unusual(entries)]);
+
+  function reset() {
+    const { leave, back, riding } = entries;
+    entries = { ...structuredClone(DEFAULT_PREFERENCES), leave, back, riding };
+    isOneWay = false;
+    comeBack();
+    void focus("options");
+  }
+
+  async function complain(id: string, text: string) {
     problem = text;
+    if (isSimple) onview(false); // It has no such field.
+    await tick();
     document.querySelector<HTMLDetailsElement>("#fuel")!.open = true;
     void focus(id);
   }
@@ -108,7 +152,7 @@
       void focus("start");
       return;
     }
-    if (isOneWay && !end) {
+    if (goesThere && !end) {
       problem = "Choose a destination from the list, or on the map.";
       void focus("destination");
       return;
@@ -135,27 +179,30 @@
 <form id="ride" tabindex="-1" aria-label="Your ride" onsubmit={submit} novalidate>
   <fieldset disabled={busy}>
     {#if own}<p class="own">For your ride “{own}”.</p>{/if}
-    <div class="kind" role="radiogroup" aria-label="Kind of ride">
-      <label>
-        <input type="radio" name="kind" value={false} bind:group={isOneWay} onchange={comeBack} />
-        <span>Round trip</span>
-      </label>
-      <label>
-        <input
-          type="radio"
-          name="kind"
-          value={true}
-          bind:group={isOneWay}
-          onchange={() => start && (aim = "end")}
-        />
-        <span>A to B</span>
-      </label>
-    </div>
+    {#if !isSimple}
+      <div class="kind" role="radiogroup" aria-label="Kind of ride">
+        <label>
+          <input type="radio" name="kind" value={false} bind:group={isOneWay} onchange={comeBack} />
+          <span>Round trip</span>
+        </label>
+        <label>
+          <input
+            type="radio"
+            name="kind"
+            value={true}
+            bind:group={isOneWay}
+            onchange={() => start && (aim = "end")}
+          />
+          <span>A to B</span>
+        </label>
+      </div>
+    {/if}
     <div onfocusin={() => (aim = "start")}>
       <PlaceField id="start" label="Start" bind:place={start} canLocate canTap={aim === "start"} />
     </div>
     {#if isOneWay}
-      <div onfocusin={() => (aim = "end")}>
+      <!-- Hidden instead of removed, so what was typed stays. -->
+      <div hidden={isSimple} onfocusin={() => (aim = "end")}>
         <PlaceField id="destination" label="Destination" bind:place={end} canTap={aim === "end"} />
       </div>
     {/if}
@@ -169,11 +216,11 @@
         <input id="leave" class="control" type="time" required bind:value={entries.leave} />
       </div>
       <div>
-        <label for="back">{isOneWay ? "There by" : "Back by"}</label>
+        <label for="back">{goesThere ? "There by" : "Back by"}</label>
         <input id="back" class="control" type="time" required bind:value={entries.back} />
       </div>
     </div>
-    <div class="pair">
+    <div class={{ pair: !isSimple }}>
       <div>
         <label for="riding">Ride at most</label>
         <Select id="riding" bind:value={entries.riding}>
@@ -182,26 +229,39 @@
           {/each}
         </Select>
       </div>
-      <div>
-        <label for="breaks">Breaks</label>
-        <Select id="breaks" bind:value={entries.breaks}>
-          <option value="auto">Automatic</option>
-          <option value="0">None</option>
-          {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
-            <option value={String(minutes)}>{duration(minutes * 60)}</option>
-          {/each}
-        </Select>
-      </div>
+      {#if !isSimple}
+        <div>
+          <label for="breaks">Breaks</label>
+          <Select id="breaks" bind:value={entries.breaks}>
+            <option value="auto">Automatic</option>
+            <option value="0">None</option>
+            {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
+              <option value={String(minutes)}>{duration(minutes * 60)}</option>
+            {/each}
+          </Select>
+        </div>
+      {/if}
     </div>
-    {#if entries.breaks === "auto"}
-      <p class="meta-small">Automatic: 15 min for each 1 h 30 min of riding.</p>
+    <div class="extras">
+      {#if isSimple && others.length}
+        <p class="meta-small">Also set: {others.join(", ")}.</p>
+        <button type="button" class="control" onclick={reset}>Reset</button>
+      {/if}
+      {#if entries.breaks === "auto"}
+        <p class="meta-small">
+          {isSimple ? "Breaks:" : "Automatic:"} 15 min for each 1 h 30 min of riding.
+        </p>
+      {/if}
+      <button id="options" type="button" class="quiet" onclick={() => onview(!isSimple)}>
+        {isSimple ? "More options" : "Fewer options"}
+      </button>
+    </div>
+    {#if !isSimple}
+      <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
+      <Fuel bind:bike={entries.bike} />
     {/if}
-    <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
-    <Fuel bind:bike={entries.bike} />
-    {#if !own}
-      <p id="file-help" class="meta-small help">
-        A GPX file gets the way there and back from your start.
-      </p>
+    {#if !own && !isSimple}
+      <p id="file-help" class="meta-small help">A GPX file gets the way there and back.</p>
     {/if}
     <!-- Always in sight, also while the fields above are scrolled. -->
     <div class="go" bind:this={bar} bind:offsetHeight={covered}>
@@ -213,17 +273,19 @@
         <button type="button" class="control" onclick={onloops}>Find loops instead</button>
       {:else}
         <button id="find" class="primary">
-          {busy ? "Working…" : isOneWay ? "Find rides" : "Find loops"}
+          {busy ? "Working…" : goesThere ? "Find rides" : "Find loops"}
         </button>
-        <input
-          id="file"
-          class="hidden"
-          type="file"
-          accept=".gpx,application/gpx+xml"
-          aria-describedby="file-help"
-          onchange={open}
-        />
-        <label for="file" class="control">Open a GPX file</label>
+        {#if !isSimple}
+          <input
+            id="file"
+            class="hidden"
+            type="file"
+            accept=".gpx,application/gpx+xml"
+            aria-describedby="file-help"
+            onchange={open}
+          />
+          <label for="file" class="control">Open a GPX file</label>
+        {/if}
       {/if}
     </div>
   </fieldset>
@@ -242,6 +304,23 @@
   .meta-small {
     margin-top: calc(0.25rem - var(--form-gap, var(--space-4)));
     color: var(--ink-muted);
+  }
+
+  /* The links beside the texts need the height of a finger, but not the space. */
+  .extras {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+    margin-block: calc(0.25rem - var(--form-gap, var(--space-4))) -0.5rem;
+  }
+
+  .extras p {
+    flex: 1 1 11rem;
+    min-width: 0;
+    margin: 0;
+    overflow-wrap: anywhere;
   }
 
   .own {

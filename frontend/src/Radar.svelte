@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { untrack } from "svelte";
+  import { onDestroy, untrack } from "svelte";
   import { type RadarImage, radarNow } from "./api";
   import { clock } from "./weather";
 
@@ -49,6 +49,9 @@
     }, 60_000);
     return () => clearInterval(timer);
   });
+
+  // An answer that is still on its way must not bring the image back (FR52).
+  onDestroy(() => (isOn = false));
 
   function toggle() {
     isOn = !isOn;

@@ -21,7 +21,16 @@
   import type { Loop } from "./api";
   import { kilometres } from "./format";
 
-  let { loop, isOpen = $bindable(false) }: { loop: Loop; isOpen?: boolean } = $props();
+  let {
+    loop,
+    isSimple,
+    isOpen = $bindable(false),
+  }: {
+    loop: Loop;
+    /** Only where to fill up, if the rider has entered a range. */
+    isSimple: boolean;
+    isOpen?: boolean;
+  } = $props();
 
   const fill = $derived(loop.fuel?.stops.map((i) => loop.places[i]!) ?? []);
 </script>
@@ -43,7 +52,7 @@
     {/if}
   </div>
 {/if}
-{#if loop.places.length}
+{#if loop.places.length && !isSimple}
   <details bind:open={isOpen}>
     <summary id="stops">Fuel stations and rest stops ({loop.places.length})</summary>
     <!-- Focusable, because a keyboard has to be able to scroll it. -->

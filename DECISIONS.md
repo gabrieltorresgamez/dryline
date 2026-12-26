@@ -2,7 +2,7 @@
 
 Why things are as they are, and what doesn't work well yet. What Dryline must do is in [SPEC.md](SPEC.md). What is still to do is in the [issues](https://github.com/gabrieltorresgamez/dryline/issues).
 
-Milestones 0 to 7 are built, and all Must and Should features exist except the simple view (FR52, #92). Dryline is called a beta until QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured (#40, #41, #54).
+Milestones 0 to 7 are built, and all Must and Should features exist. Dryline is called a beta until QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured (#40, #41, #54).
 
 Numbers such as 3.1 mean items of these milestones. Their text and evidence are in the Git history (`git show a5d3c7e23ee7:PLAN.md`) and in the pull requests.
 
@@ -185,3 +185,6 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-26 | Only the loop over Albis and Buchenegg stays. The three loops from 1.2 are removed, their passes stay | Decided by the author, who added only this one by hand. Generated loops cover the rest |
 | 2026-12-26 | If the meeting point is on the way home, after all other stops, the group rides the whole loop. Only the rider's own stops at its beginning and end that are closer to the start than the meeting point are left out, and any within 2 km | Otherwise all own stops came "before the meeting point", and the app refused to share the ride. This is common now that the nearest stations are proposed (FR28, FR35) |
 | 2026-12-26 | The load test in the automatic checks is shorter, and allows 1.5 times the limits of QR2. The limits in SPEC.md stay | Decided by the author: the checks took too long, and failed on slow GitHub machines although the app hadn't changed (#90) |
+| 2026-12-26 | The simple view also leaves out the rain radar and the update during a trip | FR52 lists what it shows, and they aren't on the list (#92) |
+| 2026-12-26 | The simple view keeps disruptions other than roadworks and jams, and the fuel stops of riders who entered a range | They can be a danger, or belong to a setting that still counts (#92, QR18) |
+| 2026-12-26 | The app keeps the view when the rider chooses it, and together with entries or a ride. "Delete everything" goes back to the simple one | Otherwise the first search would give new riders the full view the next time (#92, FR29) |

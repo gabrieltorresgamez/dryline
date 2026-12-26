@@ -26,6 +26,7 @@
     loop,
     share = $bindable(),
     dock = $bindable(),
+    isSimple,
     onheights,
   }: {
     loop: Loop;
@@ -33,6 +34,8 @@
     share: number | null;
     /** Below the map on a computer. Without it, the chart is part of the page. */
     dock?: Dock;
+    /** Without the weather in numbers. */
+    isSimple: boolean;
     onheights: (loop: Loop, heights: Height[]) => void;
   } = $props();
 
@@ -145,7 +148,7 @@
 
   let isUnfolded = $state(true);
   let hasNumbers = $state(false); // On a computer, they come with the full size.
-  const isNumbered = $derived(isKnown(parts));
+  const isNumbered = $derived(!isSimple && isKnown(parts));
   const size = $derived(dock === "full" && !isNumbered ? "compact" : dock);
   const showsChart = $derived(dock ? size !== "low" : isUnfolded);
   const showsNumbers = $derived(isNumbered && (dock ? size === "full" : isUnfolded && hasNumbers));
@@ -275,7 +278,7 @@
       </p>
       {#if size !== "low"}{@render numbersButton()}{/if}
       <div class="sizes" role="group" aria-label="Size of the chart">
-        {#each Object.entries(DOCKS) as [value, name] (value)}
+        {#each Object.entries(DOCKS).filter(([value]) => !isSimple || value !== "full") as [value, name] (value)}
           <button
             type="button"
             title={name}

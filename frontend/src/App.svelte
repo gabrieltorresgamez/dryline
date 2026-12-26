@@ -28,19 +28,22 @@
   import { calculate, fromFile, type Own } from "./own";
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
-  import RideForm from "./RideForm.svelte";
+  import RideForm, { unusual } from "./RideForm.svelte";
   import Radar from "./Radar.svelte";
   import RideMap from "./RideMap.svelte";
   import {
     addHeights,
+    bikeOf,
     drop,
     dropEverything,
     fuelOf,
     isKept,
     keep,
     keepPreferences,
+    keepView,
     loadPreferences,
     loadRides,
+    loadView,
     rideId,
     type Saved,
   } from "./saved";
@@ -65,6 +68,8 @@
   /** The rides on this device. */
   let rides = $state.raw(loadRides());
   let hasPreferences = $state(isKept());
+  /** Fewer options, never fewer warnings (FR52). */
+  let isSimple = $state(loadView());
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
   let radar = $state.raw<RadarImage | null>(null);
@@ -163,6 +168,17 @@
     share = null; // It was on another ride, or nothing would explain it any more.
   });
 
+  function showView(simple: boolean) {
+    isSimple = simple;
+    radar = null; // Its switch is gone, or starts again.
+    aim = "start"; // The other field is gone.
+  }
+
+  function setView(simple: boolean) {
+    showView(simple);
+    keepView(simple);
+  }
+
   function setEnd(place: Start | null) {
     end = place;
     isOneWay = place !== null;
@@ -216,6 +232,7 @@
     });
     if (!now) return false;
     rides = now;
+    keepView(isSimple); // Otherwise the ride would give new riders the full view the next time.
     kept = { id: now[0]!.id, line: loop.line };
     if (heights?.line === loop.line) keepHeights(loop, heights.points);
     return true;
@@ -323,6 +340,7 @@
     rides = [];
     hasPreferences = false;
     entries = loadPreferences();
+    showView(loadView());
     window.applyTheme();
     void dropMaps([]);
     if (view === "form") void focus("ride");
@@ -532,7 +550,7 @@
     );
     if (worked && before === wipes && view === "own" && own && ride && selected)
       void keepOpened({ own, ride }, selected);
-    await focus(worked ? "own-title" : "file");
+    await focus(worked ? "own-title" : isSimple ? "find" : "file");
   }
 
   function edit(loop: Loop) {
@@ -697,6 +715,14 @@
     return true;
   }
 
+  /** Of the ride on the screen. The form can say something else by now. */
+  const others = $derived.by(() => {
+    if (!ride) return [];
+    const { breakMinutes, roads, limits, fuel } = ride;
+    const breaks = breakMinutes === null ? "auto" : String(breakMinutes);
+    return unusual({ breaks, roads, limits, bike: bikeOf(fuel) });
+  });
+
   /** What a tap on the map does while it covers the screen. */
   const tapping = $derived.by(() => {
     if (view === "form") {
@@ -706,10 +732,10 @@
     if (problem === LOST) return LOST;
     if (heard) return heard;
     if (sharing) return "Tap to pick the place";
-    return view === "own" ? "Tap to add a waypoint, or drag a number" : "";
+    return view === "own" && !isSimple ? "Tap to add a waypoint, or drag a number" : "";
   });
 
-  const hasPlaces = $derived(wantsPlaces ?? !!selected?.fuel);
+  const hasPlaces = $derived((isSimple ? null : wantsPlaces) ?? !!selected?.fuel);
 
   const marked = $derived.by((): Start | null => {
     if (view === "shared") return shared && { name: shared.meeting, position: shared.stops[0]! };
@@ -740,9 +766,9 @@
 {#snippet charts(loop: Loop)}
   <div class="charts">
     {#if isWide.current || !isSide.current}
-      <RideChart {loop} bind:share bind:dock onheights={keepHeights} />
+      <RideChart {loop} {isSimple} bind:share bind:dock onheights={keepHeights} />
     {:else}
-      <RideChart {loop} bind:share onheights={keepHeights} />
+      <RideChart {loop} {isSimple} bind:share onheights={keepHeights} />
     {/if}
   </div>
 {/snippet}
@@ -751,7 +777,12 @@
   <header inert={isMapOnTop}>
     <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
     <div class="settings">
-      <Settings hasAny={rides.length > 0 || hasPreferences} ondeleteall={forgetEverything} />
+      <Settings
+        hasAny={rides.length > 0 || hasPreferences}
+        {isSimple}
+        onview={setView}
+        ondeleteall={forgetEverything}
+      />
       <ThemeSelect />
     </div>
   </header>
@@ -762,6 +793,7 @@
         <p class="meta-small">
           <strong>{ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}</strong><br />
           {dayName(ride.date)}, {ride.leave} to {ride.back}
+          {#if isSimple && others.length}<br />Also set: {others.join(", ")}{/if}
         </p>
         {#if leaveTrip}
           <button type="button" class="control" onclick={leaveTrip}>Whole ride</button>
@@ -789,7 +821,7 @@
   {/snippet}
 
   {#snippet updating(plan: Own, loop: Loop, day: string)}
-    {#if !leaveTrip && day === swissDate()}
+    {#if !isSimple && !leaveTrip && day === swissDate()}
       <button
         type="button"
         class="quiet"
@@ -811,7 +843,7 @@
   {/snippet}
 
   {#snippet stopsLink(loop: Loop)}
-    {#if isWide.current && loop.places.length}
+    {#if isWide.current && !isSimple && loop.places.length}
       <button
         type="button"
         class="quiet"
@@ -831,6 +863,7 @@
         {loop}
         own={planned}
         {ride}
+        {isSimple}
         listen={(next) => (listener = next)}
         onclose={() => {
           sharing = false;
@@ -866,7 +899,7 @@
             isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
           />
           {@render saving({ own: planned, ride }, loop)}
-          {#if canEdit && !sharing}
+          {#if canEdit && !sharing && !isSimple}
             <button
               type="button"
               class="control"
@@ -878,7 +911,7 @@
           {/if}
         </div>
         <div class="links">
-          {#if !sharing}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
+          {#if !sharing && !isSimple}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
           {@render stopsLink(loop)}
           {@render updating(planned, loop, ride.date)}
         </div>
@@ -898,7 +931,9 @@
       />
       <div class="more">{@render saving(null, loop)}</div>
       <div class="links">
-        <GoogleMaps {loop} roads={plan.roads} meeting={plan.meeting} look="quiet" />
+        {#if !isSimple}
+          <GoogleMaps {loop} roads={plan.roads} meeting={plan.meeting} look="quiet" />
+        {/if}
         {@render stopsLink(loop)}
         {@render updating(ownOfShared(plan), loop, plan.date)}
       </div>
@@ -927,9 +962,12 @@
               bind:problem
               bind:covered
               {busy}
+              {isSimple}
+              onview={setView}
               own={own?.name ?? null}
               onsubmit={(asked) => {
                 if (keepPreferences(entries)) hasPreferences = true;
+                keepView(isSimple); // As above
                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
                 void (own ? update(asked) : find(asked));
               }}
@@ -962,7 +1000,7 @@
                 />
               </div>
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-              <LoopDetails loop={selected} bind:showsStops>
+              <LoopDetails loop={selected} {isSimple} bind:showsStops>
                 {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
                 {@render sharePanel(selected, ownOf(selected))}
                 {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
@@ -1004,12 +1042,12 @@
                   {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
                 </p>
               {/if}
-              <LoopDetails loop={selected} bind:showsStops>
+              <LoopDetails loop={selected} {isSimple} bind:showsStops>
                 {#if !isWide.current}{@render rideActions(selected, own, false)}{/if}
                 {@render sharePanel(selected, own)}
                 {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
               </LoopDetails>
-              {#if !sharing}
+              {#if !sharing && !isSimple}
                 <WaypointEditor
                   {own}
                   start={ride.start}
@@ -1042,7 +1080,7 @@
                 <div class="facts">
                   <LoopFacts loop={selected} isFixed isOneWay={shared.end !== null} />
                 </div>
-                <LoopDetails loop={selected} bind:showsStops>
+                <LoopDetails loop={selected} {isSimple} bind:showsStops>
                   {#if !isWide.current}{@render sharedActions(selected, shared)}{/if}
                   {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
                 </LoopDetails>
@@ -1121,6 +1159,7 @@
             {selected}
             {radar}
             {hasPlaces}
+            onlyFill={isSimple}
             covered={layersHeight}
             bind:share={
               () => share,
@@ -1133,11 +1172,11 @@
             onselect={view === "loops" && !sharing && !listener && problem !== LOST
               ? selectLoop
               : undefined}
-            onmove={view === "own" && !sharing ? moveWaypoint : undefined}
+            onmove={view === "own" && !sharing && !isSimple ? moveWaypoint : undefined}
           />{/if}
         <div class="layers" bind:offsetHeight={layersHeight}>
-          <Radar bind:image={radar} />
-          {#if selected?.places.length}
+          {#if !isSimple}<Radar bind:image={radar} />{/if}
+          {#if selected?.places.length && !isSimple}
             <button
               type="button"
               class="control"
