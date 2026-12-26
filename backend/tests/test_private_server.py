@@ -1,0 +1,69 @@
+"""QR11 against the real server process, because uvicorn adds its own logs."""
+
+import json
+import os
+import socket
+import subprocess
+import sys
+import textwrap
+import time
+import urllib.error
+import urllib.request
+from pathlib import Path
+
+SERVER = """
+    import sys
+    from unittest import mock
+    import dryline.__main__ as app
+
+    class Failing:
+        def route(self, stops):
+            raise ValueError(f"no idea about {stops}")
+
+    with mock.patch.object(app, "ensure_package"), \\
+         mock.patch.object(app, "ValhallaRouter", lambda _: Failing()):
+        app.main()
+"""
+
+
+def test_qr11_a_failing_request_leaves_no_trace_of_the_rider(tmp_path: Path) -> None:
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    server = subprocess.Popen(
+        [sys.executable, "-c", textwrap.dedent(SERVER)],
+        env={**os.environ, "PORT": str(port), "DATA_DIR": str(tmp_path)},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+    )
+    url = f"http://127.0.0.1:{port}"
+    try:
+        for _ in range(500):
+            try:
+                urllib.request.urlopen(f"{url}/api/ready")
+                break
+            except OSError:
+                time.sleep(0.02)
+        stops = [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]
+        for body in ({"stops": stops}, {"stops": [*stops, {"lon": 8.5402, "lat": 4737.0}]}):
+            request = urllib.request.Request(
+                f"{url}/api/route",
+                json.dumps(body).encode(),
+                {"Content-Type": "application/json", "X-Forwarded-For": "203.0.113.7"},
+            )
+            try:
+                urllib.request.urlopen(request)
+                raise AssertionError("the request should fail")
+            except urllib.error.HTTPError as error:
+                assert error.code in (422, 500)
+        with socket.create_connection(("127.0.0.1", port)) as broken:
+            broken.sendall(b"nonsense 47.3782\r\n\r\n")
+            broken.recv(1000)
+    finally:
+        server.terminate()
+        output, _ = server.communicate(timeout=20)
+    assert "builtins.ValueError" in output  # The failure itself is logged.
+    for private in ("8.54", "47.37", "4737", "8.85", "203.0.113.7", "127.0.0.1"):
+        assert private not in output, output
+    assert server.returncode in (0, -15)
