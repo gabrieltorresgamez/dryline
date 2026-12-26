@@ -1,5 +1,6 @@
 """Settings from environment variables (C6). Each feature adds its own here."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from ipaddress import ip_network
@@ -56,6 +57,10 @@ class Settings:
         ):
             if address and not address.startswith(("https://", "http://")):
                 raise SettingsError(f"{name} must start with https:// or http://")
+        if public_url and not re.fullmatch(r"https?://[^/?#@\s]+/?", public_url):
+            raise SettingsError(
+                "PUBLIC_URL must be without a path, such as https://dryline.example"
+            )
         repository = env.get("CONTENT_REPOSITORY") or None
         branch = env.get("CONTENT_BRANCH") or "main"
         if repository:

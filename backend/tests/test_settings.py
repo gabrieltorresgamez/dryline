@@ -66,6 +66,9 @@ def test_c6_settings_come_from_the_environment() -> None:
         {"MCP_CALLS_PER_HOUR": "60"},
         {"MCP_CALLS_PER_HOUR": "-1", "PUBLIC_URL": "https://x.example"},
         {"PUBLIC_URL": "x.example"},
+        {"PUBLIC_URL": "https://x.example/rides"},
+        {"PUBLIC_URL": "https://x.example/?a=b"},
+        {"PUBLIC_URL": "https://x.example#a"},
     ],
 )
 def test_c6_wrong_settings_name_the_variable(env: dict[str, str]) -> None:
