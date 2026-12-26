@@ -187,4 +187,4 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-26 | The load test in the automatic checks is shorter, and allows 1.5 times the limits of QR2. The limits in SPEC.md stay | Decided by the author: the checks took too long, and failed on slow GitHub machines although the app hadn't changed (#90) |
 | 2026-12-26 | The simple view also leaves out the rain radar and the update during a trip | FR52 lists what it shows, and they aren't on the list (#92) |
 | 2026-12-26 | The simple view keeps disruptions other than roadworks and jams, and the fuel stops of riders who entered a range | They can be a danger, or belong to a setting that still counts (#92, QR18) |
-| 2026-12-26 | The app keeps the view only together with entries or a ride, and "Delete everything" goes back to the simple one | Before that, nothing is stored on the device (#92, FR29) |
+| 2026-12-26 | The app keeps the view when the rider chooses it, and together with entries or a ride. "Delete everything" goes back to the simple one | Otherwise the first search would give new riders the full view the next time (#92, FR29) |

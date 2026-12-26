@@ -17,6 +17,7 @@
     selected,
     radar = null,
     hasPlaces = true,
+    onlyFill = false,
     share = $bindable(null),
     waypoints = [],
     covered = 48,
@@ -31,6 +32,8 @@
     radar?: RadarImage | null;
     /** Whether fuel stations and rest stops are shown. */
     hasPlaces?: boolean;
+    /** Only those where the rider has to fill up. */
+    onlyFill?: boolean;
     /** The place on the ride that the rider looks at, from 0 at the start to 1 at the end. */
     share?: number | null;
     /** Numbered, and the rider can drag them. */
@@ -312,13 +315,16 @@
     const fill = selected?.fuel?.stops ?? [];
     map.getSource<GeoJSONSource>("places")!.setData({
       type: "FeatureCollection",
-      features: (hasPlaces ? (selected?.places ?? []) : []).map(({ kind, lon, lat }, index) => {
+      features: (hasPlaces ? (selected?.places ?? []) : []).flatMap(({ kind, lon, lat }, index) => {
+        if (onlyFill && !fill.includes(index)) return [];
         const sign = fill.includes(index) ? "fill" : kind === "fuel" ? "fuel" : "rest";
-        return {
-          type: "Feature",
-          properties: { index, sign, order: ["fill", "fuel", "rest"].indexOf(sign) },
-          geometry: { type: "Point", coordinates: [lon, lat] },
-        };
+        return [
+          {
+            type: "Feature" as const,
+            properties: { index, sign, order: ["fill", "fuel", "rest"].indexOf(sign) },
+            geometry: { type: "Point" as const, coordinates: [lon, lat] },
+          },
+        ];
       }),
     });
   });
