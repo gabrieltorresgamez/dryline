@@ -127,6 +127,13 @@ let asked: { url: string; body: string }[];
 beforeEach(() => {
   localStorage.clear();
   window.applyTheme = () => {};
+  // jsdom has no dialogs.
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
   asked = [];
   answers = {
     SearchServer: () => Response.json(PLACES),
@@ -713,7 +720,7 @@ test("FR21: an open pass shows its source and age", async () => {
   expect(screen.queryByText("Pass status unknown.")).toBeNull();
 });
 
-/** Collects saved files, because jsdom has neither downloads nor dialogs. */
+/** Collects saved files, because jsdom has no downloads. */
 function watchSaving() {
   const saved: Blob[] = [];
   URL.createObjectURL = (file) => {
@@ -721,12 +728,6 @@ function watchSaving() {
     return "blob:test";
   };
   vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
-  HTMLDialogElement.prototype.showModal = function () {
-    this.open = true;
-  };
-  HTMLDialogElement.prototype.close = function () {
-    this.open = false;
-  };
   return saved;
 }
 
@@ -1010,6 +1011,17 @@ test("FR50: Google gets the ride only after a notice, which says that the start 
     "_blank",
     "noopener,noreferrer",
   );
+});
+
+test("FR50: the notice also comes before a ride that has no warnings", async () => {
+  const opened = vi.fn();
+  vi.stubGlobal("open", opened);
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Traffic in Google Maps" }));
+  expect(opened).not.toHaveBeenCalled();
+  expect(text(screen.getByRole("dialog"))).toContain("Google gets this route");
 });
 
 test("FR50: with a meeting point, Google gets the ride from there on, without the start", async () => {
