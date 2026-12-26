@@ -584,7 +584,6 @@ def test_fr4_an_own_ride_has_the_same_warnings_as_a_suggested_one(tmp_path: Path
         checked = NOW
 
     body = {
-        "name": "Mine",
         "stops": places(START, FAR, KLAUSEN, START),
         "date": "2027-07-03",
         "leave": "09:00",
@@ -592,7 +591,7 @@ def test_fr4_an_own_ride_has_the_same_warnings_as_a_suggested_one(tmp_path: Path
     }
     answer = post(an_app(tmp_path, FakeRouter, closures=Feed()), "/api/rides", body).json()
     (ride,) = answer["loops"]
-    assert (ride["name"], ride["passes"]) == ("Mine", [UNKNOWN])
+    assert (ride["name"], ride["passes"]) == ("Your ride", [UNKNOWN])
     assert [one["lon"] for one in ride["waypoints"]] == [8.8, 8.9]
     assert len(ride["possible_closures"]) == 1
     assert ride["forecast"]["outlook"] == "unknown"

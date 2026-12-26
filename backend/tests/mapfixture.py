@@ -16,6 +16,12 @@ FIXTURE_LOOP_POINTS: list[tuple[float, float]] = [
     (8.5300, 47.3850),  # NW corner
 ]
 
+# Road endpoints outside the fixture border (lon=8.6000, ~3.4 km east of border).
+FIXTURE_ABROAD_POINTS: list[tuple[float, float]] = [
+    (8.6000, 47.3750),
+    (8.6000, 47.3850),
+]
+
 
 def write_fixture_osm(path: Path, *, include_border: bool = True) -> Path:
     """Write a tiny made-up OSM PBF near Zürich with a routable loop and POIs."""
@@ -102,6 +108,18 @@ def write_fixture_osm(path: Path, *, include_border: bool = True) -> Path:
             for nid, lon, lat in border_nodes:
                 writer.add_node(osmium.osm.mutable.Node(id=nid, location=(lon, lat)))
 
+        # Nodes for a road well abroad (> 1 km east of border), a road grazing the border
+        # (~45 m outside lon=8.5550), and a ferry leaving the border.
+        extra_nodes = [
+            (401, 8.6000, 47.3750),
+            (402, 8.6000, 47.3850),
+            (403, 8.5540, 47.3800),
+            (404, 8.5556, 47.3810),  # ~45 m outside east border
+            (405, 8.5540, 47.3820),
+        ]
+        for nid, lon, lat in extra_nodes:
+            writer.add_node(osmium.osm.mutable.Node(id=nid, location=(lon, lat)))
+
         # Connected roads forming a loop plus a cross-road
         road_tags = {"highway": "secondary", "surface": "asphalt", "maxspeed": "80"}
         roads = [
@@ -131,6 +149,16 @@ def write_fixture_osm(path: Path, *, include_border: bool = True) -> Path:
                     nodes=[301, 302, 303, 304, 301],
                 )
             )
+
+        extra_ways = [
+            (40, [401, 402], {**road_tags, "name": "Auslandstrasse"}),
+            (41, [403, 404, 405], {**road_tags, "name": "Grenzstrasse"}),
+            (42, [403, 401], {"route": "ferry", "name": "Auslandfähre"}),
+        ]
+        for wid, nodes, tags in extra_ways:
+            writer.add_way(osmium.osm.mutable.Way(id=wid, nodes=nodes, tags=tags))
+
+        if include_border:
             writer.add_relation(
                 osmium.osm.mutable.Relation(
                     id=51701,

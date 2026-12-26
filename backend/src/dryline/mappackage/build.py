@@ -8,6 +8,7 @@ import hashlib
 import http.client
 import io
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -17,6 +18,7 @@ import tempfile
 import time
 import urllib.request
 import zipfile
+from collections import defaultdict
 from collections.abc import Iterable
 from datetime import UTC, datetime
 from pathlib import Path
@@ -25,6 +27,8 @@ from typing import Any
 import osmium
 
 from dryline.core.area import Area
+from dryline.core.routing import Point
+from dryline.mappackage.border import read_border
 from dryline.mappackage.manifest import (
     MANIFEST_FORMAT,
     MANIFEST_NAME,
@@ -44,6 +48,11 @@ SWITZERLAND_RELATION_ID = 51701
 RETRY_PAUSES = (10, 30, 60)
 _CHUNK_SIZE = 256 * 1024
 _PLACE_OPTIONAL_TAGS = ("name", "brand", "opening_hours")
+_METRES_PER_DEG = 6_371_000.0 * math.pi / 180.0
+_BORDER_TOLERANCE_METRES = 100.0
+_FINE_CELL_METRES = 150.0
+_COARSE_CELL_METRES = 1000.0
+_Segment = tuple[float, float, float, float]
 
 
 def _iso_utc(ts: float | None = None) -> str:
@@ -380,6 +389,158 @@ def build_border(osm_path: Path, out_path: Path) -> None:
     out_path.write_text(json.dumps(rings, separators=(",", ":")), encoding="utf-8")
 
 
+def _point_to_segment_dist2_m(
+    px: float,
+    py: float,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+    kx: float,
+) -> float:
+    dx = (x1 - x0) * kx
+    dy = (y1 - y0) * _METRES_PER_DEG
+    px0 = (px - x0) * kx
+    py0 = (py - y0) * _METRES_PER_DEG
+    length2 = dx * dx + dy * dy
+    if length2 == 0.0:
+        return px0 * px0 + py0 * py0
+    t = (px0 * dx + py0 * dy) / length2
+    if t <= 0.0:
+        return px0 * px0 + py0 * py0
+    if t >= 1.0:
+        ex = px0 - dx
+        ey = py0 - dy
+        return ex * ex + ey * ey
+    rx = px0 - t * dx
+    ry = py0 - t * dy
+    return rx * rx + ry * ry
+
+
+class _BorderAllowance:
+    """Fast check for whether a point is inside the border or within 100 m of it (FR49)."""
+
+    def __init__(self, area: Area, rings: list[list[list[float]]]) -> None:
+        self._area = area
+        self._limit2 = _BORDER_TOLERANCE_METRES * _BORDER_TOLERANCE_METRES
+        margin_lat = (_BORDER_TOLERANCE_METRES + 1.0) / _METRES_PER_DEG
+        max_abs_lat = min(89.9, max(abs(area.min_lat), abs(area.max_lat)) + margin_lat)
+        cos_min = max(math.cos(math.radians(max_abs_lat)), 1e-6)
+        margin_lon = (_BORDER_TOLERANCE_METRES + 1.0) / (_METRES_PER_DEG * cos_min)
+
+        self._inv_fine_lat = _METRES_PER_DEG / _FINE_CELL_METRES
+        self._inv_fine_lon = (_METRES_PER_DEG * cos_min) / _FINE_CELL_METRES
+        self._inv_coarse_lat = _METRES_PER_DEG / _COARSE_CELL_METRES
+        self._inv_coarse_lon = (_METRES_PER_DEG * cos_min) / _COARSE_CELL_METRES
+
+        fine_grid: dict[tuple[int, int], list[_Segment]] = defaultdict(list)
+        border_coarse: set[tuple[int, int]] = set()
+
+        for ring in rings:
+            for i in range(len(ring) - 1):
+                x0, y0 = ring[i]
+                x1, y1 = ring[i + 1]
+                seg = (x0, y0, x1, y1)
+                min_x, max_x = (x0, x1) if x0 < x1 else (x1, x0)
+                min_y, max_y = (y0, y1) if y0 < y1 else (y1, y0)
+
+                fx0 = math.floor(min_x * self._inv_fine_lon)
+                fx1 = math.floor(max_x * self._inv_fine_lon)
+                fy0 = math.floor(min_y * self._inv_fine_lat)
+                fy1 = math.floor(max_y * self._inv_fine_lat)
+                for fx in range(fx0, fx1 + 1):
+                    for fy in range(fy0, fy1 + 1):
+                        fine_grid[(fx, fy)].append(seg)
+
+                cx0 = math.floor((min_x - margin_lon) * self._inv_coarse_lon)
+                cx1 = math.floor((max_x + margin_lon) * self._inv_coarse_lon)
+                cy0 = math.floor((min_y - margin_lat) * self._inv_coarse_lat)
+                cy1 = math.floor((max_y + margin_lat) * self._inv_coarse_lat)
+                for cx in range(cx0, cx1 + 1):
+                    for cy in range(cy0, cy1 + 1):
+                        border_coarse.add((cx, cy))
+
+        self._fine_grid = fine_grid
+        self._border_coarse = border_coarse
+        self._coarse_cache: dict[tuple[int, int], bool] = {}
+
+    def allows(self, lon: float, lat: float) -> bool:
+        cc = (math.floor(lon * self._inv_coarse_lon), math.floor(lat * self._inv_coarse_lat))
+        if cc not in self._border_coarse:
+            inside = self._coarse_cache.get(cc)
+            if inside is None:
+                inside = self._area.contains(Point(lon=lon, lat=lat))
+                self._coarse_cache[cc] = inside
+            return inside
+
+        if self._area.contains(Point(lon=lon, lat=lat)):
+            return True
+
+        fx = math.floor(lon * self._inv_fine_lon)
+        fy = math.floor(lat * self._inv_fine_lat)
+        kx = _METRES_PER_DEG * math.cos(math.radians(lat))
+        for dx in (-1, 0, 1):
+            for dy in (-1, 0, 1):
+                segs = self._fine_grid.get((fx + dx, fy + dy))
+                if not segs:
+                    continue
+                for x0, y0, x1, y1 in segs:
+                    if _point_to_segment_dist2_m(lon, lat, x0, y0, x1, y1, kx) <= self._limit2:
+                        return True
+        return False
+
+
+def _find_abroad_way_ids(osm_path: Path, border_path: Path) -> list[int]:
+    area = read_border(border_path.parent)
+    rings: list[list[list[float]]] = json.loads(border_path.read_text(encoding="utf-8"))
+    allowance = _BorderAllowance(area, rings)
+
+    processor = (
+        osmium.FileProcessor(osm_path)
+        .with_locations("flex_mem")
+        .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY))
+        .with_filter(osmium.filter.KeyFilter("highway", "route"))
+    )
+
+    dropped_ids: list[int] = []
+    kept_highways = 0
+    for obj in processor:
+        if not isinstance(obj, osmium.osm.Way):
+            continue
+        abroad = len(obj.nodes) == 0
+        for node in obj.nodes:
+            if not node.location.valid() or not allowance.allows(
+                node.location.lon, node.location.lat
+            ):
+                abroad = True
+                break
+        if abroad:
+            dropped_ids.append(obj.id)
+        elif "highway" in obj.tags:
+            kept_highways += 1
+
+    if kept_highways == 0:
+        raise MapPackageError("border filter left no highway ways inside the covered area")
+    return dropped_ids
+
+
+def _filter_roads_to_border(osm_path: Path, border_path: Path, out_path: Path) -> None:
+    """Write a copy of osm_path without highway/route ways that leave the border (FR49)."""
+    dropped_ids = _find_abroad_way_ids(osm_path, border_path)
+    out_path.unlink(missing_ok=True)
+    if not dropped_ids:
+        shutil.copy2(osm_path, out_path)
+        return
+
+    way_filter = osmium.filter.InvertFilter(osmium.filter.IdFilter(dropped_ids))
+    way_filter.enable_for(osmium.osm.WAY)
+    writer = osmium.SimpleWriter(str(out_path))
+    try:
+        osmium.apply(str(osm_path), way_filter, writer)
+    finally:
+        writer.close()
+
+
 def _run_valhalla_tool(tool: str, args: list[str]) -> None:
     bin_dir = Path(sys.executable).parent
     exe = bin_dir / tool
@@ -486,8 +647,11 @@ def build_package(
 
         heights_grid = _build_heights(resolved_heights, staging_dir / "heights.bin")
         _build_places(resolved_osm, staging_dir / "places.json")
-        build_border(resolved_osm, staging_dir / "border.json")
-        _build_valhalla_tiles(resolved_osm, work_path, staging_dir / "tiles.tar", threads)
+        border_path = staging_dir / "border.json"
+        build_border(resolved_osm, border_path)
+        filtered_osm = work_path / "filtered.osm.pbf"
+        _filter_roads_to_border(resolved_osm, border_path, filtered_osm)
+        _build_valhalla_tiles(filtered_osm, work_path, staging_dir / "tiles.tar", threads)
 
         files_meta: dict[str, dict[str, Any]] = {}
         for filename in ("tiles.tar", "heights.bin", "places.json", "border.json"):

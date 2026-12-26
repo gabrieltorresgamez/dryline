@@ -1,4 +1,4 @@
-"""Places along the road from the map package (FR28)."""
+"""Fuel stations along riding routes (FR8, FR28)."""
 
 from dataclasses import dataclass
 
@@ -7,7 +7,7 @@ from dryline.core.routing import Point
 
 @dataclass(frozen=True, slots=True)
 class Station:
-    """A fuel station."""
+    """A public fuel station."""
 
     name: str
     point: Point

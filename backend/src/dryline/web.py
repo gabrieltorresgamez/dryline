@@ -87,7 +87,6 @@ class SuggestionRequest(BaseModel):
 class OwnRideRequest(BaseModel):
     """The rider's own stops, with the start and the end."""
 
-    name: Annotated[str, Field(max_length=80)] = "Your ride"
     stops: Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]
     date: date
     leave: LocalTime
@@ -521,7 +520,6 @@ def create_app(
                 raise HTTPException(422, "This ride has already started. Choose another time.")
         ride = OwnRide(
             stops=tuple(Point(stop.lon, stop.lat) for stop in request.stops),
-            name=request.name,
             leave=leave,
             breaks=None
             if request.break_minutes is None
