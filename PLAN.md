@@ -92,8 +92,8 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 ## 7. Public launch
 
 - [ ] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23)
-- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5)
-- [ ] 7.3 A dependable source for pass status
+- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. Waits for the author (#45)
+- [ ] 7.3 A dependable source for pass status. Waits for the author (#1)
 - [x] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9)
   - A page at `/privacy`, linked at the bottom. Structure and tone follow the author's notices at [fuet.ch](https://fuet.ch/privacy) and [arc.fuet.ch](https://arc.fuet.ch/privacy/): who is responsible, server logs, no cookies or tracking, data stored in the browser, who receives data, links, rights, changes, and the date of the last update.
   - The content is Dryline's own: everything listed under "Data protection" in [HOSTING.md](HOSTING.md), and what 6.2 saves on the device. "No third parties" from those notices would be wrong here, because the browser loads the map, address search, and heights from swisstopo.
@@ -101,7 +101,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
   - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. The author will probably allow only Switzerland. The text must match the setting at launch.
   - `PRIVACY_NOTICE_URL` stays as an option that replaces the built-in notice. Other hosts must set it, because the built-in one names the author as responsible. HOSTING.md says so.
   - No legal notice for the author's instance: probably not required. [Art. 3 para. 1 lit. s UWG](https://www.fedlex.admin.ch/eli/cc/1988/223_223_223/de) covers offers in electronic commerce, and its other duties are about orders and contracts. Dryline is free and private, without ads, sales, or contracts. The law has no explicit exception for free offers, but the privacy notice already gives a name and an email address. Check again before taking money, donations, or ads. `LEGAL_NOTICE_URL` stays as an option for other hosts.
-  - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast. **Waits for the author:** whether the text is true, above all the country check, the logs, and that the server is in Switzerland.
+  - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast. **Waits for the author (#44):** whether the text is true, above all the country check, the logs, and that the server is in Switzerland.
 
 **Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish. QR8 can only be measured after that.
 
@@ -240,3 +240,5 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | A motorway service area is only shown if it can be reached from the rider's side of the road | Leaving and coming back would otherwise cost many kilometres |
 | 2026-12-26 | Favourites that came from a link get no outlook for the next days | Their start and times belong to a group, so another day would be wrong. They still open with the current forecast |
 | 2026-12-26 | A saved ride isn't suggested for today if too little of the day is left | FR30. The weather alone would say yes |
+| 2026-12-26 | Arrivals are compared at each quarter of a recorded ride, with automatic breaks. A ride counts only if Dryline can follow at least 90% of it | QR1. One ride then gives four arrivals, and rides on other roads would say nothing about the times |
+| 2026-12-26 | Several instances share the map package, but each has its own data folder. The guide shows Caddy, which the automatic check also uses | QR22, C7, C13. Any proxy with health checks works |
