@@ -180,6 +180,17 @@ def test_fr14_mountains_hide_what_is_behind_them(tmp_path: Path) -> None:
         assert reader.horizon([(lon, lat, 90)]) == [90]
 
 
+def test_fr14_a_mountain_in_the_east_only_hides_the_morning(tmp_path: Path) -> None:
+    # 2 km east of the middle
+    path = _wide_grid(tmp_path, {(160, row): 1500 for row in range(125, 176)})
+    grid = {"columns": 300, "rows": 300, "west": 570_000.0, "south": 170_000.0, "cell": CELL}
+    lon, lat = _lv03_to_wgs84(600_100.0, 199_900.0)
+    with HeightReader(path, nodata=NODATA, **grid) as reader:  # type: ignore[arg-type]
+        east, west = reader.horizon([(lon, lat, 90), (lon, lat, 270)])
+    assert east == pytest.approx(26.6, abs=1)
+    assert west == pytest.approx(0, abs=0.1)
+
+
 def test_qr18_missing_heights_close_by_leave_the_horizon_unknown(tmp_path: Path) -> None:
     grid = {"columns": 300, "rows": 300, "west": 570_000.0, "south": 170_000.0, "cell": CELL}
     lon, lat = _lv03_to_wgs84(600_100.0, 199_900.0)

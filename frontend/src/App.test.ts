@@ -865,6 +865,14 @@ test("FR24, QR18: the chart shows the sun of each stretch, or that it is unknown
   expect(place.getAttribute("aria-valuetext")).toContain("sun unknown");
 });
 
+test("QR18: if no stretch is fully known, the sun is only in the text and the numbers", async () => {
+  withForecast({ parts: [PART, { ...PART, from_metres: 1, to_metres: 200_000, sun: null }] });
+  await findLoops();
+  await screen.findByRole("slider", { name: "Place along the ride" });
+  expect(document.querySelector(".stretches .sky")).toBeNull();
+  expect(document.querySelectorAll(".stretches")).toHaveLength(1); // The wind
+});
+
 test("FR14: a stretch shows what most of it is, and the less sunny of two", () => {
   const along = (...looks: Part["sun"][]) =>
     sunAlong(

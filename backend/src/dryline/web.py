@@ -473,7 +473,7 @@ def _forecast_answer(
     day = found.departure.astimezone(SWITZERLAND).date()
     morning, _ = daylight(weather[0].spot.point, day)
     _, evening = daylight(weather[-1].spot.point, day)
-    is_sunny, shadow_from = mostly_sunny(weather)
+    is_sunny, shadow_from = (False, None) if found.is_old else mostly_sunny(weather)
     wet = found.wet
     if wet == "unknown":
         wet_answer = WetAnswer(metres=None, earliest=None)

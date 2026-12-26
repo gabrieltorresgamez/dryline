@@ -71,6 +71,16 @@ def test_fr14_a_mountain_hides_the_sun_only_where_it_stands_higher() -> None:
     assert len(asked) == 9
 
 
+def test_fr12_a_window_that_ends_on_the_hour_needs_no_later_forecast() -> None:
+    spot = Spot(ZURICH, cell_of(ZURICH), 400.0, 1.0, 0.0)
+    # From 13:30 to exactly 15:00, and the forecast ends there.
+    forecasts = {cell_of(ZURICH): Forecast(400.0, NINE, {NINE + i * H: FINE for i in range(6)})}
+    weather = judge([spot], NINE, 4.5 * H, 0.75 * H, forecasts)
+    assert weather[0].latest == NINE + 6 * H
+    found = with_sun(assess(weather, NINE, NINE), forecasts, flat)
+    assert (found.outlook, look_of(found.weather[0].sun)) == ("dry", "sunny")
+
+
 def test_fr14_clouds_and_the_night_are_not_sunny() -> None:
     assert {look_of(one.sun) for one in ride(replace(FINE, sunshine=0.1))} == {"cloudy"}
     assert {look_of(one.sun) for one in ride(replace(FINE, sunshine=0.4))} == {"mixed"}
