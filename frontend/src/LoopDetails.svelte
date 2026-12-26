@@ -7,35 +7,34 @@
   import Warning from "./Warning.svelte";
   import { warnings } from "./warnings";
 
-  let {
-    loop,
-    isSelected = true,
-    children,
-  }: { loop: Loop; isSelected?: boolean; children: Snippet } = $props();
+  let { loop, children }: { loop: Loop; children: Snippet } = $props();
 
+  const dangers = $derived(warnings(loop));
   const known = $derived(loop.passes.filter((pass) => pass.status !== "unknown" && pass.source));
 </script>
 
-{#if isSelected && loop.description}
+{#if loop.description}
   <p>{loop.description}</p>
 {/if}
-{#each warnings(loop) as warning (warning.title)}
-  <Warning title={warning.title}>{warning.text}</Warning>
-{/each}
-{#if isSelected}
-  {#each known as pass (pass.name)}
-    <p class="meta-small">
-      {pass.name}: {pass.status}, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a
-          href={pass.source}
-        >
-          source
-        </a>{:else}reported by the Federal Roads Office{/if}.
-    </p>
-  {/each}
-  <Disruptions {loop} />
-  <Stops {loop} />
-  {@render children()}
+{#if dangers.length}
+  <div>
+    {#each dangers as warning (warning.title)}
+      <Warning title={warning.title}>{warning.text}</Warning>
+    {/each}
+  </div>
 {/if}
+{@render children()}
+{#each known as pass (pass.name)}
+  <p class="meta-small">
+    {pass.name}: {pass.status}, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a
+        href={pass.source}
+      >
+        source
+      </a>{:else}reported by the Federal Roads Office{/if}.
+  </p>
+{/each}
+<Disruptions {loop} />
+<Stops {loop} />
 
 <style>
   p {

@@ -7,14 +7,14 @@
 </script>
 
 <script lang="ts">
-  import type { Snippet } from "svelte";
   import type { Loop, Suggestions } from "./api";
   import { duration, isLink, longDate } from "./format";
-  import LoopDetails from "./LoopDetails.svelte";
   import LoopFacts from "./LoopFacts.svelte";
   import Sources from "./Sources.svelte";
   import { isBetter, isTrouble } from "./trip";
+  import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
+  import { brief } from "./warnings";
 
   let {
     found,
@@ -23,8 +23,8 @@
     isOneWay,
     isRest = false,
     onunknown,
-    actions,
-    selected = $bindable(),
+    selected,
+    onopen,
   }: {
     found: Suggestions;
     busy: boolean;
@@ -35,9 +35,9 @@
     /** The first one that Dryline didn't make is the rest of a ride that has begun. */
     isRest?: boolean;
     onunknown: () => void;
-    /** What the rider can do with the selected loop. */
-    actions: Snippet<[Loop]>;
+    /** The one on the map. */
     selected: Loop | null;
+    onopen: (loop: Loop) => void;
   } = $props();
 
   const said = $derived.by(() => {
@@ -54,9 +54,7 @@
     if (isOneWay && !isBusy) return "";
     if (isBusy)
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
-    const made = "made by Dryline for your start and times, not picked by hand.";
-    if (count && count === found.loops.length) return `M${made.slice(1)}`;
-    if (count) return `${count === 1 ? "One of them is" : `${count} of them are`} ${made}`;
+    if (count) return `Dryline made ${count} of them for your start and times.`;
     if (problem || found.loops.length) return "";
     if (found.avoids_unknown)
       return "Dryline found no good round trip on roads that are known to be open.";
@@ -122,26 +120,26 @@
     </p>
   {/each}
   {#if found.unknown.length || found.avoids_unknown}
-    <div class="unknown">
-      <Warning title="Pass status unknown">
-        {#if found.unknown.length}
-          {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out,
-          because nobody has checked lately whether these passes are open:
-          {[...new Set(found.unknown.flatMap((loop) => loop.passes))].join(", ")}.
-        {:else}
-          Dryline avoids some passes and high roads near you, because nobody has checked lately
-          whether they are open.
-        {/if}
-        The roads can be closed, or have snow and ice.
-      </Warning>
-      <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
-        {busy
-          ? `Looking for ${what}s…`
-          : found.unknown.length
-            ? "Show them anyway"
-            : "Use them anyway"}
-      </button>
-    </div>
+    <Warning title="Pass status unknown">
+      {#if found.unknown.length}
+        {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out, because
+        nobody has checked lately whether these passes are open:
+        {[...new Set(found.unknown.flatMap((loop) => loop.passes))].join(", ")}.
+      {:else}
+        Dryline avoids some passes and high roads near you, because nobody has checked lately
+        whether they are open.
+      {/if}
+      The roads can be closed, or have snow and ice.
+      {#snippet action()}
+        <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
+          {busy
+            ? `Looking for ${what}s…`
+            : found.unknown.length
+              ? "Show them anyway"
+              : "Use them anyway"}
+        </button>
+      {/snippet}
+    </Warning>
   {/if}
 
   {#if !isRest && outlooks.length && !outlooks.includes("dry") && !outlooks.includes("within") && outlooks.includes("over")}
@@ -157,19 +155,34 @@
     {#each found.loops as loop (loop.id)}
       <li>
         <button
+          id="open-{loop.id}"
           type="button"
           class="choice"
-          aria-pressed={selected?.id === loop.id}
-          onclick={() => (selected = loop)}
+          aria-current={selected?.id === loop.id}
+          onclick={() => onopen(loop)}
         >
-          <span class="heading-sm">
-            {loop.name}{#if loop.draft}<span class="draft label">Draft</span>{/if}
+          <span class="top">
+            <span class="heading-sm">{loop.name}</span>
+            <span class="more meta-small">
+              Details
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+            </span>
           </span>
+          <Tag {loop} />
           <LoopFacts {loop} {isOneWay} isFixed={loop.id === "rest"} />
+          {#if brief(loop).length}
+            <span class="dangers meta-small">
+              {#each brief(loop) as danger (danger)}
+                <span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2v1" />
+                  </svg>
+                  {danger}
+                </span>
+              {/each}
+            </span>
+          {/if}
         </button>
-        <LoopDetails {loop} isSelected={selected?.id === loop.id}>
-          {@render actions(loop)}
-        </LoopDetails>
       </li>
     {/each}
   </ul>
@@ -190,22 +203,12 @@
     font: var(--text-meta);
   }
 
-  .unknown {
-    display: grid;
-    gap: var(--space-3);
-  }
-
   ul {
     display: grid;
-    gap: var(--space-6);
+    gap: var(--space-4);
     margin: 0;
     padding: 0;
     list-style: none;
-  }
-
-  li {
-    display: grid;
-    gap: var(--space-3);
   }
 
   .choice {
@@ -222,22 +225,57 @@
     cursor: pointer;
   }
 
-  .choice[aria-pressed="true"] {
+  .choice[aria-current="true"] {
     border-color: var(--ink);
     background: var(--canvas-soft);
-    box-shadow: inset 0 0 0 1px var(--ink);
+    box-shadow: inset 4px 0 0 var(--accent);
+  }
+
+  .top {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-3);
+  }
+
+  .heading-sm {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
+  .more {
+    display: flex;
+    flex: none;
+    gap: 0.25rem;
+    align-items: center;
+    align-self: start;
+  }
+
+  svg {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
+  }
+
+  .dangers {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem var(--space-4);
+    font-weight: 600;
+  }
+
+  .dangers span {
+    display: flex;
+    gap: 0.375rem;
+    min-width: 0;
   }
 
   @media (hover: hover) and (pointer: fine) {
     .choice:hover {
       background: var(--canvas-soft);
     }
-  }
-
-  .draft {
-    margin-left: var(--space-2);
-    padding: 0.125rem var(--space-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
   }
 </style>
