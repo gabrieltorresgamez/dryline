@@ -5,7 +5,7 @@ import App from "./App.svelte";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
-import { aged, degrees, rainRange } from "./weather";
+import { aged, conditions, degrees, rainRange } from "./weather";
 import { brief } from "./warnings";
 
 const PART: Part = {
@@ -847,6 +847,7 @@ test("QR18: without any wind, there are no arrows", async () => {
   const place = await screen.findByRole("slider", { name: "Place along the ride" });
   await fireEvent.input(place, { target: { value: "50" } });
   expect(place.getAttribute("aria-valuetext")).toContain("wind unknown");
+  expect(conditions({ ...PART, wind: 0 }, false)).toContain("wind 0 km/h");
   expect(document.querySelector(".winds")).toBeNull();
 });
 

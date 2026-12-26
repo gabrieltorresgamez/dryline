@@ -274,7 +274,7 @@
 
   @media (width < 40rem) {
     .said {
-      min-height: 4lh;
+      min-height: 5lh;
     }
   }
 

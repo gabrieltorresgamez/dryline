@@ -565,6 +565,23 @@ def test_fr15_qr18_a_part_has_the_least_rain_of_all_its_places_or_none() -> None
     assert least(1.0, None, 0.4) is None
 
 
+def test_fr24_qr18_a_part_has_the_strongest_wind_of_all_its_places_or_none() -> None:
+    now = datetime.now(UTC)
+    spot = Spot(Point(8.5, 47.4), cell_of(Point(8.5, 47.4)), 400.0, 0.0, 0.0)
+
+    def windy(*winds: Wind | None) -> tuple[float | None, float | None]:
+        part = _part(
+            [
+                Weather(spot, now, now, 0.0, 5.0, 9.0, 9.0, False, now, True, wind=wind)
+                for wind in winds
+            ]
+        )
+        return part.wind, part.wind_from
+
+    assert windy(Wind(10.0, 0.0), Wind(40.0, 270.0), Wind(20.0, 90.0)) == (40, 270)
+    assert windy(Wind(10.0, 0.0), None) == (None, None)
+
+
 def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:
     later = (date.today() + timedelta(days=30)).isoformat()
     answer = ask(an_app(tmp_path, FakeRouter, hour=DRY), date=later).json()

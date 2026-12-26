@@ -87,7 +87,10 @@ def _http_fetch(url: str, timeout: float, *, max_bytes: int = MAX_RESPONSE_BYTES
 def _finite_float(value: Any) -> float | None:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         return None
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # An integer of hundreds of digits
+        return None
     return number if math.isfinite(number) else None
 
 
