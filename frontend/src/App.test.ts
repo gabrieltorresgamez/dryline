@@ -1,9 +1,188 @@
-import { render, screen } from "@testing-library/svelte";
-import { expect, test } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/svelte";
+import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import type { Loop, Suggestions } from "./api";
 import App from "./App.svelte";
 
-test("shows the wordmark and a heading", () => {
+const LOOP: Loop = {
+  id: "klausen",
+  name: "Klausen",
+  description: "Over the Klausen.",
+  draft: false,
+  metres: 200_000,
+  riding_seconds: 4.5 * 3600,
+  break_seconds: 45 * 60,
+  passes: [{ name: "Klausen", status: "unknown" }],
+  line: [
+    [8.54, 47.38],
+    [8.85, 46.87],
+    [8.54, 47.38],
+  ],
+};
+const FOUND: Suggestions = { loops: [LOOP], shortest: null, closed: [], available: 1 };
+const PLACES = {
+  results: [
+    { attrs: { origin: "gg25", label: "<b>Zürich (ZH)</b>", lon: 8.54, lat: 47.38 } },
+    {
+      attrs: {
+        origin: "gazetteer",
+        objectclass: "TLM_NUTZUNGSAREAL",
+        label: "<b>Primarschule Zürich</b>",
+        lon: 8.5,
+        lat: 47.3,
+      },
+    },
+  ],
+};
+const PROFILE = [
+  { dist: 0, alts: { COMB: 408.2 } },
+  { dist: 200_000, alts: { COMB: 1948 } },
+];
+
+const text = (element: Element) => element.textContent.replace(/\s+/g, " ");
+
+let answers: Record<string, () => Response | Promise<Response>>;
+let asked: { url: string; body: string }[];
+
+beforeEach(() => {
+  asked = [];
+  answers = {
+    SearchServer: () => Response.json(PLACES),
+    "/api/suggestions": () => Response.json(FOUND),
+    "profile.json": () => Response.json(PROFILE),
+  };
+  vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
+    asked.push({ url, body: String(options?.body) });
+    const name = Object.keys(answers).find((part) => url.includes(part))!;
+    return answers[name]!();
+  });
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+async function chooseZurich() {
+  const start = screen.getByRole("combobox", { name: "Start" });
+  await fireEvent.input(start, { target: { value: "Zürich" } });
+  await fireEvent.click(await screen.findByRole("option", { name: "Zürich (ZH)" }));
+}
+
+async function findLoops() {
   render(App);
-  expect(screen.getByRole("link", { name: "Dryline" }).textContent).toBe("DRYLINE.");
-  expect(screen.getByRole("heading", { level: 1 })).toBeTruthy();
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+}
+
+test("FR1, FR3: sends the ride details and lists the loops that fit", async () => {
+  await findLoops();
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  const { body } = asked.find(({ url }) => url === "/api/suggestions")!;
+  expect(JSON.parse(body)).toMatchObject({
+    start: { lon: 8.54, lat: 47.38 },
+    leave: "09:00",
+    back: "17:00",
+    max_riding_minutes: 360,
+    break_minutes: null,
+  });
+  const loop = screen.getByRole("button", { name: /Klausen/, pressed: true });
+  expect(text(loop)).toContain("200 km, 4 h 30 min riding, 45 min breaks");
+  expect(text(loop)).toContain("14:15");
+});
+
+test("FR1: shows the default for breaks", () => {
+  render(App);
+  expect(screen.getByText(/Automatic adds 15 min/)).toBeTruthy();
+});
+
+test("QR18: names every pass that isn't known to be open", async () => {
+  await findLoops();
+  const warning = (await screen.findByText("Pass status unknown.")).closest("p")!;
+  expect(warning.textContent).toContain("Klausen");
+});
+
+test("a draft is labelled", async () => {
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, draft: true }] });
+  await findLoops();
+  expect(await screen.findByText("Draft")).toBeTruthy();
+});
+
+test("says that there are no loops yet", async () => {
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [], available: 0 });
+  await findLoops();
+  expect(await screen.findByRole("heading", { name: "There are no loops yet" })).toBeTruthy();
+});
+
+test("names the shortest loop when none fits, and the closed ones", async () => {
+  const shortest = { name: "Sattelegg", riding_seconds: 18_000, break_seconds: 2700 };
+  answers["/api/suggestions"] = () =>
+    Response.json({ loops: [], shortest, closed: ["Klausen"], available: 2 });
+  await findLoops();
+  expect(await screen.findByRole("heading", { name: "No loop fits your day" })).toBeTruthy();
+  expect(text(screen.getByText(/shortest from here is Sattelegg/))).toContain("5 h of riding");
+  expect(screen.getByText(/a pass is closed: Klausen/)).toBeTruthy();
+});
+
+test("FR49: shows the server's message and keeps your entries", async () => {
+  answers["/api/suggestions"] = () =>
+    Response.json({ detail: "Your start is outside Switzerland." }, { status: 422 });
+  await findLoops();
+  const alert = await screen.findByRole("alert");
+  expect(alert.textContent).toBe("Your start is outside Switzerland.");
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe(
+    "Zürich (ZH)",
+  );
+});
+
+test("a lost connection gets a clear message", async () => {
+  answers["/api/suggestions"] = () => Promise.reject(new TypeError());
+  await findLoops();
+  expect((await screen.findByRole("alert")).textContent).toContain("can't be reached");
+});
+
+test("asks for a start before it searches", async () => {
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(screen.getByRole("alert").textContent).toContain("Choose a start");
+  expect(asked).toEqual([]);
+});
+
+test("Change brings your entries back", async () => {
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  expect(screen.queryByRole("heading", { name: "One loop fits your day" })).toBeNull();
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe(
+    "Zürich (ZH)",
+  );
+});
+
+test("FR24: describes the elevation, and says so when it isn't available", async () => {
+  await findLoops();
+  expect(
+    await screen.findByRole("img", { name: "From 408 to 1948 metres above sea level" }),
+  ).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  answers["profile.json"] = () => new Response("", { status: 503 });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(await screen.findByText(/elevation profile isn't available/)).toBeTruthy();
+});
+
+test("FR26: the search says when it isn't available", async () => {
+  answers.SearchServer = () => new Response("", { status: 500 });
+  render(App);
+  const start = screen.getByRole("combobox", { name: "Start" });
+  await fireEvent.input(start, { target: { value: "Zürich" } });
+  expect(await screen.findByText(/address search isn't available/)).toBeTruthy();
+});
+
+test("without a map, the rest still works", async () => {
+  render(App); // The test browser has no WebGL.
+  expect(await screen.findByText(/map can't be loaded/)).toBeTruthy();
+});
+
+test("FR47, C3, C10: notices, credits, and the source code", () => {
+  render(App);
+  expect(text(screen.getByText(/planning aid/))).toContain("Don't use it while riding");
+  const target = (name: string) => screen.getAllByRole("link", { name })[0]!.getAttribute("href");
+  expect(target("© OpenStreetMap contributors")).toBe("https://www.openstreetmap.org/copyright");
+  expect(target("CC BY-SA 4.0")).toContain("by-sa/4.0");
+  expect(target("Source code")).toBe("/api/source");
 });
