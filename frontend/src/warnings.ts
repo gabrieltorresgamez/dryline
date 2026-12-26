@@ -11,8 +11,12 @@ export interface Warning {
 export function brief(loop: Loop): string[] {
   const passes = (status: string) =>
     loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
+  const unknown = passes("unknown");
   return warnings(loop).map(({ title }) => {
-    if (title === "Pass status unknown") return `Unknown pass: ${passes("unknown").join(", ")}`;
+    if (title === "Pass status unknown")
+      return unknown.length > 1
+        ? `${unknown.length} unknown passes`
+        : `Unknown pass: ${unknown[0]}`;
     if (title === "Closed") return `Closed: ${passes("closed").join(", ")}`;
     return title;
   });

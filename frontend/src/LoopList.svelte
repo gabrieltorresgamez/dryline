@@ -8,13 +8,13 @@
 
 <script lang="ts">
   import type { Loop, Suggestions } from "./api";
-  import { duration, isLink, longDate } from "./format";
-  import LoopFacts from "./LoopFacts.svelte";
+  import { duration, isLink, kilometres, longDate } from "./format";
   import Sources from "./Sources.svelte";
   import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
   import { brief } from "./warnings";
+  import { clock, outlook } from "./weather";
 
   let {
     found,
@@ -161,17 +161,14 @@
           aria-current={selected?.id === loop.id}
           onclick={() => onopen(loop)}
         >
-          <span class="top">
-            <span class="heading-sm">{loop.name}</span>
-            <span class="more meta-small">
-              Details
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
-            </span>
+          <span class="heading-sm">{loop.name}</span>
+          <span class="row meta-small">
+            <Tag {loop} />
+            {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
           </span>
-          <Tag {loop} />
-          <LoopFacts {loop} {isOneWay} isFixed={loop.id === "rest"} />
+          <span class="meta-small">{outlook(loop)}</span>
           {#if brief(loop).length}
-            <span class="dangers meta-small">
+            <span class="dangers label">
               {#each brief(loop) as danger (danger)}
                 <span>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -182,6 +179,13 @@
               {/each}
             </span>
           {/if}
+          <span class="row meta-small">
+            {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}
+            <span class="more">
+              Details
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
+            </span>
+          </span>
         </button>
       </li>
     {/each}
@@ -231,10 +235,12 @@
     box-shadow: inset 4px 0 0 var(--accent);
   }
 
-  .top {
+  .row {
     display: flex;
-    justify-content: space-between;
-    gap: var(--space-3);
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.25rem var(--space-2);
+    font-variant-numeric: tabular-nums;
   }
 
   .heading-sm {
@@ -244,10 +250,9 @@
 
   .more {
     display: flex;
-    flex: none;
     gap: 0.25rem;
     align-items: center;
-    align-self: start;
+    margin-left: auto;
   }
 
   svg {
@@ -263,14 +268,19 @@
   .dangers {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.25rem var(--space-4);
-    font-weight: 600;
+    gap: var(--space-2);
   }
 
   .dangers span {
     display: flex;
-    gap: 0.375rem;
+    gap: 0.25rem;
+    align-items: center;
     min-width: 0;
+    padding: 0.125rem var(--space-2) 0.125rem 0.25rem;
+    border: 1px solid var(--ink);
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
+    font-weight: 600;
   }
 
   @media (hover: hover) and (pointer: fine) {
