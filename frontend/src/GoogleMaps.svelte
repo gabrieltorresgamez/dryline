@@ -20,11 +20,11 @@
       title: "Google gets this route",
       text: meeting
         ? `It starts at the meeting point, ${meeting}. Your own start isn't included. Google also gets your IP address.`
-        : "Your start location and the place where the ride ends are included, so Google can guess where you live. To leave your start out, choose a meeting point under “Share” first. Google also gets your IP address.",
+        : "Your start location and the place where the ride ends are included, so Google can guess where you live, or where you are now. To leave your start out, choose a meeting point under “Share” first. Google also gets your IP address.",
     },
     {
       title: "Google may choose other roads",
-      text: "It gets only the start, the end, and up to nine places between them. The warnings and the weather here don't cover other roads.",
+      text: "It gets the start, the end, up to nine places between them, and whether you avoid motorways or tolls. The warnings and the weather here don't cover other roads.",
     },
   ]);
 </script>

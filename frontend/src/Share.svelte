@@ -380,10 +380,4 @@
     flex-wrap: wrap;
     gap: var(--space-3);
   }
-
-  .actions button:disabled {
-    border-color: var(--hairline);
-    color: var(--ink-muted);
-    cursor: default;
-  }
 </style>

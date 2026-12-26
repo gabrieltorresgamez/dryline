@@ -114,6 +114,12 @@ button.control {
   cursor: pointer;
 }
 
+button.control:disabled {
+  border-color: var(--hairline);
+  color: var(--ink-muted);
+  cursor: default;
+}
+
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;

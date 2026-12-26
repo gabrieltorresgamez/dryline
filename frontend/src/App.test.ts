@@ -1039,6 +1039,9 @@ test("FR27: a shared link shows the ride with its current forecast and warnings"
   expect(screen.getByText("Pass status unknown.")).toBeTruthy();
   expect(sent("/api/rides")[0]).toMatchObject({ date: "2027-07-03", leave: "10:15", back: null });
   expect(JSON.stringify(asked)).not.toContain("Sunday ride");
+  await fireEvent.click(screen.getByRole("button", { name: "Traffic in Google Maps" }));
+  expect(text(screen.getByRole("dialog"))).toContain("starts at the meeting point, Shell"); // FR50
+  await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
   expect(location.hash).toBe("");
   expect(screen.getByRole("button", { name: "Find loops" })).toBeTruthy();

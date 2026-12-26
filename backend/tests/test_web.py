@@ -430,7 +430,7 @@ def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None
     closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
     answer = ask(an_app(tmp_path, FakeRouter, content(status=closed))).json()
     source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01", "expires": None}
-    left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source, **KLAUSEN}]}
+    left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source, **KLAUSEN_PLACE}]}
     assert (answer["loops"], answer["closed"]) == ([], [{**left_out, "road_updated": None}])
 
 
@@ -669,7 +669,7 @@ def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
             "source": "https://example.org/",
             "date": "2027-07-01",
             "expires": "2027-07-20",
-            **KLAUSEN,
+            **KLAUSEN_PLACE,
         }
     ]
 
@@ -690,7 +690,7 @@ def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
         "source": FEDRO,
         "date": "2027-07-01",
         "expires": None,
-        **KLAUSEN,
+        **KLAUSEN_PLACE,
     }
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
     assert ask(an_app(tmp_path, FakeRouter)).json()["closures_checked"] is None
@@ -740,14 +740,14 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
     ]
 
 
-KLAUSEN = {"lon": 8.9, "lat": 47.0}
+KLAUSEN_PLACE = {"lon": 8.9, "lat": 47.0}
 UNKNOWN = {
     "name": "Klausen",
     "status": "unknown",
     "source": None,
     "date": None,
     "expires": None,
-    **KLAUSEN,
+    **KLAUSEN_PLACE,
 }
 
 
