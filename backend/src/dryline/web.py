@@ -932,7 +932,7 @@ def create_app(
             back=in_utc(request.date, request.back),
         )
         if not request.meeting:
-            proposed = await in_pool(partial(planner.meeting_points, ride, request.roads.roads))
+            proposed = await in_pool(partial(planner.meeting_points, ride))
             return SharedStopsAnswer(
                 proposed=[
                     MeetingPointAnswer(

@@ -984,7 +984,7 @@ def test_fr6_every_request_uses_the_roads_that_the_rider_likes(tmp_path: Path) -
         "/api/generated": RIDE,
         "/api/rides": {"stops": [a, b], **times},
         "/api/tracks": {"points": [[8.5402, 47.3782], [8.9, 47.1]]},
-        "/api/shared-stops": {"stops": [a, b, a], **times},
+        "/api/shared-stops": {"stops": [a, b, a], "meeting": {"lon": 8.6, "lat": 47.3}, **times},
     }
     Remembers.wanted.clear()
     with TestClient(an_app(tmp_path, Remembers, stations=GRID)) as client:

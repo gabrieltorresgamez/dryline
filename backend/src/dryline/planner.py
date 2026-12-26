@@ -290,9 +290,9 @@ class Planner:
         passes = self._shown.content.passes
         return own_ride(ride, passes, self._closures.current, self._router(roads))[0].legs
 
-    def meeting_points(self, ride: OwnRide, roads: Roads = USUAL_ROADS) -> tuple[MeetingPoint, ...]:
+    def meeting_points(self, ride: OwnRide) -> tuple[MeetingPoint, ...]:
         self._check_area(ride.stops)
-        return propose(self._legs(ride, roads), self._stations, ride.stops[0])
+        return propose(self._stations, ride.stops[0])
 
     def shared(
         self,
