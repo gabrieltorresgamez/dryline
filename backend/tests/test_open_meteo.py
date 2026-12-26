@@ -1,0 +1,734 @@
+"""Tests for the Open-Meteo weather adapter (FR13, QR9, QR11, QR12, QR18, C7, C11).
+
+Recorded fixture backend/tests/data/open_meteo.json:
+- Source: Open-Meteo (MeteoSwiss ICON seamless model), licensed under CC BY 4.0.
+- Recorded on: 26 December 2026.
+- Public places: Klausen pass (46.8681, 8.8554) and Zürich main station (47.3782, 8.5402).
+"""
+
+from __future__ import annotations
+
+import email.message
+import json
+import logging
+import threading
+import time
+import urllib.error
+import urllib.parse
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+from dryline.adapters.open_meteo import OpenMeteo
+from dryline.core.routing import Point
+from dryline.core.weather import Cell, Forecasts, cell_of, centre_of
+
+DATA_FILE = Path(__file__).parent / "data" / "open_meteo.json"
+KLAUSEN = cell_of(Point(lon=8.8554, lat=46.8681))
+ZURICH = cell_of(Point(lon=8.5402, lat=47.3782))
+
+
+class FakeClock:
+    def __init__(self, start: datetime | None = None) -> None:
+        self._now = start or datetime(2026, 12, 26, 8, 0, tzinfo=UTC)
+        self._mono = 1000.0
+
+    def now(self) -> datetime:
+        return self._now
+
+    def monotonic(self) -> float:
+        return self._mono
+
+    def advance(self, seconds: float) -> None:
+        self._now += timedelta(seconds=seconds)
+        self._mono += seconds
+
+
+def _location_payload(
+    *,
+    elevation: Any = 1000.0,
+    times: list[Any] | None = None,
+    rain: list[Any] | None = None,
+    prob: list[Any] | None = None,
+    temp: list[Any] | None = None,
+    gusts: list[Any] | None = None,
+    code: list[Any] | None = None,
+) -> dict[str, Any]:
+    return {
+        "elevation": elevation,
+        "hourly": {
+            "time": [1798275600] if times is None else times,
+            "precipitation": [0.0] if rain is None else rain,
+            "precipitation_probability": [10] if prob is None else prob,
+            "temperature_2m": [5.5] if temp is None else temp,
+            "wind_gusts_10m": [20.0] if gusts is None else gusts,
+            "weather_code": [3] if code is None else code,
+        },
+    }
+
+
+def _http_error(code: int, retry_after: str | None = None, url: str = "https://example") -> Any:
+    headers = email.message.Message()
+    if retry_after is not None:
+        headers["Retry-After"] = retry_after
+    return urllib.error.HTTPError(url, code, f"HTTP {code}", headers, None)
+
+
+def _echo_fetch(url: str, _timeout: float) -> bytes:
+    """Return a valid minimal payload matching the number of requested locations."""
+    qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+    lats = qs["latitude"][0].split(",")
+    if len(lats) == 1:
+        return json.dumps(_location_payload(elevation=500.0)).encode()
+    return json.dumps([_location_payload(elevation=500.0 + i) for i in range(len(lats))]).encode()
+
+
+def test_fr13_recorded_answer_shifts_hours_keeps_height_and_nulls() -> None:
+    raw = DATA_FILE.read_bytes()
+    recorded = json.loads(raw)
+    clock = FakeClock()
+    seen_urls: list[str] = []
+
+    def fetch(url: str, _timeout: float) -> bytes:
+        seen_urls.append(url)
+        return raw
+
+    adapter: Forecasts = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    result = adapter.get([KLAUSEN, ZURICH])
+
+    assert set(result) == {KLAUSEN, ZURICH}
+    assert len(seen_urls) == 1
+    qs = urllib.parse.parse_qs(urllib.parse.urlsplit(seen_urls[0]).query)
+    p_k, p_z = centre_of(KLAUSEN), centre_of(ZURICH)
+    assert qs["latitude"] == [f"{p_k.lat},{p_z.lat}"]
+    assert qs["longitude"] == [f"{p_k.lon},{p_z.lon}"]
+    assert qs["models"] == ["meteoswiss_icon_seamless"]
+    assert qs["forecast_days"] == ["6"]
+    assert qs["timeformat"] == ["unixtime"]
+    assert qs["timezone"] == ["UTC"]
+    assert qs["wind_speed_unit"] == ["kmh"]
+
+    klausen = result[KLAUSEN]
+    zurich = result[ZURICH]
+    assert klausen.height == recorded[0]["elevation"]
+    assert zurich.height == recorded[1]["elevation"]
+    assert klausen.fetched == clock.now()
+
+    first_ts = recorded[0]["hourly"]["time"][0]
+    first_hour_key = datetime.fromtimestamp(first_ts - 3600, tz=UTC)
+    assert first_hour_key in klausen.hours
+    assert datetime.fromtimestamp(first_ts, tz=UTC) in klausen.hours
+    # The colder end of each hour. The first hour has only one known end.
+    assert klausen.hours[first_hour_key].temperature is None
+    ends = recorded[0]["hourly"]["temperature_2m"][10:12]
+    ten = datetime.fromtimestamp(first_ts, tz=UTC) + timedelta(hours=10)
+    assert klausen.hours[ten].temperature == min(ends) == ends[0]  # It gets warmer.
+    assert klausen.hours[first_hour_key].rain == recorded[0]["hourly"]["precipitation"][0]
+
+    # Values beyond the model horizon are null and must stay None, never 0 or False.
+    last_ts = recorded[0]["hourly"]["time"][-1]
+    last_hour_key = datetime.fromtimestamp(last_ts - 3600, tz=UTC)
+    last_hour = klausen.hours[last_hour_key]
+    assert last_hour.rain is None
+    assert last_hour.rain_probability is None
+    assert last_hour.temperature is None
+    assert last_hour.gusts is None
+    assert last_hour.thunderstorm is None
+
+
+def test_fr13_single_location_object_and_thunderstorm_codes() -> None:
+    clock = FakeClock()
+    times = [1798275600 + 3600 * i for i in range(7)]
+    payload = _location_payload(
+        elevation=1234.5,
+        times=times,
+        rain=[0.0] * 7,
+        prob=[0] * 7,
+        temp=[10.0] * 7,
+        gusts=[15.0] * 7,
+        code=[0, 95, 96, 97, 99, 80, None],
+    )
+
+    adapter = OpenMeteo(
+        now=clock.now,
+        monotonic=clock.monotonic,
+        fetch=lambda _u, _t: json.dumps(payload).encode(),
+    )
+    result = adapter.get([KLAUSEN])
+    assert set(result) == {KLAUSEN}
+    hours = result[KLAUSEN].hours
+    storms = [hours[datetime.fromtimestamp(t - 3600, tz=UTC)].thunderstorm for t in times]
+    assert storms == [False, True, True, True, True, False, None]
+
+
+def test_c7_cache_fresh_refresh_and_24h_drop() -> None:
+    clock = FakeClock()
+    calls = 0
+    should_fail = False
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal calls
+        calls += 1
+        if should_fail:
+            raise TimeoutError("down")
+        return _echo_fetch(url, timeout)
+
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+
+    first = adapter.get([KLAUSEN])
+    assert calls == 1
+    first_fetched = first[KLAUSEN].fetched
+
+    # Fresh for 1 hour: no second call.
+    clock.advance(59 * 60)
+    second = adapter.get([KLAUSEN])
+    assert calls == 1
+    assert second[KLAUSEN].fetched == first_fetched
+
+    # After 1 hour: refreshed with new fetched time.
+    clock.advance(2 * 60)
+    third = adapter.get([KLAUSEN])
+    assert calls == 2
+    assert third[KLAUSEN].fetched == clock.now()
+
+    # After 24 hours: dropped even if refresh fails.
+    should_fail = True
+    clock.advance(24 * 3600)
+    fourth = adapter.get([KLAUSEN])
+    assert fourth == {}
+
+
+def test_c7_cache_evicts_oldest_entries() -> None:
+    clock = FakeClock()
+    calls = 0
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal calls
+        calls += 1
+        return _echo_fetch(url, timeout)
+
+    adapter = OpenMeteo(
+        now=clock.now,
+        monotonic=clock.monotonic,
+        fetch=fetch,
+        max_cache_entries=2,
+    )
+    c1, c2, c3 = (1, 1), (2, 2), (3, 3)
+    adapter.get([c1])
+    adapter.get([c2])
+    adapter.get([c3])
+    assert calls == 3
+
+    # c2 and c3 are still cached; c1 was evicted as oldest.
+    adapter.get([c2, c3])
+    assert calls == 3
+    adapter.get([c1])
+    assert calls == 4
+
+
+def test_qr9_qr18_stale_entry_served_with_original_fetched_time_on_failure_and_budget() -> None:
+    clock = FakeClock()
+    fail = False
+
+    def fetch(url: str, timeout: float) -> bytes:
+        if fail:
+            raise OSError("network down")
+        return _echo_fetch(url, timeout)
+
+    # Budget allows only 1 call per day.
+    adapter = OpenMeteo(calls_per_day=1, now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    initial = adapter.get([KLAUSEN])
+    original_time = initial[KLAUSEN].fetched
+
+    # After 2 hours, budget is exhausted: stale entry served with original fetched time.
+    clock.advance(2 * 3600)
+    from_budget = adapter.get([KLAUSEN])
+    assert from_budget[KLAUSEN].fetched == original_time
+
+    # With plenty of budget, a failing fetch also returns the stale entry unchanged.
+    adapter2 = OpenMeteo(calls_per_day=9000, now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    initial2 = adapter2.get([KLAUSEN])
+    original_time2 = initial2[KLAUSEN].fetched
+    fail = True
+    clock.advance(2 * 3600)
+    from_failure = adapter2.get([KLAUSEN])
+    assert from_failure[KLAUSEN].fetched == original_time2
+
+
+def test_c11_zero_calls_turns_forecast_off() -> None:
+    clock = FakeClock()
+    called = False
+
+    def fetch(_url: str, _timeout: float) -> bytes:
+        nonlocal called
+        called = True
+        return b"{}"
+
+    adapter = OpenMeteo(calls_per_day=0, now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    assert adapter.get([KLAUSEN, ZURICH]) == {}
+    assert not called
+
+
+def test_c11_budget_rolling_windows_minute_hour_day_and_failed_calls() -> None:
+    clock = FakeClock()
+    requested_counts: list[int] = []
+    fail_next = False
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal fail_next
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        requested_counts.append(len(qs["latitude"][0].split(",")))
+        if fail_next:
+            fail_next = False
+            raise OSError("boom")
+        return _echo_fetch(url, timeout)
+
+    # 100/day -> 6/min (100*600//10000), 50/hour (100*5000//10000), 100/day.
+    adapter = OpenMeteo(calls_per_day=100, now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+
+    # Minute window: asking for 10 cells fetches only 6.
+    cells_10 = [(i, 0) for i in range(10)]
+    res = adapter.get(cells_10)
+    assert len(res) == 6
+    assert requested_counts == [6]
+
+    # Within the same minute, 0 budget left.
+    clock.advance(30)
+    assert adapter.get([(100, 0)]) == {}
+    assert len(requested_counts) == 1
+
+    # After 1 minute, minute window resets; a failed call still counts against budget.
+    clock.advance(31)
+    fail_next = True
+    assert adapter.get([(i, 1) for i in range(4)]) == {}
+    assert requested_counts[-1] == 4
+
+    # Wait out the 60s failure pause (which also resets the minute window).
+    clock.advance(61)
+    # Use up the rest of the hour budget (already used 6 + 4 = 10; 40 left in hour).
+    for batch_idx in range(7):
+        clock.advance(61)
+        cells = [(batch_idx * 10 + i, 2) for i in range(6)]
+        got = adapter.get(cells)
+        expected = 4 if batch_idx == 6 else 6
+        assert len(got) == expected
+
+    # Hour limit (50) is now full even after another minute.
+    clock.advance(61)
+    assert adapter.get([(999, 9)]) == {}
+
+    # Advance past the first hour so all 50 hour calls expire -> 50 day calls remain.
+    clock.advance(3700)
+    for batch_idx in range(9):
+        clock.advance(61)
+        cells = [(batch_idx * 10 + i, 3) for i in range(6)]
+        got = adapter.get(cells)
+        expected = 2 if batch_idx == 8 else 6
+        assert len(got) == expected
+
+    # Day limit (100) is now exhausted even after another hour.
+    clock.advance(3700)
+    assert adapter.get([(888, 8)]) == {}
+
+    # After 24h from the first calls, day window rolls over and calls succeed again.
+    clock.advance(24 * 3600)
+    assert len(adapter.get([(777, 7)])) == 1
+
+
+def test_qr9_hanging_server_returns_within_limit_and_late_answer_fills_cache() -> None:
+    clock = FakeClock()
+    release = threading.Event()
+    started = threading.Event()
+    calls = 0
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal calls
+        calls += 1
+        started.set()
+        release.wait(timeout=5.0)
+        return _echo_fetch(url, timeout)
+
+    adapter = OpenMeteo(
+        now=clock.now,
+        monotonic=clock.monotonic,
+        fetch=fetch,
+        wait_timeout=0.05,
+    )
+    try:
+        t0 = time.monotonic()
+        res = adapter.get([KLAUSEN])
+        elapsed = time.monotonic() - t0
+        assert res == {}
+        assert elapsed < 0.5
+        assert started.is_set()
+    finally:
+        release.set()
+
+    # Wait briefly for the background worker to store the late answer.
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        cached = adapter.get([KLAUSEN])
+        if KLAUSEN in cached:
+            break
+        time.sleep(0.01)
+    assert KLAUSEN in adapter.get([KLAUSEN])
+    assert calls == 1
+
+
+def test_c7_parallel_requests_share_one_fetch_and_cached_cells_do_not_block() -> None:
+    clock = FakeClock()
+    release = threading.Event()
+    in_fetch = threading.Event()
+    fetch_count = 0
+    count_lock = threading.Lock()
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal fetch_count
+        with count_lock:
+            fetch_count += 1
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        # Only block on KLAUSEN, not on ZURICH pre-population.
+        if str(centre_of(KLAUSEN).lat) in qs["latitude"][0]:
+            in_fetch.set()
+            release.wait(timeout=5.0)
+        return _echo_fetch(url, timeout)
+
+    adapter = OpenMeteo(
+        now=clock.now,
+        monotonic=clock.monotonic,
+        fetch=fetch,
+        wait_timeout=2.0,
+    )
+    # Pre-cache ZURICH.
+    assert ZURICH in adapter.get([ZURICH])
+    assert fetch_count == 1
+
+    results: list[dict[Cell, Any]] = []
+
+    def worker() -> None:
+        results.append(dict(adapter.get([KLAUSEN])))
+
+    t1 = threading.Thread(target=worker)
+    t2 = threading.Thread(target=worker)
+    try:
+        t1.start()
+        assert in_fetch.wait(timeout=2.0)
+        t2.start()
+
+        # While KLAUSEN is blocked in download, cached ZURICH returns immediately.
+        t0 = time.monotonic()
+        fast = adapter.get([ZURICH])
+        assert ZURICH in fast
+        assert time.monotonic() - t0 < 0.2
+
+        # Give t2 a moment to attach to the in-flight fetch before releasing.
+        time.sleep(0.02)
+    finally:
+        release.set()
+
+    t1.join(timeout=2.0)
+    t2.join(timeout=2.0)
+    assert len(results) == 2
+    assert KLAUSEN in results[0] and KLAUSEN in results[1]
+    assert fetch_count == 2  # 1 for ZURICH + 1 shared fetch for KLAUSEN.
+
+
+def test_fr13_batches_at_most_100_and_caps_concurrent_requests_at_4() -> None:
+    clock = FakeClock()
+    active = 0
+    max_active = 0
+    batch_sizes: list[int] = []
+    lock = threading.Lock()
+    release = threading.Event()
+    four_active = threading.Event()
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal active, max_active
+        qs = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query)
+        n = len(qs["latitude"][0].split(","))
+        with lock:
+            batch_sizes.append(n)
+            active += 1
+            max_active = max(max_active, active)
+            if active == 4:
+                four_active.set()
+        try:
+            release.wait(timeout=2.0)
+            return _echo_fetch(url, timeout)
+        finally:
+            with lock:
+                active -= 1
+
+    adapter = OpenMeteo(
+        calls_per_day=10000,
+        now=clock.now,
+        monotonic=clock.monotonic,
+        fetch=fetch,
+        wait_timeout=2.0,
+    )
+    cells = [(i, 0) for i in range(450)]
+    out: list[dict[Cell, Any]] = []
+    t = threading.Thread(target=lambda: out.append(dict(adapter.get(cells))))
+    t.start()
+    try:
+        assert four_active.wait(timeout=2.0)
+        # While 4 requests are active, another get() must not spawn a 5th concurrent request.
+        extra = adapter.get([(999, 1)])
+        assert extra == {}
+        assert max_active == 4
+    finally:
+        release.set()
+    t.join(timeout=2.0)
+
+    assert max_active <= 4
+    assert all(1 <= size <= 100 for size in batch_sizes)
+    assert len(out[0]) == 450
+
+
+def test_qr9_pause_after_failure_and_429_retry_after() -> None:
+    clock = FakeClock()
+    calls = 0
+    next_error: Exception | None = None
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal calls
+        calls += 1
+        if next_error is not None:
+            raise next_error
+        return _echo_fetch(url, timeout)
+
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+
+    # Normal failure -> 60s pause, no retries inside one get().
+    next_error = OSError("connection refused")
+    assert adapter.get([(1, 0)]) == {}
+    assert calls == 1
+
+    clock.advance(59)
+    assert adapter.get([(2, 0)]) == {}
+    assert calls == 1
+
+    # Pause expired -> 429 with Retry-After: 180.
+    clock.advance(2)
+    next_error = _http_error(429, retry_after="180")
+    assert adapter.get([(2, 0)]) == {}
+    assert calls == 2
+
+    clock.advance(179)
+    assert adapter.get([(3, 0)]) == {}
+    assert calls == 2
+
+    # Pause expired -> 429 with Retry-After: 7200 (capped at 3600s).
+    clock.advance(2)
+    next_error = _http_error(429, retry_after="7200")
+    assert adapter.get([(3, 0)]) == {}
+    assert calls == 3
+
+    clock.advance(3599)
+    assert adapter.get([(4, 0)]) == {}
+    assert calls == 3
+
+    clock.advance(2)
+    next_error = None
+    assert len(adapter.get([(4, 0)])) == 1
+    assert calls == 4
+
+    # 429 with short Retry-After (10s) still waits at least 60s.
+    next_error = _http_error(429, retry_after="10")
+    assert adapter.get([(5, 0)]) == {}
+    assert calls == 5
+    clock.advance(59)
+    assert adapter.get([(6, 0)]) == {}
+    assert calls == 5
+    clock.advance(2)
+    next_error = None
+    assert len(adapter.get([(6, 0)])) == 1
+    assert calls == 6
+
+
+def test_qr18_bad_values_become_none_and_malformed_locations_left_out() -> None:
+    clock = FakeClock()
+    ts = 1798275600
+    hour_key = datetime.fromtimestamp(ts - 3600, tz=UTC)
+
+    # Single bad values in an hour -> None, never 0 or False.
+    bad_values_payload = [
+        _location_payload(
+            elevation=1500.0,
+            times=[ts, ts + 3600, ts + 7200],
+            rain=[-0.1, float("nan"), "dry"],
+            prob=[101, -5, True],
+            temp=[float("inf"), float("-inf"), "warm"],
+            gusts=[-1.0, True, float("nan")],
+            code=[100, -1, True],
+        ),
+        # Malformed second location: mismatched list lengths -> left out.
+        _location_payload(
+            elevation=800.0,
+            times=[ts, ts + 3600],
+            rain=[0.0],
+        ),
+    ]
+    raw = json.dumps(bad_values_payload).encode()
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=lambda _u, _t: raw)
+    result = adapter.get([KLAUSEN, ZURICH])
+
+    assert set(result) == {KLAUSEN}
+    for i in range(3):
+        h = result[KLAUSEN].hours[hour_key + timedelta(hours=i)]
+        assert h.rain is None
+        assert h.rain_probability is None
+        assert h.temperature is None
+        assert h.gusts is None
+        assert h.thunderstorm is None
+
+
+@pytest.mark.parametrize(
+    ("cells", "raw"),
+    [
+        ([KLAUSEN], b"not json"),
+        ([KLAUSEN], b'{"error": true, "reason": "bad request"}'),
+        ([KLAUSEN, ZURICH], json.dumps(_location_payload()).encode()),
+        ([KLAUSEN, ZURICH], json.dumps([_location_payload()]).encode()),
+        ([KLAUSEN], json.dumps([_location_payload(), _location_payload()]).encode()),
+        ([KLAUSEN], json.dumps(_location_payload(elevation=float("nan"))).encode()),
+        ([KLAUSEN], json.dumps(_location_payload(elevation=True)).encode()),
+        ([KLAUSEN], json.dumps({"elevation": 500.0, "hourly": "bad"}).encode()),
+        ([KLAUSEN], json.dumps(_location_payload(times=["not-a-timestamp"])).encode()),
+    ],
+)
+def test_qr18_malformed_responses_never_crash(cells: list[Cell], raw: bytes) -> None:
+    clock = FakeClock()
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=lambda _u, _t: raw)
+    assert adapter.get(cells) == {}
+
+
+def test_qr11_qr12_logs_hide_private_data_and_log_once_per_pause(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    clock = FakeClock()
+    secret = "https://api.open-meteo.com/v1/forecast?latitude=47.37&longitude=8.54 203.0.113.7"
+
+    def fetch(_url: str, _timeout: float) -> bytes:
+        raise _http_error(503, url=secret)
+
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+
+    with caplog.at_level(logging.WARNING, logger="dryline.adapters.open_meteo"):
+        assert adapter.get([KLAUSEN]) == {}
+        # Second call during pause: no new fetch and no new log.
+        clock.advance(10)
+        assert adapter.get([ZURICH]) == {}
+        assert len(caplog.records) == 1
+        assert "HTTP 503" in caplog.text
+        assert "47.37" not in caplog.text
+        assert "8.54" not in caplog.text
+        assert "203.0.113.7" not in caplog.text
+        assert "open-meteo.com" not in caplog.text
+
+        # After pause expires, next failure logs once for the new pause.
+        clock.advance(60)
+        assert adapter.get([ZURICH]) == {}
+        assert len(caplog.records) == 2
+
+
+def test_qr9_429_http_date_retry_after() -> None:
+    clock = FakeClock(datetime(2026, 12, 26, 8, 0, tzinfo=UTC))
+    calls = 0
+
+    def fetch(url: str, timeout: float) -> bytes:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            raise _http_error(429, retry_after="Sat, 26 Dec 2026 08:05:00 GMT")
+        return _echo_fetch(url, timeout)
+
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    assert adapter.get([KLAUSEN]) == {}
+    assert calls == 1
+
+    clock.advance(299)
+    assert adapter.get([KLAUSEN]) == {}
+    assert calls == 1
+
+    clock.advance(2)
+    assert KLAUSEN in adapter.get([KLAUSEN])
+    assert calls == 2
+
+
+def test_qr11_qr18_http_fetch_sends_generic_user_agent_and_enforces_size_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import http.server
+
+    import dryline.adapters.open_meteo as om
+
+    seen_ua: list[str | None] = []
+    payload = b"x" * 2048
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            seen_ua.append(self.headers.get("User-Agent"))
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    server = http.server.HTTPServer(("127.0.0.1", 0), Handler)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        url = f"http://127.0.0.1:{server.server_port}/forecast"
+        assert om._http_fetch(url, timeout=2.0, max_bytes=4096) == payload
+        assert seen_ua == ["Dryline"]
+
+        with pytest.raises(om._ResponseTooLargeError):
+            om._http_fetch(url, timeout=2.0, max_bytes=1024)
+
+        # Adapter catches oversized responses cleanly without crashing.
+        monkeypatch.setattr(om, "MAX_RESPONSE_BYTES", 1024)
+        clock = FakeClock()
+        adapter = OpenMeteo(
+            now=clock.now,
+            monotonic=clock.monotonic,
+            fetch=lambda _u, _t: payload,
+        )
+        assert adapter.get([KLAUSEN]) == {}
+    finally:
+        server.shutdown()
+        server.server_close()
+        thread.join(timeout=2.0)
+
+
+def test_qr9_without_a_free_thread_the_next_request_tries_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    clock = FakeClock()
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=_echo_fetch)
+
+    def fail(_self: threading.Thread) -> None:
+        raise RuntimeError("can't start new thread")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(threading.Thread, "start", fail)
+        assert adapter.get([KLAUSEN]) == {}
+    clock.advance(3600)
+    assert set(adapter.get([KLAUSEN])) == {KLAUSEN}
+
+
+def test_c11_an_answer_in_an_unknown_format_pauses_the_calls() -> None:
+    clock = FakeClock()
+    calls = 0
+
+    def fetch(_url: str, _timeout: float) -> bytes:
+        nonlocal calls
+        calls += 1
+        return b'{"elevation": 400, "hourly": {}}'
+
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    assert adapter.get([KLAUSEN]) == adapter.get([KLAUSEN]) == {}
+    assert calls == 1

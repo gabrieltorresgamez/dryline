@@ -15,6 +15,36 @@ export interface Ride {
   breakMinutes: number | null;
 }
 
+/** The worst known values of one part of the ride. null is missing, never zero. */
+export interface Part {
+  from_metres: number;
+  to_metres: number;
+  earliest: string;
+  latest: string;
+  rain: number | null;
+  rain_probability: number | null;
+  temperature: number | null;
+  gusts: number | null;
+  thunderstorm: boolean | null;
+  ice: boolean;
+  strong_gusts: boolean;
+  is_complete: boolean;
+}
+
+export interface Forecast {
+  departure: string;
+  back: string;
+  outlook: "dry" | "unknown" | "wet";
+  is_old: boolean;
+  has_gaps: boolean;
+  /** At least the end of the ride is too far ahead for a forecast. */
+  is_beyond: boolean;
+  fetched: string | null;
+  top_height: number | null;
+  top_temperature: number | null;
+  parts: Part[];
+}
+
 export interface Loop {
   id: string;
   name: string;
@@ -24,6 +54,7 @@ export interface Loop {
   riding_seconds: number;
   break_seconds: number;
   passes: { name: string; status: "open" | "closed" | "unknown" }[];
+  forecast: Forecast;
   line: Position[];
 }
 

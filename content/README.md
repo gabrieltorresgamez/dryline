@@ -3,7 +3,7 @@
 Running instances of Dryline load these files by themselves. A change is only published after the automatic checks pass and the maintainer approves it.
 
 - `loops/` holds round trips as hand-picked waypoints in riding order. The app calculates the track from them, and closes the loop from the last waypoint to the first. A new loop starts with `draft = true` until the maintainer has approved it.
-- `passes/` holds the passes that loops use, and their status if someone has checked it. A pass without a status is shown as unknown, never as open.
+- `passes/` holds passes that rides can cross, and their status if someone has checked it. Add one only if swisstopo lists it as a road pass, its point is on the road, and motorcycles may use that road. A pass without a status is shown as unknown, never as open.
 
 A status needs a source that you read yourself:
 

@@ -1,0 +1,225 @@
+"""When the rider arrives where, and what the weather does there (FR12, FR13, FR15, FR18)."""
+
+import math
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from typing import Literal
+
+from dryline.core.routing import Leg, Point
+from dryline.core.weather import Cell, Forecast, Hour, cell_of
+
+type Height = Callable[[Point], float | None]
+
+SPREAD = 0.15  # QR1: at most 15% of the time since departure, including breaks.
+MAX_SPREAD = timedelta(minutes=45)
+SPOT_SECONDS = 120.0  # Of riding between two checked spots, about 1.5 km.
+COOLING_PER_METRE = 0.0065  # °C, the standard atmosphere.
+ICE_CELSIUS = 3.0
+STRONG_GUSTS = 60.0  # km/h
+OLD_AFTER = timedelta(hours=3)
+HOUR = timedelta(hours=1)
+DEPARTURE_STEP = timedelta(minutes=30)
+NOTHING = Hour(None, None, None, None, None)
+
+
+@dataclass(frozen=True, slots=True)
+class Spot:
+    """A place on the ride. The share is how much of the riding time is done there, 0 to 1."""
+
+    point: Point
+    cell: Cell
+    height: float | None
+    share: float
+    metres: float  # From the start. Not the share of the distance, because passes are slow.
+
+
+@dataclass(frozen=True, slots=True)
+class Weather:
+    """The worst that is known for one spot during its arrival window.
+
+    If it isn't complete, something worse may be missing, so it may not count as dry or safe.
+    """
+
+    spot: Spot
+    earliest: datetime
+    latest: datetime
+    rain: float | None  # mm/h, rounded to 0.1
+    rain_probability: float | None
+    temperature: float | None  # The lowest, at the height of the road, rounded to 0.1
+    gusts: float | None  # km/h, rounded to 1
+    thunderstorm: bool | None
+    fetched: datetime | None
+    is_complete: bool
+
+    @property
+    def is_ice_possible(self) -> bool:
+        return self.temperature is not None and self.temperature <= ICE_CELSIUS
+
+    @property
+    def has_strong_gusts(self) -> bool:
+        return self.gusts is not None and self.gusts >= STRONG_GUSTS
+
+
+def spots(legs: Sequence[Leg], height: Height) -> tuple[Spot, ...]:
+    """Places about two minutes apart, always with the start, the highest point, and the end."""
+    total = sum(leg.seconds for leg in legs)
+    every: list[tuple[Point, float, float]] = []  # With the seconds and metres so far.
+    done = metres = 0.0
+    for leg in legs:
+        steps = [_flat_distance(a, b) for a, b in zip(leg.line, leg.line[1:], strict=False)]
+        whole = sum(steps)
+        gone = 0.0
+        for point, step in zip(leg.line, (0.0, *steps), strict=True):
+            gone += step
+            part = gone / whole if whole else 0.0
+            every.append((point, done + leg.seconds * part, metres + leg.metres * part))
+        done += leg.seconds
+        metres += leg.metres
+
+    heights = [height(point) for point, _, _ in every]
+    highest = max(
+        range(len(every)),
+        key=lambda i: -math.inf if (value := heights[i]) is None else value,
+        default=0,
+    )
+    found: list[Spot] = []
+    last = -math.inf
+    for i, (point, seconds, so_far) in enumerate(every):
+        if seconds - last >= SPOT_SECONDS or i in (highest, len(every) - 1):
+            share = seconds / total if total else 0.0
+            found.append(Spot(point, cell_of(point), heights[i], share, so_far))
+            last = seconds
+    return tuple(found)
+
+
+def _flat_distance(a: Point, b: Point) -> float:
+    return math.hypot((a.lon - b.lon) * math.cos(math.radians(a.lat)), a.lat - b.lat)
+
+
+def arrival(
+    departure: datetime, share: float, riding: timedelta, breaks: timedelta
+) -> tuple[datetime, datetime]:
+    """The breaks count as spread evenly over the ride."""
+    since = (riding + breaks) * share
+    spread = min(since * SPREAD, MAX_SPREAD)
+    return departure + since - spread, departure + since + spread
+
+
+def judge(
+    places: Iterable[Spot],
+    departure: datetime,
+    riding: timedelta,
+    breaks: timedelta,
+    forecasts: Mapping[Cell, Forecast],
+) -> tuple[Weather, ...]:
+    """The departure needs a time zone, because forecasts are in UTC."""
+    departure = departure.astimezone(UTC)
+    return tuple(
+        _worst(spot, *arrival(departure, spot.share, riding, breaks), forecasts.get(spot.cell))
+        for spot in places
+    )
+
+
+def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast | None) -> Weather:
+    if forecast is None:
+        return Weather(spot, earliest, latest, None, None, None, None, None, None, False)
+    first = earliest.replace(minute=0, second=0, microsecond=0)
+    count = max(math.ceil((latest - first) / HOUR), 1)
+    hours = [forecast.hours.get(first + i * HOUR, NOTHING) for i in range(count)]
+    rain = _known(hour.rain for hour in hours)
+    probability = _known(hour.rain_probability for hour in hours)
+    gusts = _known(hour.gusts for hour in hours)
+    temperatures = _known(hour.temperature for hour in hours) if spot.height is not None else []
+    storms = [hour.thunderstorm for hour in hours if hour.thunderstorm is not None]
+    correction = ((spot.height or 0.0) - forecast.height) * COOLING_PER_METRE
+    return Weather(
+        spot,
+        earliest,
+        latest,
+        rain=round(max(rain), 1) if rain else None,
+        rain_probability=max(probability, default=None),
+        temperature=round(min(temperatures) - correction, 1) if temperatures else None,
+        gusts=round(max(gusts)) if gusts else None,
+        thunderstorm=any(storms) if storms else None,
+        fetched=forecast.fetched,
+        # The probability only stands beside the rain, so it may be missing.
+        is_complete=all(len(known) == count for known in (rain, gusts, temperatures, storms)),
+    )
+
+
+def _known(values: Iterable[float | None]) -> list[float]:
+    return [value for value in values if value is not None]
+
+
+type Outlook = Literal["dry", "unknown", "wet"]
+_ORDER: dict[Outlook, int] = {"dry": 0, "unknown": 1, "wet": 2}
+
+
+@dataclass(frozen=True, slots=True)
+class Assessment:
+    """The weather of a whole ride at one departure time."""
+
+    departure: datetime
+    outlook: Outlook  # Dry only if every spot has a complete and current forecast without rain.
+    is_old: bool
+    has_gaps: bool
+    weather: tuple[Weather, ...]
+
+    @property
+    def hazards(self) -> int:
+        """How many kinds of hazard are known."""
+        return sum(
+            (
+                any(one.is_ice_possible for one in self.weather),
+                any(one.has_strong_gusts for one in self.weather),
+                any(one.thunderstorm for one in self.weather),
+            )
+        )
+
+    @property
+    def rank(self) -> tuple[int, float, int, float]:
+        """Lower is better. Between equal ones, the riding decides.
+
+        Gaps come before hazards and rain, so that missing data never looks like better weather.
+        """
+        count = max(len(self.weather), 1)
+        gaps = sum(not one.is_complete for one in self.weather) / count
+        rain = _known(one.rain for one in self.weather)
+        average = sum(rain) / max(len(rain), 1)
+        return _ORDER[self.outlook], round(gaps, 2), self.hazards, round(average, 2)
+
+
+def assess(weather: tuple[Weather, ...], departure: datetime, now: datetime) -> Assessment:
+    old = any(one.fetched is not None and now - one.fetched > OLD_AFTER for one in weather)
+    gaps = not weather or any(not one.is_complete for one in weather)
+    wet = any(one.rain for one in weather)
+    outlook: Outlook = "wet" if wet else "unknown" if old or gaps else "dry"
+    return Assessment(departure, outlook, old, gaps, weather)
+
+
+def best_departure(
+    places: Sequence[Spot],
+    leave: datetime,
+    back: datetime,
+    riding: timedelta,
+    breaks: timedelta,
+    forecasts: Mapping[Cell, Forecast],
+    now: datetime,
+    end: datetime,
+) -> Assessment:
+    """The best time to leave so that the ride still ends in the window (FR16).
+
+    Between equal times, the earliest wins, because that is when the rider wanted to leave.
+    Times that reach past the end of the forecast don't compete, because what isn't known there
+    would look better than the known rain or ice before it (FR44).
+    """
+    room = max(back - leave - riding - breaks, timedelta())
+    times = [leave + i * DEPARTURE_STEP for i in range(room // DEPARTURE_STEP + 1)]
+    times = [time for time in times if time >= now] or times[:1]
+    covered = [time for time in times if arrival(time, 1, riding, breaks)[1] <= end]
+    options = [
+        assess(judge(places, time, riding, breaks, forecasts), time, now)
+        for time in covered or times[:1]
+    ]
+    return min(options, key=lambda option: option.rank)

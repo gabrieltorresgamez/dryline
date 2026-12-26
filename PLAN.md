@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestone 2. Next item: 2.1.
+**Now:** milestone 3. Next item: 3.1. Milestone 2 waits to be merged.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -36,13 +36,15 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 2. Weather and ranking
 
-- [ ] 2.1 Forecast adapter with cache and limits (FR13, QR9, QR12, C7, C11)
-- [ ] 2.2 Arrival windows (FR12)
-- [ ] 2.3 Dry default, ranking, reasons, and weather along the route (FR14, FR15, FR24 [weather])
-- [ ] 2.4 Best departure time (FR16)
-- [ ] 2.5 Warnings, and dates beyond the forecast (FR18, FR44, QR7, QR18)
+- [x] 2.1 Forecast adapter with cache and limits (FR13, QR9, QR12, C7, C11). Evidence: tests with one recorded answer, broken answers, a hanging server, and the call limits, and real forecasts for three loops: 0.35 s at first, 0.17 s from the cache.
+- [x] 2.2 Arrival windows (FR12). Evidence: tests with fixed times. Not checked: against recorded rides (QR1).
+- [x] 2.3 Dry default, ranking, reasons, and weather along the route (FR14, FR15, FR24 [weather]). Evidence: tests, and the real app at 360 and 1280 px on a dry day, a wet day, and with a failed source (faked answer). axe found nothing.
+- [x] 2.4 Best departure time (FR16), in steps of 30 minutes. Evidence: tests with fixed times.
+- [x] 2.5 Warnings, and dates beyond the forecast (FR18, FR44, QR7, QR18). Evidence: tests, and the real app with ice in the real forecast and a date in February. Storms, strong gusts, and an old forecast were only seen with faked answers.
 
 **Gate:** recorded weather with rain, ice, storms, and missing data gives the right ranking and warnings. One case has a pass road much higher than its forecast point, and still warns of ice.
+
+**Passed** on 26 December 2026, in `test_weather_gate.py`. The recording has rain, ice, and missing hours. The storm is added, because it has none. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed, among them missing weather shown as "No rain", and an ice warning missed on a warming morning. The fixes were tested, but not reviewed again.
 
 ## 3. Pass status and export
 
@@ -103,7 +105,7 @@ FR7, FR11, FR34, FR39, FR40, FR41, FR42, FR48, FR50, QR25. For the MCP endpoint,
 
 **Who renews the pass statuses?** (FR33, by the end of March 2027, [issue 1](https://github.com/gabrieltorresgamez/dryline/issues/1))
 
-By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Building can start without it. Ideas, none of them decided:
+By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Since rides also cross low passes such as Ricken and Hirzel, those need a current status too, or their loops are left out. Building can start without it. Ideas, none of them decided:
 
 - Get permission from IG Alpenpässe or the cantons to use their status. This solves it best.
 - Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
@@ -116,6 +118,11 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 **Routes can leave Switzerland on their way** (FR49, items 4.1 and 5)
 
 The map reaches a little beyond the border, and the engine uses roads there. Of 17 starts near the border, one was affected: from Boncourt, the way to the loops runs 23 km through France. It takes over 13 hours, more than the form allows, so nobody sees it yet. Free waypoints and generated loops need a solution, for example leaving out roads abroad when the map package is built.
+
+**Small limits of the forecast** (FR18, C11)
+
+- When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
+- The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
 
 ## Decision log
 
@@ -143,3 +150,11 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | Closed passes also count on the way to a loop and home, and passes there are named in the warning | A review found a ride over a closed Ibergeregg. Only passes in `content/` can be recognised, and the app says so |
 | 2026-12-26 | The Schwägalp point is the top of the road (1299 m), not the cable car station (1351 m) | The station is on a side road, so rides over the pass weren't recognised |
 | 2026-12-26 | The map sets the start only while the entries are open | Otherwise one accidental tap throws the loops away |
+| 2026-12-26 | Arrival windows are 15% of the time since departure each way, at most 45 minutes, with breaks spread evenly | The widest that QR1 allows, so that rain is rather found than missed. Recorded rides can narrow it |
+| 2026-12-26 | Strong gusts start at 60 km/h | The spec leaves it open. Riders can change it with FR17 |
+| 2026-12-26 | Order: dry, then unknown, then wet. Within each, fewer gaps in the forecast, then fewer hazards, then less rain, then the longest ride | A missing forecast may not count as dry, but it isn't known rain either. SPEC.md leaves the weighing within the limits open |
+| 2026-12-26 | Ricken and Hemberg are fine in the loops. Newly found passes may be added without asking if they are real, their point is on the road, and motorcycles can ride them | The author said so in the working session |
+| 2026-12-26 | 30 passes added, found by calculating the ways to our loops from 42 places | Each is a "Strassenpass" or "Pass" at swisstopo and lies within 5 m of a road that the engine uses for motorcycles. Hemberg isn't added, because swisstopo lists it only as a village. Bans for certain days or noise weren't checked |
+| 2026-12-26 | Each hour gets the colder of the temperatures at its start and its end | Open-Meteo gives temperatures for the full hour. A review showed a missed ice warning on a warming morning |
+| 2026-12-26 | If the time to leave has passed, the ride starts now | Otherwise the app suggested a departure in the past |
+| 2026-12-26 | Departure times that reach past the end of the forecast are only suggested if there is no other | Otherwise the app avoided known rain by leaving into hours that nobody knows (FR44) |
