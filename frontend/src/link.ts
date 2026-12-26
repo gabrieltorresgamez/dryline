@@ -1,4 +1,4 @@
-import { ApiError, type Position } from "./api";
+import { ApiError, type Position, type Roads } from "./api";
 
 /** Everything that others see of a ride. It has no place for the rider's own start. */
 export interface Shared {
@@ -11,11 +11,14 @@ export interface Shared {
   breakMinutes: number | null;
   /** Made from a published loop, which has to be credited (C3). */
   isFromLoop: boolean;
+  /** Without them, others would get other roads between the stops. */
+  roads: Roads;
   /** From the meeting point to the end. */
   stops: Position[];
 }
 
-const VERSION = "1";
+const VERSION = "2"; // 1 had no roads.
+const CURVES: Roads["curviness"][] = ["direct", "some", "most"];
 const MARK = "#ride=";
 export const MAX_LINK = 4000; // Characters (FR45)
 const MAX_NAME = 80;
@@ -43,6 +46,12 @@ export function toLink(ride: Shared, page: string): string {
     ride.time,
     ride.breakMinutes,
     ride.isFromLoop,
+    [
+      CURVES.indexOf(ride.roads.curviness),
+      Number(ride.roads.motorways),
+      Number(ride.roads.tolls),
+      Number(ride.roads.unpaved),
+    ],
     ride.stops.flat().map((value) => Math.round(value * SCALE)),
   ]);
   const bytes = String.fromCharCode(...new TextEncoder().encode(content));
@@ -70,12 +79,19 @@ export function fromLink(hash: string): Shared {
     throw new ApiError(DAMAGED);
   }
   if (!isValid(content)) throw new ApiError(DAMAGED);
-  const [name, meeting, end, date, time, breakMinutes, isFromLoop, numbers] = content;
+  const [name, meeting, end, date, time, breakMinutes, isFromLoop, likes, numbers] = content;
+  const [curves, motorways, tolls, unpaved] = likes;
+  const roads: Roads = {
+    curviness: CURVES[curves]!,
+    motorways: Boolean(motorways),
+    tolls: Boolean(tolls),
+    unpaved: Boolean(unpaved),
+  };
   const stops: Position[] = [];
   for (let i = 0; i < numbers.length; i += 2) {
     stops.push([numbers[i]! / SCALE, numbers[i + 1]! / SCALE]);
   }
-  return { name, meeting, end, date, time, breakMinutes, isFromLoop, stops };
+  return { name, meeting, end, date, time, breakMinutes, isFromLoop, roads, stops };
 }
 
 /** JavaScript would turn 30 February into 2 March. */
@@ -84,12 +100,22 @@ function isDay(date: string): boolean {
   return !Number.isNaN(day.getTime()) && day.toISOString().startsWith(date);
 }
 
-type Content = [string, string, string | null, string, string, number | null, boolean, number[]];
+type Content = [
+  string,
+  string,
+  string | null,
+  string,
+  string,
+  number | null,
+  boolean,
+  [number, number, number, number],
+  number[],
+];
 
 /** Anyone can make a link, so nothing in it is trusted (QR14). */
 function isValid(content: unknown): content is Content {
-  if (!Array.isArray(content) || content.length !== 8) return false;
-  const [name, meeting, end, date, time, breaks, isFromLoop, numbers] = content as unknown[];
+  if (!Array.isArray(content) || content.length !== 9) return false;
+  const [name, meeting, end, date, time, breaks, isFromLoop, likes, numbers] = content as unknown[];
   const isName = (value: unknown) => typeof value === "string" && [...value].length <= MAX_NAME;
   return (
     isName(name) &&
@@ -104,6 +130,9 @@ function isValid(content: unknown): content is Content {
     (breaks === null ||
       (Number.isInteger(breaks) && Number(breaks) >= 0 && Number(breaks) <= 1440)) &&
     typeof isFromLoop === "boolean" &&
+    Array.isArray(likes) &&
+    likes.length === 4 &&
+    likes.every((value, i) => Number.isInteger(value) && value >= 0 && value <= (i ? 1 : 2)) &&
     Array.isArray(numbers) &&
     numbers.length >= 4 &&
     numbers.length <= 104 &&

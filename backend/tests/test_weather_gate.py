@@ -44,7 +44,7 @@ def test_fr14_fr18_qr18_recorded_rain_ice_storm_and_gaps_are_ranked_and_warned_a
 
     order = sorted([wet, missing, stormy, icy, fine], key=lambda one: one.rank)
     assert order == [fine, icy, stormy, missing, wet]
-    assert [one.outlook for one in order] == ["dry", "dry", "dry", "unknown", "wet"]
+    assert [one.outlook for one in order] == ["dry", "dry", "dry", "unknown", "over"]
     assert [one.weather[1].is_ice_possible for one in order] == [False, True, True, False, True]
     assert [one.weather[1].thunderstorm for one in order] == [False, False, True, None, False]
     # The 2.3 mm of the hour before 10:00 are over when the pass is reached, 10:42 to 11:18.

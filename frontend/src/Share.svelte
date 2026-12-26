@@ -79,6 +79,7 @@
           time,
           breakMinutes: ride.breakMinutes,
           isFromLoop,
+          roads: ride.roads,
           stops: ready.stops,
         },
         location.origin + location.pathname,
@@ -139,7 +140,7 @@
       }
       const found = await rideOver(
         seen.stops,
-        { date: ride.date, leave: time, breakMinutes: ride.breakMinutes },
+        { date: ride.date, leave: time, breakMinutes: ride.breakMinutes, roads: ride.roads },
         "",
       );
       if (current === run) ready = { loop: found.loops[0]!, stops: seen.stops };

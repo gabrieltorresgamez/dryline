@@ -1,9 +1,11 @@
 import threading
 import time
 from collections.abc import Callable, Collection, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from itertools import pairwise
 from pathlib import Path
+from typing import ClassVar
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -18,17 +20,20 @@ from dryline.core.closures import FEDRO, Closure, Closures, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
 from dryline.core.places import Station
 from dryline.core.planning import Ride
-from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
+from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
-from dryline.planner import Found, Planner
+from dryline.planner import USUAL_ROADS, Found, Planner
 from dryline.web import MOST_WAITING, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
 
 class FakeRouter:
+    def preferring(self, roads: Roads) -> Router:
+        return self
+
     def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         return tuple(Leg(1000.0, 60.0, pair) for pair in pairwise(stops))
 
@@ -92,7 +97,7 @@ class FakeForecasts:
 
 
 def a_planner(
-    router: Router,
+    router: Engine,
     store: FakeContent,
     hour: Hour | None = None,
     closures: Closures | None = None,
@@ -114,7 +119,7 @@ def a_planner(
 
 def an_app(
     web_dir: Path,
-    load_router: Callable[[], Router],
+    load_router: Callable[[], Engine],
     first: Content | None = None,
     *later: Content | Exception,
     show_drafts: bool = False,
@@ -147,7 +152,7 @@ def until_ready(client: TestClient) -> None:
 def test_qr24_health_answers_before_the_map_is_loaded(tmp_path: Path) -> None:
     loaded = threading.Event()
 
-    def load() -> Router:
+    def load() -> Engine:
         loaded.wait(5)
         return FakeRouter()
 
@@ -163,7 +168,7 @@ def test_qr24_health_answers_before_the_map_is_loaded(tmp_path: Path) -> None:
 def test_qr24_a_failed_load_is_tried_again(tmp_path: Path) -> None:
     attempts = iter([OSError("disk"), None])
 
-    def load() -> Router:
+    def load() -> Engine:
         if error := next(attempts):
             raise error
         return FakeRouter()
@@ -215,7 +220,7 @@ def test_qr20_a_missing_package_tells_the_host_what_to_do(
 def test_qr24_health_answers_while_many_routes_wait(tmp_path: Path) -> None:
     release = threading.Event()
 
-    class SlowRouter:
+    class SlowRouter(FakeRouter):
         def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
             if len(stops) == 2:  # Not while the loops are calculated at the start.
                 release.wait(10)
@@ -316,7 +321,14 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     begun = threading.Semaphore(0)
 
     class Slow(Planner):
-        def generate(self, ride: Ride, leave: datetime, *, is_hurried: bool = False) -> Found:
+        def generate(
+            self,
+            ride: Ride,
+            leave: datetime,
+            roads: Roads = USUAL_ROADS,
+            *,
+            is_hurried: bool = False,
+        ) -> Found:
             starts.append(is_hurried)
             begun.release()
             release.wait(10)
@@ -802,3 +814,62 @@ def test_qr14_impossible_dates_are_refused(tmp_path: Path) -> None:
         for day in ("0001-01-01", "9999-12-31"):
             ride = {"stops": places(FAR, KLAUSEN), "date": day, "leave": "00:30"}
             assert post(app, "/api/rides", ride).status_code == 422
+
+
+class Remembers(HourRouter):
+    """Which roads each request wanted."""
+
+    wanted: ClassVar[list[Roads]] = []
+
+    def preferring(self, roads: Roads) -> Router:
+        self.wanted.append(roads)
+        return self
+
+
+def test_fr6_every_request_uses_the_roads_that_the_rider_likes(tmp_path: Path) -> None:
+    likes = {"curviness": "direct", "motorways": True, "tolls": False, "unpaved": True}
+    a, b = {"lon": 8.5402, "lat": 47.3782}, {"lon": 8.9, "lat": 47.1}
+    times = {"date": TOMORROW, "leave": "09:00", "back": "17:00"}
+    bodies: dict[str, dict[str, object]] = {
+        "/api/suggestions": RIDE,
+        "/api/generated": RIDE,
+        "/api/rides": {"stops": [a, b], **times},
+        "/api/tracks": {"points": [[8.5402, 47.3782], [8.9, 47.1]]},
+        "/api/shared-stops": {"stops": [a, b, a], **times},
+    }
+    Remembers.wanted.clear()
+    with TestClient(an_app(tmp_path, Remembers, stations=GRID)) as client:
+        until_ready(client)
+        for path, body in bodies.items():
+            assert client.post(path, json=body).status_code == 200, path
+        assert Remembers.wanted == []
+        for number, (path, body) in enumerate(bodies.items(), start=1):
+            assert client.post(path, json=body | {"roads": likes}).status_code == 200, path
+            assert len(Remembers.wanted) == number, path
+    assert set(Remembers.wanted) == {Roads("direct", motorways=True, tolls=False, unpaved=True)}
+
+
+def test_fr17_the_limits_of_the_rider_reach_the_answer(tmp_path: Path) -> None:
+    damp = replace(DRY, rain=0.4)
+    app = an_app(tmp_path, FakeRouter, hour=damp)
+    (strict,) = ask(app, date=TOMORROW).json()["loops"]
+    app = an_app(tmp_path, FakeRouter, hour=damp)
+    (relaxed,) = ask(app, date=TOMORROW, limits={"rain": 0.5}).json()["loops"]
+    app = an_app(tmp_path, FakeRouter, hour=damp)
+    (cold,) = ask(app, date=TOMORROW, limits={"rain": 0.5, "coldest": 40}).json()["loops"]
+    forecasts = [one["forecast"] for one in (strict, relaxed, cold)]
+    seen = [(one["outlook"], one["over"]) for one in forecasts]
+    assert seen == [("over", ["rain"]), ("within", []), ("over", ["cold"])]
+
+
+def test_fr5_rides_to_another_place_end_there(tmp_path: Path) -> None:
+    end = {"lon": 9.1, "lat": 47.2}
+    app = an_app(tmp_path, HourRouter, stations=GRID)
+    with TestClient(app) as client:
+        until_ready(client)
+        found = client.post("/api/generated", json=RIDE | {"end": end}).json()["loops"]
+        outside = RIDE | {"end": {"lon": 11.57, "lat": 48.13}}
+        assert client.post("/api/generated", json=outside).status_code == 422
+    assert "Direct way" in [one["name"] for one in found]
+    assert len(found) > 1
+    assert all(one["line"][-1] == [9.1, 47.2] for one in found)

@@ -7,8 +7,18 @@ import pytest
 
 from dryline.core.closures import Closure, statuses
 from dryline.core.content import Loop, Pass, PassStatus, Waypoint
-from dryline.core.planning import Ride, Suggestions, Track, default_breaks, suggest, track
+from dryline.core.judging import Limits, Spot, Weather, assess
+from dryline.core.planning import (
+    Ride,
+    Suggestion,
+    Suggestions,
+    Track,
+    default_breaks,
+    suggest,
+    track,
+)
 from dryline.core.routing import Leg, NoRouteError, Point, Router
+from dryline.planner import rank_of
 
 DAY = date(2027, 7, 3)
 HOUR = timedelta(hours=1)
@@ -210,3 +220,21 @@ def test_fr22_a_way_over_known_passes_is_preferred_to_an_unknown_one() -> None:
     asked = replace(ride(40, 40), include_unknown=False)
     (found,) = plan(asked, TRACKS, passes, ROUTER).fitting
     assert found.passes == ("pass",)
+
+
+def test_fr17_riding_first_puts_more_passes_before_less_rain_but_never_before_the_limit() -> None:
+    def ride(passes: int, rain: float, limits: Limits) -> tuple[float, ...]:
+        names = tuple(str(i) for i in range(passes))
+        legs = (Leg(1000.0, 60.0, (Point(8.0, 47.0), Point(8.1, 47.0))),)
+        loop = Loop("x", "X", "", False, names, ())
+        found = Suggestion(loop, names, legs, timedelta(hours=1), timedelta(), ())
+        now = datetime(2027, 7, 3, 9, tzinfo=UTC)
+        spot = Spot(Point(8.0, 47.0), (0, 0), 400.0, 0.0, 0.0)
+        weather = Weather(spot, now, now, rain, 50.0, 15.0, 10.0, False, now, True)
+        return rank_of(found, assess((weather,), now, now, limits), limits)
+
+    riding, weather = Limits(rain=1, is_riding_first=True), Limits(rain=1)
+    assert ride(3, 0.8, riding) < ride(1, 0.0, riding)
+    assert ride(3, 0.8, weather) > ride(1, 0.0, weather)
+    assert ride(3, 2.0, riding) > ride(1, 0.0, riding)
+    assert ride(3, 2.0, riding) > ride(1, 1.5, riding)

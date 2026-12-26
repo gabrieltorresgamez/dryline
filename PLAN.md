@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. Next item: 6.1.
+**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. Next item: 6.2.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -78,7 +78,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 6. Should
 
-- [ ] 6.1 A to B, and riding preferences (FR5, FR6, FR17)
+- [x] 6.1 A to B, and riding preferences (FR5, FR6, FR17). Evidence: tests with the real engine on a small made-up map, tests of the limits and the order, and the real app at 360 and 1280 px with live weather. On the Swiss map, 22 of 24 trips with unpaved stretches were led around them. Not checked: whether the ways are nice to ride.
 - [ ] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46)
 - [ ] 6.3 Fuel and rest stops (FR8, FR9, FR10)
 - [ ] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21)
@@ -126,7 +126,7 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 **Small limits of generated loops** (FR2)
 
 - Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
-- Some loops use short unpaved stretches. Avoiding them comes with the riding preferences (6.1).
+- Unpaved roads are avoided as far as the map knows them. A ride can still use one if there is no other way, and the app doesn't say so.
 - The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
 - Above a tunnel, the height model gives the mountain. This causes needless warnings about unknown high roads, for example in the Gotschna tunnel between Davos and Klosters, and loops avoid that road unless the rider allows unknown ones. The weather also uses the wrong height there. To solve it, the map package has to say where tunnels are.
 - The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
@@ -202,3 +202,10 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | At most 20 searches for generated loops may wait. More get a message to try again, and abandoned ones are skipped | Otherwise everybody waits longer and longer, also for searches that nobody needs any more |
 | 2026-12-26 | While other riders wait, the generator takes the first good loop instead of the best few, and tries loops that lead around closed or unknown passes last | Both cost the most time. This way nobody waits long at busy times. Calculating only parts of a loop, a cache shared between searches, and a third search at once were tried and didn't help |
 | 2026-12-26 | The way from the start joins a loop at the nearest waypoint, and the next two are only tried if that way doesn't fit or isn't known to be open | Saves almost half the routes. In 60 random searches the same loops fit, and their rides got about 5 minutes longer on average |
+| 2026-12-26 | Unpaved roads are avoided by asking the engine which parts of a way are unpaved, and leading around them | The engine's own setting has no effect for motorcycles. This takes about 3 ms for each way |
+| 2026-12-26 | By default: as many curves as possible, no motorways, no unpaved roads, but toll roads | In Switzerland, nearly all toll roads are roads that need the motorway sticker, which most riders have. Some main roads need it too |
+| 2026-12-26 | A ride from A to B gets the direct way and up to two others that use 85 to 100% of the riding time | The engine alone skips the best roads. The same search as for round trips makes them |
+| 2026-12-26 | Rain up to the rider's own limit is called "within your limits", never "dry". Limits for cold and gusts are off by default, and the warnings stay on whatever the limits are | FR15 and QR18 |
+| 2026-12-26 | "Best roads first" sorts rides within the limits by passes and bends. Rides over a limit are always sorted by weather | FR15 asks for the driest ones if no ride meets the limits |
+| 2026-12-26 | Links to shared rides also carry the choice of roads, as version 2. Weather limits aren't shared | Without the roads, others would get another way. The app isn't published yet, so no links of version 1 are in use |
+| 2026-12-26 | The search shows towns before municipalities, whose point is the middle of their area | For Chur, that point is on a mountain, 850 m above the town |

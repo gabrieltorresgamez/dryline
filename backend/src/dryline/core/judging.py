@@ -228,8 +228,35 @@ def _known(values: Iterable[float | None]) -> list[float]:
     return [value for value in values if value is not None]
 
 
-type Outlook = Literal["dry", "unknown", "wet"]
-_ORDER: dict[Outlook, int] = {"dry": 0, "unknown": 1, "wet": 2}
+type Outlook = Literal["dry", "within", "unknown", "over"]
+type Excess = Literal["rain", "cold", "gusts"]
+_ORDER: dict[Outlook, int] = {"dry": 0, "within": 0, "unknown": 1, "over": 2}
+
+
+@dataclass(frozen=True, slots=True)
+class Limits:
+    """What weather the rider accepts (FR15, FR17). None: any."""
+
+    rain: float = 0.0  # mm/h
+    coldest: float | None = None  # °C
+    gusts: float | None = None  # km/h
+    is_riding_first: bool = False  # Between rides within the limits, the roads decide.
+
+    def exceeded(self, weather: Iterable[Weather]) -> tuple[Excess, ...]:
+        """Only what is known. Missing values are gaps, not good weather."""
+        every = tuple(weather)
+        over: dict[Excess, bool] = {
+            "rain": any((one.rain or 0) > self.rain for one in every),
+            "cold": self.coldest is not None
+            and any(
+                one.temperature is not None and one.temperature < self.coldest for one in every
+            ),
+            "gusts": self.gusts is not None and any((one.gusts or 0) > self.gusts for one in every),
+        }
+        return tuple(kind for kind, is_over in over.items() if is_over)
+
+
+DEFAULT_LIMITS = Limits()
 
 
 @dataclass(frozen=True, slots=True)
@@ -237,10 +264,13 @@ class Assessment:
     """The weather of a whole ride at one departure time."""
 
     departure: datetime
-    outlook: Outlook  # Dry only if every spot has a complete and current forecast without rain.
+    # Dry only if every spot has a complete and current forecast without rain. Within: the same,
+    # with some rain that the rider accepts.
+    outlook: Outlook
     is_old: bool
     has_gaps: bool
     weather: tuple[Weather, ...]
+    over: tuple[Excess, ...] = ()  # Which limits of the rider
 
     @property
     def hazards(self) -> int:
@@ -263,15 +293,28 @@ class Assessment:
         gaps = sum(not one.is_complete for one in self.weather) / count
         rain = _known(one.rain for one in self.weather)
         average = sum(rain) / max(len(rain), 1)
-        return _ORDER[self.outlook], round(gaps, 2), self.hazards, round(average, 2)
+        # Cold and wind over a limit count like a hazard. Rain counts by its amount.
+        bad = self.hazards + sum(kind != "rain" for kind in self.over)
+        return _ORDER[self.outlook], round(gaps, 2), bad, round(average, 2)
 
 
-def assess(weather: tuple[Weather, ...], departure: datetime, now: datetime) -> Assessment:
+def assess(
+    weather: tuple[Weather, ...],
+    departure: datetime,
+    now: datetime,
+    limits: Limits = DEFAULT_LIMITS,
+) -> Assessment:
     old = any(one.fetched is not None and now - one.fetched > OLD_AFTER for one in weather)
     gaps = not weather or any(not one.is_complete for one in weather)
-    wet = any(one.rain for one in weather)
-    outlook: Outlook = "wet" if wet else "unknown" if old or gaps else "dry"
-    return Assessment(departure, outlook, old, gaps, weather)
+    over = limits.exceeded(weather)
+    outlook: Outlook
+    if over:
+        outlook = "over"
+    elif old or gaps:
+        outlook = "unknown"
+    else:
+        outlook = "within" if any(one.rain for one in weather) else "dry"
+    return Assessment(departure, outlook, old, gaps, weather, over)
 
 
 def best_departure(
@@ -283,6 +326,7 @@ def best_departure(
     forecasts: Mapping[Cell, Forecast],
     now: datetime,
     end: datetime,
+    limits: Limits = DEFAULT_LIMITS,
 ) -> Assessment:
     """The best time to leave so that the ride still ends in the window (FR16).
 
@@ -295,7 +339,7 @@ def best_departure(
     times = [time for time in times if time >= now] or times[:1]
     covered = [time for time in times if arrival(time, 1, riding, breaks)[1] <= end]
     options = [
-        assess(judge(places, time, riding, breaks, forecasts), time, now)
+        assess(judge(places, time, riding, breaks, forecasts), time, now, limits)
         for time in covered or times[:1]
     ]
     return min(options, key=lambda option: option.rank)

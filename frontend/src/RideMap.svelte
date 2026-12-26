@@ -8,6 +8,7 @@
 
   let {
     start,
+    end = null,
     loops,
     selected,
     waypoints = [],
@@ -15,6 +16,7 @@
     onmove,
   }: {
     start: Start | null;
+    end?: Start | null;
     loops: Loop[];
     selected: Loop | null;
     /** Numbered, and the rider can drag them. */
@@ -37,7 +39,6 @@
   let ready = $state(false);
   let missing = $state(false);
   let MarkerClass: typeof Marker | undefined;
-  let marker: Marker | undefined;
   let fitted = false;
 
   onMount(() => {
@@ -146,10 +147,13 @@
   });
 
   $effect(() => {
-    marker?.remove();
-    if (map && start && MarkerClass) {
-      marker = new MarkerClass({ color: OUTLINE }).setLngLat(start.position).addTo(map);
-    }
+    if (!map || !MarkerClass) return;
+    const target = map;
+    const Pin = MarkerClass;
+    const pins = [start, end].flatMap((place) =>
+      place ? [new Pin({ color: OUTLINE }).setLngLat(place.position).addTo(target)] : [],
+    );
+    return () => pins.forEach((pin) => pin.remove());
   });
 
   $effect(() => {

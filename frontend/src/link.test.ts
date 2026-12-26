@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { DEFAULT_ROADS, type Roads } from "./api";
 import { fromLink, MAX_LINK, type Shared, toLink } from "./link";
 
 const RIDE: Shared = {
@@ -9,6 +10,7 @@ const RIDE: Shared = {
   time: "10:15",
   breakMinutes: null,
   isFromLoop: true,
+  roads: DEFAULT_ROADS,
   stops: [
     [8.75, 47.13],
     [8.85123, 46.87],
@@ -20,7 +22,8 @@ const hash = (ride: Shared) => new URL(toLink(ride, PAGE)).hash;
 
 test("FR27: a link brings back the whole ride, and all of it is after the #", () => {
   expect(fromLink(hash(RIDE))).toEqual(RIDE);
-  const oneWay = { ...RIDE, end: "Bern", breakMinutes: 0, isFromLoop: false };
+  const roads: Roads = { curviness: "some", motorways: true, tolls: false, unpaved: true };
+  const oneWay = { ...RIDE, end: "Bern", breakMinutes: 0, isFromLoop: false, roads };
   expect(fromLink(hash(oneWay))).toEqual(oneWay);
   const url = new URL(toLink(RIDE, PAGE));
   expect([url.pathname, url.search]).toEqual(["/", ""]);
@@ -36,14 +39,14 @@ test("FR45: the longest possible ride stays under 4,000 characters", () => {
 
 test("FR45: every damaged character is found, and other versions are named", () => {
   const good = hash(RIDE);
-  for (let i = "#ride=1.".length; i < good.length; i++) {
+  for (let i = "#ride=2.".length; i < good.length; i++) {
     const damaged = good.slice(0, i) + (good[i] === "A" ? "B" : "A") + good.slice(i + 1);
     expect(() => fromLink(damaged)).toThrow(/damaged/);
   }
   expect(() => fromLink(good.slice(0, -20))).toThrow(/damaged/);
   expect(() => fromLink("#ride=")).toThrow(/damaged/);
   expect(() => fromLink(`${good}.more`)).toThrow(/damaged/);
-  expect(() => fromLink(good.replace("#ride=1.", "#ride=2."))).toThrow(/another version/);
+  expect(() => fromLink(good.replace("#ride=2.", "#ride=3."))).toThrow(/another version/);
 });
 
 test("QR14: nothing in a link is trusted", () => {
