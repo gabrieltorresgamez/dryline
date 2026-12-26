@@ -74,9 +74,9 @@ export const isKnown = (parts: Part[]) =>
   parts.some((part) => (part.rain ?? part.temperature ?? part.gusts ?? part.thunderstorm) !== null);
 
 /** The most rain, always with its chance (FR15). */
-export function mostRain(parts: Part[]): string {
+export function mostRain(parts: Part[], hasGaps = false): string {
   const { rain: amount, rain_probability: chance } = worst(parts, (part) => part.rain)!;
-  return `up to ${rain(amount!)} (${chance === null ? "chance unknown" : `${chance}%`})`;
+  return `${hasGaps ? `${rain(amount!)} + gaps` : `up to ${rain(amount!)}`} (${chance === null ? "chance unknown" : `${chance}%`})`;
 }
 
 /** A chance from here on is marked in the chart, even where the forecast has no rain. */
@@ -177,7 +177,7 @@ export function readoutAt(part: Part, isOld: boolean): Readout {
     rain:
       part.rain === null
         ? "unknown"
-        : `${part.is_complete || part.rain ? rainRange(part) : `${rain(0)} + gaps`} (${chance === null ? "chance ?" : `${chance}%`})`,
+        : `${part.is_complete ? rainRange(part) : `${rain(part.rain)} + gaps`} (${chance === null ? "chance ?" : `${chance}%`})`,
     temperature: part.temperature === null ? "unknown" : degrees(part.temperature),
     wind: windAndGusts(part.wind, part.gusts, part.wind_from),
     sky: part.sun ? SKY[part.sun] : "unknown",
@@ -207,7 +207,7 @@ export function readoutOf({ forecast: { parts, has_gaps, is_old } }: Loop): Read
       ? `${clock(parts[0]!.earliest)}–${clock(parts.at(-1)!.latest)}`
       : "unknown",
     rain: parts.some((part) => part.rain)
-      ? mostRain(parts)
+      ? mostRain(parts, has_gaps)
       : !isKnown(parts)
         ? "unknown"
         : has_gaps

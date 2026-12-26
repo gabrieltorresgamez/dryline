@@ -591,6 +591,13 @@ test("QR17: a place can be chosen when the tap moves the focus to it, as in Fire
   screen.getByLabelText("Date").focus();
   await tick();
   expect(screen.queryByRole("option", { name: "Zürich (ZH)" })).toBeNull();
+  // So does the button beside it, because the list would cover the next fields.
+  await fireEvent.input(start, { target: { value: "Zürich" } });
+  start.focus();
+  await screen.findByRole("option", { name: "Zürich (ZH)" });
+  screen.getByRole("button", { name: "Use your location" }).focus();
+  await tick();
+  expect(screen.queryByRole("option", { name: "Zürich (ZH)" })).toBeNull();
 });
 
 test("QR6: the focus stays in place after Change and after an error", async () => {
@@ -817,7 +824,7 @@ test("FR24, FR15, QR18: the chart tells what is known about each place on the ri
     "150 km",
     "1563 m",
     "10:30–12:30",
-    "up to 0.4 mm/h (10%)",
+    "0.4 mm/h + gaps (10%)", // The missing hour can have more.
     "unknown",
     "unknown",
     "some sun",
@@ -825,6 +832,7 @@ test("FR24, FR15, QR18: the chart tells what is known about each place on the ri
   expect(screen.getByText("Gaps in the forecast")).toBeTruthy();
   await fireEvent.blur(place);
   expect(said()).toBe("None chosen");
+  expect(cell("Rain")).toBe("0.4 mm/h + gaps (10%)");
 });
 
 test("FR15, FR24: the chart shows the range of the rain, and a chance of rain from 30%", async () => {
@@ -998,6 +1006,29 @@ test("FR24: the place is gone with the ride, and its text stays while the chart 
   await vi.waitFor(() => expect(screen.queryByText(/^50 km, /)).toBeNull());
   await fireEvent.click(screen.getByRole("button", { name: "Compact" }));
   expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("None chosen");
+});
+
+test("FR24: dragging the chart open on a ride without a forecast doesn't open the next one", async () => {
+  vi.spyOn(Element.prototype, "setPointerCapture").mockImplementation(() => {});
+  const none = { ...LOOP, id: "none", name: "No forecast", line: [START, [8.6, 47.4], START] };
+  const empty = { ...none, forecast: { ...FORECAST, outlook: "unknown", parts: [] } };
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [empty, LOOP] });
+  await findLoops();
+  const pull = async () => {
+    const head = document.querySelector(".dock .head")!;
+    await fireEvent.pointerDown(head, { clientY: 700, button: 0 });
+    await fireEvent.pointerMove(head, { clientY: 300 });
+    await fireEvent.pointerUp(head);
+  };
+  await screen.findByRole("button", { name: "Compact", pressed: true });
+  await pull();
+  await fireEvent.click(document.querySelectorAll("button.choice")[1]!);
+  await vi.waitFor(() =>
+    expect(screen.getByRole("button", { name: "Expand" })).toHaveProperty("disabled", false),
+  );
+  expect(screen.getByRole("button", { name: "Compact", pressed: true })).toBeTruthy();
+  await pull();
+  expect(screen.getByRole("button", { name: "Expand", pressed: true })).toBeTruthy();
 });
 
 test("FR24: the numbers and the chart show the same place", async () => {
