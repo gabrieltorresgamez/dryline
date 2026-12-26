@@ -91,7 +91,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 7. Public launch
 
-- [ ] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23). Recovery (QR10): on 26 December 2026, a fresh copy from GitHub was ready to plan after 3.5 minutes, with a map package built from new downloads. It ran without a container, and Python and Node packages were already on the machine. The image itself is built from nothing on GitHub at every push
+- [x] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23). Evidence: on GitHub, two instances run behind a proxy. After one is stopped without warning, all 25 following routes succeed on the other, and the same the other way round. A search that runs on the stopped instance fails and must be repeated. QR8 can only be measured after the launch. Recovery (QR10): on 26 December 2026, a fresh copy from GitHub was ready to plan after 3.5 minutes, with a map package built from new downloads. It ran without a container, and Python and Node packages were already on the machine. The image itself is built from nothing on GitHub at every push
 - [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. Waits for the author (#45)
 - [ ] 7.3 A dependable source for pass status. Waits for the author (#1)
 - [x] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9)
