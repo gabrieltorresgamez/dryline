@@ -2,9 +2,9 @@
 
 The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md). How to work is in [AGENTS.md](AGENTS.md).
 
-**Start given:** no. Building waits for the author's explicit OK.
+**Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** nothing is built yet. Next item: 0.1.
+**Now:** milestone 0. Next item: 0.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 

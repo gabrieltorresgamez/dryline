@@ -1,0 +1,41 @@
+[project]
+name = "dryline"
+version = "0.1.0"
+description = "Motorcycle routes in Switzerland, ranked by riding quality and weather"
+license = "AGPL-3.0-only"
+requires-python = "==3.13.*"
+dependencies = [
+    "fastapi>=0.168.5",
+    "pyvalhalla==3.9.3",
+    "uvicorn>=0.58.0",
+]
+
+[dependency-groups]
+dev = [
+    "httpx>=0.29.0",
+    "mypy>=2.5.0",
+    "pytest>=9.2.0",
+    "ruff>=0.17.8",
+]
+
+[build-system]
+requires = ["uv_build>=0.14.0,<0.15"]
+build-backend = "uv_build"
+
+[tool.ruff]
+line-length = 100
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "SIM", "RUF"]
+
+[tool.mypy]
+strict = true
+files = ["src", "tests"]
+
+[[tool.mypy.overrides]]
+module = "valhalla.*"
+ignore_missing_imports = true
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "--strict-markers"
