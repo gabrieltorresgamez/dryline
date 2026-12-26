@@ -5,7 +5,7 @@ import App from "./App.svelte";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
-import { aged, degrees } from "./weather";
+import { aged, degrees, rainRange } from "./weather";
 import { brief } from "./warnings";
 
 const PART: Part = {
@@ -812,6 +812,7 @@ test("QR18: a ride from this device without the least rain shows only the most",
   const place = await screen.findByRole("slider", { name: "Place along the ride" });
   await fireEvent.input(place, { target: { value: "50" } });
   expect(place.getAttribute("aria-valuetext")).toContain("rain up to 1.2 mm/h (10%)");
+  expect(rainRange({ ...saved, rain: 0 })).toBe("0.0 mm/h");
   expect(screen.queryByText("Rain that depends on place and time")).toBeNull();
 });
 
@@ -870,6 +871,7 @@ test("QR18: a place with a missing hour isn't marked as one without rain", async
   await findLoops();
   await screen.findByRole("slider", { name: "Place along the ride" });
   expect(document.querySelector(".bars .missing")).toBeTruthy();
+  expect(screen.getByRole("cell", { name: "0.0 mm/h, partly unknown", hidden: true })).toBeTruthy();
   expect(document.querySelector(".bars b")).toBeNull();
 });
 
