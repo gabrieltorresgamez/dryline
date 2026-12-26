@@ -53,9 +53,9 @@ def _write_built_in(path: Path, pass_bytes: bytes = PASS_V1) -> Path:
     return path
 
 
-def _init_repo(work: Path, branch: str = "main") -> str:
+def _init_repo(work: Path, branch: str = "main", object_format: str = "sha1") -> str:
     work.mkdir(parents=True, exist_ok=True)
-    _git(work, "init", "-b", branch)
+    _git(work, "init", "-b", branch, f"--object-format={object_format}")
     (work / "content" / "passes").mkdir(parents=True)
     (work / "content" / "passes" / "klausen.toml").write_bytes(PASS_V1)
     _git(work, "add", ".")
@@ -380,3 +380,15 @@ def test_c8_lock_left_by_a_killed_git_does_not_block_updates(tmp_path: Path) -> 
     (tmp_path / "cache" / "repo.git" / "shallow.lock").touch()
     assert source.refresh() is True
     assert "sattelegg" in source.current.passes
+
+
+def test_c8_both_git_formats_work_and_survive_a_restart(tmp_path: Path) -> None:
+    built_in = _write_built_in(tmp_path / "built_in")
+    for object_format in ("sha256", "sha1"):  # The second one replaces the cache of the first.
+        work = tmp_path / object_format
+        commit = _init_repo(work, object_format=object_format)
+        address = work.as_uri()
+        source = ContentSource(built_in, tmp_path / "cache", address, "main", _noop_check)
+        assert source.refresh() is True
+        again = ContentSource(built_in, tmp_path / "cache", address, "main", _noop_check)
+        assert source.version == again.version == commit

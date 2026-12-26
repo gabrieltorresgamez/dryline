@@ -24,7 +24,7 @@ DEFAULT_GIT_TIMEOUT = 30.0
 
 _ALLOWED_SCHEMES = frozenset({"https", "http", "file"})
 _CREDENTIAL_URL_RE = re.compile(r"(https?://)[^/\s@]+@")
-_COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+_COMMIT_SHA_RE = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 _BAD_BRANCH_CHARS = frozenset(" \t\r\n~^:?*[\\")
 
 _SAFE_GIT_CONFIG = (
@@ -102,6 +102,10 @@ def _scrub(text: str, repository: str | None, safe_label: str | None) -> str:
     return _CREDENTIAL_URL_RE.sub(r"\1", text)
 
 
+def _object_format(commit: str) -> str:
+    return "sha1" if len(commit) == 40 else "sha256"
+
+
 def _git_env() -> dict[str, str]:
     return {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
@@ -170,7 +174,7 @@ class ContentSource:
 
     @property
     def version(self) -> str:
-        """'built-in' or the 40-character Git commit id of `current`."""
+        """'built-in' or the Git commit id of `current`."""
         return self._state[1]
 
     @property
@@ -217,18 +221,29 @@ class ContentSource:
         except OSError as exc:
             raise ContentError(f"could not run git: {exc.strerror}") from exc
 
-    def _is_repo_healthy(self) -> bool:
+    def _is_repo_healthy(self, object_format: str) -> bool:
         if not (self._repo_dir / "HEAD").is_file():
             return False
-        res = self._run_git(["rev-parse", "--is-bare-repository"], git_dir=self._repo_dir)
-        return res.returncode == 0 and res.stdout.strip() == b"true"
+        res = self._run_git(
+            ["rev-parse", "--is-bare-repository", "--show-object-format"], git_dir=self._repo_dir
+        )
+        return res.returncode == 0 and res.stdout.decode().split() == ["true", object_format]
 
-    def _reset_repo(self) -> None:
+    def _reset_repo(self, object_format: str) -> None:
         if self._repo_dir.is_symlink() or self._repo_dir.is_file():
             self._repo_dir.unlink()
         else:
             shutil.rmtree(self._repo_dir, ignore_errors=True)
-        res = self._run_git(["init", "--bare", "--quiet", "--", str(self._repo_dir)])
+        res = self._run_git(
+            [
+                "init",
+                "--bare",
+                "--quiet",
+                f"--object-format={object_format}",
+                "--",
+                str(self._repo_dir),
+            ]
+        )
         if res.returncode != 0:
             err = _scrub(
                 res.stderr.decode("utf-8", errors="replace").strip(),
@@ -343,7 +358,7 @@ class ContentSource:
                 ):
                     return None
                 commit: str = raw["commit"]
-                if not self._is_repo_healthy():
+                if not self._is_repo_healthy(_object_format(commit)):
                     return None
                 files = self._read_commit_files(commit)
                 content = read_content(files)
@@ -351,6 +366,20 @@ class ContentSource:
                 return (content, commit)
         except (OSError, ValueError, ContentError):
             return None
+
+    def _fetch_error(self, stderr: bytes) -> ContentError:
+        text = stderr.decode("utf-8", errors="replace").strip() or "the branch does not exist"
+        err = _scrub(text, self._repository, self._safe_repo)
+        return ContentError(f"could not fetch {self._safe_repo} ({self._branch}): {err}")
+
+    def _remote_object_format(self) -> str:
+        """Git can only fetch into a repository of the same format, SHA-1 or SHA-256."""
+        assert self._repository is not None
+        res = self._run_git(["ls-remote", "--", self._repository, f"refs/heads/{self._branch}"])
+        commit = res.stdout.decode("ascii", errors="replace").partition("\t")[0]
+        if res.returncode != 0 or not _COMMIT_SHA_RE.match(commit):
+            raise self._fetch_error(res.stderr)
+        return _object_format(commit)
 
     def _fetch_branch(self) -> str:
         assert self._repository is not None
@@ -373,9 +402,10 @@ class ContentSource:
         for left_over in self._repo_dir.rglob("*.lock"):
             left_over.unlink(missing_ok=True)
 
+        object_format = self._remote_object_format()
         existed = self._repo_dir.exists()
-        if not self._is_repo_healthy():
-            self._reset_repo()
+        if not self._is_repo_healthy(object_format):
+            self._reset_repo(object_format)
             existed = False
 
         res = self._run_git(fetch_args, git_dir=self._repo_dir)
@@ -383,16 +413,11 @@ class ContentSource:
             # If the local bare repo is corrupt, throw it away and rebuild once.
             fsck = self._run_git(["fsck", "--no-dangling"], git_dir=self._repo_dir)
             if fsck.returncode != 0:
-                self._reset_repo()
+                self._reset_repo(object_format)
                 res = self._run_git(fetch_args, git_dir=self._repo_dir)
 
         if res.returncode != 0:
-            err = _scrub(
-                res.stderr.decode("utf-8", errors="replace").strip(),
-                self._repository,
-                self._safe_repo,
-            )
-            raise ContentError(f"could not fetch {self._safe_repo} ({self._branch}): {err}")
+            raise self._fetch_error(res.stderr)
 
         rev = self._run_git(
             ["rev-parse", "--verify", "refs/dryline/fetched^{commit}"],
