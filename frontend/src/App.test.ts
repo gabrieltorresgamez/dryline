@@ -593,7 +593,7 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
   answerOwnRides();
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Move Klausen up" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
   expect(sent("/api/rides")[0]).toMatchObject({
     stops: [
@@ -608,9 +608,11 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
   expect(screen.getByText("Klausen is now waypoint 1.")).toBeTruthy();
   expect(await screen.findByRole("heading", { name: "Klausen, changed" })).toBeTruthy();
   await vi.waitFor(() =>
-    expect(document.activeElement?.getAttribute("aria-label")).toBe("Move Klausen down"),
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "Move waypoint 1, Klausen down",
+    ),
   );
-  await fireEvent.click(screen.getByRole("button", { name: "Remove Einsiedeln" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Remove waypoint 2, Einsiedeln" }));
   await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(3));
   await fireEvent.input(screen.getByRole("combobox", { name: "Add a waypoint" }), {
     target: { value: "Zürich" },
@@ -626,9 +628,9 @@ test("FR4: a change that no road allows is taken back", async () => {
     Response.json({ detail: "No road connects these places." }, { status: 422 });
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Remove Klausen" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Remove waypoint 2, Klausen" }));
   expect((await screen.findByRole("alert")).textContent).toContain("No road connects");
-  expect(screen.getByRole("button", { name: "Remove Klausen" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Remove waypoint 2, Klausen" })).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Klausen" })).toBeTruthy();
 });
 
@@ -641,7 +643,7 @@ test("FR21: an own ride over a closed pass or road is clearly marked", async () 
   });
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Move Klausen up" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
   expect(text((await screen.findByText("Closed.")).closest("p")!)).toContain("Klausen, as of");
   expect(text(screen.getByText("Closed road.").closest("p")!)).toContain("42 km");
   expect(screen.queryByText("Pass status unknown.")).toBeNull();
@@ -663,6 +665,12 @@ test("FR25: a GPX file becomes a ride", async () => {
   expect(screen.getByText(/For your ride “My day”/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(2));
+  await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(sent("/api/shared-stops")).not.toHaveLength(0));
+  expect(sent("/api/shared-stops")[0].private).toEqual([
+    { lon: 8.54, lat: 47.38 },
+    { lon: 8.54, lat: 47.38 },
+  ]);
 });
 
 test("Gate 4, FR35: no shared link or file contains the start", async () => {
@@ -688,6 +696,7 @@ test("Gate 4, FR35: no shared link or file contains the start", async () => {
 
   await fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
   expect(copied).toEqual([]); // The unknown pass has to be confirmed first (QR19).
+  expect(screen.getByRole("dialog", { name: "Before you share this ride" })).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "I understand, share it" }));
   await vi.waitFor(() => expect(copied).toHaveLength(1));
   await fireEvent.click(screen.getByRole("button", { name: "Save shared GPX" }));
@@ -745,4 +754,36 @@ test("FR45: damaged and outdated links give a clear message", async () => {
   await fireEvent(window, new HashChangeEvent("hashchange"));
   await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("already passed"));
   location.hash = "";
+});
+
+test("QR18: after new times, the old loops can't come back under the new date", async () => {
+  answerOwnRides();
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
+  expect(await screen.findByRole("button", { name: "Find loops instead" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Back to the loops" })).toBeNull();
+});
+
+test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't kept", async () => {
+  let arrive = () => {};
+  answers["/api/suggestions"] = (body) =>
+    JSON.parse(body).include_unknown
+      ? new Promise((done) => (arrive = () => done(Response.json(FOUND))))
+      : Response.json({ ...FOUND, unknown: [{ name: "B", passes: ["B"] }] });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Show them anyway" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change waypoints" }));
+  arrive();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(screen.getByRole("heading", { name: "Waypoints" })).toBeTruthy();
+
+  answers["/api/rides"] = () => new Promise(() => {});
+  await fireEvent.click(screen.getByRole("button", { name: "Remove waypoint 2, Klausen" }));
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Share" }).disabled).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  answerOwnRides();
+  await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
+  await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(4));
 });

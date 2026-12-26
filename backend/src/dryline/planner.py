@@ -1,7 +1,7 @@
 """Brings the map data and the curated loops together for the entrances (web, later MCP)."""
 
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Protocol
 
@@ -13,7 +13,7 @@ from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, follow, own_ride
 from dryline.core.places import Station
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
-from dryline.core.routing import Point, Router
+from dryline.core.routing import Leg, Point, Router
 from dryline.core.weather import Forecasts
 
 FORECAST_REACH = timedelta(days=5)  # The model ends at most 120 hours from now.
@@ -126,19 +126,27 @@ class Planner:
         self._check_area(track)
         return follow(track, self.router)
 
-    def meeting_points(self, stops: Sequence[Stop]) -> tuple[MeetingPoint, ...]:
-        points = [stop.point for stop in stops]
-        self._check_area(points)
-        return propose(self.router.route(points), self._stations, points[0])
+    def _legs(self, ride: OwnRide) -> tuple[Leg, ...]:
+        """The same way as the rider sees, around closed roads."""
+        passes = self._shown.content.passes
+        return own_ride(ride, passes, self._closures.current, self.router)[0].legs
+
+    def meeting_points(self, ride: OwnRide) -> tuple[MeetingPoint, ...]:
+        self._check_area(ride.stops)
+        return propose(self._legs(ride), self._stations, ride.stops[0])
 
     def shared(
-        self, stops: Sequence[Stop], meeting: Point, end: Point | None
+        self,
+        ride: OwnRide,
+        stops: Sequence[Stop],
+        meeting: Point,
+        end: Point | None,
+        also_private: Sequence[Point],
     ) -> tuple[tuple[Point, ...], timedelta]:
         """The stops that others see, and the riding time from the start to the meeting point."""
-        points = [stop.point for stop in stops]
-        self._check_area([*points, meeting, *([end] if end else [])])
-        seen = shared_stops(self.router.route(points), stops, meeting, end)
-        (there,) = self.router.route([points[0], meeting])
+        self._check_area([*ride.stops, meeting, *([end] if end else [])])
+        seen = shared_stops(self._legs(ride), stops, meeting, end, also_private)
+        (there,) = self._legs(replace(ride, stops=(ride.stops[0], meeting)))
         return seen, timedelta(seconds=there.seconds)
 
     def _check_area(self, points: Sequence[Point]) -> None:

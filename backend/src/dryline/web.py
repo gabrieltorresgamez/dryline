@@ -72,11 +72,13 @@ def _without_time_zone(value: time) -> time:
 
 
 LocalTime = Annotated[time, AfterValidator(_without_time_zone)]
+# Python can't change the time zone at the very first and last day it knows.
+Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2999, 12, 31))]
 
 
 class SuggestionRequest(BaseModel):
     start: Position
-    date: date
+    date: Day
     leave: LocalTime
     back: LocalTime
     max_riding_minutes: Annotated[int, Field(ge=1, le=1440)]
@@ -88,7 +90,7 @@ class OwnRideRequest(BaseModel):
     """The rider's own stops, with the start and the end."""
 
     stops: Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]
-    date: date
+    date: Day
     leave: LocalTime
     back: LocalTime | None = None  # None: leave exactly then, such as from a meeting point.
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
@@ -111,6 +113,10 @@ class SharedStopsRequest(BaseModel):
     """The whole ride, from the rider's own start. The answer never contains that start."""
 
     stops: Annotated[list[StopRequest], Field(min_length=2, max_length=MAX_STOPS + 2)]
+    private: Annotated[list[Position], Field(max_length=2)] = []  # Such as the ends of a file
+    date: Day  # The times say which roads are closed.
+    leave: LocalTime
+    back: LocalTime
     meeting: Position | None = None
     end: Position | None = None  # Only for rides that don't come back
 
@@ -490,12 +496,13 @@ def create_app(
         answer = _suggestion_answer(planner.rank(found, leave, back, now))
         return Response(answer.model_dump_json(), media_type="application/json")
 
+    def in_utc(day: date, clock: time) -> datetime:
+        """Because the clock can change during a ride."""
+        return datetime.combine(day, clock, SWITZERLAND).astimezone(UTC)
+
     def times(day: date, leave: time, back: time) -> tuple[datetime, datetime, datetime]:
         """When the rider can leave, has to be back, and now."""
-        # In UTC, because the clock can change during a ride.
-        first, last = (
-            datetime.combine(day, clock, SWITZERLAND).astimezone(UTC) for clock in (leave, back)
-        )
+        first, last = in_utc(day, leave), in_utc(day, back)
         if last <= first:
             raise HTTPException(422, "The time to be back must be after the time you leave.")
         now = datetime.now(UTC)
@@ -512,15 +519,15 @@ def create_app(
         if request.back:
             leave, back, now = times(request.date, request.leave, request.back)
         else:
-            leave = back = datetime.combine(request.date, request.leave, SWITZERLAND).astimezone(
-                UTC
-            )
+            leave = back = in_utc(request.date, request.leave)
             now = datetime.now(UTC)
             if leave < now - timedelta(hours=1):  # A group can leave a little late.
                 raise HTTPException(422, "This departure time has already passed.")
         ride = OwnRide(
             stops=tuple(Point(stop.lon, stop.lat) for stop in request.stops),
+            day=request.date,
             leave=leave,
+            back=back,
             breaks=None
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
@@ -543,8 +550,14 @@ def create_app(
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         stops = [Stop(Point(stop.lon, stop.lat), stop.is_public) for stop in request.stops]
+        ride = OwnRide(
+            stops=tuple(stop.point for stop in stops),
+            day=request.date,
+            leave=in_utc(request.date, request.leave),
+            back=in_utc(request.date, request.back),
+        )
         if not request.meeting:
-            proposed = await in_pool(partial(planner.meeting_points, stops))
+            proposed = await in_pool(partial(planner.meeting_points, ride))
             return SharedStopsAnswer(
                 proposed=[
                     MeetingPointAnswer(
@@ -561,11 +574,14 @@ def create_app(
             )
         meeting = Point(request.meeting.lon, request.meeting.lat)
         end = Point(request.end.lon, request.end.lat) if request.end else None
+        private = [Point(place.lon, place.lat) for place in request.private]
         try:
-            seen, there = await in_pool(partial(planner.shared, stops, meeting, end))
+            seen, there = await in_pool(partial(planner.shared, ride, stops, meeting, end, private))
         except TooCloseError:
             raise HTTPException(
-                422, "This is your own start. Choose another place, so that others don't see it."
+                422,
+                "This is where your own ride or your file starts or ends. "
+                "Choose another place, so that others don't see it.",
             ) from None
         except NothingLeftError:
             raise HTTPException(

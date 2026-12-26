@@ -2,6 +2,7 @@
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 
@@ -15,7 +16,7 @@ from dryline.core.routing import Leg, NoRouteError, Point
 
 NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
 A, B, TOP = Point(8.0, 47.0), Point(8.2, 47.0), Point(8.1, 47.0)
-NORTH = Point(8.1, 47.1)
+NORTH, SOUTH = Point(8.1, 47.1), Point(8.1, 46.9)
 
 
 class Roads:
@@ -32,7 +33,7 @@ class Roads:
 
 
 CLOSED = Closure((TOP, Point(8.15, 47.0)), NOON - timedelta(days=1), None, NOON)
-RIDE = OwnRide((A, B), NOON)
+RIDE = OwnRide((A, B), NOON.date(), NOON, NOON)
 
 
 def a_pass(state: str | None) -> dict[str, Pass]:
@@ -64,6 +65,44 @@ def test_fr21_only_closures_during_the_ride_count() -> None:
     later = Closure(CLOSED.line, NOON + timedelta(hours=9), None, NOON)
     found, _ = own_ride(RIDE, {}, [later], Roads())
     assert TOP in found.legs[0].line
+
+
+def test_fr21_a_closure_that_starts_before_the_rider_is_back_counts() -> None:
+    later = Closure(CLOSED.line, NOON + timedelta(hours=5), None, NOON)
+    until_evening = replace(RIDE, back=NOON + timedelta(hours=8))
+    found, _ = own_ride(until_evening, {}, [later], Roads())
+    assert NORTH in found.legs[0].line
+
+
+def test_fr21_a_way_around_can_lead_to_the_next_closure() -> None:
+    """Three ways, and the first two are closed."""
+
+    class ThreeWays:
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            over = next((p for p in (TOP, NORTH, SOUTH) if p not in avoid), None)
+            if over is None:
+                raise NoRouteError
+            return (Leg(1.0, 3600.0, (A, over, B)),)
+
+    closed = PassStatus("closed", "s", NOON.date(), None)
+    passes = {str(p): Pass(str(p), str(p), p, closed) for p in (TOP, NORTH)}
+    found, _ = own_ride(RIDE, passes, [], ThreeWays())
+    assert (found.passes, SOUTH in found.legs[0].line) == ((), True)
+    passes[str(SOUTH)] = Pass("south", "South", SOUTH, closed)
+    found, _ = own_ride(RIDE, passes, [], ThreeWays())
+    assert TOP in found.legs[0].line
+
+
+def test_fr21_the_old_road_beside_a_closed_pass_road_is_avoided_too() -> None:
+    main, old = Point(8.1, 47.00005), Point(8.1, 47.0005)  # 5 m and 55 m from the top
+
+    class TwoRoadsOverTheTop:
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            over = next(p for p in (main, old, NORTH) if p not in avoid)
+            return (Leg(1.0, 3600.0, (A, over, B)),)
+
+    found, _ = own_ride(RIDE, a_pass("closed"), [], TwoRoadsOverTheTop())
+    assert NORTH in found.legs[0].line
 
 
 def test_near_counts_squares_along_the_whole_way() -> None:

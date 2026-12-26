@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 
 from dryline.core.closures import Closure, during, on_the_way, statuses
@@ -13,14 +13,20 @@ from dryline.core.routing import Leg, NoRouteError, Point, Router
 
 MAX_STOPS = 50
 FOLLOW_METRES = 100.0
+WAYS_AROUND = 6  # A way around one closure can lead to the next.
 
 
 @dataclass(frozen=True, slots=True)
 class OwnRide:
-    """Stops in order, with the start and the end. Without breaks, the default applies."""
+    """Stops in order, with the start and the end. Without breaks, the default applies.
+
+    The weather decides later when to leave, so closures count for the whole time until back.
+    """
 
     stops: tuple[Point, ...]
+    day: date
     leave: datetime
+    back: datetime
     breaks: timedelta | None = None
 
 
@@ -31,16 +37,18 @@ def own_ride(
     router: Router,
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
     """Goes around closed roads and passes if it can. Otherwise the answer names them (FR21)."""
-    legs = router.route(ride.stops)
-    found = _described(ride, legs, passes, closures)
-    avoid = _closed_places(*found, passes, closures)
-    if not avoid:
-        return found
-    try:
-        around = _described(ride, router.route(ride.stops, avoid), passes, closures)
-    except NoRouteError:
-        return found
-    return found if _closed_places(*around, passes, closures) else around
+    first = found = _described(ride, router.route(ride.stops), passes, closures)
+    avoid: list[Point] = []
+    for _ in range(WAYS_AROUND):
+        closed = _closed_places(*found, passes, closures)
+        if not closed:
+            return found
+        avoid += closed
+        try:
+            found = _described(ride, router.route(ride.stops, avoid), passes, closures)
+        except NoRouteError:
+            return first
+    return first if _closed_places(*found, passes, closures) else found
 
 
 def _described(
@@ -51,13 +59,13 @@ def _described(
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
     riding = timedelta(seconds=sum(leg.seconds for leg in legs))
     breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
-    relevant = during(closures, ride.leave, ride.leave + riding + breaks)
+    relevant = during(closures, ride.leave, max(ride.back, ride.leave + riding + breaks))
     line = _line(legs)
     crossed = passes_on(line, passes)
     road, possible = on_the_way(line, relevant)
     between = tuple(Waypoint("", stop) for stop in ride.stops[1:-1])
     loop = Loop("own", "Your ride", "", False, crossed, between)
-    known = statuses(passes, relevant, ride.leave.date())
+    known = statuses(passes, relevant, ride.day)
     return Suggestion(loop, crossed, legs, riding, breaks, between, possible, road), known
 
 
@@ -68,9 +76,14 @@ def _closed_places(
     closures: Sequence[Closure],
 ) -> tuple[Point, ...]:
     """What a better way has to avoid. Empty if nothing on this one is closed."""
-    places = [passes[name].point for name in found.passes if known[name].state == "closed"]
+    way = _line(found.legs)
+    # Where the ride crosses the pass, because an old road can run beside the main one.
+    places = [
+        min(way, key=lambda point: distance_metres(point, top))
+        for top in (passes[name].point for name in found.passes if known[name].state == "closed")
+    ]
     if found.closed_road:
-        near = Nearby(_line(found.legs), FOLLOW_METRES)
+        near = Nearby(way, FOLLOW_METRES)
         line = found.closed_road.line
         places.extend(point for point in line if near.metres_until(point) is not None)
     return tuple(places)

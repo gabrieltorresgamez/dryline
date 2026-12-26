@@ -563,6 +563,7 @@ def test_c4_the_notices_of_the_host_are_linked(tmp_path: Path) -> None:
     assert TestClient(app).get("/api/host").json() == {"legal_url": None, "privacy_url": None}
 
 
+DAY = {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}
 START, FAR, KLAUSEN = [8.5402, 47.3782], [8.8, 47.0], [8.9, 47.0]
 
 
@@ -616,7 +617,7 @@ def test_fr49_rides_and_tracks_outside_are_refused(tmp_path: Path) -> None:
             ("/api/tracks", {"points": [FAR, paris]}),
             (
                 "/api/shared-stops",
-                {"stops": places(FAR, KLAUSEN, FAR), "meeting": places(paris)[0]},
+                {"stops": places(FAR, KLAUSEN, FAR), "meeting": places(paris)[0], **DAY},
             ),
         ):
             answer = post(app, path, body)
@@ -643,11 +644,20 @@ def test_fr28_fr35_meeting_points_and_what_others_see(tmp_path: Path) -> None:
             *places(FAR, KLAUSEN, [9.0, 47.1], FAR, is_public=True),
             *places(START),
         ]
-        (one,) = post(app, "/api/shared-stops", {"stops": stops}).json()["proposed"]
+        (one,) = post(app, "/api/shared-stops", {"stops": stops, **DAY}).json()["proposed"]
         assert (one["name"], one["is_close"]) == ("Shell", False)
         meeting = {"lon": one["lon"], "lat": one["lat"]}
-        answer = post(app, "/api/shared-stops", {"stops": stops, "meeting": meeting}).json()
+        answer = post(app, "/api/shared-stops", {"stops": stops, "meeting": meeting, **DAY}).json()
         assert answer["stops"] == [FAR, KLAUSEN, [9.0, 47.1], FAR]
         assert answer["seconds_to_meeting"] == 60.0
-        own_start = {"stops": stops, "meeting": places(START)[0]}
-        assert "your own start" in post(app, "/api/shared-stops", own_start).json()["detail"]
+        own_start = {"stops": stops, "meeting": places(START)[0], **DAY}
+        assert "starts or ends" in post(app, "/api/shared-stops", own_start).json()["detail"]
+        one_way = {"stops": stops, "meeting": meeting, "end": places(START)[0], **DAY}
+        assert post(app, "/api/shared-stops", one_way).status_code == 422
+
+
+def test_qr14_impossible_dates_are_refused(tmp_path: Path) -> None:
+    with TestClient(an_app(tmp_path, FakeRouter)) as app:
+        for day in ("0001-01-01", "9999-12-31"):
+            ride = {"stops": places(FAR, KLAUSEN), "date": day, "leave": "00:30"}
+            assert post(app, "/api/rides", ride).status_code == 422

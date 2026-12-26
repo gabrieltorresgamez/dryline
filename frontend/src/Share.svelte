@@ -37,7 +37,7 @@
 
   // Fixed while this is open. The rider can't change the ride meanwhile.
   // svelte-ignore state_referenced_locally
-  const stops = allStops(own, ride.start);
+  const whole = { stops: allStops(own, ride.start), privatePlaces: own.privatePlaces, ride };
   // svelte-ignore state_referenced_locally
   const isFromLoop = own.waypoints.some((stop) => stop.isPublic);
   // svelte-ignore state_referenced_locally
@@ -52,7 +52,7 @@
   let end = $state.raw<Start | null>(null);
   let time = $state("");
   let isOwnTime = false;
-  let seconds = $state(0);
+  let seconds = $state<number | null>(null);
   let ready = $state.raw<{ loop: Loop; stops: Position[] } | null>(null);
   let busy = $state(false);
   let problem = $state("");
@@ -87,7 +87,7 @@
   onMount(async () => {
     title.focus();
     try {
-      proposed = await meetingPoints(stops);
+      proposed = await meetingPoints(whole);
       if (!choice) choice = proposed.length && !proposed[0]!.is_close ? "0" : "";
     } catch (error) {
       problem = message(error);
@@ -121,10 +121,12 @@
     if (!meeting || (isOneWay && !end)) return;
     busy = true;
     problem = "";
+    let isKnown = false;
     try {
-      const seen = await stopsForOthers(stops, meeting.position, end?.position ?? null);
+      const seen = await stopsForOthers(whole, meeting.position, end?.position ?? null);
       if (current !== run) return;
       seconds = seen.seconds_to_meeting;
+      isKnown = true;
       if (!isOwnTime) {
         const there = Date.parse(loop.forecast.departure) + seconds * 1000;
         time = clock(new Date(Math.ceil(there / 300_000) * 300_000).toISOString());
@@ -136,7 +138,10 @@
       );
       if (current === run) ready = { loop: found.loops[0]!, stops: seen.stops };
     } catch (error) {
-      if (current === run) problem = message(error);
+      if (current === run) {
+        problem = message(error);
+        if (!isKnown) seconds = null; // It belongs to another place.
+      }
     }
     if (current === run) busy = false;
   }
@@ -173,8 +178,8 @@
   }
 </script>
 
-<section aria-labelledby="share-title">
-  <h3 id="share-title" class="heading-sm" tabindex="-1" bind:this={title}>Share this ride</h3>
+<section aria-labelledby="sharing-title">
+  <h3 id="sharing-title" class="heading-sm" tabindex="-1" bind:this={title}>Share this ride</h3>
   <p>Others see the ride from the meeting point on. Your own start is never shared.</p>
 
   <fieldset>
@@ -210,7 +215,7 @@
     <PlaceField id="end" label="Public place where the ride ends" bind:place={end} />
   {/if}
 
-  {#if meeting && time}
+  {#if meeting && seconds !== null}
     <div>
       <label for="meeting-time">Leave the meeting point at</label>
       <input
