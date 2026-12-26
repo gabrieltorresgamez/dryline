@@ -1,0 +1,107 @@
+<script lang="ts">
+  import { save } from "./gpx";
+  import { everything } from "./saved";
+
+  let {
+    hasAny,
+    ondeleteall,
+  }: {
+    /** Whether anything is kept on this device. */
+    hasAny: boolean;
+    ondeleteall: () => void;
+  } = $props();
+
+  let isSure = $state(false);
+  let panel: HTMLElement;
+
+  function deleteAll() {
+    if (!isSure) return (isSure = true);
+    panel.hidePopover?.();
+    ondeleteall();
+  }
+</script>
+
+<button
+  type="button"
+  class="control"
+  popovertarget="settings"
+  aria-label="Settings"
+  title="Settings"
+>
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path d="M3 7h9m6 0h3M3 17h3m6 0h9" />
+    <circle cx="15" cy="7" r="3" /><circle cx="9" cy="17" r="3" />
+  </svg>
+</button>
+<div
+  id="settings"
+  popover
+  bind:this={panel}
+  role="group"
+  aria-labelledby="settings-title"
+  ontoggle={() => (isSure = false)}
+>
+  <h2 id="settings-title" class="heading-sm">On this device</h2>
+  {#if hasAny}
+    <p>Your rides and settings are only kept in this browser. Nobody else has a copy.</p>
+    <div class="actions">
+      <button
+        type="button"
+        class="control"
+        onclick={() => save("dryline-my-data.json", everything(), "application/json")}
+      >
+        Save a copy
+      </button>
+      <button type="button" class="control" onclick={deleteAll} onblur={() => (isSure = false)}>
+        {isSure ? "Yes, delete it all" : "Delete everything"}
+      </button>
+    </div>
+  {:else}
+    <p>
+      Nothing is kept yet. Your first search saves your times, limits, and bike in this browser.
+    </p>
+  {/if}
+</div>
+
+<style>
+  button[popovertarget] {
+    display: grid;
+    place-items: center;
+    width: var(--control-height);
+    padding: 0;
+  }
+
+  svg {
+    width: 1.5rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+
+  #settings {
+    inset: 4.5rem auto auto var(--gutter);
+    width: min(22rem, calc(100vw - 2 * var(--gutter)));
+    margin: 0;
+    padding: var(--space-4);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--surface-raised);
+    box-shadow: var(--elevation-2);
+    color: var(--ink);
+  }
+
+  p {
+    margin-block: var(--space-2) var(--space-4);
+    font: var(--text-meta);
+  }
+
+  p:last-child {
+    margin-bottom: 0;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+  }
+</style>

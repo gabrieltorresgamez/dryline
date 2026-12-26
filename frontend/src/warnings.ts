@@ -8,11 +8,25 @@ export interface Warning {
 }
 
 /** Only the names, to compare rides. Never a colour alone (QR6). */
+/** A card only has room for a few, so what can end a ride comes first. */
+const URGENT = [
+  "Closed",
+  "Closed road",
+  "Thunderstorm possible",
+  "Ice possible",
+  "Pass status unknown",
+  "Possible closure on the way",
+  "High road with unknown status",
+];
+const urgency = ({ title }: Warning) =>
+  URGENT.includes(title) ? URGENT.indexOf(title) : URGENT.length;
+
 export function brief(loop: Loop): string[] {
   const passes = (status: string) =>
     loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
   const unknown = passes("unknown");
-  return warnings(loop).map(({ title }) => {
+  const all = warnings(loop).sort((a, b) => urgency(a) - urgency(b));
+  return all.map(({ title }) => {
     if (title === "Pass status unknown")
       return unknown.length > 1
         ? `${unknown.length} unknown passes`
