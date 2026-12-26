@@ -107,7 +107,8 @@ class HeightReader:
         # Cell centres are inset by 0.5 * cell from the outer raster corners.
         col_f = (easting - self._west) / self._cell - 0.5
         row_f = (self._north - northing) / self._cell - 0.5
-        if col_f < 0.0 or col_f > self._columns - 1 or row_f < 0.0 or row_f > self._rows - 1:
+        # Written so that NaN counts as outside.
+        if not (0.0 <= col_f <= self._columns - 1 and 0.0 <= row_f <= self._rows - 1):
             return None
 
         c0 = math.floor(col_f)

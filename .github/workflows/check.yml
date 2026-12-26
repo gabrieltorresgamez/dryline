@@ -71,10 +71,12 @@ jobs:
           timeout 30 sh -c 'until curl -fs localhost:8000/api/health; do sleep 0.5; done'
           timeout 180 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
           curl -fs localhost:8000/ | grep -q "<title>Dryline</title>"
+          test "$(docker exec dryline id -u)" != 0
       - name: Start again without the download address answering (QR20)
         run: |
           kill "$(cat server.pid)"
           docker stop dryline
+          test "$(docker inspect --format '{{.State.ExitCode}}' dryline)" != 137 # Not killed.
           # Otherwise the map stays in memory from the download, and doesn't count towards the 2 GB.
           sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
           docker start dryline
@@ -92,7 +94,7 @@ jobs:
       - name: The log has no IP addresses or positions (QR11)
         run: |
           for lat in 95.1234 47.9999 nonsense; do
-            curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/api/route -H 'Content-Type: application/json' \
+            curl -s -o /dev/null -w '%{http_code}\n' localhost:8000/api/route -H 'Content-Type: application/json' -H 'X-Forwarded-For: 203.0.113.7' \
               -d "{\"stops\": [{\"lon\": 8.5402, \"lat\": $lat}, {\"lon\": 0.1234, \"lat\": 47.3782}]}" | grep -x 422
           done
           docker logs dryline 2>&1 | tee log.txt

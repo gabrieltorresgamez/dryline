@@ -36,11 +36,11 @@ class PrivateFormatter(logging.Formatter):
         return "\n".join(lines)
 
 
-def _thread_failed(args: threading.ExceptHookArgs) -> None:
-    logging.getLogger("dryline").error(
-        "a background thread failed",
-        exc_info=args.exc_value and (args.exc_type, args.exc_value, args.exc_traceback),
-    )
+def _failed(
+    kind: type[BaseException], error: BaseException | None, trace: TracebackType | None
+) -> None:
+    exc_info = (kind, error, trace) if error else None
+    logging.getLogger("dryline").error("an error was not handled", exc_info=exc_info)
 
 
 def set_up_logs() -> None:
@@ -49,5 +49,8 @@ def set_up_logs() -> None:
     logging.basicConfig(level=logging.WARNING, handlers=[handler], force=True)
     for name in CHECKED:
         logging.getLogger(name).setLevel(logging.INFO)
-    threading.excepthook = _thread_failed
+    # Python prints these three with their full message.
+    sys.excepthook = _failed
+    sys.unraisablehook = lambda args: _failed(args.exc_type, args.exc_value, args.exc_traceback)
+    threading.excepthook = lambda args: _failed(args.exc_type, args.exc_value, args.exc_traceback)
     logging.raiseExceptions = False  # Python would print the arguments of a broken log call.

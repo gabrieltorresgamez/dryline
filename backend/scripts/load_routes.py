@@ -48,12 +48,16 @@ def main() -> None:
             try:
                 connection.request("POST", "/api/route", body, {"Content-Type": "application/json"})
                 answer = connection.getresponse()
-                answer.read()
+                content = answer.read()
             except (OSError, http.client.HTTPException) as error:
                 errors.append(f"no answer: {type(error).__name__}")
                 return
             if answer.status != 200:
                 errors.append(f"status {answer.status}")
+                return
+            legs = json.loads(content)["legs"]
+            if len(legs) != 1 or legs[0]["metres"] <= 0 or not legs[0]["line"]:
+                errors.append("an empty route")
                 return
             with lock:
                 times.append(time.monotonic() - start)

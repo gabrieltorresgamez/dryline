@@ -465,6 +465,8 @@ def build_package(
             encoding="utf-8",
         )
 
+        for file in staging_dir.iterdir():
+            file.chmod(0o644)
         verify_package(staging_dir)
         _swap_into_place(staging_dir, out_dir)
         return out_dir
