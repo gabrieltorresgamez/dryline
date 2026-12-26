@@ -9,6 +9,7 @@
     place = $bindable(null),
     onchoose,
     canLocate = false,
+    canTap = true,
   }: {
     id: string;
     label: string;
@@ -16,6 +17,8 @@
     /** To collect several places. The field is empty again after each one. */
     onchoose?: (place: Start) => void;
     canLocate?: boolean;
+    /** Whether a tap on the map fills this field now. */
+    canTap?: boolean;
   } = $props();
 
   let text = $state("");
@@ -143,7 +146,9 @@
       </li>
     {/each}
   </ul>
-  <p id="{id}-help" class="meta-small" role="status">{problem || "Or tap the map."}</p>
+  <p id="{id}-help" class="meta-small" role="status">
+    {problem || (canTap ? "Or tap the map." : "")}
+  </p>
 </div>
 
 <style>
@@ -214,5 +219,9 @@
   p {
     margin-top: var(--space-2);
     color: var(--ink-muted);
+  }
+
+  p:empty {
+    margin: 0;
   }
 </style>

@@ -123,10 +123,22 @@ const text = (element: Element) => element.textContent.replace(/\s+/g, " ");
 
 let answers: Record<string, (body: string) => Response | Promise<Response>>;
 let asked: { url: string; body: string }[];
+let isDesktop: boolean;
 
 beforeEach(() => {
   localStorage.clear();
   window.applyTheme = () => {};
+  // jsdom has no layout.
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  };
+  isDesktop = true;
+  window.matchMedia = (query) =>
+    Object.assign(new EventTarget(), {
+      matches: isDesktop && query.includes("width >= 60rem"),
+    }) as unknown as MediaQueryList;
   // jsdom has no dialogs.
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -937,6 +949,25 @@ test("FR25: a GPX file becomes a ride", async () => {
   ]);
 });
 
+test("FR5: after an opened round trip, a tap on the map sets the start again", async () => {
+  answerOwnRides();
+  const round = [START, [8.85, 46.87], START];
+  answers["/api/tracks"] = () => Response.json({ stops: round, missed_metres: 0 });
+  render(App);
+  /** The field that gets a tap on the map says so. */
+  const target = () => screen.getByText("Or tap the map.").id;
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
+  expect(target()).toBe("destination-help"); // The start is there already.
+  const points = round.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
+  const file = new File([`<gpx><trk>${points.join("")}</trk></gpx>`], "a.gpx");
+  await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops instead" }));
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: "Round trip" }).checked).toBe(true);
+  expect(target()).toBe("start-help");
+});
+
 test("Gate 4, FR35: no shared link or file contains the start", async () => {
   const saved = watchSaving();
   const copied: string[] = [];
@@ -1116,6 +1147,7 @@ test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't
 });
 
 async function chooseDestination() {
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
   const field = screen.getByRole("combobox", { name: /Destination/ });
   await fireEvent.input(field, { target: { value: "Chur" } });
   await fireEvent.click(await screen.findByRole("option", { name: "Chur (GR)" }));
@@ -1149,6 +1181,25 @@ test("FR5: a destination gives rides that end there, not loops", async () => {
   await fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
   expect(sent("/api/rides")[0].stops.at(-1)).toEqual({ lon: 9.53, lat: 46.85 });
+});
+
+test("FR5: the destination only shows for rides from A to B, and is needed there", async () => {
+  render(App);
+  await chooseZurich();
+  expect(screen.queryByLabelText("Destination")).toBeNull();
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  expect(screen.getByRole("alert").textContent).toContain("Choose a destination");
+  await vi.waitFor(() => expect(document.activeElement).toBe(screen.getByLabelText("Destination")));
+  expect(asked.some(({ url }) => url.startsWith("/api/"))).toBe(false);
+  // The place is forgotten with the way back to round trips.
+  withChur();
+  await chooseDestination();
+  expect(screen.queryByText(/^Choose a destination/)).toBeNull();
+  await fireEvent.click(screen.getByRole("radio", { name: "Round trip" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(sent("/api/generated")[0].end ?? null).toBeNull();
 });
 
 test("FR5: says how long the direct way takes if it doesn't fit", async () => {
@@ -1359,12 +1410,64 @@ test("FR8, FR9, FR10: with the range of the bike, the ride says where to fill up
   const all = text(screen.getByRole("region", { name: "Fuel stations and rest stops" }));
   expect(all).toContain("20 km: Agip Fuel station. Open when you get there (24/7)");
   expect(all).toContain("60 km: Picnic site");
+  // On the map too, without asking for them.
+  expect(
+    screen.getByRole("button", { name: /^Fuel and rest \(\d\)$/, pressed: true }),
+  ).toBeTruthy();
 
   cleanup();
   render(App);
   // The bike stays the same, but not what is in its tank.
   expect(screen.getByLabelText<HTMLInputElement>("With a full tank, km").value).toBe("200");
   expect(screen.getByLabelText<HTMLInputElement>("At the start, km").value).toBe("");
+});
+
+test("FR8: without a range, the map shows fuel stations and rest stops only on request", async () => {
+  const { loops } = await withFuel({ stops: [2], gaps: [] }).json();
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...loops[0], fuel: null }] });
+  await findLoops();
+  const places = await screen.findByRole("button", { name: /^Fuel and rest/, pressed: false });
+  await fireEvent.click(places);
+  expect(places.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("QR6, QR21: on a phone, buttons change how much room the map has", async () => {
+  isDesktop = false;
+  render(App);
+  const [bigger, smaller] = ["bigger", "smaller"].map((name) =>
+    screen.getByRole<HTMLButtonElement>("button", { name: `Make the map ${name}` }),
+  );
+  await fireEvent.click(smaller!);
+  expect(smaller!.disabled).toBe(true);
+  expect(document.activeElement).toBe(bigger); // The focus isn't lost with it.
+  // Pulling the bar does the same.
+  const bar = smaller!.parentElement!;
+  const sheet = document.querySelector<HTMLElement>(".side")!;
+  bar.setPointerCapture = () => {};
+  const pull = async (from: number, to: number) => {
+    await fireEvent.pointerDown(bar, { pointerId: 1, clientY: from });
+    await fireEvent.pointerMove(bar, { pointerId: 1, clientY: to });
+    expect(sheet.style.height).toBe(`${Math.max(from - to, 0)}px`); // jsdom has no sizes.
+    await fireEvent.pointerUp(bar, { pointerId: 1, clientY: to });
+  };
+  await pull(100, 200);
+  expect([bigger!.disabled, smaller!.disabled]).toEqual([false, false]);
+  await pull(300, 310); // Too short to mean anything.
+  expect([bigger!.disabled, smaller!.disabled]).toEqual([false, false]);
+  await pull(300, 700);
+  expect(bigger!.disabled).toBe(true);
+  // An error needs room for its text.
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(bigger!.disabled).toBe(false);
+  await fireEvent.click(smaller!);
+  // A ride needs room on the map.
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(smaller!.disabled).toBe(false);
+  await fireEvent.click(bigger!);
+  expect(bigger!.disabled).toBe(true);
 });
 
 test("FR10: warns where no station is in reach", async () => {
@@ -1411,32 +1514,32 @@ test("FR19, QR18: the radar says when it was measured, and when that is old", as
   answers["/api/radar"] = radarFrom(5);
   render(App);
   expect(asked.some(({ url }) => url === "/api/radar")).toBe(false); // Only on request.
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText(/^Measured \d\d:\d\d\.$/);
   expect(document.body.textContent).toMatch(/0\.1.*10.*No data/);
   await new Promise((done) => setTimeout(done, 50));
   expect(asked.filter(({ url }) => url === "/api/radar")).toHaveLength(1);
-  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   expect(document.body.textContent).not.toContain("Measured");
 
   answers["/api/radar"] = radarFrom(21);
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText(/^Old radar image, measured/);
-  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
 
   answers["/api/radar"] = radarFrom(5, true); // The clock of the phone is behind.
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText(/^Old radar image, measured/);
 });
 
 test("QR9, QR18: without a current radar image, the app says so", async () => {
   answers["/api/radar"] = () => new Response(null, { status: 503 });
   render(App);
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText("The rain radar isn't available right now.");
-  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   answers["/api/radar"] = radarFrom(61);
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText("The rain radar isn't available right now.");
 });
 
