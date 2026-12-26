@@ -1,10 +1,10 @@
 import ast
-import sys
 from pathlib import Path
 
 import dryline.core
 
-IO_MODULES = {"http", "io", "os", "pathlib", "shutil", "socket", "sqlite3", "subprocess", "urllib"}
+# Extend it only with modules that do no input or output.
+PURE = {"collections", "dataclasses", "datetime", "enum", "itertools", "math", "typing"}
 
 
 def test_qr16_core_uses_only_itself_and_pure_standard_library() -> None:
@@ -20,7 +20,5 @@ def test_qr16_core_uses_only_itself_and_pure_standard_library() -> None:
             else:
                 continue
             for name in names:
-                top = name.split(".")[0]
-                pure = top in sys.stdlib_module_names and top not in IO_MODULES
                 inside = name == "dryline.core" or name.startswith("dryline.core.")
-                assert pure or inside, f"{file.name} imports {name}"
+                assert inside or name.split(".")[0] in PURE, f"{file.name} imports {name}"

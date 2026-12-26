@@ -354,3 +354,35 @@ def test_qr20_insufficient_disk_space_is_refused(
         pytest.raises(MapPackageError, match=r"disk space|bytes|MB"),
     ):
         ensure_package(tmp_path, f"{base}/pkg/manifest.json", retry_delays=(0.0, 0.0))
+
+
+def test_qr20_an_unwritable_volume_is_named(tmp_path: Path) -> None:
+    os.chmod(tmp_path, 0o555)
+    try:
+        with pytest.raises(MapPackageError, match=r"map\.lock"):
+            ensure_package(tmp_path, "http://127.0.0.1:9/manifest.json")
+    finally:
+        os.chmod(tmp_path, 0o755)
+
+
+def test_qr20_an_unreadable_package_is_replaced(tmp_path: Path) -> None:
+    payload = _make_package_files()
+    package = _write_package(tmp_path / "map", payload)
+    os.chmod(package / "places.json", 0)
+    with _serve(_static_handler(payload)) as base:
+        ensure_package(tmp_path, f"{base}/pkg/manifest.json", retry_delays=())
+    assert (package / "places.json").read_bytes() == payload["places.json"]
+
+
+def test_qr20_a_bad_package_fails_before_the_largest_file(tmp_path: Path) -> None:
+    payload = _make_package_files()
+    asked: list[str] = []
+    serve = _static_handler({**payload, "places.json": b"x" * len(payload["places.json"])})
+
+    def handle(path: str) -> tuple[int, dict[str, str], bytes]:
+        asked.append(path)
+        return serve(path)
+
+    with _serve(handle) as base, pytest.raises(MapPackageError):
+        ensure_package(tmp_path, f"{base}/pkg/manifest.json", retry_delays=())
+    assert "/pkg/tiles.tar" not in asked

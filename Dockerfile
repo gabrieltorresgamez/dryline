@@ -20,5 +20,5 @@ USER dryline
 ENV PATH=/app/.venv/bin:$PATH DATA_DIR=/data WEB_DIR=/app/web PORT=8000
 VOLUME /data
 EXPOSE 8000
-HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["python", "-c", "import os, urllib.request as r; r.urlopen(f\"http://127.0.0.1:{os.environ['PORT']}/api/health\", timeout=4)"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s CMD ["python", "-c", "import os, urllib.request as r; r.build_opener(r.ProxyHandler({})).open(f\"http://127.0.0.1:{os.environ['PORT']}/api/health\", timeout=4)"]
 CMD ["python", "-m", "dryline"]

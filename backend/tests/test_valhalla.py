@@ -5,6 +5,7 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import tarfile
 import tempfile
 import threading
 import time
@@ -25,6 +26,7 @@ from dryline.adapters.valhalla import (
     USE_CURVATURE,
     USE_HIGHWAYS,
     ValhallaRouter,
+    _build_config,
 )
 from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
 
@@ -271,3 +273,49 @@ def test_qr15_missing_or_empty_tiles_fails_at_construction(tmp_path: Path) -> No
     empty.write_bytes(b"")
     with pytest.raises(ValueError):
         ValhallaRouter(empty)
+
+
+def test_fr2_request_avoids_motorways_and_ferries_and_prefers_curves(tiles_path: Path) -> None:
+    local_router = ValhallaRouter(tiles_path)
+    sent: list[dict[str, Any]] = []
+
+    def record(request: dict[str, Any]) -> dict[str, Any]:
+        sent.append(request)
+        return {"trip": {"legs": []}}
+
+    for actor in list(local_router._actors.queue):
+        actor.route = record
+    local_router.route([P0, P2])
+    assert sent[0]["costing"] == "motorcycle"
+    assert sent[0]["costing_options"]["motorcycle"] == {
+        "use_highways": 0,
+        "use_curvature": 1,
+        "exclude_ferries": True,
+    }
+
+
+def test_qr26_config_keeps_memory_low_and_allows_what_the_request_needs(tiles_path: Path) -> None:
+    default = valhalla.get_config(tile_extract=tiles_path, tile_dir="")["thor"]
+    _build_config(tiles_path)
+    config = _build_config(tiles_path)  # A second one must not divide again.
+    reserved = [key for key in default if key.startswith("max_reserved_labels_count_")]
+    assert reserved
+    assert all(config["thor"][key] == default[key] // 10 for key in reserved)
+    assert config["thor"]["clear_reserved_memory"] is True
+    assert config["service_limits"]["allow_hard_exclusions"] is True
+
+
+def test_long_tours_are_not_refused(tiles_path: Path) -> None:
+    # The default is 500 km in straight lines, less than Geneva to St. Gallen and back.
+    assert _build_config(tiles_path)["service_limits"]["motorcycle"]["max_distance"] >= 5e6
+
+
+def test_qr24_a_file_without_routing_tiles_fails_at_construction(tmp_path: Path) -> None:
+    broken = tmp_path / "tiles.tar"
+    broken.write_bytes(b"not an archive" * 100)
+    with pytest.raises(tarfile.TarError):
+        ValhallaRouter(broken)
+    with tarfile.open(broken, "w"):
+        pass
+    with pytest.raises(ValueError):
+        ValhallaRouter(broken)

@@ -158,13 +158,22 @@ def ensure_package(
     retry_delays: tuple[float, ...] = (1.0, 3.0),
 ) -> Path:
     """Return a verified map package directory, downloading it if missing or corrupt."""
+    try:
+        return _ensure_package(data_dir, url, timeout, retry_delays)
+    except OSError as exc:  # Such as a full disk, or a volume that belongs to another user.
+        raise MapPackageError(f"can't use {exc.filename or data_dir}: {exc.strerror}") from exc
+
+
+def _ensure_package(
+    data_dir: Path, url: str | None, timeout: float, retry_delays: tuple[float, ...]
+) -> Path:
     pkg_dir = data_dir / "map"
 
     # Fast, strictly read-only path so a shared read-only volume works without writes.
     try:
         verify_package(pkg_dir)
         return pkg_dir
-    except MapPackageError as initial_err:
+    except (MapPackageError, OSError) as initial_err:
         if not url:
             raise MapPackageError(
                 f"map package at {pkg_dir} is missing or invalid ({initial_err}); "
@@ -182,7 +191,7 @@ def ensure_package(
             try:
                 verify_package(pkg_dir)
                 return pkg_dir
-            except MapPackageError:
+            except (MapPackageError, OSError):
                 pass
 
             part_dir = data_dir / "map.part"
@@ -207,7 +216,8 @@ def ensure_package(
             part_dir.mkdir(parents=True, exist_ok=False)
             try:
                 (part_dir / MANIFEST_NAME).write_bytes(manifest_bytes)
-                for filename, entry in manifest.files.items():
+                # Smallest first, so a bad package fails before the 660 MB file.
+                for filename, entry in sorted(manifest.files.items(), key=lambda f: f[1].size):
                     file_url = urllib.parse.urljoin(url, filename)
                     _download_file(file_url, part_dir / filename, entry, timeout, retry_delays)
                 verify_package(part_dir)

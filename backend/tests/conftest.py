@@ -1,17 +1,31 @@
 import socket
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
 
+LOCAL = (None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0", "testserver")
 
-@pytest.fixture(autouse=True)
-def no_network(monkeypatch: pytest.MonkeyPatch) -> None:
+
+@pytest.fixture(autouse=True, scope="session")
+def no_network() -> Iterator[None]:
     """QR16: a test may talk to this machine, never to the outside."""
-    connect = socket.socket.connect
 
-    def guarded(self: socket.socket, address: Any) -> None:
-        if self.family != socket.AF_UNIX and address[0] not in ("127.0.0.1", "::1"):
-            raise AssertionError(f"test tried to reach {address[0]}")
-        connect(self, address)
+    def guard(owner: Any, name: str, host_of: Any) -> None:
+        original = getattr(owner, name)
 
-    monkeypatch.setattr(socket.socket, "connect", guarded)
+        def guarded(*args: Any, **kwargs: Any) -> Any:
+            if (host := host_of(*args)) not in LOCAL:
+                raise AssertionError(f"test tried to reach {host}")
+            return original(*args, **kwargs)
+
+        patch.setattr(owner, name, guarded)
+
+    def address(sock: socket.socket, target: Any) -> Any:
+        return None if sock.family == socket.AF_UNIX else target[0]
+
+    with pytest.MonkeyPatch.context() as patch:
+        guard(socket.socket, "connect", address)
+        guard(socket.socket, "connect_ex", address)
+        guard(socket, "getaddrinfo", lambda host, *_: host)
+        yield

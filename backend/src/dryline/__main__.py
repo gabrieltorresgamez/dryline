@@ -32,7 +32,7 @@ def main() -> None:
         proxy_headers=False,
         server_header=False,
         ws="none",
-        timeout_graceful_shutdown=10,
+        timeout_graceful_shutdown=5,  # Docker kills after 10 s.
     )
 
 

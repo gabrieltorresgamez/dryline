@@ -98,3 +98,38 @@ def test_qr20_a_missing_package_tells_the_host_what_to_do(
         client.get("/api/health")
         time.sleep(0.05)
     assert "set MAP_PACKAGE_URL" in capsys.readouterr().out
+
+
+def test_qr24_health_answers_while_many_routes_wait(tmp_path: Path) -> None:
+    release = threading.Event()
+
+    class SlowRouter:
+        def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
+            release.wait(10)
+            return (Leg(1.0, 1.0, tuple(stops)),)
+
+    with TestClient(create_app(tmp_path, SlowRouter)) as client:
+        until_ready(client)
+        waiting = [
+            threading.Thread(target=client.post, args=("/api/route",), kwargs={"json": STOPS})
+            for _ in range(60)
+        ]
+        for thread in waiting:
+            thread.start()
+        time.sleep(0.2)
+        start = time.monotonic()
+        assert client.get("/api/health").status_code == 200
+        assert client.get("/api/ready").status_code == 200
+        assert time.monotonic() - start < 1
+        release.set()
+        for thread in waiting:
+            thread.join()
+
+
+@pytest.mark.parametrize("number", ["NaN", "Infinity", "95.1234"])
+def test_wrong_positions_are_refused_without_repeating_them(tmp_path: Path, number: str) -> None:
+    body = f'{{"stops": [{{"lon": 8.5, "lat": {number}}}, {{"lon": 8.5, "lat": 47.3}}]}}'
+    with TestClient(create_app(tmp_path, FakeRouter)) as client:
+        answer = client.post("/api/route", content=body)
+    assert answer.status_code == 422
+    assert number not in answer.text
