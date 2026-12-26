@@ -122,6 +122,7 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 **Small limits of the forecast** (FR18, C11)
 
 - When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
+- Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. If riders search all day long, the 9,000 calls a day run out after about 8 hours, and the app then says that the forecast is missing. Fine for a group of friends. Before the public launch, it needs a decision: longer use of each forecast, larger squares, or a paid plan.
 - The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
 
 **Small limits of the closed roads** (FR21)
@@ -183,3 +184,9 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 | 2026-12-26 | The ride in a link is after the "#", with a version and a checksum | Browsers don't send that part, so it is in no log. Opening the link sends the shared stops to calculate the ride |
 | 2026-12-26 | To go around a closed pass, the engine leaves out the road that the ride uses there, up to 6 times in a row | An old road can run beside the main one, and one way around can lead to the next closed pass |
 | 2026-12-26 | The first and last point of an opened file are private like the own start | The file may have been recorded from home |
+| 2026-12-26 | Generated loops choose from the known passes and one fuel station in each square of 8 km | Passes alone gave 16 of 30 test rides a loop. Fuel stations are on real roads everywhere, and are already in the map package |
+| 2026-12-26 | The generator guesses 1,500 loops from straight lines, calculates only the best 10 to 30, and learns the pace and the shared roads from each | Few calculations keep it fast enough for two searches per second |
+| 2026-12-26 | Repeated road counts from 1 km before or after | Otherwise the bends of a pass road would count as ridden twice |
+| 2026-12-26 | Generated loops have their own request and join the list later, sorted by weather together with the others | Loops picked by hand still appear within 3 seconds (QR2) |
+| 2026-12-26 | At most two loops are generated at once, and one thread stays free | Everything else keeps answering quickly |
+| 2026-12-26 | Generated loops aren't drafts, but say that nobody has checked their roads by hand. Their stops count as private when sharing | They depend on the rider's start, so nobody can approve them, and the stops could show where the rider lives |

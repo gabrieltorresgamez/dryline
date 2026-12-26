@@ -41,6 +41,17 @@ NORTH = 111_195 / CELL_METRES  # Squares per degree
 EAST = NORTH * 0.6845  # At 46.8 degrees, the middle of Switzerland
 NEXT_STEPS = 8  # Closer steps are the same stretch, not a repeated one.
 
+DIRECTIONS = [
+    "north",
+    "north-east",
+    "east",
+    "south-east",
+    "south",
+    "south-west",
+    "west",
+    "north-west",
+]
+
 type _Way = tuple[int, int]  # From one place to the next. The start is number 0.
 type _Flat = tuple[float, float]
 type _Cell = tuple[int, int]
@@ -167,7 +178,7 @@ def generate(
         if not LEAST_OF_MAXIMUM * most <= riding <= most or repeated > MOST_REPEATED:
             continue
         line = [point for leg in legs for point in leg.line]
-        crossed = passes_on(line, passes)
+        crossed = _in_riding_order(passes_on(line, passes), passes, line)
         road, possible = on_the_way(line, closures)
         blocked = [passes[name].point for name in crossed if statuses[name].state not in states]
         if blocked or road:
@@ -178,7 +189,7 @@ def generate(
             guesses[best.key] = best
             continue
         stops = tuple(places[i] for i in best.order[1:-1])
-        name = _name([passes[name].name for name in crossed])
+        name = _name([passes[name].name for name in crossed], [flat[i] for i in best.order])
         loop = Loop(f"generated-{number}", name, DESCRIPTION, False, crossed, stops)
         breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
         quality = len(crossed) + _turning(line) / 100 - 4 * repeated
@@ -379,9 +390,21 @@ def _turning(line: Sequence[Point]) -> float:
     return math.degrees(turned) / (metres / 1000) if metres else 0.0
 
 
-def _name(passes: list[str]) -> str:
+def _in_riding_order(
+    names: Iterable[str], passes: Mapping[str, Pass], line: Sequence[Point]
+) -> tuple[str, ...]:
+    def reached(name: str) -> int:
+        point = passes[name].point
+        return min(range(len(line)), key=lambda i: distance_metres(line[i], point))
+
+    return tuple(sorted(names, key=reached))
+
+
+def _name(passes: list[str], stops: Sequence[_Flat]) -> str:
     if not passes:
-        return "Round trip without passes"
+        # Not "without passes", because Dryline doesn't know all of them.
+        turned = math.atan2(sum(east for east, _ in stops), sum(north for _, north in stops))
+        return f"Round trip to the {DIRECTIONS[round(turned / math.tau * 8) % 8]}"
     if len(passes) == 1:
         return f"Round trip over {passes[0]}"
     if len(passes) > 3:

@@ -15,6 +15,7 @@ from dryline.core.content import (
 from dryline.core.generating import (
     _Guess,
     _Learned,
+    _name,
     _steps,
     _straightened,
     generate,
@@ -185,6 +186,16 @@ def test_fr2_rides_over_open_passes_and_names_them() -> None:
     best = make(4, corners)[0]
     assert len(best.passes) >= 2
     assert all(f"Pass {name}" in best.loop.name for name in best.passes)
+    way = line_of(best)
+    at = [min(way, key=lambda p: distance_metres(p, corners[int(i)][0])) for i in best.passes]
+    assert [way.index(point) for point in at] == sorted(way.index(point) for point in at)
+
+
+def test_loops_without_passes_are_named_by_direction() -> None:
+    assert _name([], [(0, 0), (1, 9), (-1, 9)]) == "Round trip to the north"
+    assert _name([], [(0, 0), (-9, 1), (-9, -1)]) == "Round trip to the west"
+    assert _name([], [(0, 0), (5, -4), (4, -5)]) == "Round trip to the south-east"
+    assert _name(["A", "B", "C", "D"], []) == "Round trip over A, B, C and more"
 
 
 def test_qr2_calculates_only_a_few_loops() -> None:
