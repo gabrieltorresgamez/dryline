@@ -1,0 +1,24 @@
+# Loops and pass statuses
+
+Running instances of Dryline load these files by themselves. A change is only published after the automatic checks pass and the maintainer approves it.
+
+- `loops/` holds round trips as hand-picked waypoints in riding order. The app calculates the track from them, and closes the loop from the last waypoint to the first. A new loop starts with `draft = true` until the maintainer has approved it.
+- `passes/` holds the passes that loops use, and their status if someone has checked it. A pass without a status is shown as unknown, never as open.
+
+A status needs a source that you read yourself:
+
+```toml
+[status]
+state = "open"               # or "closed", which has no expiry date
+source = "https://..."       # the official page
+date = 2027-06-20            # when you read it
+expires = 2027-07-10
+```
+
+An open status lasts at most 7 days, or 30 days if all of it lies between June and September.
+
+Check your change with `make check`.
+
+## Licence
+
+The loops and descriptions are under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/), by the Dryline contributors. By proposing a change, you agree to this licence. Positions and heights of the passes: © swisstopo.

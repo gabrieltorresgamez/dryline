@@ -1,0 +1,84 @@
+name = "Albis, Klausen and Sattelegg"
+description = "Over the Albis (791 m) to Zug, along Lake Lucerne to Altdorf, and over the Klausen (1948 m) to Glarus. Back over the Sattelegg (1190 m) and past Einsiedeln."
+draft = false
+passes = ["albis", "klausen", "sattelegg"]
+
+[[waypoints]]
+name = "Langnau am Albis"
+lon = 8.5409
+lat = 47.2886
+
+[[waypoints]]
+name = "Albis"
+lon = 8.5211
+lat = 47.276
+
+[[waypoints]]
+name = "Hausen am Albis"
+lon = 8.5331
+lat = 47.245
+
+[[waypoints]]
+name = "Zug"
+lon = 8.516
+lat = 47.171
+
+[[waypoints]]
+name = "Arth"
+lon = 8.5227
+lat = 47.0642
+
+[[waypoints]]
+name = "Brunnen"
+lon = 8.6073
+lat = 46.9967
+
+[[waypoints]]
+name = "Altdorf"
+lon = 8.6436
+lat = 46.8806
+
+[[waypoints]]
+name = "Klausen"
+lon = 8.8555
+lat = 46.8682
+
+[[waypoints]]
+name = "Linthal"
+lon = 8.9964
+lat = 46.9234
+
+[[waypoints]]
+name = "Glarus"
+lon = 9.0684
+lat = 47.0414
+
+[[waypoints]]
+name = "Näfels"
+lon = 9.0634
+lat = 47.098
+
+[[waypoints]]
+name = "Bilten"
+lon = 9.0267
+lat = 47.1523
+
+[[waypoints]]
+name = "Siebnen"
+lon = 8.8979
+lat = 47.1762
+
+[[waypoints]]
+name = "Sattelegg"
+lon = 8.8469
+lat = 47.1273
+
+[[waypoints]]
+name = "Einsiedeln"
+lon = 8.7494
+lat = 47.131
+
+[[waypoints]]
+name = "Schindellegi"
+lon = 8.7124
+lat = 47.1739

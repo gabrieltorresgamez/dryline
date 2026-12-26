@@ -1,0 +1,99 @@
+name = "Albis, Ibergeregg and Schwägalp"
+description = "Over the Albis (791 m) to Zug and Schwyz, up to the Ibergeregg (1406 m), and past Einsiedeln to the Toggenburg. Over the Schwägalp (1351 m) and back by Hemberg and Rapperswil."
+draft = false
+passes = ["albis", "ibergeregg", "schwaegalp"]
+
+[[waypoints]]
+name = "Langnau am Albis"
+lon = 8.5409
+lat = 47.2886
+
+[[waypoints]]
+name = "Albis"
+lon = 8.5211
+lat = 47.276
+
+[[waypoints]]
+name = "Hausen am Albis"
+lon = 8.5331
+lat = 47.245
+
+[[waypoints]]
+name = "Zug"
+lon = 8.516
+lat = 47.171
+
+[[waypoints]]
+name = "Schwyz"
+lon = 8.6537
+lat = 47.0217
+
+[[waypoints]]
+name = "Ibergeregg"
+lon = 8.7332
+lat = 47.0174
+
+[[waypoints]]
+name = "Oberiberg"
+lon = 8.7812
+lat = 47.0404
+
+[[waypoints]]
+name = "Einsiedeln"
+lon = 8.7494
+lat = 47.131
+
+[[waypoints]]
+name = "Schindellegi"
+lon = 8.7124
+lat = 47.1739
+
+[[waypoints]]
+name = "Lachen"
+lon = 8.8537
+lat = 47.1903
+
+[[waypoints]]
+name = "Uznach"
+lon = 8.9842
+lat = 47.2244
+
+[[waypoints]]
+name = "Wattwil"
+lon = 9.0865
+lat = 47.3
+
+[[waypoints]]
+name = "Nesslau"
+lon = 9.2002
+lat = 47.2233
+
+[[waypoints]]
+name = "Schwägalp"
+lon = 9.3192
+lat = 47.2559
+
+[[waypoints]]
+name = "Urnäsch"
+lon = 9.2814
+lat = 47.3165
+
+[[waypoints]]
+name = "Hemberg"
+lon = 9.1766
+lat = 47.3009
+
+[[waypoints]]
+name = "Rapperswil"
+lon = 8.8281
+lat = 47.2294
+
+[[waypoints]]
+name = "Wädenswil"
+lon = 8.672
+lat = 47.2297
+
+[[waypoints]]
+name = "Hirzel"
+lon = 8.6067
+lat = 47.2181
