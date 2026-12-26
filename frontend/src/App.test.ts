@@ -843,7 +843,7 @@ test("FR24, QR18: arrows show the strongest wind of each stretch, or that it is 
   expect(screen.getByRole("cell", { name: "0 km/h", hidden: true })).toBeTruthy();
 });
 
-test("FR24, QR18: the chart shows the sun of each stretch, or that it is unknown", async () => {
+test("FR51, QR18: the chart shows the sun of each stretch, or that it is unknown", async () => {
   const looks = ["sunny", "part_shadow", "shadow", "cloudy", null, undefined] as const;
   const parts = looks.map((sun, i) => ({
     ...PART,
@@ -873,7 +873,7 @@ test("QR18: if no stretch is fully known, the sun is only in the text and the nu
   expect(document.querySelectorAll(".stretches")).toHaveLength(1); // The wind
 });
 
-test("FR14: a stretch shows what most of it is, and the less sunny of two", () => {
+test("FR51: a stretch shows what most of it is, and the less sunny of two", () => {
   const along = (...looks: Part["sun"][]) =>
     sunAlong(
       looks.map((sun, i) => ({ ...PART, sun, from_metres: i, to_metres: i + 1 })),

@@ -1,4 +1,4 @@
-"""Sunshine and mountain shadows along a ride (FR14, QR18)."""
+"""Sunshine and mountain shadows along a ride (FR51, QR18)."""
 
 from collections.abc import Sequence
 from dataclasses import replace
@@ -47,7 +47,7 @@ def ride(
     return with_sun(assess(weather, start, start), forecasts, horizon).weather
 
 
-def test_fr14_the_sun_stands_where_it_should() -> None:
+def test_fr51_the_sun_stands_where_it_should() -> None:
     for day in (date(2027, 3, 20), date(2027, 6, 21), date(2027, 12, 21)):
         rise, down = daylight(ZURICH, day)
         for time in (rise, down):
@@ -59,7 +59,7 @@ def test_fr14_the_sun_stands_where_it_should() -> None:
     assert height == pytest.approx(66.06, abs=0.2)
 
 
-def test_fr14_a_mountain_hides_the_sun_only_where_it_stands_higher() -> None:
+def test_fr51_a_mountain_hides_the_sun_only_where_it_stands_higher() -> None:
     asked: list[tuple[Point, float]] = []
 
     def in_the_east(places: Sequence[tuple[Point, float]]) -> list[float | None]:
@@ -81,7 +81,7 @@ def test_fr12_a_window_that_ends_on_the_hour_needs_no_later_forecast() -> None:
     assert (found.outlook, look_of(found.weather[0].sun)) == ("dry", "sunny")
 
 
-def test_fr14_clouds_and_the_night_are_not_sunny() -> None:
+def test_fr51_clouds_and_the_night_are_not_sunny() -> None:
     assert {look_of(one.sun) for one in ride(replace(FINE, sunshine=0.1))} == {"cloudy"}
     assert {look_of(one.sun) for one in ride(replace(FINE, sunshine=0.4))} == {"mixed"}
     midnight = ride(start=datetime(2027, 7, 3, 21, tzinfo=UTC))
@@ -125,7 +125,7 @@ def in_order(*suns: Sun | None) -> list[Weather]:
     ]
 
 
-def test_fr14_the_reason_names_when_the_shadow_begins() -> None:
+def test_fr51_the_reason_names_when_the_shadow_begins() -> None:
     assert mostly_sunny(in_order(SUNNY, SUNNY, SUNNY)) == (True, None)
     then = NINE + 3 * H + H / 4
     assert mostly_sunny(in_order(SUNNY, SUNNY, SUNNY, SHADOW, SHADOW, DARK)) == (True, then)
@@ -141,7 +141,7 @@ def test_fr14_the_reason_names_when_the_shadow_begins() -> None:
     assert mostly_sunny(in_order(SUNNY, SUNNY, DARK, DARK)) == (False, None)
 
 
-def test_fr15_fr43_the_sun_never_outweighs_a_short_shower_or_a_wet_road() -> None:
+def test_fr51_fr15_fr43_the_sun_never_outweighs_a_short_shower_or_a_wet_road() -> None:
     dry = tuple(replace(one, sun=SUNNY, fetched=NINE) for one in ride() * 20)
     limits = Limits(rain=1.0)
     assert advantage(assess(dry, NINE, NINE, limits)) == 1
@@ -152,7 +152,7 @@ def test_fr15_fr43_the_sun_never_outweighs_a_short_shower_or_a_wet_road() -> Non
         assert advantage(replace(assess(dry, NINE, NINE), wet=wet)) == 0
 
 
-def test_fr14_fr15_fr18_the_sun_only_decides_between_equal_rides() -> None:
+def test_fr51_fr15_fr18_the_sun_only_decides_between_equal_rides() -> None:
     def rank(
         sun: Sun | None, *, now: datetime = NINE, is_riding_first: bool = False, **weather: Any
     ) -> tuple[float, ...]:
