@@ -80,7 +80,7 @@ def test_qr11_a_failing_request_leaves_no_trace_of_the_rider(tmp_path: Path) -> 
             ("days", {"stops": stops, "days": [tomorrow], "leave": "09:00", "back": "17:00"}),
             ("tracks", {"points": [[8.5402, 47.3782], [8.8554, 46.8681]]}),
             ("tracks", {"points": [[8.5402, 47.3782], [8.8554, 4737.0]]}),
-            ("shared-stops", {"stops": stops, **day}),
+            ("shared-stops", {"stops": [stops[0], {"lon": 8.5402, "lat": 4737.0}], **day}),
             ("shared-stops", {"stops": stops, "meeting": stops[1], **day}),
         ):
             request = urllib.request.Request(

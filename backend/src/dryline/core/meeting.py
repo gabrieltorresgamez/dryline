@@ -3,16 +3,14 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import groupby, pairwise
+from itertools import groupby, pairwise, takewhile
 
 from dryline.core.content import distance_metres
-from dryline.core.near import Nearby
 from dryline.core.places import Station
 from dryline.core.routing import Leg, Point
 
 PROPOSED = 3
 PRIVATE_METRES = 2000.0
-APART_METRES = 3000.0
 STATION_METRES = 100.0
 
 
@@ -42,26 +40,11 @@ class MeetingPoint:
         return self.metres_from_start < PRIVATE_METRES
 
 
-def propose(
-    legs: Sequence[Leg], stations: Sequence[Station], start: Point
-) -> tuple[MeetingPoint, ...]:
-    """The first three along the ride, a few kilometres apart. Close ones only as a last resort."""
-    near = Nearby([point for leg in legs for point in leg.line], STATION_METRES)
-    on_way = sorted(
-        (
-            (metres, MeetingPoint(station, distance_metres(station.point, start)))
-            for station in stations
-            if (metres := near.metres_until(station.point)) is not None
-        ),
-        key=lambda pair: (pair[1].is_close, pair[0]),
-    )
-    chosen: list[MeetingPoint] = []
-    for apart in (APART_METRES, 0.0):
-        for _, one in on_way:
-            others = [distance_metres(one.station.point, c.station.point) for c in chosen]
-            if len(chosen) < PROPOSED and one not in chosen and min(others, default=1e9) >= apart:
-                chosen.append(one)
-    return tuple(sorted(chosen, key=lambda one: one.is_close))
+def propose(stations: Sequence[Station], start: Point) -> tuple[MeetingPoint, ...]:
+    """The three nearest to the start in any direction, without those that are refused later."""
+    away = (MeetingPoint(one, distance_metres(one.point, start)) for one in stations)
+    allowed = (one for one in away if one.metres_from_start >= STATION_METRES)
+    return tuple(sorted(allowed, key=lambda one: one.metres_from_start)[:PROPOSED])
 
 
 def shared_stops(
@@ -84,7 +67,11 @@ def shared_stops(
     if any(distance_metres(p, seen) < STATION_METRES for p in private for seen in seen_ends):
         raise TooCloseError
     way = [point for leg in legs for point in leg.line]
-    until = _metres_until(way, meeting)
+    home = max(PRIVATE_METRES, distance_metres(start, meeting))
+    # The group joins at the latest where the ride gets further away than the meeting point.
+    # Otherwise one on the way home would leave out the whole ride.
+    near_home = list(takewhile(lambda point: distance_metres(point, start) <= home, way))
+    until = min(_metres_until(way, meeting), _length(near_home))
     # What comes after the public end leads to the private one.
     ends = math.inf if end is None else _length(way) - _metres_until(way[::-1], end)
     ridden = 0.0
@@ -98,7 +85,6 @@ def shared_stops(
         elif ridden <= ends:
             after.append(stop)
 
-    home = max(PRIVATE_METRES, distance_metres(start, meeting))
     if end is None:
         while after and not after[-1].is_public and distance_metres(after[-1].point, start) < home:
             after.pop()

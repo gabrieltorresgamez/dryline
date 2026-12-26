@@ -497,7 +497,7 @@ class Chatbot:
         return {"passes": passes, "notes": notes + _closures(checked), **self._about}
 
     async def find_meeting_points(self, ride: GroupRequest) -> dict[str, Any]:
-        """Find fuel stations along a ride where a group can meet, best first.
+        """Find the fuel stations nearest to the start of a ride, where a group can meet.
 
         One close to the start hints at where the rider lives, so say so.
         """
@@ -520,7 +520,7 @@ class Chatbot:
                 }
                 for one in found.proposed
             ],
-            "notes": [] if found.proposed else ["There is no fuel station along this ride."],
+            "notes": [] if found.proposed else ["No fuel station was found."],
             **self._about,
         }
 
