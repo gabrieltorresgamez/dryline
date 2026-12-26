@@ -1343,6 +1343,8 @@ test("FR19, QR18: the radar says when it was measured, and when that is old", as
   await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
   await screen.findByText(/^Measured \d\d:\d\d\.$/);
   expect(document.body.textContent).toMatch(/0\.1.*10.*No data/);
+  await new Promise((done) => setTimeout(done, 50));
+  expect(asked.filter(({ url }) => url === "/api/radar")).toHaveLength(1);
   await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
   expect(document.body.textContent).not.toContain("Measured");
 
