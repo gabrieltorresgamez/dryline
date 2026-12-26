@@ -13,7 +13,7 @@ from httpx2 import Response
 from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint
-from dryline.core.routing import Leg, NoRouteError, Point, Router
+from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import Planner
@@ -290,3 +290,22 @@ def test_c10_links_to_the_source_code(tmp_path: Path) -> None:
     with TestClient(an_app(tmp_path, FakeRouter)) as client:
         answer = client.get("/api/source", follow_redirects=False)
     assert answer.headers["location"] == "https://github.com/gabrieltorresgamez/dryline"
+
+
+def test_c8_new_content_that_could_not_be_calculated_is_tried_again() -> None:
+    class FailsOnce(FakeRouter):
+        fail = False
+
+        def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
+            if self.fail:
+                self.fail = False
+                raise RoutingError("engine")
+            return super().route(stops)
+
+    router = FailsOnce()
+    planner = Planner(router, AREA, FakeContent(content(draft=True), content()), show_drafts=True)
+    router.fail = True
+    with pytest.raises(RoutingError):
+        planner.refresh()
+    assert planner.refresh() is True
+    assert planner.refresh() is False

@@ -15,7 +15,14 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from pathlib import Path
 
-from dryline.content.files import MAX_FILE_BYTES, MAX_FILES, ContentError, read_content, read_folder
+from dryline.content.files import (
+    MAX_FILE_BYTES,
+    MAX_FILES,
+    ContentError,
+    TemporaryContentError,
+    read_content,
+    read_folder,
+)
 from dryline.core.content import Content
 
 BUILT_IN_VERSION = "built-in"
@@ -47,6 +54,11 @@ _SAFE_GIT_CONFIG = (
     # In the background it would outlive the cache lock, and nobody would collect the process.
     "-c",
     "gc.autoDetach=false",
+    # Lets Git give up on a silent server by itself. Killing it would leave its helpers running.
+    "-c",
+    "http.lowSpeedLimit=1",
+    "-c",
+    "http.lowSpeedTime=20",
     "-c",
     "maintenance.autoDetach=false",
 )
@@ -217,9 +229,11 @@ class ContentSource:
                 check=False,
             )
         except subprocess.TimeoutExpired as exc:
-            raise ContentError(f"git command timed out after {self._timeout:.0f} s") from exc
+            raise TemporaryContentError(
+                f"git command timed out after {self._timeout:.0f} s"
+            ) from exc
         except OSError as exc:
-            raise ContentError(f"could not run git: {exc.strerror}") from exc
+            raise TemporaryContentError(f"could not run git: {exc.strerror}") from exc
 
     def _is_repo_healthy(self, object_format: str) -> bool:
         if not (self._repo_dir / "HEAD").is_file():
@@ -250,7 +264,7 @@ class ContentSource:
                 self._repository,
                 self._safe_repo,
             )
-            raise ContentError(f"could not initialise git cache: {err}")
+            raise TemporaryContentError(f"could not initialise git cache: {err}")
 
     def _read_commit_files(self, commit: str) -> dict[str, bytes]:
         ls = self._run_git(
@@ -259,7 +273,7 @@ class ContentSource:
         )
         if ls.returncode != 0:
             err = ls.stderr.decode("utf-8", errors="replace").strip()
-            raise ContentError(f"could not list content tree: {err}")
+            raise TemporaryContentError(f"could not list content tree: {err}")
 
         blobs: list[tuple[str, str, int]] = []
         problems: list[str] = []
@@ -320,7 +334,7 @@ class ContentSource:
         cat = self._run_git(["cat-file", "--batch"], git_dir=self._repo_dir, stdin=stdin)
         if cat.returncode != 0:
             err = cat.stderr.decode("utf-8", errors="replace").strip()
-            raise ContentError(f"could not read git blobs: {err}")
+            raise TemporaryContentError(f"could not read git blobs: {err}")
 
         out = cat.stdout
         pos = 0
@@ -328,15 +342,15 @@ class ContentSource:
         for rel_path, _obj_id, _expected_size in blobs:
             nl = out.find(b"\n", pos)
             if nl < 0:
-                raise ContentError(f"{rel_path}: truncated git object stream")
+                raise TemporaryContentError(f"{rel_path}: truncated git object stream")
             header = out[pos:nl].decode("ascii", errors="replace").split()
             if len(header) != 3 or header[1] != "blob":
-                raise ContentError(f"{rel_path}: missing git blob")
+                raise TemporaryContentError(f"{rel_path}: missing git blob")
             size = int(header[2])
             start = nl + 1
             end = start + size
             if end > len(out):
-                raise ContentError(f"{rel_path}: truncated git blob")
+                raise TemporaryContentError(f"{rel_path}: truncated git blob")
             files[rel_path] = out[start:end]
             pos = end + 1  # Skip trailing newline emitted by cat-file --batch.
 
@@ -448,6 +462,8 @@ class ContentSource:
                 files = self._read_commit_files(commit)
                 new_content = read_content(files)
                 self._check(new_content)
+            except TemporaryContentError:
+                raise
             except ContentError:
                 self._failed_commit = commit
                 raise

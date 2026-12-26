@@ -392,3 +392,30 @@ def test_c8_both_git_formats_work_and_survive_a_restart(tmp_path: Path) -> None:
         assert source.refresh() is True
         again = ContentSource(built_in, tmp_path / "cache", address, "main", _noop_check)
         assert source.version == again.version == commit
+
+
+def test_c8_a_short_failure_does_not_block_a_commit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    work = tmp_path / "work"
+    commit = _init_repo(work)
+    source = ContentSource(
+        _write_built_in(tmp_path / "built_in"),
+        tmp_path / "cache",
+        work.as_uri(),
+        "main",
+        _noop_check,
+    )
+    run = subprocess.run
+
+    def fails_once(cmd: list[str], **options: object) -> object:
+        if "ls-tree" in cmd:
+            monkeypatch.undo()
+            raise subprocess.TimeoutExpired(cmd, 1)
+        return run(cmd, **options)  # type: ignore[call-overload]
+
+    monkeypatch.setattr(subprocess, "run", fails_once)
+    with pytest.raises(ContentError, match="timed out"):
+        source.refresh()
+    assert source.refresh() is True
+    assert source.version == commit

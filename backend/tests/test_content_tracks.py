@@ -12,7 +12,7 @@ from dryline.content.__main__ import main as cli_main
 from dryline.content.files import ContentError
 from dryline.content.tracks import check_tracks
 from dryline.core.content import Content, Loop, Pass, Waypoint
-from dryline.core.routing import Leg, NoRouteError, Point, RoutingError
+from dryline.core.routing import Leg, NoRouteError, Point
 
 
 class _FakeRouter:
@@ -95,7 +95,7 @@ def test_fr32_check_tracks_names_all_bad_loops() -> None:
     class _MixedRouter:
         def route(self, stops: Sequence[Point]) -> tuple[Leg, ...]:
             if stops[0] == far:
-                raise RoutingError("engine error")
+                raise NoRouteError("no road")
             return (Leg(metres=100.0, seconds=10.0, line=(p0, p1)),)
 
     content = Content(

@@ -44,7 +44,7 @@ def ride(window: float, riding: float, breaks: float | None = None) -> Ride:
 
 
 ROUTER = StraightRouter()
-TRACKS = [track(loop(), ROUTER)]
+TRACKS = [track(loop(), a_pass(), ROUTER)]
 
 
 def test_fr3_ride_includes_the_way_there_and_back() -> None:
@@ -106,7 +106,7 @@ def test_fr21_a_loop_over_a_closed_pass_is_left_out() -> None:
 
 
 def test_fr3_longest_fitting_loop_first_and_shortest_too_long_first() -> None:
-    small = track(loop("small", (*CORNERS[:2], Point(8.2, 47.1))), ROUTER)
+    small = track(loop("small", (*CORNERS[:2], Point(8.2, 47.1))), a_pass(), ROUTER)
     both = [small, *TRACKS]
     found = suggest(ride(20, 20), both, a_pass(), ROUTER)
     assert [s.loop.id for s in found.fitting] == ["test", "small"]
@@ -117,3 +117,32 @@ def test_fr3_longest_fitting_loop_first_and_shortest_too_long_first() -> None:
 def test_no_loops_give_an_empty_answer() -> None:
     found = suggest(ride(20, 20), [], {}, ROUTER)
     assert not found.fitting and not found.too_long and not found.closed
+
+
+CLOSED = PassStatus("closed", "https://example.org/", date(2027, 7, 1), None)
+ON_THE_WAY = Point(7.95, 47.0)  # Between the start and the first corner.
+
+
+def test_qr18_a_pass_on_the_way_to_the_loop_is_named() -> None:
+    passes = a_pass() | {"way": Pass("way", "Way", ON_THE_WAY, None)}
+    (found,) = suggest(ride(20, 20), TRACKS, passes, ROUTER).fitting
+    assert found.passes == ("pass", "way")
+
+
+def test_fr21_the_way_avoids_a_closed_pass() -> None:
+    passes = a_pass() | {"way": Pass("way", "Way", ON_THE_WAY, CLOSED)}
+    (found,) = suggest(ride(40, 40), TRACKS, passes, ROUTER).fitting
+    assert found.legs[1].line[0] != CORNERS[0]
+    assert found.passes == ("pass",)
+
+
+def test_fr21_a_loop_that_is_only_reached_over_a_closed_pass_is_left_out() -> None:
+    passes = a_pass() | {"way": Pass("way", "Way", Point(7.9, 47.0), CLOSED)}
+    found = suggest(ride(40, 40), TRACKS, passes, ROUTER)
+    assert not found.fitting and not found.too_long and len(found.closed) == 1
+
+
+def test_fr21_a_closed_pass_that_the_loop_crosses_without_naming_it_counts() -> None:
+    passes = a_pass() | {"hidden": Pass("hidden", "Hidden", Point(8.4, 47.1), CLOSED)}
+    found = suggest(ride(20, 20), [track(loop(), passes, ROUTER)], passes, ROUTER)
+    assert not found.fitting and len(found.closed) == 1
