@@ -30,11 +30,11 @@ ENDPOINT = "https://api.open-meteo.com/v1/forecast"
 USER_AGENT = "Dryline"
 DEFAULT_CALLS_PER_DAY = 9_000
 MAX_CALLS_PER_DAY = 10_000
-FREE_CALLS_PER_HOUR = 5_000
+BUSIEST_HOUR = 6  # One hour gets a sixth of the day, so a rush can't use up the whole day.
 FREE_CALLS_PER_MINUTE = 600
 MAX_BATCH_SIZE = 100
 MAX_CONCURRENT_REQUESTS = 4
-FRESH_AGE_S = 3600.0
+FRESH_AGE_S = 2 * 3600.0  # The models change every 3 to 6 h. After 3 h it counts as old (QR18).
 MAX_CACHE_AGE_S = 86400.0
 FAILURE_PAUSE_S = 60.0
 MAX_PAUSE_S = 3600.0
@@ -205,7 +205,7 @@ class OpenMeteo:
             self._hour_limit = 0
             self._minute_limit = 0
         else:
-            self._hour_limit = max(1, (calls_per_day * FREE_CALLS_PER_HOUR) // MAX_CALLS_PER_DAY)
+            self._hour_limit = max(1, calls_per_day // BUSIEST_HOUR)
             self._minute_limit = max(
                 1, (calls_per_day * FREE_CALLS_PER_MINUTE) // MAX_CALLS_PER_DAY
             )

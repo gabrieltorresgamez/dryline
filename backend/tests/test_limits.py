@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
+from starlette.types import Message, Receive, Scope, Send
 from test_web import RIDE, FakeRouter, an_app, until_ready
 
 from dryline import limits
@@ -110,3 +111,57 @@ def test_qr14_a_large_request_is_refused(tmp_path: Path) -> None:
         whole = client.post("/api/suggestions", content=b"x" * 20_001)
         parts = client.post("/api/suggestions", content=(b"x" * 5_000 for _ in range(5)))
         assert [whole.status_code, parts.status_code] == [413, 413]
+
+
+def test_qr14_one_address_can_not_keep_everybody_waiting() -> None:
+    """Four of its requests run, the others wait, and another address gets its answer."""
+    running: list[str] = []
+    release = asyncio.Event()
+
+    async def app(scope: Scope, _receive: Receive, _send: Send) -> None:
+        running.append(scope["client"][0])
+        if scope["client"][0] == "192.0.2.1":
+            await release.wait()
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b""}
+
+    async def send(_: Message) -> None: ...
+
+    async def many() -> None:
+        limit = RateLimit(60)
+        guard = limits.LimitRequests(app, limit, ())
+
+        def ask(address: str) -> asyncio.Task[None]:
+            scope = {"type": "http", "method": "POST", "path": "/", "headers": []}
+            return asyncio.ensure_future(guard(scope | {"client": (address, 1)}, receive, send))
+
+        greedy = [ask("192.0.2.1") for _ in range(10)]
+        await asyncio.sleep(0.01)
+        assert running == ["192.0.2.1"] * limits.MOST_AT_ONCE
+        await asyncio.wait_for(ask("192.0.2.2"), 1)
+        release.set()
+        await asyncio.wait_for(asyncio.gather(*greedy), 1)
+        assert running.count("192.0.2.1") == 10
+        greedy.clear()
+        await asyncio.sleep(0)
+        assert not limit._running  # QR11
+
+    asyncio.run(many())
+
+
+def test_c10_only_files_that_never_change_are_kept(tmp_path: Path) -> None:
+    """Otherwise an old page looks for files that an update has removed."""
+    (tmp_path / "assets").mkdir()
+    for name in ("index.html", "sw.js", "assets/index-abc.js"):
+        (tmp_path / name).write_text("x")
+    with TestClient(create_app(tmp_path, FakeRouter)) as client:  # type: ignore[arg-type]
+        kept = {
+            path: client.get(path).headers["Cache-Control"]
+            for path in ("/", "/sw.js", "/assets/index-abc.js", "/assets/gone.js")
+        }
+        page = client.get("/")
+    assert "immutable" in kept.pop("/assets/index-abc.js")
+    assert set(kept.values()) == {"no-cache"}
+    assert page.headers["X-Content-Type-Options"] == "nosniff"
+    assert page.headers["Content-Security-Policy"] == "frame-ancestors 'none'"

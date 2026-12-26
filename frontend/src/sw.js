@@ -6,7 +6,9 @@ const PATIENCE = 4000; // With bad reception, a saved answer now is better than 
 
 addEventListener("install", (event) => {
   skipWaiting();
-  event.waitUntil(caches.open(APP).then((cache) => cache.addAll(["/", ...FILES])));
+  // Past the cache of the browser, or an old page could end up beside new files.
+  const files = ["/", ...FILES].map((file) => new Request(file, { cache: "reload" }));
+  event.waitUntil(caches.open(APP).then((cache) => cache.addAll(files)));
 });
 
 addEventListener("activate", (event) => {

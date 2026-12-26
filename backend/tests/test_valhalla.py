@@ -27,6 +27,7 @@ from dryline.adapters.valhalla import (
     ValhallaRouter,
     _build_config,
 )
+from dryline.core.own import MAX_STOPS
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
 from dryline.mappackage.build import build_package
 
@@ -317,6 +318,11 @@ def test_qr26_config_keeps_memory_low_and_allows_what_the_request_needs(tiles_pa
 def test_long_tours_are_not_refused(tiles_path: Path) -> None:
     # The default is 500 km in straight lines, less than Geneva to St. Gallen and back.
     assert _build_config(tiles_path)["service_limits"]["motorcycle"]["max_distance"] >= 5e6
+
+
+def test_fr8_a_ride_with_the_most_stops_is_not_refused(router: ValhallaRouter) -> None:
+    stops = [P0, P1] * (MAX_STOPS // 2 + 1)
+    assert len(router.route(stops)) == MAX_STOPS + 1
 
 
 def test_qr24_a_file_without_routing_tiles_fails_at_construction(tmp_path: Path) -> None:

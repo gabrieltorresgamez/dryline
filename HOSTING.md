@@ -34,7 +34,7 @@ The folder `data` holds nothing that you need to back up. It can all be download
 
 One instance is enough for about 100 active riders. With two, riders notice nothing when one stops, for example for a new version. They need no connection to each other, and any of them can answer any request.
 
-Each one gets its own data folder, and all can share the map package:
+Each one gets its own data folder, and all share the map package that `make map` built as in "Start it". With `MAP_PACKAGE_URL`, leave out the second `--volume`, and each one downloads its own.
 
 ```sh
 docker network create dryline
@@ -52,6 +52,7 @@ The proxy sends requests only to instances that are ready. This is the whole `Ca
 ```caddy
 :80 {
 	reverse_proxy dryline-1:8000 dryline-2:8000 {
+		lb_policy client_ip_hash
 		health_uri /api/ready
 		health_interval 5s
 		lb_try_duration 5s
@@ -60,9 +61,23 @@ The proxy sends requests only to instances that are ready. This is the whole `Ca
 }
 ```
 
-Set `TRUSTED_PROXIES` as described below. The limit `REQUESTS_PER_MINUTE` counts per instance.
+`client_ip_hash` keeps each rider on one instance while it runs. Otherwise a page could ask the wrong one for its files during an update.
 
-**New version without a break:** replace one instance, wait until its `/api/ready` answers, then replace the other.
+Set `TRUSTED_PROXIES` as described below, but to the network that this command shows:
+
+```sh
+docker network inspect dryline --format '{{(index .IPAM.Config 0).Subnet}}'
+```
+
+The limit `REQUESTS_PER_MINUTE` counts per instance.
+
+**New version without a break:** replace one instance, wait until it is ready, then replace the other. The proxy always answers for the one that runs, so ask the instance itself. This prints `200` once it is ready:
+
+```sh
+docker exec dryline-1 python -c 'import urllib.request as r; print(r.urlopen("http://127.0.0.1:8000/api/ready").status)'
+```
+
+**New map data:** run `make map`, then restart the instances in the same way, soon after. Until then, they still use the old files.
 
 ## After a total loss
 
@@ -78,7 +93,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 | `LEGAL_NOTICE_URL` | none | Link to your legal notice, shown at the bottom |
 | `PRIVACY_NOTICE_URL` | the one of the author | Link to your privacy notice, shown at the bottom. **Set it if others use your instance** |
 | `TRUSTED_PROXIES` | none | Addresses or networks of your proxy, with commas, such as `172.17.0.1` |
-| `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. `0` means no limit |
+| `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. Four run at once, and more wait. `0` means no limit |
 | `WEATHER_CALLS_PER_DAY` | `9000` | Your share of the 10,000 free calls a day to Open-Meteo. `0` turns the forecast off |
 | `RADAR` | `true` | Fetches the MeteoSwiss rain radar every five minutes. `false` turns it off |
 | `FEDRO_TOKEN` | none | Token for the list of closed roads. Without it, closed roads aren't checked |
@@ -98,13 +113,15 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 
 **The proxy.** Set `TRUSTED_PROXIES` to its address. Otherwise all riders count as one, and share one limit. Only name proxies that you control: Dryline believes the rider's address that they pass on. The proxy must add the address to `X-Forwarded-For`, as Caddy does on its own. In nginx, use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
 
+**Attacks.** Dryline limits what one address can use up, but not an attack from many addresses. If your proxy or provider can limit requests or connections, turn that on for a public instance.
+
 **Proxy logs.** Dryline writes no IP addresses, positions, or routes to its log. Your proxy usually logs IP addresses. Turn its access log off, or remove the addresses. In nginx: `access_log off;`. In Caddy, access logs are off unless you turn them on.
 
 **Data protection.** Swiss law applies, and the GDPR may apply too. The built-in notice at `/privacy` names the author of Dryline as responsible and describes the author's own server, so it is wrong for yours. Publish your own privacy notice, and set `PRIVACY_NOTICE_URL` to its address. It has to say at least:
 
 - who you are and how to reach you
 - that your server receives the rider's IP address, the ride they enter, and the points of a GPX file they open, uses them only to answer, and doesn't store them. The address stays in memory for up to three minutes, to limit requests
-- that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the addresses they type, and the routes whose elevation is shown
+- that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the map along rides they save or open, the addresses they type, and the routes whose elevation is shown
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
 - that a shared link contains the ride from the meeting point on. Your server doesn't keep it, but gets the ride whenever someone opens the link
 - that Dryline uses no cookies and no tracking. The browser stores the chosen colours, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
@@ -116,7 +133,7 @@ If you later connect an assistant such as a chatbot to Dryline, its provider see
 
 - **Open-Meteo** is free only for non-commercial use, with 10,000 calls a day. If you run several instances, the limit is for all of them together, so divide it with `WEATHER_CALLS_PER_DAY`. The count starts again after a restart. Commercial hosts need a paid plan, which Dryline doesn't support yet.
 - **swisstopo** is free with fair use.
-- **FEDRO** allows no one to pass on its raw data, so don't publish it. It allows 5 calls a minute and wants the whole list at most once a day. One instance asks every 5 minutes, and fetches the whole list again after each restart. Several instances with the same token share the limit, so don't restart them all at once.
+- **FEDRO** allows no one to pass on its raw data, so don't publish it. It allows 5 calls a minute and wants the whole list at most once a day. One instance asks every 5 minutes, and fetches the whole list again after each restart. Several instances with the same token share these limits, and each one fetches the whole list. That is more than FEDRO wants, so ask them first whether each instance can have its own token.
 
 **Credits.** The app names its sources. Leave these credits in place.
 

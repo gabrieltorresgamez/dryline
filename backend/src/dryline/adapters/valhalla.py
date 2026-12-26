@@ -15,6 +15,7 @@ from typing import Any
 import valhalla
 from valhalla.midgard.utils import decode_polyline
 
+from dryline.core.own import MAX_STOPS
 from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, RoutingError
 
 TIME_FACTOR = 1.3
@@ -38,6 +39,7 @@ def _build_config(tiles: Path) -> dict[str, Any]:
     limits["allow_hard_exclusions"] = True  # Without it, exclude_ferries is ignored.
     # Straight-line limit over all stops. The default of 500 km refuses long tours.
     limits["motorcycle"]["max_distance"] = 1e9
+    limits["motorcycle"]["max_locations"] = MAX_STOPS + 2  # With the start and the end
 
     thor: dict[str, Any] = config["thor"]
     for key, value in list(thor.items()):

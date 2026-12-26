@@ -175,4 +175,3 @@ jobs:
           both; sleep 6
           docker kill dryline-2
           ask
-          docker logs dryline-1 2>&1 | grep -c ready

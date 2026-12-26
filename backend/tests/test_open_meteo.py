@@ -183,13 +183,13 @@ def test_c7_cache_fresh_refresh_and_24h_drop() -> None:
     assert calls == 1
     first_fetched = first[KLAUSEN].fetched
 
-    # Fresh for 1 hour: no second call.
-    clock.advance(59 * 60)
+    # Fresh for 2 hours: no second call.
+    clock.advance(119 * 60)
     second = adapter.get([KLAUSEN])
     assert calls == 1
     assert second[KLAUSEN].fetched == first_fetched
 
-    # After 1 hour: refreshed with new fetched time.
+    # After 2 hours: refreshed with new fetched time.
     clock.advance(2 * 60)
     third = adapter.get([KLAUSEN])
     assert calls == 2
@@ -287,7 +287,7 @@ def test_c11_budget_rolling_windows_minute_hour_day_and_failed_calls() -> None:
             raise OSError("boom")
         return _echo_fetch(url, timeout)
 
-    # 100/day -> 6/min (100*600//10000), 50/hour (100*5000//10000), 100/day.
+    # 100/day -> 6/min (100*600//10000), 16/hour (100//6), 100/day.
     adapter = OpenMeteo(calls_per_day=100, now=clock.now, monotonic=clock.monotonic, fetch=fetch)
 
     # Minute window: asking for 10 cells fetches only 6.
@@ -309,26 +309,21 @@ def test_c11_budget_rolling_windows_minute_hour_day_and_failed_calls() -> None:
 
     # Wait out the 60s failure pause (which also resets the minute window).
     clock.advance(61)
-    # Use up the rest of the hour budget (already used 6 + 4 = 10; 40 left in hour).
-    for batch_idx in range(7):
-        clock.advance(61)
-        cells = [(batch_idx * 10 + i, 2) for i in range(6)]
-        got = adapter.get(cells)
-        expected = 4 if batch_idx == 6 else 6
-        assert len(got) == expected
+    # Use up the rest of the hour budget (already used 6 + 4 = 10; 6 left in hour).
+    assert len(adapter.get([(i, 2) for i in range(6)])) == 6
 
-    # Hour limit (50) is now full even after another minute.
+    # Hour limit (16) is now full even after another minute.
     clock.advance(61)
     assert adapter.get([(999, 9)]) == {}
 
-    # Advance past the first hour so all 50 hour calls expire -> 50 day calls remain.
+    # Five more busy hours use 80 calls. Even a rush leaves something for six hours.
+    for hour in range(5):
+        clock.advance(3700)
+        for part, expected in enumerate((6, 6, 4)):
+            clock.advance(61)
+            assert len(adapter.get([(i, 10 * hour + part + 3) for i in range(6)])) == expected
     clock.advance(3700)
-    for batch_idx in range(9):
-        clock.advance(61)
-        cells = [(batch_idx * 10 + i, 3) for i in range(6)]
-        got = adapter.get(cells)
-        expected = 2 if batch_idx == 8 else 6
-        assert len(got) == expected
+    assert len(adapter.get([(i, 99) for i in range(6)])) == 4
 
     # Day limit (100) is now exhausted even after another hour.
     clock.advance(3700)
