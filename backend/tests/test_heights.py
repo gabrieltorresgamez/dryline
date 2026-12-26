@@ -210,4 +210,17 @@ def test_fr53_the_whole_grid_is_packed_for_the_browser(tmp_path: Path) -> None:
     grid = _write_grid(tmp_path / "heights.bin", [1, 2, 3, 4, 5, NODATA])
     with HeightReader(grid, columns=3, rows=2, west=WEST, south=SOUTH, cell=CELL) as heights:
         packed = gzip.decompress(heights.packed())
-    assert struct.unpack("<6i6h", packed) == (3, 2, 599700, 199700, 200, NODATA, 1, 2, 3, 4, 5, NODATA)
+    assert struct.unpack("<6i6h", packed) == (
+        3,
+        2,
+        599700,
+        199700,
+        200,
+        NODATA,
+        1,
+        2,
+        3,
+        4,
+        5,
+        NODATA,
+    )
