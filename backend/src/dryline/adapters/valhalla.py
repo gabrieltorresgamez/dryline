@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import copy
 import json
-import math
 import queue
 import tarfile
 import tempfile
 from collections.abc import Sequence
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import valhalla
 from valhalla.midgard.utils import decode_polyline
 
-from dryline.core.content import distance_metres
 from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, RoutingError
 
 TIME_FACTOR = 1.3
@@ -24,9 +23,6 @@ MAX_CONCURRENT_ROUTES = 3
 USE_CURVATURE: dict[Curviness, float] = {"direct": 0, "some": 0.75, "most": 1}
 SEARCH_CUTOFF_METRES = 2000
 MAX_AVOIDED = 50  # The limit of Valhalla.
-UNPAVED_METRES = 50.0  # Less is a crossing or a yard.
-WAYS_AROUND = 3  # A way around one unpaved road can lead to the next.
-END_METRES = 500.0  # The rider chose a place there, so its own road is fine.
 
 # Valhalla codes for unroutable stops, stops too far from a road, or stops outside the map.
 _NO_ROUTE_CODES = frozenset({170, 171, 442, 444})
@@ -49,15 +45,6 @@ def _build_config(tiles: Path) -> dict[str, Any]:
             thor[key] = value // 10
     thor["clear_reserved_memory"] = True
     return config
-
-
-type _Avoid = tuple[Point, ...]
-
-
-def _middle(line: Sequence[Point], first: int, last: int) -> Point:
-    """On the road, but never at its end, where other roads begin."""
-    a, b = line[(first + last) // 2], line[(first + last + 1) // 2]
-    return Point((a.lon + b.lon) / 2, (a.lat + b.lat) / 2)
 
 
 class ValhallaRouter:
@@ -99,34 +86,44 @@ class ValhallaRouter:
             raise ValueError("at least two stops are required")
         actor = self._actors.get()
         try:
-            legs = self._ask(actor, stops, tuple(avoid))
-            if self._roads.unpaved:
-                return tuple(leg for leg, _ in legs)
-            # Each on its own, so that the same two stops always get the same way.
-            return tuple(
-                self._paved(actor, stops[i : i + 2], tuple(avoid), leg, shape)
-                for i, (leg, shape) in enumerate(legs)
-            )
+            return self._legs(actor, stops, avoid)
         finally:
             self._actors.put(actor)
 
-    def _options(self) -> dict[str, Any]:
+    def _legs(
+        self, actor: valhalla.Actor, stops: Sequence[Point], avoid: Sequence[Point]
+    ) -> tuple[Leg, ...]:
+        """Better an unpaved road than no way at all (FR6), but only between the stops that need it,
+        so that the same two stops always get the same way.
+        """
+        if self._roads.unpaved:
+            return self._ask(actor, stops, avoid, unpaved=True)
+        try:
+            return self._ask(actor, stops, avoid, unpaved=False)
+        except NoRouteError:
+            if len(stops) == 2:
+                return self._ask(actor, stops, avoid, unpaved=True)
+        return tuple(leg for pair in pairwise(stops) for leg in self._legs(actor, pair, avoid))
+
+    def _options(self, unpaved: bool) -> dict[str, Any]:
         return {
             "use_highways": 1 if self._roads.motorways else 0,
             "use_curvature": USE_CURVATURE[self._roads.curviness],
             # Also car trains. Both need a ticket and a timetable.
             "exclude_ferries": True,
             "exclude_tolls": not self._roads.tolls,
+            # The map package marks unpaved roads as bridges, and nothing else. The engine's own
+            # setting for unpaved roads has no effect for motorcycles.
+            "exclude_bridges": not unpaved,
         }
 
     def _ask(
-        self, actor: valhalla.Actor, stops: Sequence[Point], avoid: _Avoid
-    ) -> list[tuple[Leg, str]]:
-        """Each leg with its line as the engine writes it."""
+        self, actor: valhalla.Actor, stops: Sequence[Point], avoid: Sequence[Point], unpaved: bool
+    ) -> tuple[Leg, ...]:
         request = {
             "locations": [{"lon": stop.lon, "lat": stop.lat, "type": "break"} for stop in stops],
             "costing": "motorcycle",
-            "costing_options": {"motorcycle": self._options()},
+            "costing_options": {"motorcycle": self._options(unpaved)},
             "exclude_locations": [{"lon": p.lon, "lat": p.lat} for p in avoid[:MAX_AVOIDED]],
             "directions_type": "none",
             "units": "kilometers",
@@ -137,71 +134,14 @@ class ValhallaRouter:
             if exc.code in _NO_ROUTE_CODES:
                 raise NoRouteError(f"no route found (code {exc.code})") from None
             raise RoutingError(f"routing failed (code {exc.code})") from None
-        return [
-            (
-                Leg(
-                    metres=float(leg["summary"]["length"]) * 1000.0,
-                    seconds=float(leg["summary"]["time"]) * TIME_FACTOR,
-                    line=tuple(
-                        Point(lon=lon, lat=lat)
-                        for lon, lat in decode_polyline(leg["shape"], 6, "lnglat")
-                    ),
+        return tuple(
+            Leg(
+                metres=float(leg["summary"]["length"]) * 1000.0,
+                seconds=float(leg["summary"]["time"]) * TIME_FACTOR,
+                line=tuple(
+                    Point(lon=lon, lat=lat)
+                    for lon, lat in decode_polyline(leg["shape"], 6, "lnglat")
                 ),
-                leg["shape"],
             )
             for leg in response["trip"]["legs"]
-        ]
-
-    def _paved(
-        self, actor: valhalla.Actor, ends: Sequence[Point], avoid: _Avoid, leg: Leg, shape: str
-    ) -> Leg:
-        """The way with the least unpaved road (FR6). The engine can't leave it out by itself:
-        its own setting has no effect for motorcycles.
-        """
-        best, least = leg, math.inf
-        for left in range(WAYS_AROUND, -1, -1):
-            metres, places = self._unpaved(actor, leg, shape)
-            if metres < least:
-                best, least = leg, metres
-            if metres < UNPAVED_METRES or not places or not left:
-                break
-            avoid += places
-            try:
-                ((leg, shape),) = self._ask(actor, ends, avoid)
-            except NoRouteError:
-                break
-        return best
-
-    def _unpaved(self, actor: valhalla.Actor, leg: Leg, shape: str) -> tuple[float, _Avoid]:
-        """How long the unpaved roads are, and a place on each that isn't close to the ends."""
-        try:
-            answer = actor.trace_attributes(
-                {
-                    "encoded_polyline": shape,
-                    "costing": "motorcycle",
-                    "costing_options": {"motorcycle": self._options()},
-                    "shape_match": "edge_walk",
-                    "filters": {
-                        "attributes": [
-                            "edge.length",
-                            "edge.unpaved",
-                            "edge.begin_shape_index",
-                            "edge.end_shape_index",
-                        ],
-                        "action": "include",
-                    },
-                }
-            )
-        except valhalla.ValhallaError:
-            return 0.0, ()  # About one way in 400. It stays as it is.
-        unpaved = [edge for edge in answer["edges"] if edge.get("unpaved")]
-        places = [
-            _middle(leg.line, edge["begin_shape_index"], edge["end_shape_index"])
-            for edge in unpaved
-        ]
-        first, last = leg.line[0], leg.line[-1]
-        return sum(edge["length"] for edge in unpaved) * 1000, tuple(
-            place
-            for place in places
-            if min(distance_metres(place, first), distance_metres(place, last)) > END_METRES
         )
