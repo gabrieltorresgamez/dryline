@@ -1,0 +1,119 @@
+import {
+  DEFAULT_LIMITS,
+  DEFAULT_ROADS,
+  type Limits,
+  type Ride,
+  type Roads,
+  type Suggestions,
+} from "./api";
+import { thin } from "./gpx";
+import { allStops, type Own } from "./own";
+
+/** What the rider enters besides the places. */
+export interface Preferences {
+  leave: string;
+  back: string;
+  riding: number;
+  /** "auto", or minutes. */
+  breaks: string;
+  roads: Roads;
+  limits: Limits;
+}
+
+/** A ride on this device, as it was last seen. Everything in it can be shown without a network. */
+export interface Saved {
+  id: string;
+  name: string;
+  /** Kept until the rider deletes it. The others are the last ones that were opened. */
+  isFavourite: boolean;
+  /** When the ride and its forecast were last loaded. */
+  loaded: string;
+  found: Suggestions;
+  /** null: opened from a link. */
+  plan: { own: Own; ride: Ride } | null;
+  hash: string | null;
+}
+
+const RIDES = "dryline-rides";
+const PREFERENCES = "dryline-preferences";
+const MOST_OPENED = 5;
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  leave: "09:00",
+  back: "17:00",
+  riding: 360,
+  breaks: "auto",
+  roads: DEFAULT_ROADS,
+  limits: DEFAULT_LIMITS,
+};
+
+function read<Kept>(key: string, otherwise: Kept): Kept {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? otherwise;
+  } catch {
+    return otherwise; // Blocked, or damaged.
+  }
+}
+
+/** Gives back whether there was room for it, and storage is allowed at all. */
+function write(key: string, value: unknown): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const loadRides = () => read<Saved[]>(RIDES, []);
+
+/** With the usual values for what an older version didn't know. */
+export function loadPreferences(): Preferences {
+  const kept = read<Partial<Preferences>>(PREFERENCES, {});
+  return {
+    ...DEFAULT_PREFERENCES,
+    ...kept,
+    roads: { ...DEFAULT_ROADS, ...kept.roads },
+    limits: { ...DEFAULT_LIMITS, ...kept.limits },
+  };
+}
+
+export const keepPreferences = (preferences: Preferences) => write(PREFERENCES, preferences);
+
+/** The same stops and roads are the same ride, also on another day. */
+export function rideId(own: Own, ride: Ride): string {
+  return JSON.stringify([allStops(own, ride.start).map((stop) => stop.position), ride.roads]);
+}
+
+/** Adds the ride, or updates it. Gives back the new list, or null if it can't be kept. */
+export function keep(rides: Saved[], added: Saved): Saved[] | null {
+  const before = rides.find(({ id }) => id === added.id);
+  const loops = added.found.loops.map((loop) => ({ ...loop, line: thin(loop.line) }));
+  const kept: Saved = {
+    ...added,
+    name: before?.name ?? added.name,
+    isFavourite: added.isFavourite || (before?.isFavourite ?? false),
+    found: { ...added.found, loops },
+  };
+  const all = [kept, ...rides.filter(({ id }) => id !== added.id)];
+  const opened = all.filter((one) => !one.isFavourite).slice(0, MOST_OPENED);
+  const now = all.filter((one) => one.isFavourite || opened.includes(one));
+  return write(RIDES, now) ? now : null;
+}
+
+export function drop(rides: Saved[], id: string): Saved[] {
+  const now = rides.filter((one) => one.id !== id);
+  write(RIDES, now);
+  return now;
+}
+
+export function dropEverything(): void {
+  try {
+    for (const key of [RIDES, PREFERENCES, "theme"]) localStorage.removeItem(key);
+  } catch {
+    // Storage is blocked, so there is nothing.
+  }
+}
+
+export const everything = () =>
+  JSON.stringify({ rides: loadRides(), preferences: loadPreferences() }, null, 2);

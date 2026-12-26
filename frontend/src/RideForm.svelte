@@ -1,14 +1,17 @@
 <script lang="ts">
-  import { DEFAULT_LIMITS, DEFAULT_ROADS, type Ride, type Start } from "./api";
-  import { duration, isoDate, nextSaturday } from "./format";
+  import type { Ride, Start } from "./api";
+  import { duration, isoDate } from "./format";
   import Select from "./Select.svelte";
   import PlaceField from "./PlaceField.svelte";
   import Preferences from "./Preferences.svelte";
+  import type { Preferences as Kept } from "./saved";
 
   let {
     start = $bindable(),
     end = $bindable(),
     aim = $bindable(),
+    date = $bindable(),
+    entries = $bindable(),
     problem = $bindable(),
     busy,
     own,
@@ -21,6 +24,8 @@
     end: Start | null;
     /** Which of them gets a place that is tapped on the map: the one used last. */
     aim: "start" | "end";
+    date: string;
+    entries: Kept;
     problem: string;
     busy: boolean;
     /** The name of the rider's own ride, if they have one. */
@@ -32,14 +37,6 @@
   } = $props();
 
   const today = new Date();
-  let date = $state(nextSaturday(today));
-  let leave = $state("09:00");
-  let back = $state("17:00");
-  let riding = $state(360);
-  let breaks = $state("auto");
-  let roads = $state({ ...DEFAULT_ROADS });
-  let limits = $state({ ...DEFAULT_LIMITS });
-
   // A new start can solve the problem.
   $effect(() => {
     if (start) problem = "";
@@ -47,6 +44,7 @@
 
   /** Everything except the places, or nothing if something is wrong. */
   function times(): Omit<Ride, "start" | "end"> | undefined {
+    const { leave, back, riding, breaks, roads, limits } = entries;
     if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
       document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
@@ -113,17 +111,17 @@
     <div class="pair">
       <div>
         <label for="leave">Leave at</label>
-        <input id="leave" class="control" type="time" required bind:value={leave} />
+        <input id="leave" class="control" type="time" required bind:value={entries.leave} />
       </div>
       <div>
         <label for="back">{end ? "There by" : "Back by"}</label>
-        <input id="back" class="control" type="time" required bind:value={back} />
+        <input id="back" class="control" type="time" required bind:value={entries.back} />
       </div>
     </div>
     <div class="pair">
       <div>
         <label for="riding">Ride at most</label>
-        <Select id="riding" bind:value={riding}>
+        <Select id="riding" bind:value={entries.riding}>
           {#each Array.from({ length: 21 }, (_, i) => 120 + i * 30) as minutes (minutes)}
             <option value={minutes}>{duration(minutes * 60)}</option>
           {/each}
@@ -131,7 +129,7 @@
       </div>
       <div>
         <label for="breaks">Breaks</label>
-        <Select id="breaks" bind:value={breaks}>
+        <Select id="breaks" bind:value={entries.breaks}>
           <option value="auto">Automatic</option>
           <option value="0">None</option>
           {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
@@ -140,10 +138,10 @@
         </Select>
       </div>
     </div>
-    {#if breaks === "auto"}
+    {#if entries.breaks === "auto"}
       <p class="meta-small">Automatic adds 15 min for every 1 h 30 min of riding.</p>
     {/if}
-    <Preferences bind:roads bind:limits />
+    <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
     {#if problem}
       <p class="problem" role="alert">{problem}</p>
     {/if}

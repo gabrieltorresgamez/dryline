@@ -16,26 +16,45 @@
   } from "./api";
   import ElevationProfile from "./ElevationProfile.svelte";
   import Export from "./Export.svelte";
-  import { dayName, duration } from "./format";
+  import { dayName, duration, isoDate, nextSaturday } from "./format";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
   import LoopDetails from "./LoopDetails.svelte";
   import LoopFacts from "./LoopFacts.svelte";
   import LoopList, { type Making } from "./LoopList.svelte";
+  import { dropMaps, keepMap } from "./offline";
   import { calculate, fromFile, type Own } from "./own";
   import RideForm from "./RideForm.svelte";
   import RideMap from "./RideMap.svelte";
+  import {
+    drop,
+    dropEverything,
+    keep,
+    keepPreferences,
+    loadPreferences,
+    loadRides,
+    rideId,
+    type Saved,
+  } from "./saved";
+  import SavedRides from "./SavedRides.svelte";
   import Share from "./Share.svelte";
   import Sources from "./Sources.svelte";
   import ThemeSelect from "./ThemeSelect.svelte";
   import WaypointEditor from "./WaypointEditor.svelte";
-  import { aged, clock } from "./weather";
+  import { aged, clock, dayAndClock } from "./weather";
   import WeatherAlong from "./WeatherAlong.svelte";
 
   let view = $state<"form" | "loops" | "own" | "shared">("form");
   let start = $state<Start | null>(null);
   let end = $state<Start | null>(null);
   let aim = $state<"start" | "end">("start");
+  let date = $state(nextSaturday(new Date()));
+  let entries = $state(loadPreferences());
+  /** The rides on this device. */
+  let rides = $state.raw(loadRides());
+  /** When the ride on the screen was loaded, if it comes from this device. */
+  let loaded = $state<string | null>(null);
+  let told = $state("");
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
@@ -60,6 +79,8 @@
     try {
       const answer = aged(await request(), Date.now());
       if (current !== run) return true;
+      loaded = null;
+      told = "";
       found = answer;
       selected = answer.loops[0] ?? null;
       sharing = false;
@@ -77,6 +98,99 @@
   async function focus(id: string) {
     await tick();
     document.getElementById(id)?.focus();
+  }
+
+  /** Keeps the ride on the screen on this device, also its forecast and warnings. */
+  function keepRide(plan: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
+    const hash = plan ? null : location.hash;
+    const now = keep(rides, {
+      id: plan ? rideId(plan.own, plan.ride) : hash!,
+      name: plan ? plan.own.name : shared?.name || "Shared ride",
+      isFavourite,
+      loaded: new Date().toISOString(),
+      found: { ...found!, loops: [loop], closed: [], unknown: [] },
+      plan,
+      hash,
+    });
+    if (now) rides = now;
+    return now !== null;
+  }
+
+  async function saveRide(plan: Saved["plan"], loop: Loop) {
+    if (!keepRide(plan, loop, true)) {
+      told = "This browser has no room for it, or doesn't allow saving. Save it as GPX instead.";
+      return;
+    }
+    told = "Saved. Loading the map along it…";
+    const current = run;
+    let result = "Saved. You can open it without a network, with the map along it.";
+    try {
+      await keepMap(loop.line);
+    } catch {
+      result = "Saved, but the map along it isn't available without a network.";
+    }
+    if (current === run) told = result;
+  }
+
+  const isSaved = (id: string) => rides.some((one) => one.id === id && one.isFavourite);
+
+  /** Shows it at once as it was, and loads the current forecast if the day isn't over. */
+  async function openSaved(saved: Saved, day?: string) {
+    if (!saved.plan) {
+      if (location.hash === saved.hash) return openLink();
+      location.hash = saved.hash!;
+      return;
+    }
+    const { own: plan, ride: asked } = saved.plan;
+    run++;
+    search.abort();
+    own = plan;
+    start = asked.start;
+    end = plan.end;
+    ride = asked;
+    date = day ?? asked.date;
+    const { leave, back, roads } = asked;
+    const { limits } = entries; // They belong to the rider, not to the ride.
+    const breaks = asked.breakMinutes === null ? "auto" : String(asked.breakMinutes);
+    entries = { leave, back, riding: asked.maxRidingMinutes, breaks, roads, limits };
+    suggestions = null;
+    problem = "";
+    showSaved(saved);
+    view = "own";
+    await focus("own-title");
+    if (date < isoDate(new Date())) return;
+    const next = { ...asked, date, limits };
+    const worked = await show(
+      () => calculate(plan, next),
+      () => (ride = next),
+    );
+    if (worked && ride === next && selected) keepRide({ own: plan, ride: next }, selected, false);
+  }
+
+  function showSaved(saved: Saved) {
+    found = aged(saved.found, Date.now());
+    selected = found.loops[0]!;
+    loaded = saved.loaded;
+    sharing = false;
+    told = "";
+  }
+
+  function forget(saved: Saved) {
+    rides = drop(rides, saved.id);
+    void dropMaps(linesOf(rides));
+    void focus(rides.length ? "saved-title" : "ride");
+  }
+
+  const linesOf = (all: Saved[]) =>
+    all.filter((one) => one.isFavourite).map((one) => one.found.loops[0]!.line);
+
+  function forgetEverything() {
+    dropEverything();
+    rides = [];
+    entries = loadPreferences();
+    window.applyTheme();
+    void dropMaps([]);
+    void focus("ride");
   }
 
   async function find(asked: Ride) {
@@ -146,11 +260,14 @@
         view = "own";
       },
     );
+    if (worked && view === "own" && own && ride && selected)
+      keepRide({ own, ride }, selected, false);
     await focus(worked ? "own-title" : "file");
   }
 
   function edit(loop: Loop) {
     run++; // A late answer must not close the editor.
+    told = "";
     busy = false;
     own = ownOf(loop);
     found = { ...found!, loops: [loop], closed: [], unknown: [] };
@@ -242,6 +359,12 @@
       },
       () => {},
     );
+    if (view !== "shared") return;
+    if (found && selected) keepRide(null, selected, false);
+    else {
+      const saved = rides.find((one) => one.hash === location.hash);
+      if (saved && shared) showSaved(saved); // Without a network
+    }
     await focus("shared-title");
   }
 
@@ -319,6 +442,27 @@
   {/if}
 {/snippet}
 
+{#snippet saving(plan: Saved["plan"], loop: Loop)}
+  <button
+    type="button"
+    class="control"
+    disabled={busy ||
+      loaded !== null ||
+      isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)}
+    onclick={() => saveRide(plan, loop)}
+  >
+    {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash) ? "Saved" : "Save on this device"}
+  </button>
+{/snippet}
+
+{#snippet lastSeen()}
+  {#if loaded && !busy}
+    <p>
+      This is how the ride was on {dayAndClock(loaded)}. The weather and the roads can have changed.
+    </p>
+  {/if}
+{/snippet}
+
 {#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
   {#if ride}
     <div class="actions">
@@ -328,6 +472,7 @@
         way={`From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`}
         isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
       />
+      {@render saving({ own: planned, ride }, loop)}
       {#if !sharing}
         <button
           id="share"
@@ -343,6 +488,7 @@
         {/if}
       {/if}
     </div>
+    <p role="status" class={{ hidden: !told }}>{told}</p>
     {#if sharing}
       <Share
         {loop}
@@ -363,14 +509,30 @@
   <div class="panel">
     <!-- Hidden instead of removed, so your entries stay. -->
     <div hidden={view !== "form"}>
+      {#if rides.length}
+        <SavedRides
+          {rides}
+          limits={entries.limits}
+          onopen={openSaved}
+          ondelete={forget}
+          ondeleteall={forgetEverything}
+        />
+      {/if}
+    </div>
+    <div hidden={view !== "form"}>
       <RideForm
         bind:start
         bind:end
         bind:aim
+        bind:date
+        bind:entries
         bind:problem
         {busy}
         own={own?.name ?? null}
-        onsubmit={(asked) => (own ? update(asked) : find(asked))}
+        onsubmit={(asked) => {
+          keepPreferences(entries);
+          void (own ? update(asked) : find(asked));
+        }}
         onfile={open}
         onloops={() => {
           own = null;
@@ -404,6 +566,7 @@
       {@render summary()}
       <section class="ride" aria-labelledby="own-title" aria-busy={busy}>
         <h2 id="own-title" tabindex="-1">{own.name}</h2>
+        {@render lastSeen()}
         {#each own.notes as note (note)}<p>{note}</p>{/each}
         {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
         <div class={["facts", { busy }]}>
@@ -444,6 +607,7 @@
           </p>
         {/if}
         {#if busy}<p role="status">Loading the ride and its forecast…</p>{/if}
+        {@render lastSeen()}
         {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
         {#if shared && found && selected}
           <div class="facts">
@@ -457,7 +621,9 @@
                 way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
                 isFromLoop={shared.isFromLoop}
               />
+              {@render saving(null, selected)}
             </div>
+            <p role="status" class={{ hidden: !told }}>{told}</p>
           </LoopDetails>
         {:else if shared && problem}
           <button type="button" class="control" onclick={openLink}>Try again</button>

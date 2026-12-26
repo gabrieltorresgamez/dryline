@@ -873,3 +873,24 @@ def test_fr5_rides_to_another_place_end_there(tmp_path: Path) -> None:
     assert "Direct way" in [one["name"] for one in found]
     assert len(found) > 1
     assert all(one["line"][-1] == [9.1, 47.2] for one in found)
+
+
+def test_fr30_a_saved_ride_gets_an_outlook_for_each_day(tmp_path: Path) -> None:
+    a, b = {"lon": 8.5402, "lat": 47.3782}, {"lon": 8.9, "lat": 47.0}
+    today = date.fromisoformat(TOMORROW) - timedelta(days=1)
+    days = [str(today + timedelta(days=i)) for i in (-1, 1, 2)]
+    body = {"stops": [a, b, a], "days": days, "leave": "09:00", "back": "17:00"}
+    damp = replace(DRY, rain=0.4, temperature=2.0)
+    answer = post(an_app(tmp_path, FakeRouter, hour=damp), "/api/days", body).json()
+    assert [one["date"] for one in answer] == days[1:]  # Yesterday is over.
+    assert answer[0]["outlook"] == "over"
+    assert answer[0]["warnings"] == ["ice", "unknown"]
+    assert not answer[0]["is_closed"]
+    relaxed = body | {"limits": {"rain": 0.5}}
+    answer = post(an_app(tmp_path, FakeRouter, hour=damp), "/api/days", relaxed).json()
+    assert answer[0]["outlook"] == "within"
+    closed = content(status=PassStatus("closed", "https://x.ch/", date(2026, 1, 1), None))
+    answer = post(an_app(tmp_path, FakeRouter, closed), "/api/days", body).json()
+    assert answer[0]["is_closed"]
+    too_many = body | {"days": [str(today + timedelta(days=i)) for i in range(6)]}
+    assert post(an_app(tmp_path, FakeRouter), "/api/days", too_many).status_code == 422
