@@ -101,7 +101,7 @@ def statuses(
         if state != "closed" and name in closed:
             found[name] = KnownStatus("closed", FEDRO, closed[name].updated.date())
         elif one.status and state != "unknown":
-            found[name] = KnownStatus(state, one.status.source, one.status.date)
+            found[name] = KnownStatus(state, one.status.source, one.status.date, one.status.expires)
         else:
             found[name] = KnownStatus("unknown")
     return found

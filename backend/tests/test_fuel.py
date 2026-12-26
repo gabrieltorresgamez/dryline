@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from itertools import pairwise
 from zoneinfo import ZoneInfo
@@ -16,12 +17,14 @@ from dryline.core.fuel import (
     FuelStop,
     arrival_at,
     is_open,
+    is_open_during,
     places_along,
     plan,
+    without_detour,
 )
 from dryline.core.judging import Spot
 from dryline.core.places import Place
-from dryline.core.routing import Leg, Point
+from dryline.core.routing import Leg, NoRouteError, Point
 from dryline.core.weather import cell_of
 
 SWITZERLAND = ZoneInfo("Europe/Zurich")
@@ -160,18 +163,54 @@ def test_fr8_places_along_caps_rest_stops_preferring_rest_area_and_services() ->
     assert [one.metres for one in found] == sorted(one.metres for one in found)
 
 
+def test_fr8_holidays_and_closing_times_make_opening_hours_unknown() -> None:
+    hours = "Mo-Fr 06:00-20:00; PH off"
+    whit_monday = _local(2027, 5, 17, 9)
+    assert is_open(hours, whit_monday) is None
+    assert is_open(hours, _local(2027, 5, 18, 9)) is True
+    assert is_open("24/7", whit_monday) is True
+    for day in ((2027, 3, 26), (2027, 3, 29), (2027, 5, 6), (2026, 4, 6), (2025, 4, 21)):
+        assert is_open(hours, _local(*day, 9)) is None, day  # Around Easter, and Ascension Day
+
+    late = _local(2027, 7, 5, 19, 50)
+    assert is_open_during(hours, late, late + timedelta(minutes=5)) is True
+    assert is_open_during(hours, late, late + timedelta(minutes=20)) is None
+    assert is_open_during(hours, late + timedelta(hours=1), late + timedelta(hours=2)) is False
+
+
+def test_fr10_a_station_on_the_other_side_of_the_motorway_is_left_out() -> None:
+    legs = [_line_leg([Point(8.0 + i / 100, 47.0) for i in range(11)])]
+    right, wrong, cut_off = (
+        Place("fuel", name, Point(8.05, 47.0 + north))
+        for name, north in (("right", -0.0005), ("wrong", 0.0005), ("cut off", 0.0006))
+    )
+
+    class OneWay:
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            before, place, after = stops
+            if place == cut_off.point:
+                raise NoRouteError
+            extra = 17_000.0 if place == wrong.point else 100.0
+            return (Leg(distance_metres(before, after) + extra, 60.0, (before, place, after)),)
+
+    found = places_along(legs, [right, wrong, cut_off])
+    assert len(found) == 3
+    assert [one.place for one in without_detour(legs, found, OneWay())] == [right]
+
+
 # --- Arrival time interpolation (FR8, FR12) ---
 
 
-def test_fr8_arrival_at_interpolates_middle_of_window() -> None:
+def test_fr8_fr12_the_arrival_window_at_a_place() -> None:
     dep = datetime(2027, 7, 5, 7, 0, tzinfo=UTC)  # 09:00 CEST
     p0, p1 = Point(8.5, 47.0), Point(8.6, 47.0)
     spots = (
         Spot(p0, cell_of(p0), 400.0, share=0.0, metres=0.0),
         Spot(p1, cell_of(p1), 500.0, share=1.0, metres=100_000.0),
     )
-    arrived = arrival_at(50_000.0, spots, dep, timedelta(hours=2), timedelta(minutes=30))
-    assert arrived == dep + timedelta(hours=1, minutes=15)
+    first, last = arrival_at(50_000.0, spots, dep, timedelta(hours=2), timedelta(minutes=30))
+    assert first + (last - first) / 2 == dep + timedelta(hours=1, minutes=15)
+    assert last - first == timedelta(minutes=22.5)
 
 
 # --- Fuel planning (FR10) ---

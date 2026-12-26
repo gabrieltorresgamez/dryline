@@ -38,11 +38,10 @@ from dryline.core.closures import (
 )
 from dryline.core.fuel import (
     DEFAULT_RESERVE,
-    BikeFuel,
     FuelStop,
+    RoutePlace,
     arrival_at,
-    is_open,
-    places_along,
+    is_open_during,
     plan,
 )
 from dryline.core.judging import (
@@ -51,14 +50,14 @@ from dryline.core.judging import (
     Limits,
     Outlook,
     Weather,
-    sunset,
+    daylight,
     unknown_heights,
 )
 from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
 from dryline.core.own import MAX_STOPS, OwnRide
-from dryline.core.places import Place, PlaceKind
+from dryline.core.places import PlaceKind
 from dryline.core.planning import Ride, Suggestion
-from dryline.core.routing import Curviness, NoRouteError, Point, Roads, Router
+from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, Router
 from dryline.limits import TRACK_PATH, LimitRequests, Network, RateLimit
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
@@ -73,6 +72,7 @@ SWITZERLAND = ZoneInfo("Europe/Zurich")
 GENERATED_AT_ONCE = 2  # Leaves a thread for everything that must answer quickly (QR2).
 MOST_WAITING = 20  # More would wait longer than a rider does.
 WEATHER_STEPS = 24  # Along the route, for the screen
+type PlacesAlong = Callable[[Sequence[Leg]], Sequence[RoutePlace]]
 type DayWarning = Literal["ice", "storm", "gusts", "wet", "dark", "unknown", "closure"]
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
@@ -150,10 +150,6 @@ class FuelRequest(BaseModel):
             raise ValueError("remaining_km must not exceed full_km")
         return self
 
-    @property
-    def bike(self) -> BikeFuel:
-        return BikeFuel(self.full_km * 1000.0, self.remaining_km * 1000.0, self.reserve)
-
 
 class SuggestionRequest(BaseModel):
     start: Position
@@ -222,7 +218,7 @@ class SharedStopsRequest(BaseModel):
     """The whole ride, from the rider's own start. The answer never contains that start."""
 
     stops: Annotated[list[StopRequest], Field(min_length=2, max_length=MAX_STOPS + 2)]
-    private: Annotated[list[Position], Field(max_length=2)] = []  # Such as the ends of a file
+    private: Annotated[list[Position], Field(max_length=3)] = []  # Such as the ends of a file
     date: Day  # The times say which roads are closed.
     leave: LocalTime
     back: LocalTime
@@ -269,6 +265,7 @@ class PassAnswer(BaseModel):
     name: str
     status: Literal["open", "closed", "unknown"]
     source: str | None
+    expires: date | None  # Only if it is open
     date: date | None
 
 
@@ -334,6 +331,7 @@ class ForecastAnswer(BaseModel):
     parts: list[WeatherAnswer]
     wet: WetAnswer | None  # FR43
     sunset: datetime | None  # Only if part of the ride is after it
+    sunrise: datetime | None  # Only if part of the ride is before it
     rank: list[float]  # To sort loops from several answers. Lower is better (FR14).
 
 
@@ -452,7 +450,9 @@ def _forecast_answer(
     # Each part also has the first spot of the next one, so that no stretch is left out.
     parts = [weather[i : i + size + 1] for i in range(0, max(len(weather) - 1, 1), size)]
     top = max(weather, key=lambda one: one.spot.height or -math.inf)
-    evening = sunset(weather[-1].spot.point, found.departure.astimezone(SWITZERLAND).date())
+    day = found.departure.astimezone(SWITZERLAND).date()
+    morning, _ = daylight(weather[0].spot.point, day)
+    _, evening = daylight(weather[-1].spot.point, day)
     wet = found.wet
     if wet == "unknown":
         wet_answer = WetAnswer(metres=None, earliest=None)
@@ -472,6 +472,7 @@ def _forecast_answer(
         parts=[_part(part) for part in parts],
         wet=wet_answer if wet else None,
         sunset=evening if weather[-1].latest > evening else None,
+        sunrise=morning if found.departure < morning else None,
         rank=list(rank),
     )
 
@@ -479,7 +480,11 @@ def _forecast_answer(
 def _pass_answer(name: str, ranked: Ranked) -> PassAnswer:
     status = ranked.statuses[name]
     return PassAnswer(
-        name=ranked.passes[name].name, status=status.state, source=status.source, date=status.date
+        name=ranked.passes[name].name,
+        status=status.state,
+        source=status.source,
+        date=status.date,
+        expires=status.expires,
     )
 
 
@@ -496,8 +501,8 @@ def _loop_answer(
     forecast: Assessment,
     ranked: Ranked,
     limits: Limits,
-    map_places: Sequence[Place] = (),
-    bike_fuel: BikeFuel | None = None,
+    places: PlacesAlong,
+    bike: FuelRequest | None = None,
 ) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
@@ -517,29 +522,26 @@ def _loop_answer(
             lat=one.place.point.lat,
             metres=one.metres,
             opening_hours=one.place.opening_hours,
-            is_open=is_open(
+            is_open=is_open_during(
                 one.place.opening_hours,
-                arrival_at(
-                    one.metres, route_spots, forecast.departure, found.riding, found.breaks
-                ).astimezone(SWITZERLAND),
+                *(
+                    time.astimezone(SWITZERLAND)
+                    for time in arrival_at(
+                        one.metres, route_spots, forecast.departure, found.riding, found.breaks
+                    )
+                ),
             ),
         )
-        for one in places_along(found.legs, map_places)
+        for one in places(found.legs)
     ]
     fuel_answer: FuelAnswer | None = None
-    if bike_fuel is not None:
+    if bike is not None:
         usable = [
             FuelStop(i, one.metres)
             for i, one in enumerate(place_answers)
             if one.kind == "fuel" and one.is_open is not False
         ]
-        planned = plan(
-            metres,
-            usable,
-            bike_fuel.full_metres,
-            bike_fuel.remaining_metres,
-            bike_fuel.reserve,
-        )
+        planned = plan(metres, usable, bike.full_km * 1000, bike.remaining_km * 1000, bike.reserve)
         fuel_answer = FuelAnswer(
             stops=list(planned.stops),
             gaps=[
@@ -598,8 +600,8 @@ def _loop_answer(
 def _suggestion_answer(
     ranked: Ranked,
     limits: Limits,
-    map_places: Sequence[Place],
-    bike_fuel: BikeFuel | None,
+    places: PlacesAlong,
+    bike: FuelRequest | None,
 ) -> SuggestionAnswer:
     found = ranked.others
     shortest = None
@@ -612,7 +614,7 @@ def _suggestion_answer(
         )
     return SuggestionAnswer(
         loops=[
-            _loop_answer(one, forecast, ranked, limits, map_places, bike_fuel)
+            _loop_answer(one, forecast, ranked, limits, places, bike)
             for one, forecast in ranked.fitting
         ],
         shortest=shortest,
@@ -643,7 +645,7 @@ def _suggestion_answer(
 
 def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
     ((ride, forecast),) = ranked.fitting
-    loop = _loop_answer(ride, forecast, ranked, limits)
+    loop = _loop_answer(ride, forecast, ranked, limits, lambda _: ())
     states = [one.status for one in loop.passes]
     weather = forecast.weather
     warnings: dict[DayWarning, bool] = {
@@ -651,7 +653,7 @@ def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
         "storm": any(one.thunderstorm for one in weather),
         "gusts": any(one.has_strong_gusts for one in weather),
         "wet": loop.forecast.wet is not None and loop.forecast.wet.metres is not None,
-        "dark": loop.forecast.sunset is not None,
+        "dark": bool(loop.forecast.sunset or loop.forecast.sunrise),
         "unknown": "unknown" in states or bool(loop.unknown_heights),
         "closure": bool(loop.possible_closures),
     }
@@ -801,8 +803,8 @@ def create_app(
         answer = _suggestion_answer(
             planner.rank(found, leave, back, now, limits),
             limits,
-            planner.places(request.roads.roads),
-            request.fuel.bike if request.fuel else None,
+            partial(planner.places_along, roads=request.roads.roads),
+            request.fuel,
         )
         return Response(answer.model_dump_json(), media_type="application/json")
 

@@ -9,7 +9,7 @@ export interface Warning {
 
 /** Everything the rider has to know, and has to confirm before the export (FR18, FR22, QR19). */
 export function warnings(loop: Loop): Warning[] {
-  const { parts, is_old, has_gaps, fetched, wet, sunset } = loop.forecast;
+  const { parts, is_old, has_gaps, fetched, wet, sunset, sunrise } = loop.forecast;
   const found: Warning[] = [];
   const storm = parts.find((part) => part.thunderstorm);
   if (storm) {
@@ -37,6 +37,12 @@ export function warnings(loop: Loop): Warning[] {
     found.push({
       title: "Wet roads possible",
       text: `From rain or snow before you get there, first ${wet.metres < 1000 ? "right at the start" : `around ${kilometres(wet.metres)} from the start`}, at ${clock(wet.earliest!)}.`,
+    });
+  }
+  if (sunrise) {
+    found.push({
+      title: "Before sunrise",
+      text: `The sun rises at ${clock(sunrise)}, and you leave at ${clock(loop.forecast.departure)}.`,
     });
   }
   if (sunset) {

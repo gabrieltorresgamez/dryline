@@ -9,6 +9,7 @@ import {
 } from "./api";
 import { thin } from "./gpx";
 import { allStops, type Own } from "./own";
+import type { Height } from "./swisstopo";
 
 /** The range in kilometres, and the reserve in percent. */
 export interface Bike {
@@ -47,6 +48,7 @@ export interface Saved {
 const RIDES = "dryline-rides";
 const PREFERENCES = "dryline-preferences";
 const MOST_OPENED = 5;
+const MOST_HEIGHTS = 250;
 
 export const DEFAULT_PREFERENCES: Preferences = {
   leave: "09:00",
@@ -95,6 +97,9 @@ export function loadPreferences(): Preferences {
 export const fuelOf = ({ full, left, reserve }: Bike): FuelRange | null =>
   full ? { full_km: full, remaining_km: left ?? full, reserve: reserve / 100 } : null;
 
+/** Whether the rider's settings are on this device. */
+export const isKept = () => read<object | null>(PREFERENCES, null) !== null;
+
 export const keepPreferences = (preferences: Preferences) => write(PREFERENCES, preferences);
 
 /** The same stops and roads are the same ride, also on another day. */
@@ -116,6 +121,22 @@ export function keep(rides: Saved[], added: Saved): Saved[] | null {
   const opened = all.filter((one) => !one.isFavourite).slice(0, MOST_OPENED);
   const now = all.filter((one) => one.isFavourite || opened.includes(one));
   return write(RIDES, now) ? now : null;
+}
+
+/** Fewer than on the screen, because the browser has little room. */
+export function addHeights(rides: Saved[], id: string, points: Height[]): Saved[] {
+  const step = Math.ceil(points.length / MOST_HEIGHTS);
+  const heights = points
+    .filter((_, i) => i % step === 0 || i === points.length - 1)
+    .map(({ distance, height }) => ({
+      distance: Math.round(distance),
+      height: Math.round(height),
+    }));
+  const now = rides.map((one) => {
+    if (one.id !== id) return one;
+    return { ...one, found: { ...one.found, loops: [{ ...one.found.loops[0]!, heights }] } };
+  });
+  return write(RIDES, now) ? now : rides;
 }
 
 export function drop(rides: Saved[], id: string): Saved[] {

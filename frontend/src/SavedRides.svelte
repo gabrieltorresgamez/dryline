@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { type DayOutlook, daysOf, type Limits, type Position } from "./api";
+  import { ApiError, type DayOutlook, daysOf, type Limits, type Position } from "./api";
   import { isoDate, kilometres } from "./format";
   import { save } from "./gpx";
   import { allStops } from "./own";
@@ -30,7 +30,7 @@
     storm: "thunderstorm possible",
     gusts: "strong gusts",
     wet: "wet roads possible",
-    dark: "partly after sunset",
+    dark: "partly in the dark",
     unknown: "pass status unknown",
     closure: "possible closure on the way",
   };
@@ -52,8 +52,9 @@
           (day) => !day.is_closed && (day.outlook === "dry" || day.outlook === "within"),
         );
         good = [...good, ...found.map((day) => ({ ride, day }))];
-      } catch {
-        return; // Without a network, the rides can still be opened.
+      } catch (error) {
+        // Without a network, the rides can still be opened.
+        if (!(error instanceof ApiError) || !error.status) return;
       }
     }
   });

@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. Next item: 6.3.
+**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. All its items are built, and its gate is being checked.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -79,7 +79,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 ## 6. Should
 
 - [x] 6.1 A to B, and riding preferences (FR5, FR6, FR17). Evidence: tests with the real engine on a small made-up map, tests of the limits and the order, and the real app at 360 and 1280 px with live weather. On the Swiss map, only 4 of 400 trips between petrol stations and rest stops use unpaved roads away from their ends, because no other road leads there. Needs a new map package (`make map`). Not checked: whether the ways are nice to ride.
-- [x] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46). Evidence: tests, and a real browser with the network off and the server stopped, which showed the ride with its route, map, forecast, age, and warnings. Offline use needs HTTPS. The elevation isn't kept. Not checked: Safari, Firefox, and a real phone.
+- [x] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46). Evidence: tests, and a real browser with the network off and the server stopped, which showed the ride with its route, map, forecast, age, and warnings. Tests cover the heights and the map of rides that were only opened. Offline use needs HTTPS. Not checked: Safari, Firefox, and a real phone.
 - [x] 6.3 Fuel and rest stops (FR8, FR9, FR10). Evidence: tests of the plan with 300 random rides, of opening hours, and of the screens, and the real app at 360 and 1280 px with real stations. Needs the new map package (`make map`). Not checked: whether the stations really exist and are open.
 - [x] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21). Evidence: the gate test with recorded weather, tests of which stops are left, and the real app at 360 and 1280 px with a set location, today's roads, and the live forecast. Not checked: a real phone on a real ride.
 - [x] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43). Evidence: tests with made-up messages and weather, three known sunset times, and the real app at 360 and 1280 px with the live feed and forecast. Not checked: whether a road that is called wet really is, and FEDRO's messages about jams and hazards on a ride.
@@ -230,5 +230,8 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | The author's proxy logs IP addresses for 7 days, also for Dryline, and the privacy notice says so | The proxy is set up once for all of the author's apps |
 | 2026-12-26 | Saved rides and settings are kept in the browser's simple storage, and the map along them in its cache. No account, no copy on the server | FR26, FR29, QR11. There is room for about 50 rides |
 | 2026-12-26 | A saved ride keeps its map down to a zoom level at which villages can be read, about 14 to 18 MB | One level more would be three times as much. Offline, the map doesn't zoom in further |
-| 2026-12-26 | The last five rides opened from a link or file are kept too, until newer ones replace them | FR46 asks for opened rides without a network |
+| 2026-12-26 | The last five rides opened from a link or file are kept too, until newer ones replace them | FR46 asks for opened rides without a network. Their map is kept as well, about 14 MB each |
 | 2026-12-26 | At the start, the app asks for the outlook of up to 10 favourites on the next 5 days. A day is only suggested if the weather is within the limits and nothing on the way is closed | FR30. Ice, storms, gusts, and unknown passes are named beside the day |
+| 2026-12-26 | On days that can be a public holiday, opening hours are shown as unknown, unless a station is always open | Holidays differ by canton, and "open" would be a guess (QR18) |
+| 2026-12-26 | A saved pass status that was "open" becomes unknown once it is out of date, also without a network | QR18. The app gets the end date with each status |
+| 2026-12-26 | A motorway service area is only shown if it can be reached from the rider's side of the road | Leaving and coming back would otherwise cost many kilometres |

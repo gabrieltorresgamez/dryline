@@ -100,6 +100,8 @@ export interface Forecast {
   wet: { metres: number | null; earliest: string | null } | null;
   /** Only if part of the ride is after it. */
   sunset: string | null;
+  /** Only if part of the ride is before it. */
+  sunrise: string | null;
   /** To sort loops from several answers. Lower is better, and the first difference decides. */
   rank: number[];
 }
@@ -142,6 +144,8 @@ export interface Loop {
   /** Which places to fill up at, and where no station is in reach. null: the range is unknown. */
   fuel: { stops: number[]; gaps: { from_metres: number; to_metres: number }[] } | null;
   line: Position[];
+  /** Only for rides from this device. */
+  heights?: { distance: number; height: number }[];
   /** Made for this ride, not picked by hand. Its stops can show where the rider lives. */
   isGenerated?: boolean;
 }
@@ -163,6 +167,8 @@ export interface PassStatus {
   /** A link, or the name of the traffic feed. */
   source: string | null;
   date: string | null;
+  /** Until when it counts as open. */
+  expires: string | null;
 }
 
 export interface Suggestions {

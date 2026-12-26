@@ -263,8 +263,8 @@ def wet_road(
     return "unknown" if is_unknown else None
 
 
-def sunset(point: Point, day: date) -> datetime:
-    """To about two minutes, for places as far from the poles as Switzerland (FR43).
+def daylight(point: Point, day: date) -> tuple[datetime, datetime]:
+    """Sunrise and sunset, to about two minutes. Not for places near the poles (FR43).
 
     https://en.wikipedia.org/wiki/Sunrise_equation
     """
@@ -280,7 +280,9 @@ def sunset(point: Point, day: date) -> datetime:
         (math.sin(math.radians(-0.833)) - math.sin(lat) * math.sin(tilt))
         / (math.cos(lat) * math.cos(tilt))
     )
-    return datetime(2000, 1, 1, 12, tzinfo=UTC) + timedelta(days=transit + half_day / math.tau)
+    midday = datetime(2000, 1, 1, 12, tzinfo=UTC) + timedelta(days=transit)
+    half = timedelta(days=half_day / math.tau)
+    return midday - half, midday + half
 
 
 type Outlook = Literal["dry", "within", "unknown", "over"]

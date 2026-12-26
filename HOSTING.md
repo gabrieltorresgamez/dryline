@@ -69,7 +69,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 - that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the addresses they type, and the routes whose elevation is shown
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
 - that a shared link contains the ride from the meeting point on. Your server doesn't keep it, but gets the ride whenever someone opens the link
-- that Dryline uses no cookies and no tracking. The browser stores the chosen colours, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map along saved rides. The rider can delete all of it in the app
+- that Dryline uses no cookies and no tracking. The browser stores the chosen colours, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
 - that the app sends saved rides to your server each time it is opened, to find days with good weather for them. Your server doesn't keep them
 
 If you later connect an assistant such as a chatbot to Dryline, its provider sees everything that its user types. Say so as well.

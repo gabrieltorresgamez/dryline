@@ -36,6 +36,7 @@ const FORECAST: Forecast = {
   rank: [0, 0, 0, 0],
   wet: null,
   sunset: null,
+  sunrise: null,
 };
 const LOOP: Loop = {
   id: "klausen",
@@ -45,7 +46,7 @@ const LOOP: Loop = {
   metres: 200_000,
   riding_seconds: 4.5 * 3600,
   break_seconds: 45 * 60,
-  passes: [{ name: "Klausen", status: "unknown", source: null, date: null }],
+  passes: [{ name: "Klausen", status: "unknown", source: null, date: null, expires: null }],
   unknown_heights: [],
   possible_closures: [],
   disruptions: [],
@@ -76,7 +77,15 @@ const MADE: Loop = {
   ...LOOP,
   id: "generated-1",
   name: "Round trip over Ricken",
-  passes: [{ name: "Ricken", status: "open", source: "https://x.ch/r", date: "2027-07-01" }],
+  passes: [
+    {
+      name: "Ricken",
+      status: "open",
+      source: "https://x.ch/r",
+      date: "2027-07-01",
+      expires: "2027-08-01",
+    },
+  ],
   waypoints: [
     { name: "", lon: 8.75, lat: 47.13 },
     { name: "Ricken", lon: 9.0, lat: 47.25 },
@@ -692,6 +701,7 @@ const OPEN = {
   status: "open" as const,
   source: "https://example.org/",
   date: "2027-07-01",
+  expires: "2027-08-01",
 };
 
 test("FR21: an open pass shows its source and age", async () => {
@@ -1406,4 +1416,123 @@ test("FR20: without a location, the rider can tap the map", async () => {
   await startTrip((_: unknown, failed: () => void) => failed());
   // The hidden form has it too.
   await screen.findAllByText("Your location isn't available. Tap the map where you are.");
+});
+
+test("FR35: sharing the rest of a ride still hides where it began", async () => {
+  answerOwnRides({ ...LOOP, id: "own", metres: 120_000 });
+  answers["/api/generated"] = (body) =>
+    Response.json(JSON.parse(body).end ? { ...FOUND, loops: [DRY_WAY] } : NONE);
+  await startTrip(HERE);
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(1));
+  expect(sent("/api/shared-stops")[0].private).toContainEqual({ lon: 8.54, lat: 47.38 });
+
+  await fireEvent.click(await screen.findByRole("button", { name: /Direct way/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(2));
+  expect(sent("/api/shared-stops")[1].private).toContainEqual({ lon: 8.54, lat: 47.38 });
+});
+
+test("FR20, FR2: an update stops the search for more loops, and the way back starts it again", async () => {
+  answerOwnRides({ ...LOOP, forecast: { ...FORECAST, fetched: null }, passes: [OPEN] });
+  let isStopped = false;
+  const plain = window.fetch;
+  vi.stubGlobal("fetch", (url: string, options?: RequestInit) => {
+    if (url === "/api/generated")
+      options!.signal!.addEventListener("abort", () => (isStopped = true));
+    return plain(url, options);
+  });
+  answers["/api/generated"] = () => new Promise(() => {});
+  await startTrip(HERE);
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  expect(isStopped).toBe(true);
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+});
+
+test("QR18: a saved pass status runs out", async () => {
+  const open = { ...OPEN, date: inDays(-40), expires: inDays(-1) };
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [open] }] });
+  await saveAndReturn();
+  answers["/api/rides"] = answers["/api/days"] = () => Promise.reject(new TypeError("offline"));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  expect(await screen.findByText("Pass status unknown.")).toBeTruthy();
+  expect(screen.queryByText(/open, as of/)).toBeNull();
+});
+
+test("FR46: the heights along a saved ride are kept with it", async () => {
+  await saveAndReturn();
+  await vi.waitFor(() => {
+    const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+    expect(ride.found.loops[0].heights).toEqual([
+      { distance: 0, height: 408 },
+      { distance: 200_000, height: 1948 },
+    ]);
+  });
+  answers["/api/rides"] = answers["/api/days"] = () => Promise.reject(new TypeError("offline"));
+  answers["profile.json"] = answers["/api/rides"];
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  await vi.waitFor(() => expect(document.body.textContent).toMatch(/1[’' ,]?948 m/));
+});
+
+test("FR29, FR46: a ride that was only opened keeps its map too", async () => {
+  await saveAndReturn();
+  const tiles = new Map<string, unknown>();
+  vi.stubGlobal("caches", {
+    open: async () => ({
+      add: async () => {},
+      match: async (url: string) => tiles.get(url),
+      put: async (url: string, answer: unknown) => tiles.set(url, answer),
+      keys: async () => [...tiles.keys()].map((url) => ({ url })),
+      delete: async (url: string) => tiles.delete(url),
+    }),
+  });
+  vi.stubGlobal("navigator", { serviceWorker: { controller: {} } });
+  answerOwnRides();
+  answers[".pbf"] = () => new Response("tile");
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  await vi.waitFor(() => expect(tiles.size).toBeGreaterThan(20));
+});
+
+test("FR29: settings can be deleted without any saved ride", async () => {
+  render(App);
+  expect(screen.queryByRole("button", { name: "Delete everything" })).toBeNull();
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all" }));
+  expect(localStorage).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: "Delete everything" })).toBeNull();
+});
+
+test("FR43: warns if the ride begins before sunrise", async () => {
+  withForecast({ sunrise: "2027-07-03T10:15:00Z" });
+  await findLoops();
+  const dark = text((await screen.findByText("Before sunrise.")).closest("p")!);
+  expect(dark).toContain("The sun rises at 12:15");
+});
+
+test("FR20: leaving the ride also ends the wait for a tap on the map", async () => {
+  await startTrip((_: unknown, failed: () => void) => failed());
+  await screen.findAllByText("Your location isn't available. Tap the map where you are.");
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.queryByText(/Tap the map where you are/)).toBeNull();
+});
+
+test("FR30: one favourite that can't be checked doesn't stop the others", async () => {
+  await saveAndReturn();
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  localStorage.setItem("dryline-rides", JSON.stringify([ride, { ...ride, id: "second" }]));
+  let count = 0;
+  answers["/api/days"] = () =>
+    count++ ? Response.json([outlookOn(1)]) : Response.json({}, { status: 500 });
+  render(App);
+  expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
 });

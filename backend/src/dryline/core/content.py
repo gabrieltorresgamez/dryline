@@ -85,6 +85,7 @@ class KnownStatus:
     state: StatusResult
     source: str | None = None
     date: datetime.date | None = None
+    expires: datetime.date | None = None
 
 
 def status_on(a_pass: Pass, day: datetime.date) -> StatusResult:

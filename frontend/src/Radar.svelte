@@ -17,6 +17,7 @@
 
   async function load() {
     if (document.hidden) return;
+    if (image) dropOld(); // The page may have slept for hours, and the network can be slow.
     asked = Date.now();
     let next: RadarImage | null = null;
     try {

@@ -428,7 +428,7 @@ def test_qr18_a_pass_without_a_current_status_is_unknown(
 def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None:
     closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
     answer = ask(an_app(tmp_path, FakeRouter, content(status=closed))).json()
-    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01"}
+    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01", "expires": None}
     left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source}]}
     assert (answer["loops"], answer["closed"]) == ([], [{**left_out, "road_updated": None}])
 
@@ -636,7 +636,7 @@ def test_fr22_a_loop_over_an_unknown_pass_is_left_out_unless_included(tmp_path: 
     assert answer["available"] == 1
     (loop,) = ask(an_app(tmp_path, FakeRouter), include_unknown=True).json()["loops"]
     assert loop["passes"] == [
-        {"name": "Klausen", "status": "unknown", "source": None, "date": None}
+        {"name": "Klausen", "status": "unknown", "source": None, "date": None, "expires": None}
     ]
 
 
@@ -650,6 +650,7 @@ def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
             "status": "open",
             "source": "https://example.org/",
             "date": "2027-07-01",
+            "expires": "2027-07-20",
         }
     ]
 
@@ -669,6 +670,7 @@ def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
         "status": "closed",
         "source": FEDRO,
         "date": "2027-07-01",
+        "expires": None,
     }
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
     assert ask(an_app(tmp_path, FakeRouter)).json()["closures_checked"] is None
@@ -718,7 +720,7 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
     ]
 
 
-UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None}
+UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None, "expires": None}
 
 
 def test_c4_the_notices_of_the_host_are_linked(tmp_path: Path) -> None:
@@ -871,10 +873,11 @@ def test_fr6_every_request_uses_the_roads_that_the_rider_likes(tmp_path: Path) -
         for path, body in bodies.items():
             assert client.post(path, json=body).status_code == 200, path
         assert Remembers.wanted == []
-        for number, (path, body) in enumerate(bodies.items(), start=1):
+        for path, body in bodies.items():
+            Remembers.wanted.clear()
             assert client.post(path, json=body | {"roads": likes}).status_code == 200, path
-            assert len(Remembers.wanted) == number, path
-    assert set(Remembers.wanted) == {Roads("direct", motorways=True, tolls=False, unpaved=True)}
+            wanted = {Roads("direct", motorways=True, tolls=False, unpaved=True)}
+            assert set(Remembers.wanted) == wanted, path
 
 
 def test_fr17_the_limits_of_the_rider_reach_the_answer(tmp_path: Path) -> None:
