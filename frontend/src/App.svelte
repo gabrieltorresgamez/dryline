@@ -347,7 +347,7 @@
         <h2 id="own-title" tabindex="-1">{own.name}</h2>
         {#each own.notes as note (note)}<p>{note}</p>{/each}
         {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-        <div class="facts" class:busy>
+        <div class={["facts", { busy }]}>
           <LoopFacts loop={selected} isOneWay={own.end !== null} />
         </div>
         {#if isTooLong}
