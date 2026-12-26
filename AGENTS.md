@@ -184,6 +184,7 @@ Each of these was found by testing.
 - **Valhalla:** `use_curvature` has no effect up to 0.5.
 - **Valhalla:** use at most three loop calculations at once per instance. A fourth ran out of memory in an early test.
 - **Open-Meteo:** temperatures are for the height of the requested point, not the road. Correct cached values with the road heights in the map package, or ice warnings will be wrong.
+- **Open-Meteo:** the first hour of each forecast run says 0 km/h gusts, also in a storm. These hours are over when the run is published, so rides aren't affected, but never use past gusts.
 - **Valhalla on its own does not choose the best roads.** It skips Sattelegg and Schwägalp. Pass through them on purpose.
 
 ## Design
