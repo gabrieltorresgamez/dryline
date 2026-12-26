@@ -133,7 +133,11 @@ def ridden_places(
     places = [*passes]
     if road:
         places += [one for one in road.line if distance_to_line_metres(one, line) <= ROUTE_METRES]
-    return tuple(min(line, key=lambda point: distance_metres(point, place)) for place in places)
+    return tuple(
+        # Flat, because the exact distance is slow and doesn't matter here.
+        min(line, key=lambda one: math.hypot((one.lon - place.lon) * 0.68, one.lat - place.lat))
+        for place in places
+    )
 
 
 def _is_ridden(a: Point, b: Point, line: Sequence[Point]) -> bool:

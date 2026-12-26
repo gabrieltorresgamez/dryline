@@ -48,7 +48,7 @@
   let run = 0;
   /** What became of the loops that Dryline makes for this ride. */
   let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
-  let search = 0;
+  let search = new AbortController();
 
   /** Shows the newest request only. Gives back whether it worked. */
   async function show(request: () => Promise<Suggestions>, next: () => void): Promise<boolean> {
@@ -94,20 +94,21 @@
 
   /** Adds them to the list once they are ready, also while the rider looks at something else. */
   async function makeMore(asked: Ride) {
-    const current = ++search;
+    search.abort(); // Otherwise the server would still calculate the loops before.
+    const current = (search = new AbortController());
     making = { isBusy: true, count: 0, problem: "" };
     try {
-      const made = await makeLoops(asked);
-      if (current !== search) return;
+      const made = await makeLoops(asked, current.signal);
+      if (current.signal.aborted) return;
       making = { isBusy: false, count: made.loops.length, problem: "" };
       if (!suggestions) return;
-      suggestions = together(suggestions, made);
+      suggestions = together(aged(suggestions, Date.now()), made);
       if (view !== "loops") return;
       found = suggestions;
       selected ??= found.loops[0] ?? null;
       age();
     } catch (error) {
-      if (current === search) making = { isBusy: false, count: 0, problem: message(error) };
+      if (!current.signal.aborted) making = { isBusy: false, count: 0, problem: message(error) };
     }
   }
 
@@ -118,6 +119,7 @@
       () => {
         ride = asked;
         suggestions = null; // They are for the old start and times.
+        search.abort();
         view = "own";
       },
     );
@@ -136,6 +138,7 @@
         start = opened.start;
         ride = { ...asked, start: opened.start };
         suggestions = null;
+        search.abort();
         view = "own";
       },
     );
@@ -206,6 +209,7 @@
   function backToForm() {
     if (busy && view === "own") own = working; // The last change isn't checked yet.
     run++;
+    search.abort();
     busy = false;
     problem = "";
     view = "form";
@@ -217,6 +221,7 @@
 
   async function openLink() {
     if (!isRideLink(location.hash)) return;
+    search.abort();
     shared = null;
     found = null;
     selected = null;

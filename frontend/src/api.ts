@@ -63,6 +63,8 @@ export interface Loop {
   riding_seconds: number;
   break_seconds: number;
   passes: PassStatus[];
+  /** High roads that aren't one of the known passes, so nobody knows if they are open. */
+  unknown_heights: { metres: number; height: number }[];
   /** Only nearby, at one place, or at certain hours, so they may not affect the ride. */
   possible_closures: Closure[];
   /** Only if the rider's own stops leave no way around it. */
@@ -98,23 +100,35 @@ export interface Suggestions {
   closed: { name: string; passes: PassStatus[]; road_updated: string | null }[];
   /** Left out, because the status of these passes is unknown. */
   unknown: { name: string; passes: string[] }[];
+  /** There could be other loops, over passes without a current status. */
+  avoids_unknown: boolean;
   /** How many loops exist at all. */
   available: number;
   /** When the traffic feed last answered. null: never, or it is off. */
   closures_checked: string | null;
   /** Set by the page itself, which can stay open for hours. */
   closures_old?: boolean;
+  /** Set by the page itself, if the server had a problem with the loops picked by hand. */
+  is_partial?: boolean;
 }
 
-export class ApiError extends Error {}
+export class ApiError extends Error {
+  constructor(
+    message: string,
+    readonly status = 0,
+  ) {
+    super(message);
+  }
+}
 
-async function post<Answer>(path: string, body: object): Promise<Answer> {
+async function post<Answer>(path: string, body: object, signal?: AbortSignal): Promise<Answer> {
   let answer: Response;
   try {
     answer = await fetch(path, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(body),
+      signal,
     });
   } catch {
     throw new ApiError("Dryline can't be reached. Check your connection and try again.");
@@ -127,6 +141,7 @@ async function post<Answer>(path: string, body: object): Promise<Answer> {
   // Only our own messages are text. Anything else is a list of field errors.
   throw new ApiError(
     typeof detail === "string" ? detail : "Something went wrong. Check your entries and try again.",
+    answer.status,
   );
 }
 
@@ -146,14 +161,28 @@ const details = (ride: Ride) => ({
   include_unknown: ride.includeUnknown ?? false,
 });
 
-/** Loops picked by hand. */
-export function findLoops(ride: Ride): Promise<Suggestions> {
-  return post("/api/suggestions", details(ride));
+/** Loops picked by hand. If only they have a problem, Dryline can still make others. */
+export async function findLoops(ride: Ride): Promise<Suggestions> {
+  try {
+    return await post<Suggestions>("/api/suggestions", details(ride));
+  } catch (error) {
+    if (!(error instanceof ApiError) || error.status !== 500) throw error;
+    return {
+      loops: [],
+      shortest: null,
+      closed: [],
+      unknown: [],
+      avoids_unknown: false,
+      available: 0,
+      closures_checked: null,
+      is_partial: true,
+    };
+  }
 }
 
 /** Loops made for this ride, which takes some seconds. */
-export async function makeLoops(ride: Ride): Promise<Suggestions> {
-  const found = await post<Suggestions>("/api/generated", details(ride));
+export async function makeLoops(ride: Ride, signal: AbortSignal): Promise<Suggestions> {
+  const found = await post<Suggestions>("/api/generated", details(ride), signal);
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
 }
 
@@ -166,6 +195,7 @@ export function together(picked: Suggestions, made: Suggestions): Suggestions {
       const i = a.forecast.rank.findIndex((value, i) => value !== b.forecast.rank[i]);
       return i < 0 ? 0 : a.forecast.rank[i]! - b.forecast.rank[i]!;
     }),
+    avoids_unknown: made.avoids_unknown,
     available: picked.available + made.available,
     closures_checked: checked.includes(null) ? null : checked.sort()[0]!,
   };

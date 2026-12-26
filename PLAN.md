@@ -125,6 +125,14 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 - Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. If riders search all day long, the 9,000 calls a day run out after about 8 hours, and the app then says that the forecast is missing. Fine for a group of friends. Before the public launch, it needs a decision: longer use of each forecast, larger squares, or a paid plan.
 - The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
 
+**Small limits of generated loops** (FR2)
+
+- Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
+- Some loops use short unpaved stretches. Avoiding them comes with the riding preferences (6.1).
+- The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
+- Above a tunnel, the height model gives the mountain. A long tunnel can cause a needless warning about an unknown high road.
+- The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
+
 **Small limits of the closed roads** (FR21)
 
 - FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned.
@@ -185,8 +193,12 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 | 2026-12-26 | To go around a closed pass, the engine leaves out the road that the ride uses there, up to 6 times in a row | An old road can run beside the main one, and one way around can lead to the next closed pass |
 | 2026-12-26 | The first and last point of an opened file are private like the own start | The file may have been recorded from home |
 | 2026-12-26 | Generated loops choose from the known passes and one fuel station in each square of 8 km | Passes alone gave 16 of 30 test rides a loop. Fuel stations are on real roads everywhere, and are already in the map package |
-| 2026-12-26 | The generator guesses 1,500 loops from straight lines, calculates only the best 10 to 30, and learns the pace and the shared roads from each | Few calculations keep it fast enough for two searches per second |
+| 2026-12-26 | The generator guesses 1,500 loops from straight lines, calculates only the best 10 to 30, and learns the pace and the shared roads from each. Loops that reuse roads it already calculated come first | Few calculations keep it fast enough for two searches per second |
 | 2026-12-26 | Repeated road counts from 1 km before or after | Otherwise the bends of a pass road would count as ridden twice |
 | 2026-12-26 | Generated loops have their own request and join the list later, sorted by weather together with the others | Loops picked by hand still appear within 3 seconds (QR2) |
 | 2026-12-26 | At most two loops are generated at once, and one thread stays free | Everything else keeps answering quickly |
 | 2026-12-26 | Generated loops aren't drafts, but say that nobody has checked their roads by hand. Their stops count as private when sharing | They depend on the rider's start, so nobody can approve them, and the stops could show where the rider lives |
+| 2026-12-26 | 23 more passes added, all above 1,000 m, by the same rules as before | Generated loops can go anywhere, and a pass that isn't in the list can't be recognised as closed. Left out: roads that only lead abroad (such as Splügen, Umbrail, Gr. St-Bernard), and those with bans, gravel, or a dead end (such as Pragel, Grosse Scheidegg, Sanetsch) |
+| 2026-12-26 | A high point of the road counts as unknown if it is above 1,400 m, at least 200 m above the lowest road before and after, and more than 2 km from a known pass. Generated loops avoid it like an unknown pass, and every ride shows a warning that must be confirmed | A review found loops over high roads that aren't in the list. They can be closed or icy, and nobody would have said so |
+| 2026-12-26 | Around a closed or unknown pass, a generated loop gets extra stops | Only the stops are kept when a ride is shared or changed. Without them, the ride could go back over the pass |
+| 2026-12-26 | At most 20 searches for generated loops may wait. More get a message to try again, and abandoned ones are skipped | Otherwise everybody waits longer and longer, also for searches that nobody needs any more |

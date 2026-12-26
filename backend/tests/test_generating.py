@@ -4,23 +4,27 @@ from itertools import pairwise
 
 import pytest
 
-from dryline.core.closures import Closure, statuses
+from dryline.core.closures import Closure, on_the_way, statuses
 from dryline.core.content import (
     Pass,
     PassStatus,
     Waypoint,
     distance_metres,
     distance_to_line_metres,
+    passes_on,
 )
 from dryline.core.generating import (
     _Guess,
+    _in_order,
     _Learned,
     _name,
+    _Roads,
     _steps,
     _straightened,
     generate,
     most_riding,
 )
+from dryline.core.judging import Height
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import Leg, NoRouteError, Point
 
@@ -51,9 +55,11 @@ class StraightRoads:
 
     def __init__(self) -> None:
         self.asked = 0
+        self.ways: list[tuple[Point, ...]] = []
 
     def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         self.asked += 1
+        self.ways.append((*stops, *avoid))
         return tuple(self.leg(self.way(a, b, avoid)) for a, b in pairwise(stops))
 
     def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
@@ -84,12 +90,19 @@ def make(
     include_unknown: bool = False,
     closures: Sequence[Closure] = (),
     router: StraightRoads | None = None,
+    height: Height = lambda _: 400.0,
 ) -> tuple[Suggestion, ...]:
     pause = None if breaks is None else breaks * HOUR
     ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown)
     known = {str(i): Pass(str(i), f"Pass {i}", at, status) for i, (at, status) in enumerate(passes)}
     return generate(
-        ride, known, statuses(known, (), DAY), closures, STATIONS, router or StraightRoads()
+        ride,
+        known,
+        statuses(known, (), DAY),
+        closures,
+        STATIONS,
+        router or StraightRoads(),
+        height,
     )
 
 
@@ -202,8 +215,10 @@ def test_qr2_calculates_only_a_few_loops() -> None:
     easy, hard = StraightRoads(), RoadsOverTheStart()
     make(5, router=easy)
     make(5, router=hard)
-    assert easy.asked <= 10
-    assert hard.asked <= 30
+    assert easy.asked <= 30
+    assert hard.asked <= 90
+    for roads in (easy, hard):
+        assert len(set(roads.ways)) == roads.asked  # Never the same way twice
 
 
 def test_fr2_the_same_ride_gets_the_same_answer() -> None:
@@ -229,6 +244,52 @@ def test_fr21_fr22_never_rides_over_a_closed_or_unknown_pass(status: PassStatus 
         assert all(distance_to_line_metres(at, line_of(one)) > 250 for at, _ in passes)
 
 
+def test_fr21_the_stops_alone_lead_around_a_closed_pass() -> None:
+    """A shared or changed ride keeps only the stops, and could go its usual way again."""
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    closed = {"0": Pass("0", "Pass 0", Point(8.4, 47.0), CLOSED)}
+    roads = _Roads(StraightRoads(), places, closed, closed, (), None)
+    parts = roads.along((0, 1))
+    assert len(parts) == 2
+    stops = [START, *(leg.line[-1] for leg in parts)]
+    again = StraightRoads().route(stops)
+    assert not passes_on([point for leg in again for point in leg.line], closed)
+    assert stops[-1] == places[1].point
+
+
+def test_fr21_without_a_way_around_a_closed_pass_each_way_is_asked_once() -> None:
+    class OneRoad(StraightRoads):
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            return between(a, b)
+
+    router = OneRoad()
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    closed = {"0": Pass("0", "Pass 0", Point(8.4, 47.0), CLOSED)}
+    roads = _Roads(router, places, closed, closed, (), None)
+    assert [roads.along((0, 1)) for _ in range(3)] == [[], [], []]
+    assert router.ways == [
+        (START, places[1].point),
+        (START, places[1].point, closed["0"].point),
+    ]
+
+
+def test_fr22_high_roads_that_nobody_knows_only_if_the_rider_wants_them() -> None:
+    def highland(point: Point) -> float:
+        return 400.0 if distance_metres(point, START) < 15_000 else 2000.0
+
+    assert make(5, height=highland, include_unknown=True)
+    assert make(5, height=highland) == ()
+
+
+def test_places_on_the_same_spot_give_no_loop_and_no_error() -> None:
+    class NoTime(StraightRoads):
+        def leg(self, line: list[Point]) -> Leg:
+            return Leg(0.0, 0.0, tuple(line))
+
+    assert _in_order([(0.0, 0.0), (5.0, 0.0), (5.0, 0.0)], [1, 2], 1) is None
+    assert make(5, router=NoTime()) == ()
+
+
 def test_fr22_unknown_passes_only_if_the_rider_wants_them() -> None:
     assert any(one.passes for one in make(5, ring(None), include_unknown=True))
     assert not any(one.passes for one in make(5, ring(CLOSED), include_unknown=True))
@@ -244,8 +305,7 @@ def test_fr21_goes_around_a_closed_road() -> None:
     found = make(5, closures=[closure])
     assert found
     for one in found:
-        near = [distance_to_line_metres(point, line_of(one)) for point in road]
-        assert not all(metres < 150 for metres in near)
+        assert on_the_way(line_of(one), [closure])[0] is None
 
 
 def test_loops_are_different_from_each_other() -> None:

@@ -2,6 +2,8 @@
 
 First 18 rides one after the other: 6 towns, for 3, 5, and 7 hours. Then many riders at once.
 
+The day is beyond the forecast, so the weather isn't part of this, and neither are closed roads.
+
 python backend/scripts/load_loops.py http://localhost:8000 --seconds 60 --per-second 2
 """
 
@@ -12,6 +14,7 @@ import math
 import random
 import time
 from concurrent.futures import ThreadPoolExecutor
+from datetime import date, timedelta
 from itertools import pairwise
 from urllib.parse import urlsplit
 
@@ -24,6 +27,7 @@ TOWNS = {
     "Chur": (9.5293, 46.8530),
 }
 HOURS = (3, 5, 7)
+DAY = (date.today() + timedelta(days=30)).isoformat()
 USERS = 100
 ENOUGH = 16
 MOST_REPEATED = 0.25
@@ -38,6 +42,8 @@ def ask(host: str, path: str, ride: dict[str, object]) -> tuple[list[dict[str, o
     answer = connection.getresponse()
     content = answer.read()
     connection.close()
+    if answer.status == 503:
+        return [], math.inf  # Too many were waiting.
     if answer.status != 200:
         raise SystemExit(f"{path}: status {answer.status}")
     return json.loads(content)["loops"], time.monotonic() - start
@@ -46,7 +52,7 @@ def ask(host: str, path: str, ride: dict[str, object]) -> tuple[list[dict[str, o
 def ride(place: tuple[float, float], hours: float, *, include_unknown: bool) -> dict[str, object]:
     return {
         "start": {"lon": place[0], "lat": place[1]},
-        "date": "2027-07-03",
+        "date": DAY,
         "leave": "09:00",
         "back": f"{9 + math.ceil(hours) + 2}:00",
         "max_riding_minutes": round(hours * 60),
@@ -122,8 +128,9 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
 
     def search(asked: dict[str, object]) -> None:
         # Like the page, which asks for the generated ones once the curated ones are there.
-        curated.append(ask(host, "/api/suggestions", asked)[1])
-        generated.append(ask(host, "/api/generated", asked)[1])
+        first = ask(host, "/api/suggestions", asked)[1]
+        curated.append(first)
+        generated.append(first + ask(host, "/api/generated", asked)[1])
 
     count = round(seconds * per_second)
     begin = time.monotonic()
@@ -161,9 +168,9 @@ def main() -> None:
     host = urlsplit(args.url).netloc
 
     good, most = cases(host, include_unknown=True)
-    _, also = cases(host, include_unknown=False)
+    careful, also = cases(host, include_unknown=False)
     curated, generated = many(host, args.seconds, args.per_second)
-    if good < ENOUGH or max(most, also) > MOST_REPEATED:
+    if min(good, careful) < ENOUGH or max(most, also) > MOST_REPEATED:
         raise SystemExit("too few good loops")
     if curated > CURATED_SECONDS or generated > GENERATED_SECONDS:
         raise SystemExit("too slow")
