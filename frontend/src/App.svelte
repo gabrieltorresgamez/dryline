@@ -69,10 +69,12 @@
   let radar = $state.raw<RadarImage | null>(null);
   /** What the rider chose. Otherwise they only show if the range of the bike is known (FR8). */
   let wantsPlaces = $state<boolean | null>(null);
-  /** Only on phones, where the panel lies over the map. */
+  /** Only on phones, where the panel is below the map. */
   let sheet = $state<Size>("half");
   // There is room for the heights and the weather below the map.
-  const isWide = new MediaQuery("(min-width: 60rem) and (min-height: 30rem)");
+  const isWide = new MediaQuery("(width >= 60rem) and (height > 30rem)");
+  /** The height of the button of the form, which stays at the end of the panel. */
+  let covered = $state(0);
   let told = $state("");
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
@@ -92,9 +94,15 @@
   let listener = $state.raw<((place: Start) => void) | null>(null);
   let run = 0;
 
+  /** Otherwise the map is too small for a ride. */
+  function makeRoom() {
+    if (sheet === "full") sheet = "half";
+  }
+
   function setEnd(place: Start | null) {
     end = place;
     isOneWay = place !== null;
+    if (!place) aim = "start"; // The other field is gone.
   }
   /** What became of the loops that Dryline makes for this ride. */
   let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
@@ -113,7 +121,7 @@
       found = answer;
       selected = answer.loops[0] ?? null;
       sharing = false;
-      if (sheet === "full") sheet = "half"; // Otherwise the map has no room for the ride.
+      makeRoom();
       next();
       return true;
     } catch (error) {
@@ -226,6 +234,7 @@
     found = aged(saved.found, Date.now());
     selected = found.loops[0]!;
     loaded = saved.loaded;
+    makeRoom();
     sharing = false;
     told = "";
   }
@@ -569,6 +578,11 @@
     return true;
   }
 
+  // The smallest sheet has no room for what is wrong.
+  $effect(() => {
+    if (problem && sheet === "low") sheet = "half";
+  });
+
   const hasPlaces = $derived(wantsPlaces ?? !!selected?.fuel);
 
   const marked = $derived.by((): Start | null => {
@@ -604,7 +618,7 @@
   </div>
 {/snippet}
 
-<div class="app">
+<div class="app" style:--covered="{covered}px">
   <header>
     <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
     <ThemeSelect />
@@ -711,7 +725,7 @@
   <main>
     <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
     <div class={["side", sheet]}>
-      <div class="grip"><SheetBar bind:size={sheet} /></div>
+      <SheetBar bind:size={sheet} />
       <div class="scroll">
         <div class="panel">
           <!-- Hidden instead of removed, so your entries stay. -->
@@ -735,10 +749,12 @@
               bind:date
               bind:entries
               bind:problem
+              bind:covered
               {busy}
               own={own?.name ?? null}
               onsubmit={(asked) => {
                 if (keepPreferences(entries)) hasPreferences = true;
+                if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
                 void (own ? update(asked) : find(asked));
               }}
               onfile={open}
@@ -849,7 +865,7 @@
           {/if}
         </div>
         {#if selected && !isWide.current}{@render charts(selected)}{/if}
-        <footer class="meta-small">
+        <section class="about meta-small" aria-label="About Dryline">
           <p>
             Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
             while riding.
@@ -870,7 +886,7 @@
               {/await}
             </p>
           </details>
-        </footer>
+        </section>
       </div>
     </div>
     <div class="view">
@@ -994,17 +1010,17 @@
     border-top: 1px solid var(--hairline);
   }
 
-  .grip {
+  .side > :global(.bar) {
     display: none;
   }
 
-  footer {
+  .about {
     padding: var(--space-3) var(--gutter) 0;
     border-top: 1px solid var(--hairline);
     color: var(--ink-muted);
   }
 
-  footer p {
+  .about p {
     margin-bottom: var(--space-2);
   }
 
@@ -1020,14 +1036,20 @@
     order: -1;
   }
 
+  .app {
+    --go-position: static;
+  }
+
   main {
     display: flex;
     flex-direction: column;
   }
 
   /* Phones: the panel is a sheet, and the map has the rest. */
-  @media (max-width: 59.99rem) and (min-height: 30.01rem) {
+  @media (width < 60rem) and (height > 30rem) {
     .app {
+      --go-position: sticky;
+
       display: flex;
       flex-direction: column;
       height: 100dvh;
@@ -1040,7 +1062,7 @@
 
     .view {
       flex: 1 1 0;
-      min-height: 6rem;
+      min-height: 8.5rem; /* For the buttons on the map */
     }
 
     .map {
@@ -1048,6 +1070,8 @@
     }
 
     .side {
+      position: relative;
+      z-index: 1; /* What is too high for a small map stays behind it. */
       display: flex;
       flex: 0 1 auto;
       flex-direction: column;
@@ -1057,6 +1081,8 @@
     }
 
     .side.low {
+      --go-position: static; /* It would cover all fields. */
+
       height: 22%;
     }
 
@@ -1068,8 +1094,8 @@
       height: 100%;
     }
 
-    .grip {
-      display: contents;
+    .side > :global(.bar) {
+      display: flex;
     }
 
     .scroll {
@@ -1077,7 +1103,7 @@
       min-height: 0;
       overflow: auto;
       overscroll-behavior: contain;
-      scroll-padding-block: var(--space-4) 6rem;
+      scroll-padding-block: var(--space-4) calc(var(--covered) + var(--space-4));
     }
 
     .panel {
@@ -1086,9 +1112,10 @@
   }
 
   /* Desktop, and phones held sideways. */
-  @media (min-width: 60rem) and (min-height: 18rem),
-    (min-width: 40rem) and (min-height: 18rem) and (max-height: 30rem) {
+  @media (width >= 60rem) and (height >= 18rem), (width >= 40rem) and (18rem <= height <= 30rem) {
     .app {
+      --go-position: sticky;
+
       display: grid;
       grid-template: auto minmax(0, 1fr) / minmax(20rem, 26rem) minmax(0, 1fr);
       height: 100dvh;
@@ -1113,7 +1140,7 @@
     .scroll {
       height: 100%;
       overflow: auto;
-      scroll-padding-block: var(--space-4) 6rem;
+      scroll-padding-block: var(--space-4) calc(var(--covered) + var(--space-4));
     }
 
     .view {
@@ -1136,7 +1163,7 @@
   }
 
   /* With enough height, the notice stays in sight. */
-  @media (min-width: 60rem) and (min-height: 30.01rem) {
+  @media (width >= 60rem) and (height > 30rem) {
     .scroll {
       display: flex;
       flex-direction: column;
@@ -1148,10 +1175,10 @@
       flex: 1;
       min-height: 0;
       overflow: auto;
-      scroll-padding-block: var(--space-4) 6rem;
+      scroll-padding-block: var(--space-4) calc(var(--covered) + var(--space-4));
     }
 
-    footer {
+    .about {
       max-height: 40%;
       overflow: auto;
     }
