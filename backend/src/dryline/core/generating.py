@@ -29,6 +29,8 @@ ENOUGH = 4  # Good loops to choose from
 MOST_STOPS = 5
 HURRIED_CALCULATED = 20  # At most, while other riders wait
 HURRIED_NEW = 0.2  # Only new ways take time to calculate, but the same ones give similar loops.
+HURRIED_RISK = 0.3  # Ways around passes take the most time, but some starts need them.
+RISKY_DETOUR = 1.05  # Of the straight line, if it led over the pass
 CLOSEST = 16  # Places that can replace a stop
 LEAST_SPUR = 500.0  # Metres into a stop and back out on the same road
 CHANGES = 5  # Of those, tried for each stop
@@ -85,6 +87,8 @@ class _Learned:
 
     flat: list[_Flat]
     new: float = 0.0  # How much a way counts against a guess if it isn't calculated yet
+    avoid: Sequence[_Flat] = ()  # Passes that count against a guess if they are on its way
+    risky: dict[_Way, bool] = field(default_factory=dict)
     pace: float = FIRST_PACE
     hours: dict[_Way, float] = field(default_factory=dict)
     paces: dict[int, float] = field(default_factory=dict)  # Around a place
@@ -103,16 +107,42 @@ class _Learned:
         known = [self.paces[place] for place in way if place in self.paces]
         return (self.pace + LOCAL * sum(known)) / (1 + LOCAL * len(known))
 
-    def score(self, guess: _Guess, most_hours: float) -> float:
+    def is_risky(self, way: _Way) -> bool:
+        """Whether a pass that can't be used is about on the way. Going around costs time."""
+        if way not in self.risky:
+            a, b = self.flat[way[0]], self.flat[way[1]]
+            most = math.dist(a, b) * RISKY_DETOUR
+            self.risky[way] = any(
+                math.dist(a, one) + math.dist(one, b) < most for one in self.avoid
+            )
+        return self.risky[way]
+
+    def score(self, guess: _Guess, most_hours: float, enough: float = -math.inf) -> float:
+        """Stops early if it can't be more than enough, because this runs very often."""
         hours = self.ride_hours(guess)
+        score = (
+            0.35 * min(guess.passes, 4)
+            + 1.5 * min(guess.roundness, ROUNDEST)
+            - 8 * abs(min(hours, 1000.0) / most_hours - (1 + LEAST_OF_MAXIMUM) / 2)
+        )
+        if score <= enough:
+            return score
+        unknown = [way for way in guess.ways if way not in self.hours]
         repeated = sum(self.shared.get(pair, 0.0) for pair in combinations(guess.ways, 2)) / hours
         return (
-            -self.new * sum(way not in self.hours for way in guess.ways)
-            - 8 * abs(min(hours, 1000.0) / most_hours - (1 + LEAST_OF_MAXIMUM) / 2)
+            score
+            - self.new * len(unknown)
+            - HURRIED_RISK * sum(map(self.is_risky, unknown))
             - 6 * max(0.0, repeated - 0.1)
-            + 0.35 * min(guess.passes, 4)
-            + 1.5 * min(guess.roundness, ROUNDEST)
         )
+
+    def best(self, guesses: Iterable[_Guess], most_hours: float) -> _Guess:
+        most = -math.inf
+        for guess in guesses:
+            score = self.score(guess, most_hours, most)
+            if score > most:
+                best, most = guess, score
+        return best
 
 
 @dataclass(frozen=True, slots=True)
@@ -165,6 +195,8 @@ def generate(
     near = _near(flat, most_hours)
     guesses = _guess(flat, near, first_other, chance)
     learned = _Learned(flat, HURRIED_NEW if is_hurried else 0.0)
+    if is_hurried:
+        learned.avoid = [_flat(one.point, ride.start) for one in unusable.values()]
     most_calculated = HURRIED_CALCULATED if is_hurried else MOST_CALCULATED
     enough = 1 if is_hurried else ENOUGH
     roads = _Roads(router, places, passes, unusable, closures, allowed_height)
@@ -174,7 +206,7 @@ def generate(
     for number in range(most_calculated):
         if not guesses or len(found) >= enough or (found and number >= CALCULATED):
             break
-        best = max(guesses.values(), key=lambda guess: learned.score(guess, most_hours))
+        best = learned.best(guesses.values(), most_hours)
         del guesses[best.key]
         tried.add(best.key)
         dead_end = next((way for way in best.ways if not roads.along(way)), None)
