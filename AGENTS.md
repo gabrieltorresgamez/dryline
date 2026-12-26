@@ -6,7 +6,7 @@ Rules for any AI model or person who builds Dryline. The goal is steady work wit
 
 1. [SPEC.md](SPEC.md): what to build. IDs such as FR15 are stable.
 2. [TECHNOLOGIES.md](TECHNOLOGIES.md): what to build it with, and why.
-3. [PLAN.md](PLAN.md): the order, the current state, and the decision log.
+3. [PLAN.md](PLAN.md): the open work, the known problems, and the decision log.
 
 If they disagree, the higher one wins. If the code disagrees with the spec, the code is wrong. Read all three at the start of each session.
 
@@ -14,7 +14,7 @@ If they disagree, the higher one wins. If the code disagrees with the spec, the 
 
 **Don't start building until the author explicitly says so.** Finished documents, a commit, a merged pull request, or an answered question is not a start command. PLAN.md records whether the start was given. Until then, only do what the author asks for.
 
-Once started, keep going through the milestones without asking again, unless the author says stop.
+Once started, keep going through the milestones without asking again, unless the author says stop. The ideas in PLAN.md aren't started: the author chooses each one.
 
 ## The loop
 
@@ -27,7 +27,7 @@ Once started, keep going through the milestones without asking again, unless the
 7. Update PLAN.md: tick the item, name the evidence, and note what wasn't checked. Update its issue if something important changed.
 8. Commit, then take the next item. Don't stop to report progress.
 
-A milestone is done when its gate in PLAN.md passes and a reviewer with a fresh context has compared the work with the requirements. See "Working with several models". Fix what is confirmed.
+A milestone is done when its gate in PLAN.md passes and a reviewer with a fresh context has compared the work with the requirements. See "Working with several models". Fix what is confirmed. Once it is merged, remove its items from PLAN.md, because Git keeps them. Move what is still open or was never checked to the lists there.
 
 ## Working with several models
 

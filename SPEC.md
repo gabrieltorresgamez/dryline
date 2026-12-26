@@ -25,7 +25,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 
 ## 2. Functional requirements
 
-**Must** is needed for the finished product, **Should** is important, **Could** is optional, and **Later** is an idea for the future. IDs are stable and don't imply an order.
+**Must** is needed for the finished product, **Should** is important, and **Could** is optional. IDs are stable and don't imply an order. FR11, FR41, and FR42 were dropped, and their IDs aren't used again.
 
 ### Planning
 
@@ -51,7 +51,6 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR8 | Should | The map shows fuel stations and rest stops along the route, with opening hours where known. |
 | FR9 | Should | The user can enter the bike's full range and its remaining range at the start. |
 | FR10 | Should | If the range is known, the system recommends fuel stops that keep a reserve (20% by default), and warns about stretches without a reachable station. |
-| FR11 | Could | The system shows fuel prices and their age where a permitted source exists. |
 
 ### Weather and ranking
 
@@ -109,8 +108,6 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 |---|---|---|
 | FR39 | Could | An MCP endpoint lets an LLM suggest routes, check weather and pass status, find a meeting point, and create a share link or GPX. |
 | FR40 | Could | The endpoint uses the same planning logic as the web app, and returns the same warnings, uncertainty, and data age. |
-| FR41 | Later | In chat apps that support it, the endpoint shows the map, weather timeline, and route comparison inside the chat. Other clients get text and a link. |
-| FR42 | Later | An LLM can build its own views from the planner's data. |
 
 ## 3. Quality requirements
 
@@ -253,8 +250,5 @@ Every adapter translates external data into the app's own model and attaches its
 |---|---|
 | Pass closures | **Biggest risk.** The official traffic feed of the Federal Roads Office (FEDRO) is incomplete: on 26 December 2026 it listed only 1 of 12 closed passes that were checked. It can add closures, but a pass missing from it is never shown as open. Manual statuses are the main source until a complete source gives permission. FEDRO access needs a token and ends after six months unless extended. |
 | Renewing pass statuses | **Not solved.** "Open" statuses expire after 7 or 30 days (FR33), so someone must check every open pass regularly, or its routes disappear. To be solved by the end of March 2027, before the high passes reopen. |
-| Round trips | A test of ready-made round-trip generation failed 24 of 40 requests and missed the target distance. The app needs its own way to choose passes and waypoints. With corrected riding times, a first prototype that combines 20 passes found a loop of the right length in 13 of 18 cases. It mostly fails for 3-hour rides and from Basel, and some loops repeat up to half of the road. The goal is at most 25%. Curated loops are built first, so the app is useful before this is solved. |
-| Ranking | The default is dry (FR15). Undecided: how routes within the limits are weighed by riding quality, temperature, and wind. |
-| Memory and load | A prototype of the planning alone stayed below QR26: it peaked at 0.8 GB in total, including the map file, with 2 loop requests per second and at most three calculated at once. 95% were ready within 2.2 seconds. A fourth calculation at once ran out of memory in an earlier test. 100 active users and a real 2 GB container are untested. Travel times between passes must be calculated in advance, and again when a closure or a routing preference changes them. Not yet included: weather and the web app itself. |
-| Fuel prices | No open Swiss source has been found. |
+| Memory and load | The automatic checks run the container with a hard limit of 2 GB (QR26), first with nonstop routes from 100 clients, then with searches for generated loops (QR3). Forecasts and closed roads aren't part of that test, and 100 real riders are untested. |
 | Riding times | The tested routing engine is too optimistic. On five routes, Google Maps car times were 24–44% longer. Times are multiplied by 1.3, which is adjusted with recorded rides (QR1). |
