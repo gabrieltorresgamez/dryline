@@ -1,4 +1,5 @@
 import logging
+import sys
 import threading
 
 import pytest
@@ -46,7 +47,7 @@ def test_qr11_failing_threads_do_not_print_their_message(
     thread.start()
     thread.join()
     captured = capsys.readouterr()
-    assert "a background thread failed" in captured.out
+    assert "an error was not handled" in captured.out
     assert SECRET not in captured.out + captured.err
 
 
@@ -62,4 +63,26 @@ def test_qr11_a_broken_log_call_does_not_print_its_arguments(
     set_up_logs()
     logging.getLogger("dryline").error("%d", SECRET)
     captured = capsys.readouterr()
+    assert SECRET not in captured.out + captured.err
+
+
+def test_qr11_crashes_and_failing_finalizers_do_not_print_their_message(
+    capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Restores what set_up_logs replaces, because the whole test run shares these.
+    monkeypatch.setattr(sys, "excepthook", sys.excepthook)
+    monkeypatch.setattr(sys, "unraisablehook", sys.unraisablehook)
+    set_up_logs()
+    try:
+        fail()
+    except RuntimeError as error:
+        sys.excepthook(type(error), error, error.__traceback__)
+
+    class Finalizer:
+        def __del__(self) -> None:
+            fail()
+
+    Finalizer()
+    captured = capsys.readouterr()
+    assert captured.out.count("an error was not handled") == 2
     assert SECRET not in captured.out + captured.err

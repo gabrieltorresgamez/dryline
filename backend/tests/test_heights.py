@@ -140,6 +140,7 @@ def test_qr18_heights_outside_cell_centres_returns_none(tmp_path: Path) -> None:
         ]:
             lon, lat = _lv03_to_wgs84(easting, northing)
             assert reader.height(lon, lat) is None
+        assert reader.height(float("nan"), 47.0) is None
 
 
 def test_heights_wrong_file_size_raises(tmp_path: Path) -> None:

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -26,7 +27,12 @@ from dryline.mappackage.manifest import MapPackageError, verify_package
 
 @pytest.fixture(scope="module")
 def built_package(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    return build_test_map_package(tmp_path_factory.mktemp("map_pkg"))
+    base = tmp_path_factory.mktemp("map_pkg")
+    before = os.umask(0o077)  # The strictest a host may use.
+    try:
+        return build_test_map_package(base)
+    finally:
+        os.umask(before)
 
 
 def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) -> None:
@@ -46,6 +52,7 @@ def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) ->
 
 def test_c13_other_users_can_read_the_package(built_package: Path) -> None:
     assert built_package.stat().st_mode & 0o055 == 0o055
+    assert all(file.stat().st_mode & 0o044 == 0o044 for file in built_package.iterdir())
 
 
 def test_c13_build_extracts_places_without_private_or_duplicates(built_package: Path) -> None:
