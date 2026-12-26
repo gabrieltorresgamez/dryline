@@ -1,0 +1,48 @@
+/* Dryline's additions to TORRES. The tokens themselves are in torres/tokens.css. */
+:root {
+  --control-height: 3rem; /* Touch targets for gloves, at least 48 px (QR21). TORRES. uses 2.75rem. */
+  --gutter: clamp(1.25rem, 5vw, 2rem);
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font: var(--text-body);
+  caret-color: var(--accent);
+  accent-color: var(--accent);
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+h1,
+h2,
+h3 {
+  text-wrap: balance;
+}
+
+p {
+  text-wrap: pretty;
+}
+
+::selection {
+  background: var(--selection);
+  color: var(--ink);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+  border-radius: var(--radius-sm);
+}

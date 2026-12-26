@@ -91,6 +91,7 @@ After three failed attempts at the same problem, stop repeating. Write down what
 
 - One branch per milestone, named like `m1-curated-loops`. If the previous milestone isn't merged yet, branch from it and say so in the pull request.
 - Small commits, each passing `make check`, with the requirement IDs in the message.
+- Never credit an AI model in commits or pull requests: no `Co-Authored-By` line and no "Generated with". The `[model]` marker stays.
 - You may push these branches and open pull requests.
 - The author may commit on the same branches. Fetch before you start and before you push, and build on their commits. Never force-push, and never undo their changes. If one breaks a requirement, say so in the pull request.
 

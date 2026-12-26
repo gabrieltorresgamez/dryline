@@ -2,9 +2,9 @@
 
 The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md). How to work is in [AGENTS.md](AGENTS.md).
 
-**Start given:** no. Building waits for the author's explicit OK.
+**Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** nothing is built yet. Next item: 0.1.
+**Now:** milestone 1. Next item: 1.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -12,13 +12,15 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 0. Foundation
 
-- [ ] 0.1 Project skeleton for backend and frontend, `make check`, and automatic checks on every push (QR16)
-- [ ] 0.2 One container with settings from the environment, health endpoint, and logs without private data (C5, C6, QR11, QR24)
-- [ ] 0.3 Map package with routing data, road heights, fuel stations, and rest stops: build, checksum, and download at start from a configured address (C13, QR20). The automatic checks build and cache their own package and download it from a local server. The author decides later where it is published.
-- [ ] 0.4 Routing in the app, with the 1.3 factor and at most three calculations at once (QR15)
-- [ ] 0.5 TORRES. tokens, font, and four themes (QR6, QR17)
+- [x] 0.1 Project skeleton for backend and frontend, `make check`, and automatic checks on every push (QR16). Evidence: `make check` and the "Check" run on GitHub. Tests fail if the core imports anything outside itself, or if a test reaches the network.
+- [x] 0.2 One container with settings from the environment, health endpoint, and logs without private data (C5, C6, QR11, QR24). Evidence: the "container" job on GitHub, and a test that sends failing and broken requests to the real server and searches its output. Settings so far: `PORT`, `DATA_DIR`, `WEB_DIR`, `MAP_PACKAGE_URL`. Not checked: starting it on a host's own server.
+- [x] 0.3 Map package with routing data, road heights, fuel stations, and rest stops: build, checksum, and download at start from a configured address (C13, QR20). The automatic checks build and cache their own package and download it from a local server. The author decides later where it is published. Evidence: a real build from live downloads (2.5 GB of memory, about 80 s here), the 4 GB limit and the download in the "container" job, and tests for changed, broken off, oversized, and unreadable files. Three known heights were within 22 m.
+- [x] 0.4 Routing in the app, with the 1.3 factor and at most three calculations at once (QR15). Evidence: tests with the real engine on a tiny made-up map, and load tests on the Swiss map. Not checked: whether the routes are good to ride.
+- [x] 0.5 TORRES. tokens, font, and four themes (QR6, QR17). Evidence: theme tests, screenshots at 360 and 1280 px in all four themes, and no findings from axe. Only Chromium was checked, not Safari, Firefox, or a real phone.
 
 **Gate:** in the automatic checks on GitHub, the container starts with one command and stays within a hard limit of 2 GB (`--memory=2g --memory-swap=2g`) while it calculates normal routes nonstop, three at a time (QR26). Record the routes per second: two generated loops per second (QR3) will need about 100. If memory runs out, solve it before anything else. Milestone 5 repeats this test with generated loops.
+
+**Passed** on 26 December 2026: 41 routes per second with three clients and 46 with 100, no kill, 184 MB of its own memory plus 744 MB for the map file. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed.
 
 ## 1. Curated loops on the map
 
@@ -105,6 +107,10 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 - Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
 - Let low passes that rarely close have a longer expiry. This changes FR33, so it needs the author's OK.
 
+**Is GitHub's speed enough for generated loops?** (QR3, milestone 5)
+
+The gate reached 41 to 46 routes per second on GitHub's machine, against about 120 on the development machine. Two loops per second need about 100. Milestone 5 has to need fewer routes per loop, answer some from the cache, or name the hardware that QR3 is measured on.
+
 ## Decision log
 
 | Date | Decision | Why |
@@ -116,3 +122,8 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | A small swisstopo height model in the map package | Without it, ice warnings on passes can be wrong |
 | 2026-12-26 | The three loops in 1.2 are approved | The author approved the choice of passes. The exact waypoints come with 1.2; other passes or a clearly different route need a new approval |
 | 2026-12-26 | Sharing and waypoint editing after the first usable version | Friends can already use the exported GPX |
+| 2026-12-26 | No ferries or car trains in routes | They need a ticket and a timetable, and the engine doesn't say when it uses a car train. A setting can follow with FR6 |
+| 2026-12-26 | A stop more than 2 km from a road is refused | The engine would silently move it, by up to 35 km |
+| 2026-12-26 | A newer map package isn't loaded by itself: delete `map` in the data folder and restart | C13 asks for regular builds, not for automatic updates. The guide for hosts (3.5) will explain it |
+| 2026-12-26 | Logs hide the text of errors and of messages from unchecked libraries | Such texts can contain locations (QR11). Error types and code lines stay |
+| 2026-12-26 | TypeScript 6 instead of 7 | The Svelte checker supports 7 only as an experiment |
