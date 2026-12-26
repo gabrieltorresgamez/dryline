@@ -174,13 +174,19 @@
     const wanted = grabbed.height + grabbed.from - event.clientY;
     if (Math.abs(wanted - grabbed.height) < 4) return;
     pulled = Math.max(48, Math.min(wanted, innerHeight * 0.65));
-    dock = pulled < 120 ? "low" : pulled < 320 ? "compact" : "full";
+    dock = pulled < 120 ? "low" : pulled < 320 || !isNumbered ? "compact" : "full";
   }
 
   function letGo() {
     if (size === "full") tall = pulled;
     pulled = null;
   }
+
+  let section: HTMLElement;
+  // A small screen has no room for all of it, and the rider asked for the numbers.
+  $effect(() => {
+    if (size === "full") section.scrollTop = section.scrollHeight;
+  });
 
   let plot = $state<HTMLElement>();
   let before: number | null = null;
@@ -235,6 +241,7 @@
 {/snippet}
 
 <section
+  bind:this={section}
   class={[size, { dock }]}
   style:height={pulled !== null
     ? `${pulled}px`
@@ -465,6 +472,18 @@
     flex: none;
   }
 
+  /* On a small screen, the numbers are below the chart. */
+  .full.dock {
+    overflow-y: auto;
+  }
+
+  .full.dock .head {
+    position: sticky;
+    z-index: 1;
+    top: 0;
+    background: var(--canvas);
+  }
+
   .head {
     position: relative;
     display: flex;
@@ -607,7 +626,7 @@
     display: flex;
     flex: 1;
     flex-direction: column;
-    min-height: 6rem;
+    min-height: 11rem;
     padding-block: var(--space-2);
   }
 
@@ -754,9 +773,9 @@
     }
   }
 
-  @container (width >= 46rem) {
+  @container (width >= 48rem) {
     .readout {
-      grid-template-columns: 4.25rem 6.25rem 6.5rem 10.25rem 6.25rem 9.75rem minmax(0, 1fr);
+      grid-template-columns: 4.25rem 6.25rem 6.5rem 11.5rem 6.25rem 9.75rem minmax(0, 1fr);
     }
 
     .readout div:nth-child(n) {

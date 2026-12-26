@@ -121,8 +121,8 @@
 <div
   class="field"
   bind:this={field}
-  onfocusout={({ currentTarget, relatedTarget }) => {
-    if (!currentTarget.contains(relatedTarget as Node | null)) stop();
+  onfocusout={({ relatedTarget }) => {
+    if (!list.contains(relatedTarget as Node | null)) stop();
   }}
 >
   <label for={id}>{label}</label>
