@@ -139,6 +139,91 @@ export function windAlong(parts: Part[], metres: number, count: number): (Part |
   });
 }
 
+export const partAt = ({ metres, forecast: { parts } }: Loop, share: number): Part | undefined =>
+  parts.find(({ to_metres: end }) => share * metres <= end) ?? parts.at(-1);
+
+const COMPASS = "N NE E SE S SW W NW".split(" ");
+/** "SW 12 / 31 km/h". Each of the two can be unknown. */
+function windAndGusts(wind?: number | null, gusts?: number | null, from?: number | null): string {
+  if (typeof wind !== "number" && typeof gusts !== "number") return "unknown";
+  const side = wind && typeof from === "number" ? `${COMPASS[Math.round(from / 45) % 8]} ` : "";
+  const [mean, most] = [wind, gusts].map((value) =>
+    typeof value === "number" ? String(Math.round(value)) : "unknown",
+  );
+  return most === "unknown" ? `${side}${mean} km/h / unknown` : `${side}${mean} / ${most} km/h`;
+}
+
+const SKY = { ...SUN, part_shadow: "part shadow", shadow: "in shadow" };
+/** Shown above the chart, with the same cells for one place and for the whole ride. */
+export interface Readout {
+  arrival: string;
+  rain: string;
+  temperature: string;
+  wind: string;
+  sky: string;
+  /** What makes the values less certain (QR18). */
+  notes: string[];
+}
+
+const notes = (hasGaps: boolean, isOld: boolean) => [
+  ...(hasGaps ? ["Gaps in the forecast"] : []),
+  ...(isOld ? ["Old forecast"] : []),
+];
+
+export function readoutAt(part: Part, isOld: boolean): Readout {
+  const { rain_probability: chance } = part;
+  return {
+    arrival: `${clock(part.earliest)}–${clock(part.latest)}`,
+    rain:
+      part.rain === null
+        ? "unknown"
+        : `${part.is_complete || part.rain ? rainRange(part) : `${rain(0)} + gaps`} (${chance === null ? "chance ?" : `${chance}%`})`,
+    temperature: part.temperature === null ? "unknown" : degrees(part.temperature),
+    wind: windAndGusts(part.wind, part.gusts, part.wind_from),
+    sky: part.sun ? SKY[part.sun] : "unknown",
+    notes: notes(!part.is_complete, isOld),
+  };
+}
+
+export function readoutOf({ forecast: { parts, has_gaps, is_old } }: Loop): Readout {
+  const known = (value: (part: Part) => number | null | undefined) =>
+    parts.map(value).filter((one) => typeof one === "number");
+  const [temperatures, winds, gusts] = [
+    known((part) => part.temperature),
+    known((part) => part.wind),
+    known((part) => part.gusts),
+  ];
+  const most = (values: number[]) => (values.length ? Math.max(...values) : null);
+  const chances = parts.map((part) => part.rain_probability);
+  const [coldest, warmest] = [Math.min(...temperatures), Math.max(...temperatures)].map(degrees);
+  const skies = new Set(parts.map((part) => part.sun ?? null));
+  const [sky] = skies;
+  const wind = windAndGusts(most(winds), most(gusts));
+  const isPartial =
+    parts.length > 0 &&
+    ([temperatures, winds, gusts].some(({ length }) => length < parts.length) || skies.has(null));
+  return {
+    arrival: parts.length
+      ? `${clock(parts[0]!.earliest)}–${clock(parts.at(-1)!.latest)}`
+      : "unknown",
+    rain: parts.some((part) => part.rain)
+      ? mostRain(parts)
+      : !isKnown(parts)
+        ? "unknown"
+        : has_gaps
+          ? "not fully known"
+          : `${rain(0)} (${chances.includes(null) ? "chance ?" : `up to ${most(chances as number[])}%`})`,
+    temperature: !temperatures.length
+      ? "unknown"
+      : coldest === warmest
+        ? coldest!
+        : `${coldest!.replace(" °C", "")} to ${warmest}`,
+    wind: wind === "unknown" ? wind : `up to ${wind}`,
+    sky: skies.has(null) || !parts.length ? "unknown" : skies.size > 1 ? "varies" : SKY[sky!],
+    notes: notes(has_gaps || isPartial, is_old),
+  };
+}
+
 /** The worst that is known for one part of the ride. What is missing is named (QR18). */
 export function conditions(part: Part, isOld: boolean): string[] {
   const { temperature, gusts, rain_probability: chance } = part;
