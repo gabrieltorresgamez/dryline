@@ -4,7 +4,8 @@ Recorded fixture backend/tests/data/open_meteo.json:
 - Source: Open-Meteo (MeteoSwiss ICON seamless model), licensed under CC BY 4.0.
 - Recorded on: 26 December 2026.
 - Public places: Klausen pass (46.8681, 8.8554) and Zürich main station (47.3782, 8.5402).
-- open_meteo_wind.json is the same for the Klausen pass only, recorded later that day with wind.
+- open_meteo_wind.json is the same for the Klausen pass only, recorded later that day with wind
+  and sunshine.
 """
 
 from __future__ import annotations
@@ -191,6 +192,13 @@ def test_fr13_the_recorded_wind_is_the_stronger_end_of_each_hour() -> None:
         strong = i if speeds[i] >= speeds[i + 1] else i + 1
         assert hours[first + timedelta(hours=i)].wind == Wind(speeds[strong], directions[strong])
     assert hours[first + timedelta(hours=len(speeds) - 2)].wind is None  # Beyond the horizon
+
+    # The sunshine is for the hour before (FR14).
+    sunshine = column["sunshine_duration"]
+    i = next(i for i, seconds in enumerate(sunshine) if seconds)
+    assert hours[first + timedelta(hours=i - 1)].sunshine == sunshine[i] / 3600
+    assert hours[first + timedelta(hours=i - 2)].sunshine == 0
+    assert hours[first + timedelta(hours=len(sunshine) - 2)].sunshine is None
 
 
 @pytest.mark.parametrize(

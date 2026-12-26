@@ -6,7 +6,7 @@ Mountains only. Trees, buildings, and the walls beside a road aren't in the heig
 import math
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import replace
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal
 
 from dryline.core.judging import NOTHING, Assessment, Weather
@@ -88,7 +88,9 @@ def with_sun(found: Assessment, forecasts: Mapping[Cell, Forecast], horizon: Hor
         else:
             forecast = forecasts.get(one.spot.cell)
             hours = forecast.hours if forecast else {}
-            start = time.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+            # A window that ends at 15:00 doesn't reach into the hour after it.
+            within = max(one.earliest, time - timedelta.resolution).astimezone(UTC)
+            start = within.replace(minute=0, second=0, microsecond=0)
             seen.append(Sun(hours.get(start, NOTHING).sunshine, 0.0, 0.0))
     weather = tuple(
         replace(one, sun=mean(seen[3 * i : 3 * i + 3])) for i, one in enumerate(found.weather)

@@ -104,7 +104,7 @@ export function windOf({ wind, wind_from: from }: Part): string {
   return wind ? `${wind} km/h from the ${DIRECTIONS[Math.round(from / 45) % 8]}` : "0 km/h";
 }
 
-export const SUN = {
+const SUN = {
   sunny: "mostly sunny",
   mixed: "some sun",
   cloudy: "cloudy",

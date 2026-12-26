@@ -64,7 +64,7 @@
 
   const STRETCHES = 6; // Few enough for an arrow and three digits each on a small phone.
   const suns = $derived(sunAlong(parts, loop.metres, STRETCHES));
-  const hasSun = $derived(parts.some((part) => part.sun));
+  const hasSun = $derived(suns.some(Boolean)); // A row of only "?" would say nothing.
   const hasShadow = $derived(suns.some((sun) => sun === "shadow" || sun === "part_shadow"));
   const winds = $derived(windAlong(parts, loop.metres, STRETCHES));
   const hasWind = $derived(parts.some((part) => windOf(part) !== "unknown"));
