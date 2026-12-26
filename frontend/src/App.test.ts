@@ -1,8 +1,32 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Loop, Suggestions } from "./api";
+import type { Forecast, Loop, Part, Suggestions } from "./api";
 import App from "./App.svelte";
 
+const PART: Part = {
+  from_metres: 0,
+  to_metres: 100_000,
+  earliest: "2027-07-03T08:30:00Z",
+  latest: "2027-07-03T10:30:00Z",
+  rain: 0,
+  rain_probability: 10,
+  temperature: 12,
+  gusts: 20,
+  thunderstorm: false,
+  ice: false,
+  strong_gusts: false,
+  is_complete: true,
+};
+const FORECAST: Forecast = {
+  departure: "10:30",
+  outlook: "dry",
+  is_old: false,
+  has_gaps: false,
+  fetched: "2027-07-03T06:00:00Z",
+  top_height: 1948,
+  top_temperature: 11.2,
+  parts: [PART, { ...PART, from_metres: 100_000, to_metres: 200_000 }],
+};
 const LOOP: Loop = {
   id: "klausen",
   name: "Klausen",
@@ -12,13 +36,20 @@ const LOOP: Loop = {
   riding_seconds: 4.5 * 3600,
   break_seconds: 45 * 60,
   passes: [{ name: "Klausen", status: "unknown" }],
+  forecast: FORECAST,
   line: [
     [8.54, 47.38],
     [8.85, 46.87],
     [8.54, 47.38],
   ],
 };
-const FOUND: Suggestions = { loops: [LOOP], shortest: null, closed: [], available: 1 };
+const FOUND: Suggestions = {
+  loops: [LOOP],
+  shortest: null,
+  closed: [],
+  available: 1,
+  is_beyond_forecast: false,
+};
 const PLACES = {
   results: [
     { attrs: { origin: "gg25", label: "<b>Zürich (ZH)</b>", lon: 8.54, lat: 47.38 } },
@@ -84,7 +115,7 @@ test("FR1, FR3: sends the ride details and lists the loops that fit", async () =
   });
   const loop = screen.getByRole("button", { name: /Klausen/, pressed: true });
   expect(text(loop)).toContain("200 km, 4 h 30 min riding, 45 min breaks");
-  expect(text(loop)).toContain("14:15");
+  expect(text(loop)).toContain("Best departure 10:30, back around 15:45");
 });
 
 test("FR1: shows the default for breaks", () => {
@@ -114,7 +145,13 @@ test("says that there are no loops yet", async () => {
 test("names the shortest loop when none fits, and the closed ones", async () => {
   const shortest = { name: "Sattelegg", riding_seconds: 18_000, break_seconds: 2700 };
   answers["/api/suggestions"] = () =>
-    Response.json({ loops: [], shortest, closed: ["Klausen"], available: 2 });
+    Response.json({
+      loops: [],
+      shortest,
+      closed: ["Klausen"],
+      available: 2,
+      is_beyond_forecast: false,
+    });
   await findLoops();
   expect(await screen.findByRole("heading", { name: "No loop fits your day" })).toBeTruthy();
   expect(text(screen.getByText(/shortest from here is Sattelegg/))).toContain("5 h of riding");
@@ -223,4 +260,78 @@ test("FR47, C3, C10: notices, credits, and the source code", () => {
   expect(target("© OpenStreetMap contributors")).toBe("https://www.openstreetmap.org/copyright");
   expect(target("CC BY-SA 4.0")).toContain("by-sa/4.0");
   expect(target("Source code")).toBe("/api/source");
+});
+
+function withForecast(changes: Partial<Forecast>, worst: Partial<Part> = {}, beyond = false) {
+  const forecast = {
+    ...FORECAST,
+    parts: [PART, { ...PART, ...worst, from_metres: 1 }],
+    ...changes,
+  };
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, forecast }], is_beyond_forecast: beyond });
+}
+
+test("FR14: gives the reason, with the chance of rain", async () => {
+  await findLoops();
+  expect(
+    await screen.findByText(
+      "Dry all the way, with up to 10% chance of rain. 11 °C at the highest point.",
+    ),
+  ).toBeTruthy();
+});
+
+test("FR15: marks rain as over the limit, with amount, chance, and time", async () => {
+  withForecast({ outlook: "wet", has_gaps: true }, { rain: 0.4, rain_probability: 71 });
+  await findLoops();
+  expect(
+    await screen.findByText(/Over your limit: rain from around 10:30, up to 0.4 mm\/h \(71%\)/),
+  ).toBeTruthy();
+  expect(screen.getByText(/Part of the forecast is missing/)).toBeTruthy();
+  expect(screen.getByText(/No loop stays dry/)).toBeTruthy();
+});
+
+test("QR18: a missing forecast is never shown as dry", async () => {
+  withForecast({ outlook: "unknown", has_gaps: true }, { rain: null, is_complete: false });
+  await findLoops();
+  expect(await screen.findByText(/Part of the forecast is missing, so it may rain/)).toBeTruthy();
+  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.getAllByText("unknown").length).toBe(1);
+});
+
+test("FR44: says that there is no forecast yet", async () => {
+  withForecast({ outlook: "unknown" }, {}, true);
+  await findLoops();
+  expect(await screen.findByText(/doesn't reach to the end of the ride yet/)).toBeTruthy();
+});
+
+test("FR18: warns about ice, gusts, and thunderstorms", async () => {
+  withForecast(
+    {},
+    { ice: true, temperature: -5.8, gusts: 72, strong_gusts: true, thunderstorm: true },
+  );
+  await findLoops();
+  const warning = async (title: string) => text((await screen.findByText(title)).closest("p")!);
+  expect(await warning("Ice possible.")).toContain("−6 °C");
+  expect(await warning("Strong gusts.")).toContain("72 km/h");
+  expect(await warning("Thunderstorm possible.")).toContain("10:30");
+});
+
+test("QR7: names the source, the time, and an old forecast", async () => {
+  withForecast({ outlook: "unknown", is_old: true });
+  await findLoops();
+  expect(text((await screen.findByText("Old forecast.")).closest("p")!)).toContain(
+    "from Saturday, 08:00",
+  );
+  expect(screen.getByRole("link", { name: "Weather data by Open-Meteo.com" })).toBeTruthy();
+});
+
+test("QR9: says when there is no forecast at all, and shows no empty table", async () => {
+  const none = { ...PART, rain: null, rain_probability: null, temperature: null, gusts: null };
+  withForecast({ outlook: "unknown", has_gaps: true, fetched: null, parts: [none] });
+  await findLoops();
+  expect(
+    await screen.findByText(/forecast isn't available right now, so it may rain/),
+  ).toBeTruthy();
+  expect(screen.queryByText("Weather in numbers")).toBeNull();
 });

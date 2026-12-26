@@ -1,16 +1,15 @@
 <script lang="ts">
-  import type { Loop, Ride, Suggestions } from "./api";
+  import type { Loop, Suggestions } from "./api";
   import { clockAfter, duration, kilometres } from "./format";
   import Warning from "./Warning.svelte";
+  import { dayAndClock, hazards, outlook } from "./weather";
 
-  let {
-    ride,
-    found,
-    selected = $bindable(),
-  }: { ride: Ride; found: Suggestions; selected: Loop | null } = $props();
+  let { found, selected = $bindable() }: { found: Suggestions; selected: Loop | null } = $props();
 
   const unknown = (loop: Loop) =>
     loop.passes.filter((pass) => pass.status !== "open").map((pass) => pass.name);
+
+  const fetched = $derived(found.loops.flatMap((loop) => loop.forecast.fetched ?? []).sort());
 </script>
 
 <section aria-labelledby="loops-title">
@@ -35,6 +34,10 @@
     <p>Left out because a pass is closed: {found.closed.join("; ")}.</p>
   {/if}
 
+  {#if found.loops.length && found.loops.every((loop) => loop.forecast.outlook === "wet")}
+    <p>No loop stays dry. The driest comes first.</p>
+  {/if}
+
   <ul>
     {#each found.loops as loop (loop.id)}
       <li>
@@ -48,12 +51,25 @@
           </span>
           <span class="facts meta-small">
             {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding,
-            {loop.break_seconds ? `${duration(loop.break_seconds)} breaks` : "no breaks"}. Back at
-            {clockAfter(ride.leave, loop.riding_seconds + loop.break_seconds)}.
+            {loop.break_seconds ? `${duration(loop.break_seconds)} breaks` : "no breaks"}.
           </span>
+          <span class="meta-small">
+            {loop.forecast.outlook === "unknown" ? "Leave" : "Best departure"}
+            {loop.forecast.departure}, back around
+            {clockAfter(loop.forecast.departure, loop.riding_seconds + loop.break_seconds)}.
+          </span>
+          <span class="meta-small">{outlook(loop, found.is_beyond_forecast)}</span>
         </button>
         {#if selected?.id === loop.id}
           <p>{loop.description}</p>
+        {/if}
+        {#each hazards(loop) as hazard (hazard.title)}
+          <Warning title={hazard.title}>{hazard.text}</Warning>
+        {/each}
+        {#if loop.forecast.is_old && loop.forecast.fetched}
+          <Warning title="Old forecast">
+            It is from {dayAndClock(loop.forecast.fetched)}. A newer one isn't available right now.
+          </Warning>
         {/if}
         {#if unknown(loop).length}
           <Warning title="Pass status unknown">
@@ -64,6 +80,13 @@
     {/each}
   </ul>
   {#if found.loops.length}
+    {#if fetched.length}
+      <p>
+        <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from MeteoSwiss
+        models, fetched on {dayAndClock(fetched[0]!)}. A forecast can be wrong, and more so for
+        later days.
+      </p>
+    {/if}
     <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
   {/if}
 </section>
