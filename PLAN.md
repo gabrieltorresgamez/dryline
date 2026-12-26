@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestone 2. Next item: 2.1.
+**Now:** milestone 2. All items are built, and the gate reviews are open.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -36,11 +36,11 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 2. Weather and ranking
 
-- [ ] 2.1 Forecast adapter with cache and limits (FR13, QR9, QR12, C7, C11)
-- [ ] 2.2 Arrival windows (FR12)
-- [ ] 2.3 Dry default, ranking, reasons, and weather along the route (FR14, FR15, FR24 [weather])
-- [ ] 2.4 Best departure time (FR16)
-- [ ] 2.5 Warnings, and dates beyond the forecast (FR18, FR44, QR7, QR18)
+- [x] 2.1 Forecast adapter with cache and limits (FR13, QR9, QR12, C7, C11). Evidence: tests with one recorded answer, broken answers, a hanging server, and the call limits, and real forecasts for three loops: 0.35 s at first, 0.17 s from the cache.
+- [x] 2.2 Arrival windows (FR12). Evidence: tests with fixed times. Not checked: against recorded rides (QR1).
+- [x] 2.3 Dry default, ranking, reasons, and weather along the route (FR14, FR15, FR24 [weather]). Evidence: tests, and the real app at 360 and 1280 px on a dry day, a wet day, and with a failed source (faked answer). axe found nothing.
+- [x] 2.4 Best departure time (FR16), in steps of 30 minutes. Evidence: tests with fixed times.
+- [x] 2.5 Warnings, and dates beyond the forecast (FR18, FR44, QR7, QR18). Evidence: tests, and the real app with ice in the real forecast and a date in February. Storms, strong gusts, and an old forecast were only seen with faked answers.
 
 **Gate:** recorded weather with rain, ice, storms, and missing data gives the right ranking and warnings. One case has a pass road much higher than its forecast point, and still warns of ice.
 

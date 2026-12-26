@@ -15,6 +15,34 @@ export interface Ride {
   breakMinutes: number | null;
 }
 
+/** The worst known values of one part of the ride. null is missing, never zero. */
+export interface Part {
+  from_metres: number;
+  to_metres: number;
+  earliest: string;
+  latest: string;
+  rain: number | null;
+  rain_probability: number | null;
+  temperature: number | null;
+  gusts: number | null;
+  thunderstorm: boolean | null;
+  ice: boolean;
+  strong_gusts: boolean;
+  is_complete: boolean;
+}
+
+export interface Forecast {
+  /** "HH:MM" */
+  departure: string;
+  outlook: "dry" | "unknown" | "wet";
+  is_old: boolean;
+  has_gaps: boolean;
+  fetched: string | null;
+  top_height: number | null;
+  top_temperature: number | null;
+  parts: Part[];
+}
+
 export interface Loop {
   id: string;
   name: string;
@@ -24,6 +52,7 @@ export interface Loop {
   riding_seconds: number;
   break_seconds: number;
   passes: { name: string; status: "open" | "closed" | "unknown" }[];
+  forecast: Forecast;
   line: Position[];
 }
 
@@ -34,6 +63,8 @@ export interface Suggestions {
   closed: string[];
   /** How many loops exist at all. */
   available: number;
+  /** The ride is, at least partly, too far ahead for a forecast. */
+  is_beyond_forecast: boolean;
 }
 
 export class ApiError extends Error {}

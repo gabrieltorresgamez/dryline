@@ -7,6 +7,7 @@
   import RideForm from "./RideForm.svelte";
   import RideMap from "./RideMap.svelte";
   import ThemeSelect from "./ThemeSelect.svelte";
+  import WeatherAlong from "./WeatherAlong.svelte";
 
   let start = $state<Start | null>(null);
   let ride = $state<Ride | null>(null);
@@ -71,7 +72,7 @@
         </p>
         <button type="button" class="control" onclick={change}>Change</button>
       </div>
-      <LoopList {ride} {found} bind:selected />
+      <LoopList {found} bind:selected />
     {/if}
   </div>
   <div class="view">
@@ -83,7 +84,10 @@
         onpick={pick}
       />
     </div>
-    {#if selected}<ElevationProfile loop={selected} />{/if}
+    {#if selected}
+      <ElevationProfile loop={selected} />
+      <WeatherAlong loop={selected} />
+    {/if}
   </div>
 </main>
 
