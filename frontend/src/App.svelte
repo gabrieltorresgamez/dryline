@@ -1,6 +1,14 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { ApiError, findLoops, type Loop, type Ride, type Start, type Suggestions } from "./api";
+  import {
+    ApiError,
+    findLoops,
+    hostNotices,
+    type Loop,
+    type Ride,
+    type Start,
+    type Suggestions,
+  } from "./api";
   import ElevationProfile from "./ElevationProfile.svelte";
   import { dayName } from "./format";
   import LoopList from "./LoopList.svelte";
@@ -127,7 +135,13 @@
     Dryline contributors,
     <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
   </p>
-  <p><a href="/api/source">Source code</a> (AGPL-3.0)</p>
+  <p>
+    <a href="/api/source">Source code</a> (AGPL-3.0)
+    {#await hostNotices() then { legal_url, privacy_url }}
+      {#if legal_url}· <a href={legal_url}>Legal notice</a>{/if}
+      {#if privacy_url}· <a href={privacy_url}>Privacy</a>{/if}
+    {/await}
+  </p>
 </footer>
 
 <style>

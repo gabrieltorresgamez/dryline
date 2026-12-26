@@ -2,10 +2,12 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from ipaddress import ip_network
 from pathlib import Path
 
 from dryline.content.files import ContentError
 from dryline.content.git import check_branch, check_repository
+from dryline.limits import Network
 
 DEFAULT_SOURCE_URL = "https://github.com/gabrieltorresgamez/dryline"
 
@@ -27,6 +29,10 @@ class Settings:
     source_url: str
     weather_calls_per_day: int
     fedro_token: str | None = field(repr=False)
+    legal_url: str | None
+    privacy_url: str | None
+    requests_per_minute: int
+    trusted_proxies: tuple[Network, ...]
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -35,7 +41,14 @@ class Settings:
             raise SettingsError("PORT must be a number from 1 to 65535")
         url = env.get("MAP_PACKAGE_URL") or None
         source_url = env.get("SOURCE_URL") or DEFAULT_SOURCE_URL
-        for name, address in (("MAP_PACKAGE_URL", url), ("SOURCE_URL", source_url)):
+        legal_url = env.get("LEGAL_NOTICE_URL") or None
+        privacy_url = env.get("PRIVACY_NOTICE_URL") or None
+        for name, address in (
+            ("MAP_PACKAGE_URL", url),
+            ("SOURCE_URL", source_url),
+            ("LEGAL_NOTICE_URL", legal_url),
+            ("PRIVACY_NOTICE_URL", privacy_url),
+        ):
             if address and not address.startswith(("https://", "http://")):
                 raise SettingsError(f"{name} must start with https:// or http://")
         repository = env.get("CONTENT_REPOSITORY") or None
@@ -55,6 +68,19 @@ class Settings:
         weather_calls = env.get("WEATHER_CALLS_PER_DAY") or "9000"
         if not weather_calls.isdecimal() or not 0 <= int(weather_calls) <= 10000:
             raise SettingsError("WEATHER_CALLS_PER_DAY must be a number from 0 to 10000")
+        requests = env.get("REQUESTS_PER_MINUTE") or "60"
+        if not requests.isdecimal() or int(requests) > 100_000:
+            raise SettingsError("REQUESTS_PER_MINUTE must be a number from 0 to 100000")
+        try:
+            proxies = tuple(
+                ip_network(part.strip())
+                for part in env.get("TRUSTED_PROXIES", "").split(",")
+                if part
+            )
+        except ValueError:
+            raise SettingsError(
+                "TRUSTED_PROXIES must be IP addresses or networks such as 10.0.0.0/8, with commas"
+            ) from None
         return cls(
             port=int(port),
             data_dir=Path(env.get("DATA_DIR") or "data"),
@@ -67,4 +93,8 @@ class Settings:
             source_url=source_url,
             weather_calls_per_day=int(weather_calls),
             fedro_token=env.get("FEDRO_TOKEN") or None,
+            legal_url=legal_url,
+            privacy_url=privacy_url,
+            requests_per_minute=int(requests),
+            trusted_proxies=proxies,
         )
