@@ -64,7 +64,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 **Data protection.** Swiss law applies, and the GDPR may apply too. Publish a privacy notice and link to it. It has to say at least:
 
 - who you are and how to reach you
-- that your server receives the rider's IP address and the ride they enter, uses them only to answer, and doesn't store them. The address stays in memory for about a minute, to limit requests
+- that your server receives the rider's IP address and the ride they enter, uses them only to answer, and doesn't store them. The address stays in memory for up to three minutes, to limit requests
 - that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the addresses they type, and the routes whose elevation is shown
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
 - that Dryline uses no cookies and no tracking. The chosen colours are stored in the browser
@@ -75,7 +75,7 @@ If you later connect an assistant such as a chatbot to Dryline, its provider see
 
 - **Open-Meteo** is free only for non-commercial use, with 10,000 calls a day. If you run several instances, the limit is for all of them together, so divide it with `WEATHER_CALLS_PER_DAY`. The count starts again after a restart. Commercial hosts need a paid plan, which Dryline doesn't support yet.
 - **swisstopo** is free with fair use.
-- **FEDRO** allows no one to pass on its raw data. Don't publish it.
+- **FEDRO** allows no one to pass on its raw data, so don't publish it. It allows 5 calls a minute and wants the whole list at most once a day. One instance asks every 5 minutes, and fetches the whole list again after each restart. Several instances with the same token share the limit, so don't restart them all at once.
 
 **Credits.** The app names its sources. Leave these credits in place.
 

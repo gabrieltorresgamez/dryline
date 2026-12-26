@@ -1,3 +1,4 @@
+import asyncio
 from ipaddress import ip_network
 from pathlib import Path
 
@@ -34,6 +35,31 @@ def test_qr11_addresses_are_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
     for i in range(10):
         limit.wait_seconds(str(i))
     assert len(limit._full_at) <= 4
+
+
+def test_qr11_the_last_address_is_forgotten_without_another_request(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(limits, "CLEAN_SECONDS", 0.05)
+    limit = RateLimit(6000)  # Each request is given back after 10 ms.
+
+    async def app(*_: object) -> None: ...
+
+    async def once() -> None:
+        guard = limits.LimitRequests(app, limit, ())
+        scope = {"type": "http", "method": "POST", "headers": [], "client": ("192.0.2.1", 1)}
+
+        async def receive() -> dict[str, object]:
+            return {"type": "http.request", "body": b""}
+
+        async def send(_: object) -> None: ...
+
+        await guard(scope, receive, send)
+        assert limit._full_at
+        await asyncio.sleep(0.2)
+        assert not limit._full_at
+
+    asyncio.run(once())
 
 
 def test_c6_zero_turns_the_limit_off() -> None:

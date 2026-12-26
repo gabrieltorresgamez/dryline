@@ -41,6 +41,7 @@ class Found:
     places: tuple[tuple[Spot, ...], ...]  # One for each fitting suggestion
     passes: dict[str, Pass]
     statuses: dict[str, KnownStatus]
+    closures_checked: datetime | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,11 +100,12 @@ class Planner:
             raise OutsideError
         shown = self._shown
         passes = shown.content.passes
+        checked = self._closures.checked  # First, so that it isn't newer than what is used.
         closures = during(self._closures.current, leave, leave + ride.window)
         known = statuses(passes, closures, ride.day)
         found = suggest(ride, shown.tracks, passes, known, closures, self.router)
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
-        return Found(found, places, passes, known)
+        return Found(found, places, passes, known, checked)
 
     def rank(self, found: Found, leave: datetime, back: datetime, now: datetime) -> Ranked:
         """Can wait for forecasts for some seconds. The times need a time zone."""
@@ -133,5 +135,5 @@ class Planner:
             found.passes,
             found.statuses,
             end,
-            self._closures.checked,
+            found.closures_checked,
         )

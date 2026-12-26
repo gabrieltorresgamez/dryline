@@ -1,5 +1,6 @@
 """Limits for the requests that cost work: their size, and how many one address may send (QR14)."""
 
+import asyncio
 import ipaddress
 import math
 import threading
@@ -15,6 +16,7 @@ type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
 MAX_BODY_BYTES = 20_000  # The longest valid request has less than 5,000.
 MAX_ADDRESSES = 50_000
+CLEAN_SECONDS = 60.0
 TOO_MANY = "Too many requests. Wait a minute and try again."
 TOO_LARGE = "The request is too large."
 
@@ -38,17 +40,26 @@ class RateLimit:
         cost = 60.0 / self._per_minute
         with self._lock:
             now = self._monotonic()
-            while self._full_at:
-                oldest, full_at = next(iter(self._full_at.items()))
-                if full_at > now and len(self._full_at) <= MAX_ADDRESSES:
-                    break
-                del self._full_at[oldest]
+            self._drop_old(now)
             full_at = max(self._full_at.get(address, now), now) + cost
             if full_at - now > 60.0 + 1e-6:
                 return full_at - now - 60.0
             self._full_at[address] = full_at
             self._full_at.move_to_end(address)
             return 0.0
+
+    def _drop_old(self, now: float) -> None:
+        while self._full_at:
+            oldest, full_at = next(iter(self._full_at.items()))
+            if full_at > now and len(self._full_at) <= MAX_ADDRESSES:
+                break
+            del self._full_at[oldest]
+
+    def forget(self) -> bool:
+        """Drops the addresses that aren't needed any more. Whether some are left (QR11)."""
+        with self._lock:
+            self._drop_old(self._monotonic())
+            return bool(self._full_at)
 
 
 def client_address(peer: str, forwarded: str | None, trusted: Sequence[Network]) -> str:
@@ -88,6 +99,19 @@ class LimitRequests:
         self._app = app
         self._limit = limit
         self._trusted = trusted
+        self._is_cleaning = False
+
+    def _clean_later(self) -> None:
+        """Otherwise the last address would stay until somebody else comes."""
+
+        def clean() -> None:
+            self._is_cleaning = False
+            if self._limit.forget():
+                self._clean_later()
+
+        if not self._is_cleaning:
+            self._is_cleaning = True
+            asyncio.get_running_loop().call_later(CLEAN_SECONDS, clean)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["method"] != "POST":
@@ -97,6 +121,7 @@ class LimitRequests:
         forwarded = ",".join(headers.getlist("x-forwarded-for"))
         peer = scope["client"][0] if scope.get("client") else ""
         wait = self._limit.wait_seconds(client_address(peer, forwarded, self._trusted))
+        self._clean_later()
         if wait:
             retry = {"Retry-After": str(math.ceil(wait))}
             await JSONResponse({"detail": TOO_MANY}, 429, retry)(scope, receive, send)

@@ -51,10 +51,19 @@ class Suggestion:
 
 
 @dataclass(frozen=True, slots=True)
+class ClosedLoop:
+    """Left out, because of these passes, or because of a closed road."""
+
+    loop: Loop
+    passes: tuple[str, ...]
+    road: Closure | None
+
+
+@dataclass(frozen=True, slots=True)
 class Suggestions:
     fitting: tuple[Suggestion, ...]
     too_long: tuple[Suggestion, ...]
-    closed: tuple[Loop, ...]
+    closed: tuple[ClosedLoop, ...]
     unknown: tuple[Suggestion, ...]  # They would fit, but were left out (FR22).
 
 
@@ -81,25 +90,30 @@ def suggest(
     fitting: list[Suggestion] = []
     too_long: list[Suggestion] = []
     unknown: list[Suggestion] = []
-    closed: list[Loop] = []
+    closed: list[ClosedLoop] = []
     unreachable = 0
+
+    def closed_of(names: Sequence[str]) -> tuple[str, ...]:
+        return tuple(name for name in names if statuses[name].state == "closed")
 
     for candidate in tracks:
         loop = candidate.loop
         around_line = [point for leg in candidate.legs for point in leg.line]
-        is_blocked, possible = on_the_way(around_line, closures)
-        if is_blocked or any(statuses[name].state == "closed" for name in candidate.passes):
-            closed.append(loop)
+        road, possible = on_the_way(around_line, closures)
+        if road or closed_of(candidate.passes):
+            closed.append(ClosedLoop(loop, closed_of(candidate.passes), road))
             continue
         options = _ways_there_and_back(ride.start, candidate, router)
         if not options:
             unreachable += 1
             continue
         usable = []
+        blocked = []
         for there, around, back in options:
             crossed = _with_passes_on((there, back), candidate.passes, passes)
-            is_blocked, on_way = on_the_way((*there.line, *back.line), closures)
-            if is_blocked or any(statuses[name].state == "closed" for name in crossed):
+            road, on_way = on_the_way((*there.line, *back.line), closures)
+            if road or closed_of(crossed):
+                blocked.append(ClosedLoop(loop, closed_of(crossed), road))
                 continue
             legs = (there, *around, back)
             riding = timedelta(seconds=sum(leg.seconds for leg in legs))
@@ -107,7 +121,7 @@ def suggest(
             on_ride = tuple(dict.fromkeys((*possible, *on_way)))
             usable.append(Suggestion(loop, crossed, legs, riding, breaks, on_ride))
         if not usable:
-            closed.append(loop)
+            closed.append(blocked[0])  # Of the quickest way.
             continue
         known = [
             one for one in usable if all(statuses[name].state == "open" for name in one.passes)

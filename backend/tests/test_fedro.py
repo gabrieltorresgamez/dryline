@@ -443,6 +443,131 @@ def test_fr21_withdrawal_and_reopen_update_remove_closures_and_ignore_freigegebe
     assert adapter.current == ()
 
 
+def test_fr21_qr18_a_change_of_one_part_keeps_the_other_closures() -> None:
+    clock = FakeClock()
+    one = _record(rec_id="A", location_xml=_alertc_point(101))
+    two = _record(rec_id="B", location_xml=_alertc_point(201))
+    three = _record(rec_id="C", location_xml=_alertc_point(301))
+    withdrawn = _record(rec_id="B", location_xml=_alertc_point(201), cancel=True)
+    answers = iter([_sit("S", one, two), _sit("S", withdrawn), _sit("S", three)])
+    adapter = _make_adapter(
+        clock=clock, feed_fn=lambda _u, _h, _b, _t: _soap_envelope(next(answers))
+    )
+    seen = []
+    for _ in range(3):
+        adapter.refresh()
+        seen.append({closure.line for closure in adapter.current})
+        clock.advance(300)
+    assert seen == [{(P101,), (P201,)}, {(P101,)}, {(P101,), (P301,)}]
+
+
+@pytest.mark.parametrize(
+    ("vehicles", "lane", "is_closed"),
+    [
+        ("<vehicleType>anyVehicle</vehicleType>", "", True),
+        ("<vehicleType>twoWheeledVehicle</vehicleType>", "", True),
+        ("<vehicleType>lorry</vehicleType><vehicleType>motorcycle</vehicleType>", "", True),
+        ("<vehicleType>lorry</vehicleType><vehicleType>bus</vehicleType>", "", False),
+        ("<grossWeightCharacteristic/>", "", False),
+        ("", "<lane>allLanesCompleteCarriageway</lane>", True),
+        ("", "<lane>rightLane</lane>", False),
+    ],
+)
+def test_qr18_only_closures_that_surely_spare_motorcycles_are_left_out(
+    vehicles: str, lane: str, is_closed: bool
+) -> None:
+    tag = "forVehiclesWithCharacteristicsOf"
+    record = _record(
+        location_xml=_alertc_point(101),
+        vehicles_xml=f"<{tag}>{vehicles}</{tag}>" if vehicles else "",
+        supp_xml=f"<affectedCarriagewayAndLanes>{lane}</affectedCarriagewayAndLanes>",
+    )
+    adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t: _soap_envelope(_sit("S", record)))
+    adapter.refresh()
+    assert bool(adapter.current) is is_closed
+
+
+def test_qr18_an_active_closure_without_a_readable_start_has_started() -> None:
+    no_start = _record(rec_id="A", location_xml=_alertc_point(101), overall_start="")
+    no_times = _record(rec_id="B", location_xml=_alertc_point(201))
+    first, last = "<validityTimeSpecification>", "</validityTimeSpecification>"
+    no_times = no_times[: no_times.index(first)] + no_times[no_times.index(last) + len(last) :]
+    bad_end = _record(
+        rec_id="C", location_xml=_alertc_point(301), overall_end="0001-01-01T00:00:00+01:00"
+    )
+    xml = _soap_envelope(_sit("S", no_start, no_times, bad_end))
+    adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t: xml)
+    adapter.refresh()
+    assert {closure.line for closure in adapter.current} == {(P101,), (P201,), (P301,)}
+    assert all(closure.starts <= FakeClock().now() for closure in adapter.current)
+
+
+def test_qr18_only_a_real_answer_counts_as_a_check() -> None:
+    clock = FakeClock()
+    first = clock.now()
+    quiet = (
+        '<Envelope><Body><d2LogicalModel xmlns="http://datex2.eu/schema/2/2_0">'
+        "<exchange/></d2LogicalModel></Body></Envelope>"
+    )
+    answers = iter(
+        [
+            _soap_envelope(_sit("S", _record(location_xml=_alertc_point(101)))),
+            b"<Envelope><Body><Fault/></Body></Envelope>",
+            quiet.encode(),
+        ]
+    )
+    adapter = _make_adapter(clock=clock, feed_fn=lambda _u, _h, _b, _t: next(answers))
+    checked = []
+    for _ in range(3):
+        adapter.refresh()
+        checked.append(adapter.checked)
+        clock.advance(300)
+    assert checked == [first, first, first + timedelta(seconds=600)]
+    assert [closure.line for closure in adapter.current] == [(P101,)]
+
+
+def test_c11_failed_loads_are_tried_less_and_less() -> None:
+    clock = FakeClock()
+    calls = 0
+
+    def fail(*_: object) -> bytes:
+        nonlocal calls
+        calls += 1
+        raise OSError
+
+    adapter = _make_adapter(clock=clock, feed_fn=fail)
+    for _ in range(24 * 60):
+        adapter.refresh()
+        clock.advance(60)
+    assert calls < 32  # Otherwise 1,440.
+
+
+def test_qr11_the_token_does_not_follow_a_redirect(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[str] = []
+
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers.get("Content-Length", "0")))
+            self.send_response(302)
+            self.send_header("Location", "/elsewhere")
+            self.end_headers()
+
+        def do_GET(self) -> None:
+            seen.append(self.path)
+            self.send_response(200)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            return
+
+    with http.server.HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        with pytest.raises(urllib.error.HTTPError):
+            fedro_mod._http_post_feed(f"http://127.0.0.1:{server.server_port}/", {}, b"", 5)
+        server.shutdown()
+    assert seen == []
+
+
 def test_c11_full_vs_incremental_timing_overlap_50min_fallback_24h_full_and_rate_limit() -> None:
     clock = FakeClock(datetime(2026, 12, 26, 8, 0, tzinfo=UTC))
     seen_headers: list[dict[str, str]] = []
@@ -533,7 +658,7 @@ def test_qr9_qr18_failures_and_broken_answers_keep_existing_closures() -> None:
     ]
     for bad in bad_inputs:
         mode[0] = bad
-        clock.advance(120)
+        clock.advance(3700)  # Longer than any pause.
         adapter.refresh()
         assert adapter.current == initial
 

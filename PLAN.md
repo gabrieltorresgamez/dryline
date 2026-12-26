@@ -124,6 +124,10 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 - When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
 - The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
 
+**Small limits of the closed roads** (FR21)
+
+- FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned.
+
 ## Decision log
 
 | Date | Decision | Why |
@@ -160,7 +164,7 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | Departure times that reach past the end of the forecast are only suggested if there is no other | Otherwise the app avoided known rain by leaving into hours that nobody knows (FR44) |
 | 2026-12-26 | From 3.1, loops over passes with an unknown status are left out until the rider asks for them (FR22) | Replaces the rule "Until 3.1" above. As long as there are no real statuses, this affects every loop |
 | 2026-12-26 | A closure within 700 m of the point of a pass closes the pass. A ride is blocked if two neighbouring places of a closure are within 150 m of it | A closure is given as places along a road, often some distance from the top. Two places in a row show that the ride uses that road and doesn't only cross it |
-| 2026-12-26 | Closures at a single place, or only at certain times, are a warning on the way. On a pass, closures at certain times close it | The feed doesn't say clearly enough whether the ride is affected, and a pass has no way around |
+| 2026-12-26 | Any other closure with a place within 700 m of the ride is a warning, and so are closures at a single place or at certain times. On a pass, closures at certain times close it | The feed doesn't say clearly enough whether the ride is affected, and a pass has no way around |
 | 2026-12-26 | The table that turns FEDRO's place codes into positions is downloaded at start, not kept in the repository | FEDRO's terms forbid passing on its data |
 | 2026-12-26 | The GPX file is made in the browser, with points left out if they are less than 3 m off the line | The server never learns what is saved, and older devices stop at 10,000 points |
 | 2026-12-26 | The GPX file credits OpenStreetMap and the loops, not swisstopo, FEDRO, or the forecast | Only roads and loops are in the file |

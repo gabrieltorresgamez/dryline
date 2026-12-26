@@ -155,14 +155,28 @@ test("names the shortest loop when none fits, and the closed ones", async () => 
     Response.json({
       loops: [],
       shortest,
-      closed: ["Klausen"],
+      closed: [
+        {
+          name: "Klausen loop",
+          passes: [
+            { name: "Klausen", status: "closed", source: "https://x.ch/k", date: "2027-01-01" },
+            { name: "Albis", status: "closed", source: "Data source: FEDRO", date: "2027-02-01" },
+          ],
+          road_updated: null,
+        },
+        { name: "Other loop", passes: [], road_updated: "2027-03-01T00:00:00Z" },
+      ],
       unknown: [],
       available: 2,
     });
   await findLoops();
   expect(await screen.findByRole("heading", { name: "No loop fits your day" })).toBeTruthy();
   expect(text(screen.getByText(/shortest from here is Sattelegg/))).toContain("5 h of riding");
-  expect(screen.getByText(/a pass or road is closed: Klausen/)).toBeTruthy();
+  const closed = screen.getByText(/Left out: Klausen loop/);
+  expect(closed.textContent).toMatch(/Klausen is closed, as of 1 January 2027, source\./);
+  expect(closed.textContent).toMatch(/Albis is closed.*reported by the Federal Roads Office\./);
+  expect(closed.querySelectorAll("a").length).toBe(1);
+  expect(screen.getByText(/Other loop/).textContent).toMatch(/A road on the way.*1 March 2027/);
 });
 
 test("FR49: shows the server's message and keeps your entries", async () => {
@@ -327,7 +341,7 @@ test("QR7: names the source, the time, and an old forecast", async () => {
   withForecast({ outlook: "unknown", is_old: true });
   await findLoops();
   expect(text((await screen.findByText("Old forecast.")).closest("p")!)).toContain(
-    "from Saturday, 08:00",
+    "from Saturday 3 July, 08:00",
   );
   expect(screen.getByRole("link", { name: "Weather data by Open-Meteo.com" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "MeteoSwiss" })).toBeTruthy();
@@ -494,11 +508,25 @@ test("QR4: the track keeps every bend, also if start and end are the same place"
 
 test("QR9: says when closed roads aren't checked, and names the source when they are", async () => {
   await findLoops();
-  expect(await screen.findByText(/Closed roads checked on Saturday, 08:00/)).toBeTruthy();
+  expect(await screen.findByText(/Closed roads checked on Saturday 3 July,? .*08:00/)).toBeTruthy();
   answers["/api/suggestions"] = () => Response.json({ ...FOUND, closures_checked: null });
   await fireEvent.click(screen.getByRole("button", { name: "Change" }));
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   expect(await screen.findByText(/list of closed roads isn't available/)).toBeTruthy();
+});
+
+test("QR18, QR19: an old list of closed roads and the place of a closure are named", async () => {
+  const [loop] = FOUND.loops;
+  const closure = { metres: 84_200, updated: "2026-06-01T00:00:00Z", is_part_time: false };
+  answers["/api/suggestions"] = () =>
+    Response.json({
+      ...FOUND,
+      loops: [{ ...loop, possible_closures: [closure] }],
+      closures_checked: "2020-01-01T00:00:00Z",
+    });
+  await findLoops();
+  expect(await screen.findByText("Old list of closed roads.")).toBeTruthy();
+  expect(screen.getByText(/around 84 km from the start/)).toBeTruthy();
 });
 
 test("C4: links to the notices of the host if they are set", async () => {

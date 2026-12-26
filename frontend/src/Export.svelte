@@ -29,14 +29,17 @@
 <dialog
   bind:this={dialog}
   aria-labelledby="confirm-title"
+  aria-describedby="confirm-warnings"
   onclose={() => (asking = dialog?.open ?? false)}
 >
   {#if asking}
     <div class="content">
       <h2 id="confirm-title">Before you save this ride</h2>
-      {#each toConfirm as warning (warning.title)}
-        <Warning title={warning.title}>{warning.text}</Warning>
-      {/each}
+      <div id="confirm-warnings" class="warnings">
+        {#each toConfirm as warning (warning.title)}
+          <Warning title={warning.title}>{warning.text}</Warning>
+        {/each}
+      </div>
       <div class="actions">
         <button type="button" class="control" onclick={() => dialog?.close()}>Cancel</button>
         <button type="button" class="primary" onclick={download}>I understand, save it</button>
@@ -58,6 +61,11 @@
 
   dialog::backdrop {
     background: rgb(32 21 21 / 60%);
+  }
+
+  .warnings {
+    display: grid;
+    gap: var(--space-4);
   }
 
   .content {

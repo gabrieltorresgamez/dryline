@@ -3,18 +3,26 @@
 A feed only ever adds closures. A pass that is missing from it is not open.
 """
 
+import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import pairwise
 from typing import Protocol
 
-from dryline.core.content import KnownStatus, Pass, distance_to_line_metres, status_on
+from dryline.core.content import (
+    KnownStatus,
+    Pass,
+    distance_metres,
+    distance_to_line_metres,
+    status_on,
+)
 from dryline.core.routing import Point
 
 # The points of the location table are up to 621 m from ours, and the next motorway is 1.3 km away.
 PASS_METRES = 700.0
 ROUTE_METRES = 150.0
+NEARBY_METRES = PASS_METRES  # Too far to be sure, but near enough to warn.
 FEDRO = "Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP)"
 
 
@@ -83,30 +91,35 @@ def statuses(
 
 def on_the_way(
     line: Sequence[Point], closures: Sequence[Closure]
-) -> tuple[bool, tuple[Closure, ...]]:
-    """Whether the ride uses a closed road, and which closures are only possible on it.
+) -> tuple[Closure | None, tuple[Closure, ...]]:
+    """A closed road that the ride uses, and the closures that are only possible on it.
 
-    A stretch is used if two neighbouring places of it are both on the way. Closures at a single
-    place, or only at certain hours, may not affect the ride, so the rider has to check them.
+    A stretch is used if two neighbouring places of it are both on the way. Any other closure with
+    a place nearby may not affect the ride, so the rider has to check it.
     """
-    margin = 0.003  # Degrees, more than 220 m. Most closures are far away.
+    margin = 0.01  # Degrees, more than 700 m. Most closures are far away.
     west, east = min(p.lon for p in line) - margin, max(p.lon for p in line) + margin
     south, north = min(p.lat for p in line) - margin, max(p.lat for p in line) + margin
 
-    def is_near(point: Point) -> bool:
-        return (
-            west <= point.lon <= east
-            and south <= point.lat <= north
-            and distance_to_line_metres(point, line) <= ROUTE_METRES
-        )
+    def metres_to(point: Point) -> float:
+        if west <= point.lon <= east and south <= point.lat <= north:
+            return distance_to_line_metres(point, line)
+        return math.inf
 
     possible = []
     for closure in closures:
-        near = [is_near(point) for point in closure.line]
-        if len(near) == 1 and near[0]:
+        metres = [metres_to(point) for point in closure.line]
+        is_used = any(max(pair) <= ROUTE_METRES for pair in pairwise(metres))
+        if is_used and not closure.is_part_time:
+            return closure, ()
+        if min(metres) <= NEARBY_METRES:
             possible.append(closure)
-        elif any(a and b for a, b in pairwise(near)):
-            if not closure.is_part_time:
-                return True, ()
-            possible.append(closure)
-    return False, tuple(possible)
+    return None, tuple(possible)
+
+
+def metres_until(line: Sequence[Point], closure: Closure) -> float:
+    """How far along the ride the closure is, at the point of the ride that is nearest to it."""
+    nearest = min(
+        range(len(line)), key=lambda i: min(distance_metres(line[i], p) for p in closure.line)
+    )
+    return sum(distance_metres(a, b) for a, b in pairwise(line[: nearest + 1]))
