@@ -169,6 +169,9 @@ export interface PassStatus {
   date: string | null;
   /** Until when it counts as open. */
   expires: string | null;
+  /** Rides saved by an older version don't have it. */
+  lon?: number;
+  lat?: number;
 }
 
 export interface Suggestions {
