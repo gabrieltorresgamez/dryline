@@ -32,6 +32,12 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 
 - Google Maps takes at most nine places between the start and the end. In a test on nine rides with our own router in place of Google's, all passes stayed on the way, but only 53 to 76% of the roads. In a phone's browser without the app, Google only takes three places (from its documentation, not tried).
 
+### Chatbots (FR39)
+
+- Dryline can't make sure that a chatbot passes on the warnings, or asks before it confirms them. The page behind a link shows them again, and asks before a GPX file is saved (QR19).
+- A chatbot turns place names into positions itself, and can be wrong by some hundred metres or more.
+- Someone who knows the address can use up the hourly limit, and chatbots then have to wait. The app itself isn't affected.
+
 ### The closed roads (FR21)
 
 - FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned. Roadworks beside it aren't shown either.
@@ -150,3 +156,6 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-26 | Open work lives only in issues, and PLAN.md became this file. An issue starts no work: the author says in the working session which one is built | Decided by the author. Two lists would soon disagree |
 | 2026-12-26 | The map package holds a height for each point inside a tunnel, and the app looks up exactly these points. An older package is refused | A road that crosses above has other points, so it keeps its own height and its warnings. The routing engine doesn't say which parts of a way are tunnels (#48) |
 | 2026-12-26 | Google Maps gets the passes of a ride first, then the places farthest off the way so far | Places chosen by shape alone lost up to three of five passes, and the loop's own waypoints kept fewer of the same roads (#49, FR50) |
+| 2026-12-26 | The entrance for chatbots asks the web API inside the same process | Planning, input checks, and messages can't differ from the app (FR40, QR25). Only the words for the weather and the warnings exist twice, and shared test cases keep them the same (#51) |
+| 2026-12-26 | Chatbots get a link instead of a GPX file. If the ride has warnings, there is no link until they are named as confirmed | A file would be too long for a chatbot, and the page behind the link can save it (FR39 asks for one of the two). The confirmation follows QR19 |
+| 2026-12-26 | One setting turns chatbots on and limits them for each hour, and one question is answered at a time | A search can need 70 forecast calls, so a limit per minute would still use up the daily share. One at a time leaves the other threads to the app (QR25) |

@@ -84,6 +84,8 @@ def main() -> None:
             requests_per_minute=settings.requests_per_minute,
             trusted_proxies=settings.trusted_proxies,
             radar=radar,
+            mcp_calls_per_hour=settings.mcp_calls_per_hour,
+            public_url=settings.public_url,
         ),
         host="0.0.0.0",
         port=settings.port,

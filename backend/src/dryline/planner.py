@@ -1,8 +1,8 @@
-"""Brings the map data and the curated loops together for the entrances (web, later MCP)."""
+"""Brings the map data and the curated loops together for the entrances (web and MCP)."""
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Protocol
 
 from dryline.core.area import Area
@@ -248,6 +248,29 @@ class Planner:
         one, known = own_ride(ride, passes, self._closures.current, self._router(roads))
         only = Suggestions((one,), (), (), ())
         return Found(only, (spots(one.legs, self._height),), passes, known, checked)
+
+    def pass_statuses(
+        self, day: date, start: datetime, end: datetime
+    ) -> tuple[list[tuple[Pass, KnownStatus]], datetime | None]:
+        """All passes by name, and when the traffic feed last answered."""
+        checked = self._closures.checked
+        passes = self._shown.content.passes
+        known = statuses(passes, during(self._closures.current, start, end), day)
+        by_name = sorted(passes.items(), key=lambda pair: pair[1].name)
+        return [(one, known[name]) for name, one in by_name], checked
+
+    def published_stops(self) -> frozenset[Point]:
+        """Of the curated loops. They say nothing about where a rider lives.
+
+        Without the passes themselves, because rides that Dryline makes cross them too.
+        """
+        content = self._shown.content
+        return frozenset(
+            stop.point
+            for loop in content.loops.values()
+            if self._show_drafts or not loop.draft
+            for stop in loop.waypoints
+        ) - {one.point for one in content.passes.values()}
 
     def follow(
         self, track: Sequence[Point], roads: Roads = USUAL_ROADS
