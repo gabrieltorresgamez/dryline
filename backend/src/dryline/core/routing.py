@@ -2,7 +2,9 @@
 
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Literal, Protocol
+
+type Curviness = Literal["direct", "some", "most"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -22,6 +24,16 @@ class Leg:
     line: tuple[Point, ...]
 
 
+@dataclass(frozen=True, slots=True)
+class Roads:
+    """Which roads the rider likes (FR6)."""
+
+    curviness: Curviness = "most"
+    motorways: bool = False
+    tolls: bool = True  # In Switzerland, nearly only roads that need the motorway sticker.
+    unpaved: bool = False
+
+
 class NoRouteError(Exception):
     """No road connects the stops, or a stop is too far from any road."""
 
@@ -36,4 +48,12 @@ class Router(Protocol):
 
         The roads at the places to avoid are not used.
         """
+        ...
+
+
+class Engine(Router, Protocol):
+    """The router with the usual roads, and others for riders who like something else."""
+
+    def preferring(self, roads: Roads) -> Router:
+        """The same roads, chosen by what this rider likes."""
         ...

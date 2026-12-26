@@ -17,7 +17,8 @@
 <section aria-labelledby="weather-title">
   <h2 id="weather-title" class="label">
     {#if most}Rain along the way, {mostRain(parts)}
-    {:else if loop.forecast.outlook === "dry"}No rain along the way
+    {:else if isKnown(parts) && !loop.forecast.has_gaps && !loop.forecast.is_old}No rain along the
+      way
     {:else if isKnown(parts) && loop.forecast.is_old}No rain along the way in the old forecast
     {:else}Rain along the way, {isKnown(parts) ? "not fully known" : "unknown"}{/if}
   </h2>

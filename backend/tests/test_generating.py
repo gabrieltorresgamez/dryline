@@ -97,9 +97,10 @@ def search(
     router: StraightRoads | None = None,
     height: Height = lambda _: 400.0,
     is_hurried: bool = False,
+    end: Point | None = None,
 ) -> Suggestions:
     pause = None if breaks is None else breaks * HOUR
-    ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown)
+    ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown, end)
     known = {str(i): Pass(str(i), f"Pass {i}", at, status) for i, (at, status) in enumerate(passes)}
     return generate(
         ride,
@@ -416,3 +417,53 @@ def test_loops_are_different_from_each_other() -> None:
         others = {(round(p.lon, 3), round(p.lat, 3)) for p in line_of(b)}
         same = [p for p in line_of(a) if (round(p.lon, 3), round(p.lat, 3)) in others]
         assert len(same) < 0.6 * len(line_of(a))
+
+
+END = Point(START.lon + 0.6, START.lat + 0.2)  # About 51 km away
+
+
+def test_fr5_the_direct_way_and_others_that_use_the_time() -> None:
+    direct, *others = make(4, end=END)
+    assert direct.loop.name == "Direct way"
+    assert len(direct.legs) == 1
+    assert others
+    for one in (direct, *others):
+        assert (line_of(one)[0], line_of(one)[-1]) == (START, END)
+        assert len(one.legs) == len(one.stops) + 1
+    for one in others:
+        assert 0.85 * 4 * HOUR <= one.riding <= 4 * HOUR
+        assert repeated(one) <= 0.25
+
+
+def test_fr5_a_direct_way_that_takes_too_long_is_only_named() -> None:
+    found = search(0.5, end=END)
+    assert (found.fitting, [one.loop.name for one in found.too_long]) == ((), ["Direct way"])
+
+
+def test_fr5_an_end_close_to_the_start_still_gives_other_ways() -> None:
+    near = Point(START.lon + 0.05, START.lat)
+    direct, *others = make(4, end=near)
+    assert direct.riding < 0.2 * HOUR
+    assert others
+
+
+@pytest.mark.parametrize("status", [CLOSED, None])
+def test_fr5_fr21_fr22_no_way_to_the_end_uses_a_closed_or_unknown_pass(
+    status: PassStatus | None,
+) -> None:
+    middle = Point((START.lon + END.lon) / 2, (START.lat + END.lat) / 2)
+    found = search(4, [(middle, status)], end=END)
+    assert found.fitting[0].loop.name == "Direct way"
+    assert all(distance_to_line_metres(middle, line_of(one)) > 700 for one in found.fitting)
+    assert found.avoids_unknown == (status is None)
+
+
+def test_fr5_in_a_hurry_there_is_still_more_than_the_direct_way() -> None:
+    assert len(make(4, end=END, is_hurried=True)) == 2
+
+
+def test_fr5_other_ways_say_where_they_lead() -> None:
+    names = [one.loop.name for one in make(4, end=END)[1:]]
+    assert all(name.startswith("Way through the ") for name in names)
+    over = make(4, [(Point(START.lon + 0.3, START.lat + 0.25), OPEN)], end=END)
+    assert "Way over Pass 0" in [one.loop.name for one in over]

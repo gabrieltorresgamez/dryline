@@ -34,6 +34,8 @@
 
   let view = $state<"form" | "loops" | "own" | "shared">("form");
   let start = $state<Start | null>(null);
+  let end = $state<Start | null>(null);
+  let aim = $state<"start" | "end">("start");
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
@@ -103,7 +105,7 @@
       making = { isBusy: false, count: made.loops.length, problem: "" };
       if (!suggestions) return;
       const now = Date.now();
-      suggestions = together(aged(suggestions, now), aged(made, now));
+      suggestions = together(aged(suggestions, now), aged(made, now), asked);
       if (view !== "loops") return;
       found = suggestions;
       selected = found.loops.find((loop) => loop.id === selected?.id) ?? found.loops[0] ?? null;
@@ -113,10 +115,11 @@
   }
 
   async function update(asked: Ride) {
-    const current = own!;
+    const current = { ...own!, end: asked.end };
     const worked = await show(
       () => calculate(current, asked),
       () => {
+        own = current;
         ride = asked;
         suggestions = null; // They are for the old start and times.
         search.abort();
@@ -126,17 +129,18 @@
     await focus(worked ? "own-title" : "find");
   }
 
-  async function open(file: File, asked: Omit<Ride, "start">) {
+  async function open(file: File, asked: Omit<Ride, "start" | "end">) {
     let opened: Awaited<ReturnType<typeof fromFile>>;
     const worked = await show(
       async () => {
-        opened = await fromFile(await readGpx(file), start);
-        return calculate(opened.own, { ...asked, start: opened.start });
+        opened = await fromFile(await readGpx(file), start, asked.roads);
+        return calculate(opened.own, { ...asked, start: opened.start, end: opened.own.end });
       },
       () => {
         own = opened.own;
         start = opened.start;
-        ride = { ...asked, start: opened.start };
+        end = opened.own.end;
+        ride = { ...asked, start, end };
         suggestions = null;
         search.abort();
         view = "own";
@@ -164,7 +168,7 @@
       position: [lon, lat],
       isPublic: !loop.isGenerated,
     })),
-    end: null,
+    end: ride?.end ?? null,
     privatePlaces: [],
     notes: [],
   });
@@ -198,7 +202,10 @@
     problem = "";
     own = null;
     sharing = false;
-    if (!suggestions) return backToForm();
+    if (!suggestions) {
+      end = null; // It can belong to an opened file.
+      return backToForm();
+    }
     found = suggestions;
     selected = found.loops[0] ?? null;
     view = "loops";
@@ -230,8 +237,8 @@
     await show(
       () => {
         const read = (shared = fromLink(location.hash));
-        const { date, time, breakMinutes, stops, name } = read;
-        return rideOver(stops, { date, leave: time, breakMinutes }, name);
+        const { date, time, breakMinutes, stops, name, roads } = read;
+        return rideOver(stops, { date, leave: time, breakMinutes, roads }, name);
       },
       () => {},
     );
@@ -263,7 +270,9 @@
   function pick(position: Position) {
     const place = { name: "Position on the map", position };
     if (view === "form") {
-      if (!busy) start = place;
+      if (busy) return;
+      if (aim === "end") end = place;
+      else start = place;
     } else listener?.(place); // While loops are shown, a tap would throw them away by accident.
   }
 
@@ -271,6 +280,10 @@
     if (view === "shared") return shared && { name: shared.meeting, position: shared.stops[0]! };
     return view === "form" ? start : (ride?.start ?? null);
   });
+
+  const markedEnd = $derived(
+    view === "form" ? end : view === "shared" ? null : (ride?.end ?? null),
+  );
 
   const isTooLong = $derived.by(() => {
     if (view !== "own" || !selected || !ride) return false;
@@ -298,7 +311,7 @@
   {#if ride}
     <div class="summary">
       <p class="meta-small">
-        <strong>{ride.start.name}</strong><br />
+        <strong>{ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}</strong><br />
         {dayName(ride.date)}, {ride.leave} to {ride.back}
       </p>
       <button type="button" class="control" onclick={backToForm}>Change</button>
@@ -346,12 +359,14 @@
 {/snippet}
 
 <main>
-  <h1 class="hidden">Find a motorcycle loop that fits your day</h1>
+  <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
   <div class="panel">
     <!-- Hidden instead of removed, so your entries stay. -->
     <div hidden={view !== "form"}>
       <RideForm
         bind:start
+        bind:end
+        bind:aim
         bind:problem
         {busy}
         own={own?.name ?? null}
@@ -359,6 +374,7 @@
         onfile={open}
         onloops={() => {
           own = null;
+          end = null; // It can belong to an opened file.
           void focus("ride");
         }}
       />
@@ -369,6 +385,7 @@
         {found}
         {busy}
         {making}
+        isOneWay={ride.end !== null}
         onunknown={() => ride && find({ ...ride, includeUnknown: true })}
         bind:selected={
           () => selected,
@@ -411,7 +428,7 @@
           />
         {/if}
         <button type="button" class="control" onclick={backToLoops}>
-          {suggestions ? "Back to the loops" : "Find loops instead"}
+          {suggestions ? `Back to the ${ride.end ? "rides" : "loops"}` : "Find loops instead"}
         </button>
         <Sources {found} />
       </section>
@@ -454,6 +471,7 @@
     <div class="map">
       <RideMap
         start={marked}
+        end={markedEnd}
         loops={found?.loops ?? []}
         {selected}
         waypoints={view === "own" && own ? own.waypoints : []}

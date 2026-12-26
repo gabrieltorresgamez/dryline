@@ -36,12 +36,13 @@ export function aged(found: Suggestions, now: number): Suggestions {
     const { is_old, fetched, outlook, rank } = loop.forecast;
     if (is_old || !fetched || now - Date.parse(fetched) <= OLD_AFTER) return loop;
     changed = true;
+    const isGood = outlook === "dry" || outlook === "within";
     const forecast = {
       ...loop.forecast,
       is_old: true,
-      outlook: outlook === "dry" ? ("unknown" as const) : outlook,
-      // Behind the dry ones, like on the server.
-      rank: outlook === "dry" ? rank.with(0, 1) : rank,
+      outlook: isGood ? ("unknown" as const) : outlook,
+      // Behind the good ones, like on the server.
+      rank: isGood ? rank.with(0, 1) : rank,
     };
     return { ...loop, forecast };
   });
@@ -80,9 +81,20 @@ export function outlook({ forecast }: Loop): string {
     : beyond
       ? " The forecast doesn't reach to the end of the ride yet."
       : " Part of the forecast is missing.";
-  if (forecast.outlook === "wet") {
-    const start = clock(parts.find((part) => part.rain)!.earliest);
-    return `Over your limit: rain from around ${start}, ${mostRain(parts)}.${atTheTop}${gaps}`;
+  const wet = parts.find((part) => part.rain);
+  const rainy = wet ? `rain from around ${clock(wet.earliest)}, ${mostRain(parts)}` : "";
+  if (forecast.outlook === "within") return `Within your limits: ${rainy}.${atTheTop}`;
+  if (forecast.outlook === "over") {
+    const { over } = forecast;
+    const coldest = worst(parts, (part) => (part.temperature === null ? null : -part.temperature));
+    const windiest = worst(parts, (part) => part.gusts);
+    const reasons = [
+      over.includes("rain") && rainy,
+      over.includes("cold") && `down to ${degrees(coldest!.temperature!)}`,
+      over.includes("gusts") && `gusts up to ${Math.round(windiest!.gusts!)} km/h`,
+    ].filter(Boolean);
+    const also = rainy && !over.includes("rain") ? ` Also ${rainy}.` : "";
+    return `Over your limit: ${reasons.join("; ")}.${also}${atTheTop}${gaps}`;
   }
   if (forecast.is_old) return `The forecast is old, so it may rain.${gaps}`;
   if (beyond) {

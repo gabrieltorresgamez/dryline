@@ -25,6 +25,7 @@ class Ride:
     max_riding: timedelta
     breaks: timedelta | None = None
     include_unknown: bool = False  # Also loops over passes without a current status (FR22)
+    end: Point | None = None  # None: back to the start (FR5)
 
 
 @dataclass(frozen=True, slots=True)

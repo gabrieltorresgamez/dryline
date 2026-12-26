@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import type { Position, Waypoint } from "./api";
+import { DEFAULT_ROADS, type Position, type Waypoint } from "./api";
 import { readGpx } from "./gpx";
 import { fromFile, insert, type Own } from "./own";
 
@@ -58,7 +58,7 @@ test("QR14: refuses files that are too large, broken, empty, or point elsewhere"
 test("FR25: a file starts where it starts, and ends elsewhere if it does", async () => {
   follow([A, B, C]);
   const read = { name: "Home to C", points: [A, B, C], isRoute: false, more: 0 };
-  const { own, start } = await fromFile(read, null);
+  const { own, start } = await fromFile(read, null, DEFAULT_ROADS);
   expect(start.position).toEqual(A);
   expect(own.waypoints.map((one) => one.position)).toEqual([B]);
   expect(own.end?.position).toEqual(C);
@@ -69,7 +69,11 @@ test("FR25: a file starts where it starts, and ends elsewhere if it does", async
 test("FR25: a start elsewhere adds the way there and back", async () => {
   follow([A, B, C], 4200);
   const read = { name: "R", points: [A, B, C], isRoute: false, more: 1 };
-  const { own, start } = await fromFile(read, { name: "Zürich", position: [8.54, 47.38] });
+  const { own, start } = await fromFile(
+    read,
+    { name: "Zürich", position: [8.54, 47.38] },
+    DEFAULT_ROADS,
+  );
   expect(start.name).toBe("Zürich");
   expect(own.waypoints).toHaveLength(3);
   expect(own.end).toBeNull();
@@ -83,14 +87,18 @@ test("QR14: a long track is thinned to what the server takes", async () => {
     8 + i / 30_000 + (i % 2) / 2000,
     47,
   ]);
-  await fromFile({ name: "R", points, isRoute: false, more: 0 }, null);
+  await fromFile({ name: "R", points, isRoute: false, more: 0 }, null, DEFAULT_ROADS);
   expect(asked[0]!.points.length).toBeLessThanOrEqual(4000);
   expect(asked[0]!.points.length).toBeGreaterThan(1);
 });
 
 test("FR25: planned stops are used as they are", async () => {
   const asked = follow([]);
-  const { own } = await fromFile({ name: "R", points: [A, B, C, A], isRoute: true, more: 0 }, null);
+  const { own } = await fromFile(
+    { name: "R", points: [A, B, C, A], isRoute: true, more: 0 },
+    null,
+    DEFAULT_ROADS,
+  );
   expect(asked).toEqual([]);
   expect(own.waypoints.map((one) => one.position)).toEqual([B, C]);
   expect(own.end).toBeNull();
@@ -98,7 +106,7 @@ test("FR25: planned stops are used as they are", async () => {
 
 test("FR25: a file that goes nowhere is refused", async () => {
   await expect(
-    fromFile({ name: "R", points: [A, A, A], isRoute: false, more: 0 }, null),
+    fromFile({ name: "R", points: [A, A, A], isRoute: false, more: 0 }, null, DEFAULT_ROADS),
   ).rejects.toThrow(/same place/);
 });
 

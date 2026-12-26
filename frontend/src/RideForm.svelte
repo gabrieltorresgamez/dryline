@@ -1,11 +1,14 @@
 <script lang="ts">
-  import type { Ride, Start } from "./api";
+  import { DEFAULT_LIMITS, DEFAULT_ROADS, type Ride, type Start } from "./api";
   import { duration, isoDate, nextSaturday } from "./format";
   import Select from "./Select.svelte";
   import PlaceField from "./PlaceField.svelte";
+  import Preferences from "./Preferences.svelte";
 
   let {
     start = $bindable(),
+    end = $bindable(),
+    aim = $bindable(),
     problem = $bindable(),
     busy,
     own,
@@ -14,12 +17,16 @@
     onloops,
   }: {
     start: Start | null;
+    /** null: back to the start. */
+    end: Start | null;
+    /** Which of them gets a place that is tapped on the map: the one used last. */
+    aim: "start" | "end";
     problem: string;
     busy: boolean;
     /** The name of the rider's own ride, if they have one. */
     own: string | null;
     onsubmit: (ride: Ride) => void;
-    onfile: (file: File, ride: Omit<Ride, "start">) => void;
+    onfile: (file: File, ride: Omit<Ride, "start" | "end">) => void;
     /** Leaves the own ride. */
     onloops: () => void;
   } = $props();
@@ -30,14 +37,16 @@
   let back = $state("17:00");
   let riding = $state(360);
   let breaks = $state("auto");
+  let roads = $state({ ...DEFAULT_ROADS });
+  let limits = $state({ ...DEFAULT_LIMITS });
 
   // A new start can solve the problem.
   $effect(() => {
     if (start) problem = "";
   });
 
-  /** Everything except the start, or nothing if something is wrong. */
-  function times(): Omit<Ride, "start"> | undefined {
+  /** Everything except the places, or nothing if something is wrong. */
+  function times(): Omit<Ride, "start" | "end"> | undefined {
     if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
       document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
@@ -45,7 +54,7 @@
       problem = "Choose today or a later date.";
       document.getElementById("date")?.focus();
     } else if (back <= leave) {
-      problem = "The time to be back must be after the time you leave.";
+      problem = `The time to be ${end ? "there" : "back"} must be after the time you leave.`;
       document.getElementById("back")?.focus();
     } else {
       return {
@@ -54,6 +63,8 @@
         back,
         maxRidingMinutes: riding,
         breakMinutes: breaks === "auto" ? null : Number(breaks),
+        roads: { ...roads },
+        limits: { ...limits },
       };
     }
   }
@@ -67,7 +78,7 @@
       return;
     }
     const ride = times();
-    if (ride) onsubmit({ start, ...ride });
+    if (ride) onsubmit({ start, end, ...ride });
   }
 
   function open({ currentTarget: field }: { currentTarget: HTMLInputElement }) {
@@ -82,7 +93,12 @@
 <form id="ride" tabindex="-1" aria-label="Your ride" onsubmit={submit} novalidate>
   <fieldset disabled={busy}>
     {#if own}<p class="own">For your ride “{own}”.</p>{/if}
-    <PlaceField id="start" label="Start" bind:place={start} canLocate />
+    <div onfocusin={() => (aim = "start")}>
+      <PlaceField id="start" label="Start" bind:place={start} canLocate />
+    </div>
+    <div onfocusin={() => (aim = "end")}>
+      <PlaceField id="destination" label="Destination, if you don't come back" bind:place={end} />
+    </div>
     <div>
       <label for="date">Date</label>
       <input
@@ -100,7 +116,7 @@
         <input id="leave" class="control" type="time" required bind:value={leave} />
       </div>
       <div>
-        <label for="back">Back by</label>
+        <label for="back">{end ? "There by" : "Back by"}</label>
         <input id="back" class="control" type="time" required bind:value={back} />
       </div>
     </div>
@@ -127,6 +143,7 @@
     {#if breaks === "auto"}
       <p class="meta-small">Automatic adds 15 min for every 1 h 30 min of riding.</p>
     {/if}
+    <Preferences bind:roads bind:limits />
     {#if problem}
       <p class="problem" role="alert">{problem}</p>
     {/if}
@@ -134,7 +151,9 @@
       <button id="find" class="primary">{busy ? "Calculating…" : "Update your ride"}</button>
       <button type="button" class="control" onclick={onloops}>Find loops instead</button>
     {:else}
-      <button id="find" class="primary">{busy ? "Working…" : "Find loops"}</button>
+      <button id="find" class="primary">
+        {busy ? "Working…" : end ? "Find rides" : "Find loops"}
+      </button>
       <div class="file">
         <input
           id="file"
