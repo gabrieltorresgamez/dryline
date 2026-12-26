@@ -324,6 +324,7 @@ test("QR7: names the source, the time, and an old forecast", async () => {
     "from Saturday, 08:00",
   );
   expect(screen.getByRole("link", { name: "Weather data by Open-Meteo.com" })).toBeTruthy();
+  expect(screen.getByRole("link", { name: "MeteoSwiss" })).toBeTruthy();
 });
 
 test("QR9: says when there is no forecast at all, and shows no empty table", async () => {

@@ -82,9 +82,13 @@
   {#if found.loops.length}
     {#if fetched.length}
       <p>
-        <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from MeteoSwiss
-        models, fetched on {dayAndClock(fetched[0]!)}. A forecast can be wrong, and more so for
-        later days.
+        <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from
+        <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a> models (<a
+          href="https://creativecommons.org/licenses/by/4.0/"
+        >
+          CC BY 4.0
+        </a>), fetched on {dayAndClock(fetched[0]!)}. A forecast can be wrong, and more so for later
+        days.
       </p>
     {/if}
     <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
