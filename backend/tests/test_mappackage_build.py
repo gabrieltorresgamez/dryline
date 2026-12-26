@@ -6,6 +6,7 @@ import hashlib
 import json
 import multiprocessing
 import os
+import shutil
 import threading
 import zipfile
 from datetime import date, timedelta
@@ -125,6 +126,14 @@ def test_c13_build_heights_readable_from_package(built_package: Path) -> None:
         h = reader.height(8.5402, 47.3782)
         assert h is not None
         assert 390.0 <= h <= 480.0
+
+
+def test_fr13_the_app_uses_the_tunnels_of_the_package(built_package: Path, tmp_path: Path) -> None:
+    for name in ("manifest.json", "heights.bin"):
+        shutil.copy(built_package / name, tmp_path)
+    (tmp_path / "tunnels.json").write_text("[[8.5375,47.38,77]]")
+    with HeightReader.from_package(tmp_path) as reader:
+        assert reader.height(8.5375, 47.38) == 77
 
 
 def test_fr49_build_border_readable_from_package(built_package: Path) -> None:

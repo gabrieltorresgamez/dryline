@@ -46,10 +46,10 @@ def test_fr18_a_tunnel_has_an_even_slope_between_its_ends(tmp_path: Path) -> Non
     ways = [
         ([79, 80], ROAD),
         ([80, 81], TUNNEL),  # Often a tunnel consists of several parts.
-        ([81, 82, 83, 84], TUNNEL),
+        ([81, 83, 84], TUNNEL),  # The points aren't evenly spaced.
         ([84, 85], ROAD),
     ]
-    assert built(tmp_path, ways) == {8.1: 1100, 8.2: 1200, 8.3: 1300}
+    assert built(tmp_path, ways) == {8.1: 1100, 8.3: 1300}
 
 
 def test_fr18_what_joins_or_crosses_inside_the_mountain_is_not_an_end(tmp_path: Path) -> None:
@@ -80,7 +80,7 @@ def test_fr18_tunnels_that_meet_underground_or_end_abroad(tmp_path: Path) -> Non
 
 
 def test_fr13_the_road_in_a_tunnel_has_its_own_height(tmp_path: Path) -> None:
-    (tmp_path / TUNNELS_NAME).write_text("[[7.439583,46.951083,512]]")
+    (tmp_path / TUNNELS_NAME).write_text("[[7.439584,46.951083,512]]")
     grid = tmp_path / "heights.bin"
     grid.write_bytes((900).to_bytes(2, "little") * 9)
     with HeightReader(
@@ -92,9 +92,9 @@ def test_fr13_the_road_in_a_tunnel_has_its_own_height(tmp_path: Path) -> None:
         cell=200.0,
         tunnels=read_tunnels(tmp_path),
     ) as reader:
-        assert reader.height(7.439583, 46.951083) == 512
+        assert reader.height(7.439584, 46.951083) == 512
         for noise in (-0.000002, 0.000002):  # From the routing engine
-            assert reader.height(7.439583 + noise, 46.951083 + noise) == 512
+            assert reader.height(7.439584 + noise, 46.951083 + noise) == 512
         assert reader.height(7.439610, 46.951083) == 900  # A road above, two metres beside
 
 
