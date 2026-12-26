@@ -26,7 +26,7 @@
   import LoopList, { type Making } from "./LoopList.svelte";
   import { dropMaps, keepMap } from "./offline";
   import { calculate, fromFile, type Own } from "./own";
-  import RideChart from "./RideChart.svelte";
+  import RideChart, { type Dock } from "./RideChart.svelte";
   import RideForm from "./RideForm.svelte";
   import Radar from "./Radar.svelte";
   import RideMap from "./RideMap.svelte";
@@ -71,6 +71,8 @@
   let wantsPlaces = $state<boolean | null>(null);
   /** Only on phones, where the panel is below the map. */
   let sheet = $state<Size>("half");
+  /** Only on a computer, where the chart is below the map. */
+  let dock = $state<Dock>("compact");
   // There is room for the heights and the weather below the map.
   const isWide = new MediaQuery("(width >= 60rem) and (height > 30rem)");
   /** The height of the button of the form, which stays at the end of the panel. */
@@ -666,7 +668,11 @@
 
 {#snippet charts(loop: Loop)}
   <div class="charts">
-    <RideChart {loop} bind:share onheights={keepHeights} />
+    {#if isWide.current}
+      <RideChart {loop} bind:share bind:dock onheights={keepHeights} />
+    {:else}
+      <RideChart {loop} bind:share onheights={keepHeights} />
+    {/if}
   </div>
 {/snippet}
 
@@ -1283,7 +1289,7 @@
 
     .map {
       flex: 1;
-      min-height: 50%;
+      min-height: 35%;
     }
 
     .charts {

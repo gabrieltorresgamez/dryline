@@ -57,6 +57,8 @@
   let MarkerClass: typeof Marker | undefined;
   let PopupClass: typeof Popup | undefined;
   let fitted = false;
+  /** By the rider, who then decides what is in sight. */
+  let isMoved = false;
   const REACH = 20; // Pixels, for gloves
   const line = $derived(selected?.line);
   const way = $derived(line && follow(line));
@@ -130,6 +132,13 @@
         created.on("mouseout", () => {
           offer(undefined);
           if (!isTapped) share = null;
+        });
+        created.on("movestart", ({ originalEvent }) => {
+          if (originalEvent) isMoved = true;
+        });
+        // The chart below it changed its size.
+        created.on("resize", () => {
+          if (!isMoved) fit(false);
         });
         let styled = false;
         created.on("style.load", () => (styled = true));
@@ -330,6 +339,25 @@
     })),
   });
 
+  /** The whole ride, between the buttons on the map. */
+  function fit(animate: boolean) {
+    if (!map || !line) return;
+    const lons = line.map(([lon]) => lon);
+    const lats = line.map(([, lat]) => lat);
+    const southWest: Position = [least(lons), least(lats)];
+    const northEast: Position = [most(lons), most(lats)];
+    const shown = map.getBounds();
+    // The map must not jump while the rider moves waypoints.
+    if (onmove && fitted && shown.contains(southWest) && shown.contains(northEast)) return;
+    fitted = true;
+    isMoved = false;
+    map.fitBounds([southWest, northEast], {
+      // The marker stands above its point, and below the switches.
+      padding: container.clientHeight < 260 ? 16 : { top: 104, right: 68, bottom: 48, left: 32 },
+      animate: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches,
+    });
+  }
+
   $effect(() => {
     if (!map || !ready) return;
     const current = selected;
@@ -338,20 +366,9 @@
       .setData(lines(loops.filter((loop) => loop !== current)));
     map.getSource<GeoJSONSource>("route")!.setData(lines(current ? [current] : []));
     if (!current) return;
-    const lons = current.line.map(([lon]) => lon);
-    const lats = current.line.map(([, lat]) => lat);
+    isMoved = true; // One fit is enough if the size changes now.
     map.resize(); // The elevation below it may have just appeared.
-    const southWest: Position = [least(lons), least(lats)];
-    const northEast: Position = [most(lons), most(lats)];
-    const shown = map.getBounds();
-    // The map must not jump while the rider moves waypoints.
-    if (onmove && fitted && shown.contains(southWest) && shown.contains(northEast)) return;
-    fitted = true;
-    map.fitBounds([southWest, northEast], {
-      // The marker stands above its point, and below the switches.
-      padding: container.clientHeight < 260 ? 16 : { top: 104, right: 68, bottom: 48, left: 32 },
-      animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
-    });
+    fit(true);
   });
 
   $effect(() => {
