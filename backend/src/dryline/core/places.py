@@ -1,9 +1,12 @@
-"""Fuel stations along riding routes (FR8, FR28)."""
+"""Fuel stations and rest stops along riding routes (FR8, FR28)."""
 
 from collections.abc import Iterable
 from dataclasses import dataclass
+from typing import Literal
 
 from dryline.core.routing import Point
+
+type PlaceKind = Literal["fuel", "rest_area", "services", "picnic_site"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -12,6 +15,17 @@ class Station:
 
     name: str
     point: Point
+
+
+@dataclass(frozen=True, slots=True)
+class Place:
+    """A public fuel station or rest stop along the road."""
+
+    kind: PlaceKind
+    name: str
+    point: Point
+    opening_hours: str | None = None
+    is_on_motorway: bool = False  # Not reachable from any other road
 
 
 def spread(stations: Iterable[Station], kilometres: float) -> tuple[Point, ...]:

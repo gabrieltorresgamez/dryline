@@ -24,7 +24,7 @@ SERVER = """
 
     with mock.patch.object(app, "ensure_package"), \\
          mock.patch.object(app, "read_border"), \\
-         mock.patch.object(app, "read_stations"), \\
+         mock.patch.object(app, "read_places", return_value=()), \\
          mock.patch.object(app, "check_tracks"), \\
          mock.patch.object(app, "HeightReader"), \\
          mock.patch.object(app, "ValhallaRouter", lambda _: Failing()):

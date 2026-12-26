@@ -1,4 +1,4 @@
-"""Read road heights from the map package's swisstopo DHM25/200m binary grid (stdlib only)."""
+"""Read road heights from the map package's swisstopo DHM25/200m binary grid."""
 
 from __future__ import annotations
 
@@ -8,10 +8,13 @@ import struct
 from pathlib import Path
 from typing import BinaryIO, Self
 
+import numpy as np
+from numpy.typing import NDArray
+
 from dryline.mappackage.manifest import MANIFEST_NAME, parse_manifest
 
 
-def wgs84_to_lv03(lon: float, lat: float) -> tuple[float, float]:
+def wgs84_to_lv03[T: (float, NDArray[np.float64])](lon: T, lat: T) -> tuple[T, T]:
     """Convert WGS84 (lon, lat) in degrees to Swiss LV03 (easting, northing) in metres.
 
     Uses swisstopo's published approximate transformation (accurate to ~1 m in Switzerland).

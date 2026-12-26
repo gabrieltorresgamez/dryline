@@ -20,7 +20,7 @@ from dryline.core.judging import (
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, follow, own_ride
-from dryline.core.places import Station, spread
+from dryline.core.places import Place, Station, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
 from dryline.core.weather import Forecasts
@@ -92,6 +92,7 @@ class Planner:
         closures: Closures,
         stations: Sequence[Station] = (),
         *,
+        places: Sequence[Place] = (),
         show_drafts: bool = False,
     ) -> None:
         self.router = router
@@ -100,10 +101,19 @@ class Planner:
         self._height = height
         self._closures = closures
         self._stations = stations
+        self._places = (
+            tuple(places)
+            if places
+            else tuple(Place("fuel", one.name, one.point) for one in stations)
+        )
         self._road_places = spread(stations, STOPS_KM)
         self._content = content
         self._show_drafts = show_drafts
         self._shown = self._calculate()
+
+    def places(self, roads: Roads) -> Sequence[Place]:
+        """Those that a ride on these roads can reach (FR8)."""
+        return [one for one in self._places if roads.motorways or not one.is_on_motorway]
 
     def _calculate(self) -> _Shown:
         content = self._content.current

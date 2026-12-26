@@ -9,6 +9,7 @@ import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from typing import Any
 
 import osmium
 import pytest
@@ -26,7 +27,13 @@ from dryline.adapters.valhalla import ValhallaRouter
 from dryline.core.routing import NoRouteError, Point
 from dryline.mappackage import build
 from dryline.mappackage.border import read_border
-from dryline.mappackage.build import _prepare_roads, build_border, build_package, is_unpaved
+from dryline.mappackage.build import (
+    _mark_motorway_places,
+    _prepare_roads,
+    build_border,
+    build_package,
+    is_unpaved,
+)
 from dryline.mappackage.manifest import MapPackageError, verify_package
 
 
@@ -343,3 +350,19 @@ def test_c13_a_source_that_breaks_off_is_downloaded_again(
 )
 def test_fr6_which_roads_are_unpaved(tags: dict[str, str], unpaved: bool) -> None:
     assert is_unpaved(tags) is unpaved
+
+
+def test_fr8_places_that_only_a_motorway_reaches_are_marked(tmp_path: Path) -> None:
+    osm = tmp_path / "motorway.osm.pbf"
+    with osmium.SimpleWriter(str(osm)) as writer:
+        for number, lon in ((1, 8.50), (2, 8.60)):
+            writer.add_node(osmium.osm.mutable.Node(id=number, location=(lon, 47.38)))
+        writer.add_way(osmium.osm.mutable.Way(id=1, nodes=[1, 2], tags={"highway": "motorway"}))
+    places: list[dict[str, Any]] = [
+        {"kind": "services", "lon": 8.55, "lat": 47.381},
+        {"kind": "fuel", "lon": 8.552, "lat": 47.381},  # In the rest area
+        {"kind": "fuel", "lon": 8.57, "lat": 47.381},  # In a village beside the motorway
+        {"kind": "rest_area", "lon": 8.55, "lat": 47.40},  # On another road
+    ]
+    _mark_motorway_places(osm, places)
+    assert [place.get("motorway", False) for place in places] == [True, True, False, False]

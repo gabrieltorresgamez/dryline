@@ -4,6 +4,7 @@ import asyncio
 import logging
 import math
 import threading
+from base64 import b64encode
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -18,13 +19,30 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
+from dryline.adapters.radar import CORNERS as RADAR_CORNERS
+from dryline.adapters.radar import (
+    RADAR_STEPS,
+    RadarSource,
+    is_radar_expired,
+    is_radar_old,
+)
 from dryline.content import ContentError
 from dryline.core.closures import Closure, metres_until
+from dryline.core.fuel import (
+    DEFAULT_RESERVE,
+    BikeFuel,
+    FuelStop,
+    arrival_at,
+    is_open,
+    places_along,
+    plan,
+)
 from dryline.core.judging import Assessment, Excess, Limits, Outlook, Weather, unknown_heights
 from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
 from dryline.core.own import MAX_STOPS, OwnRide
+from dryline.core.places import Place, PlaceKind
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import Curviness, NoRouteError, Point, Roads, Router
 from dryline.limits import TRACK_PATH, LimitRequests, Network, RateLimit
@@ -104,6 +122,24 @@ class LimitsRequest(BaseModel):
         return Limits(**self.model_dump())
 
 
+class FuelRequest(BaseModel):
+    """The bike's full range, remaining range at the start, and reserve (FR9, FR10)."""
+
+    full_km: Annotated[float, Field(ge=50, le=1000)]
+    remaining_km: Annotated[float, Field(ge=0, le=1000)]
+    reserve: Annotated[float, Field(ge=0, le=0.5)] = DEFAULT_RESERVE
+
+    @model_validator(mode="after")
+    def _remaining_fits(self) -> "FuelRequest":
+        if self.remaining_km > self.full_km:
+            raise ValueError("remaining_km must not exceed full_km")
+        return self
+
+    @property
+    def bike(self) -> BikeFuel:
+        return BikeFuel(self.full_km * 1000.0, self.remaining_km * 1000.0, self.reserve)
+
+
 class SuggestionRequest(BaseModel):
     start: Position
     end: Position | None = None  # Only for made rides. None: back to the start.
@@ -115,6 +151,7 @@ class SuggestionRequest(BaseModel):
     include_unknown: bool = False
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
+    fuel: FuelRequest | None = None
 
 
 class OwnRideRequest(BaseModel):
@@ -127,6 +164,7 @@ class OwnRideRequest(BaseModel):
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
+    fuel: FuelRequest | None = None
 
 
 class DaysRequest(BaseModel):
@@ -199,6 +237,19 @@ class HostAnswer(BaseModel):
     privacy_url: str | None
 
 
+class RadarStepAnswer(BaseModel):
+    from_mm_h: float = Field(serialization_alias="from")
+    colour: str
+
+
+class RadarAnswer(BaseModel):
+    measured: datetime
+    is_old: bool
+    image: str  # With its content, so that it always belongs to this time.
+    corners: list[list[float]]
+    steps: list[RadarStepAnswer]
+
+
 class PassAnswer(BaseModel):
     name: str
     status: Literal["open", "closed", "unknown"]
@@ -259,6 +310,32 @@ class WaypointAnswer(BaseModel):
     lat: float
 
 
+class PlaceAnswer(BaseModel):
+    """A fuel station or rest stop along the ride (FR8)."""
+
+    kind: PlaceKind
+    name: str
+    lon: float
+    lat: float
+    metres: float
+    opening_hours: str | None
+    is_open: bool | None
+
+
+class FuelGapAnswer(BaseModel):
+    """A stretch without a reachable fuel station while keeping the reserve (FR10)."""
+
+    from_metres: float
+    to_metres: float
+
+
+class FuelAnswer(BaseModel):
+    """Recommended fuel stops (indices into places) and stretches without a reachable station."""
+
+    stops: list[int]
+    gaps: list[FuelGapAnswer]
+
+
 class LoopAnswer(BaseModel):
     id: str
     name: str
@@ -273,6 +350,8 @@ class LoopAnswer(BaseModel):
     closed_road: PossibleClosureAnswer | None  # Only if the rider's own stops leave no way around.
     waypoints: list[WaypointAnswer]  # Without the start and the end
     forecast: ForecastAnswer
+    places: list[PlaceAnswer]
+    fuel: FuelAnswer | None
     line: list[tuple[float, float]]
 
 
@@ -371,7 +450,12 @@ def _closure_answer(closure: Closure, line: Sequence[Point]) -> PossibleClosureA
 
 
 def _loop_answer(
-    found: Suggestion, forecast: Assessment, ranked: Ranked, limits: Limits
+    found: Suggestion,
+    forecast: Assessment,
+    ranked: Ranked,
+    limits: Limits,
+    map_places: Sequence[Place] = (),
+    bike_fuel: BikeFuel | None = None,
 ) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
@@ -382,6 +466,45 @@ def _loop_answer(
     loop = found.loop
     points = [point for leg in found.legs for point in leg.line]
     metres = sum(leg.metres for leg in found.legs)
+    route_spots = [one.spot for one in forecast.weather]
+    place_answers = [
+        PlaceAnswer(
+            kind=one.place.kind,
+            name=one.place.name,
+            lon=one.place.point.lon,
+            lat=one.place.point.lat,
+            metres=one.metres,
+            opening_hours=one.place.opening_hours,
+            is_open=is_open(
+                one.place.opening_hours,
+                arrival_at(
+                    one.metres, route_spots, forecast.departure, found.riding, found.breaks
+                ).astimezone(SWITZERLAND),
+            ),
+        )
+        for one in places_along(found.legs, map_places)
+    ]
+    fuel_answer: FuelAnswer | None = None
+    if bike_fuel is not None:
+        usable = [
+            FuelStop(i, one.metres)
+            for i, one in enumerate(place_answers)
+            if one.kind == "fuel" and one.is_open is not False
+        ]
+        planned = plan(
+            metres,
+            usable,
+            bike_fuel.full_metres,
+            bike_fuel.remaining_metres,
+            bike_fuel.reserve,
+        )
+        fuel_answer = FuelAnswer(
+            stops=list(planned.stops),
+            gaps=[
+                FuelGapAnswer(from_metres=gap.from_metres, to_metres=gap.to_metres)
+                for gap in planned.gaps
+            ],
+        )
     return LoopAnswer(
         id=loop.id,
         name=loop.name,
@@ -394,7 +517,7 @@ def _loop_answer(
         unknown_heights=[
             HighPlaceAnswer(metres=spot.metres, height=spot.height)
             for spot in unknown_heights(
-                [one.spot for one in forecast.weather],
+                route_spots,
                 [ranked.passes[name].point for name in found.passes],
             )
             if spot.height is not None
@@ -411,11 +534,18 @@ def _loop_answer(
         forecast=_forecast_answer(
             forecast, found.riding + found.breaks, ranked.end, rank_of(found, forecast, limits)
         ),
+        places=place_answers,
+        fuel=fuel_answer,
         line=line,
     )
 
 
-def _suggestion_answer(ranked: Ranked, limits: Limits) -> SuggestionAnswer:
+def _suggestion_answer(
+    ranked: Ranked,
+    limits: Limits,
+    map_places: Sequence[Place],
+    bike_fuel: BikeFuel | None,
+) -> SuggestionAnswer:
     found = ranked.others
     shortest = None
     if not found.fitting and found.too_long:
@@ -426,7 +556,10 @@ def _suggestion_answer(ranked: Ranked, limits: Limits) -> SuggestionAnswer:
             break_seconds=first.breaks.total_seconds(),
         )
     return SuggestionAnswer(
-        loops=[_loop_answer(one, forecast, ranked, limits) for one, forecast in ranked.fitting],
+        loops=[
+            _loop_answer(one, forecast, ranked, limits, map_places, bike_fuel)
+            for one, forecast in ranked.fitting
+        ],
         shortest=shortest,
         closed=[
             ClosedAnswer(
@@ -483,6 +616,7 @@ def create_app(
     privacy_url: str | None = None,
     requests_per_minute: int = 0,
     trusted_proxies: Sequence[Network] = (),
+    radar: RadarSource | None = None,
     retry_seconds: float = RETRY_SECONDS,
     refresh_seconds: float = REFRESH_SECONDS,
 ) -> FastAPI:
@@ -604,9 +738,15 @@ def create_app(
         leave: datetime,
         back: datetime,
         now: datetime,
-        limits: Limits,
+        request: SuggestionRequest | OwnRideRequest,
     ) -> Response:
-        answer = _suggestion_answer(planner.rank(found, leave, back, now, limits), limits)
+        limits = request.limits.limits
+        answer = _suggestion_answer(
+            planner.rank(found, leave, back, now, limits),
+            limits,
+            planner.places(request.roads.roads),
+            request.fuel.bike if request.fuel else None,
+        )
         return Response(answer.model_dump_json(), media_type="application/json")
 
     def in_utc(day: date, clock: time) -> datetime:
@@ -645,9 +785,8 @@ def create_app(
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
         )
-        limits = request.limits.limits
         found = await in_pool(partial(planner.own, ride, request.roads.roads))
-        return await asyncio.to_thread(rank, planner, found, leave, back, now, limits)
+        return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
     @app.post("/api/days")
     async def days(request: DaysRequest) -> list[DayAnswer]:
@@ -759,13 +898,12 @@ def create_app(
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         ride, leave, back, now = asked(request)
-        limits = request.limits.limits
         found = await in_pool(
             partial(planner.find, ride, leave, request.roads.roads),
             "No road leads from your start to a loop. Choose a place closer to a road.",
         )
         # Not in the pool: a slow weather service must not hold up the routes (QR9).
-        return await asyncio.to_thread(rank, planner, found, leave, back, now, limits)
+        return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
     @app.post("/api/generated", response_model=SuggestionAnswer)
     async def generated(request: SuggestionRequest, connection: Request) -> Response:
@@ -773,7 +911,6 @@ def create_app(
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         ride, leave, back, now = asked(request)
-        limits = request.limits.limits
         nonlocal waiting
         if waiting >= MOST_WAITING:
             raise HTTPException(503, "Many riders are searching right now. Try again in a minute.")
@@ -795,11 +932,29 @@ def create_app(
             waiting -= 1
         if await connection.is_disconnected():  # Saves the forecast calls.
             return Response(status_code=499)
-        return await asyncio.to_thread(rank, planner, found, leave, back, now, limits)
+        return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
     @app.get("/api/host")
     async def host() -> HostAnswer:
         return HostAnswer(legal_url=legal_url, privacy_url=privacy_url)
+
+    @app.get("/api/radar", response_model=RadarAnswer)
+    async def radar_meta(response: Response) -> RadarAnswer:
+        snap = radar.current if radar is not None else None
+        now = datetime.now(UTC)
+        if snap is None or is_radar_expired(snap.measured, now):
+            raise HTTPException(503, "The rain radar isn't available right now.")
+        response.headers["Cache-Control"] = "max-age=60"
+        return RadarAnswer(
+            measured=snap.measured,
+            is_old=is_radar_old(snap.measured, now),
+            image="data:image/png;base64," + b64encode(snap.png).decode(),
+            corners=[[lon, lat] for lon, lat in RADAR_CORNERS],
+            steps=[
+                RadarStepAnswer(from_mm_h=step.from_mm_h, colour=step.colour)
+                for step in RADAR_STEPS
+            ],
+        )
 
     @app.get("/api/source")
     async def source() -> RedirectResponse:

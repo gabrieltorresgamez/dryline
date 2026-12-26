@@ -28,6 +28,8 @@ from typing import Any
 import osmium
 
 from dryline.core.area import Area
+from dryline.core.content import distance_metres
+from dryline.core.near import Nearby
 from dryline.core.routing import Point
 from dryline.mappackage.border import read_border
 from dryline.mappackage.manifest import (
@@ -55,6 +57,8 @@ _FINE_CELL_METRES = 150.0
 _COARSE_CELL_METRES = 1000.0
 # A short piece on a paved road, such as a crossing, doesn't stop anyone.
 SHORTEST_UNPAVED_METRES = 50.0
+MOTORWAY_METRES = 150.0
+REST_AREA_METRES = 400.0
 _UNPAVED = re.compile(
     r"unpaved|gravel|compacted|dirt|earth|ground|mud|sand|soil|rock|pebblestone|woodchips|grit"
     r"|grass(?!_paver)|clay|scree"
@@ -280,6 +284,28 @@ def _area_centre(area: osmium.osm.Area) -> tuple[float, float] | None:
     return (min_lon + max_lon) / 2.0, (min_lat + max_lat) / 2.0
 
 
+def _mark_motorway_places(osm_path: Path, places: list[dict[str, Any]]) -> None:
+    """Riders who avoid motorways can't get to their rest areas, even if they pass right beside."""
+    motorways = [
+        Nearby([Point(n.lon, n.lat) for n in way.nodes if n.location.valid()], MOTORWAY_METRES)
+        for way in osmium.FileProcessor(osm_path)
+        .with_locations("flex_mem")
+        .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY))
+        .with_filter(osmium.filter.TagFilter(("highway", "motorway"), ("highway", "motorway_link")))
+        if isinstance(way, osmium.osm.Way) and any(n.location.valid() for n in way.nodes)
+    ]
+    points = [Point(place["lon"], place["lat"]) for place in places]
+    areas = [
+        point
+        for place, point in zip(places, points, strict=True)
+        if place["kind"] in ("rest_area", "services")
+        and any(way.metres_until(point) is not None for way in motorways)
+    ]
+    for place, point in zip(places, points, strict=True):
+        if any(distance_metres(point, area) < REST_AREA_METRES for area in areas):
+            place["motorway"] = True
+
+
 def _build_places(osm_path: Path, out_path: Path) -> None:
     tag_filter = osmium.filter.TagFilter(
         ("amenity", "fuel"),
@@ -337,6 +363,7 @@ def _build_places(osm_path: Path, out_path: Path) -> None:
 
     if fuel_count == 0:
         raise MapPackageError("places extraction found no fuel stations")
+    _mark_motorway_places(osm_path, places)
 
     places.sort(key=lambda p: (p["kind"], p["lat"], p["lon"], p.get("name", "")))
     out_path.write_text(

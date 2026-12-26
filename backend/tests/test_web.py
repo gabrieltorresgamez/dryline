@@ -1,5 +1,6 @@
 import threading
 import time
+from base64 import b64decode
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
@@ -14,11 +15,12 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from starlette.types import Message, Receive, Scope, Send
 
+from dryline.adapters.radar import CORNERS, RADAR_STEPS, RadarImage
 from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
-from dryline.core.places import Station
+from dryline.core.places import Place, Station
 from dryline.core.planning import Ride
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour
@@ -104,6 +106,7 @@ def a_planner(
     *,
     show_drafts: bool = False,
     stations: Sequence[Station] = (),
+    places: Sequence[Place] = (),
 ) -> Planner:
     return Planner(
         router,
@@ -113,6 +116,7 @@ def a_planner(
         lambda _: 400.0,
         closures or NoClosures(),
         stations or [Station("Shell", Point(8.8, 47.0))],
+        places=places,
         show_drafts=show_drafts,
     )
 
@@ -126,6 +130,7 @@ def an_app(
     hour: Hour | None = None,
     closures: Closures | None = None,
     stations: Sequence[Station] = (),
+    places: Sequence[Place] = (),
     **options: float,
 ) -> FastAPI:
     def load() -> Planner:
@@ -136,6 +141,7 @@ def an_app(
             closures,
             show_drafts=show_drafts,
             stations=stations,
+            places=places,
         )
 
     return create_app(web_dir, load, **options)  # type: ignore[arg-type]
@@ -894,3 +900,139 @@ def test_fr30_a_saved_ride_gets_an_outlook_for_each_day(tmp_path: Path) -> None:
     assert answer[0]["is_closed"]
     too_many = body | {"days": [str(today + timedelta(days=i)) for i in range(6)]}
     assert post(an_app(tmp_path, FakeRouter), "/api/days", too_many).status_code == 422
+
+
+def test_fr8_fr9_fr10_places_and_fuel_plan_in_answers(tmp_path: Path) -> None:
+    # Ride on Saturday 2027-07-03 leaving 09:00 CEST, using HourRouter (real distances).
+    # START -> FAR (~46 km) -> KLAUSEN (~54 km) -> START (~100 km)
+    route_places = [
+        Place("fuel", "Closed Fuel", Point(8.8, 47.0), "Mo-Fr 08:00-18:00"),
+        Place("fuel", "Unknown Fuel", Point(8.9, 47.0), None),
+        Place("rest_area", "Lake Rest", Point(8.8, 47.0), None),
+    ]
+    app = an_app(tmp_path, HourRouter, places=route_places)
+    body = {
+        "stops": places(START, FAR, KLAUSEN, START),
+        "date": "2027-07-03",
+        "leave": "09:00",
+        "back": "17:00",
+    }
+    with TestClient(app) as client:
+        # Without fuel: places still returned, fuel is null.
+        (without,) = post(client, "/api/rides", body).json()["loops"]
+        assert without["fuel"] is None
+        by_name = {one["name"]: one for one in without["places"]}
+        assert by_name["Closed Fuel"]["is_open"] is False
+        assert by_name["Unknown Fuel"]["is_open"] is None
+        assert by_name["Lake Rest"]["kind"] == "rest_area"
+
+        # With fuel: full=100 km, remaining=80 km, reserve=0.2 -> usable from start = 60 km.
+        # Ride is ~100 km. Closed Fuel at ~46 km is skipped; Unknown Fuel at ~54 km is chosen!
+        with_fuel = post(
+            client,
+            "/api/rides",
+            body | {"fuel": {"full_km": 100, "remaining_km": 80}},
+        ).json()["loops"][0]
+        assert with_fuel["fuel"] is not None
+        assert with_fuel["fuel"]["gaps"] == []
+        (stop_index,) = with_fuel["fuel"]["stops"]
+        assert with_fuel["places"][stop_index]["name"] == "Unknown Fuel"
+
+        # With fuel that cannot reach Unknown Fuel (~54 km): usable = 30 km -> gap reported.
+        with_gap = post(
+            client,
+            "/api/rides",
+            body | {"fuel": {"full_km": 100, "remaining_km": 50, "reserve": 0.2}},
+        ).json()["loops"][0]
+        assert with_gap["fuel"]["gaps"]
+        assert with_gap["fuel"]["gaps"][0]["from_metres"] == 0.0
+
+        # Also works on /api/suggestions
+        (suggested,) = post(
+            client,
+            "/api/suggestions",
+            RIDE | {"fuel": {"full_km": 200, "remaining_km": 150}},
+        ).json()["loops"]
+        assert suggested["fuel"] is not None
+        assert suggested["places"]
+
+
+@pytest.mark.parametrize(
+    "fuel",
+    [
+        {"full_km": 49, "remaining_km": 40},
+        {"full_km": 1001, "remaining_km": 500},
+        {"full_km": 200, "remaining_km": -1},
+        {"full_km": 200, "remaining_km": 201},
+        {"full_km": 200, "remaining_km": 100, "reserve": -0.01},
+        {"full_km": 200, "remaining_km": 100, "reserve": 0.51},
+    ],
+)
+def test_fr9_wrong_fuel_inputs_are_refused(tmp_path: Path, fuel: dict[str, object]) -> None:
+    app = an_app(tmp_path, FakeRouter)
+    with TestClient(app) as client:
+        assert post(client, "/api/suggestions", RIDE | {"fuel": fuel}).status_code == 422
+        ride = {"stops": places(START, FAR), "date": "2027-07-03", "leave": "09:00", "fuel": fuel}
+        assert post(client, "/api/rides", ride).status_code == 422
+
+
+class FakeRadar:
+    def __init__(self, image: RadarImage | None) -> None:
+        self.current = image
+
+
+def test_fr19_qr9_radar_endpoints_answer_while_loading_and_cache(tmp_path: Path) -> None:
+    gate = threading.Event()
+
+    def slow_load() -> Planner:
+        gate.wait(timeout=5)
+        return a_planner(FakeRouter(), FakeContent(content()))
+
+    now = datetime.now(UTC).replace(microsecond=0)
+    png = b"\x89PNG\r\n\x1a\nfake"
+    image = RadarImage(measured=now - timedelta(minutes=5), png=png)
+    app = create_app(tmp_path, slow_load, radar=FakeRadar(image))
+    try:
+        with TestClient(app) as client:
+            assert client.get("/api/ready").status_code == 503
+            meta = client.get("/api/radar")
+            assert meta.status_code == 200
+            assert meta.headers["cache-control"] == "max-age=60"
+            body = meta.json()
+            assert body["is_old"] is False
+            kind, content_ = body["image"].split(",")
+            assert (kind, b64decode(content_)) == ("data:image/png;base64", png)
+            assert body["corners"] == [list(corner) for corner in CORNERS]
+            assert body["steps"] == [
+                {"from": step.from_mm_h, "colour": step.colour} for step in RADAR_STEPS
+            ]
+            assert datetime.fromisoformat(body["measured"]) == image.measured
+    finally:
+        gate.set()
+
+
+def test_qr18_radar_marks_old_after_20_min_and_503_after_60_min_or_missing(tmp_path: Path) -> None:
+    now = datetime.now(UTC).replace(microsecond=0)
+    old_img = RadarImage(measured=now - timedelta(minutes=25), png=b"\x89PNG")
+    expired_img = RadarImage(measured=now - timedelta(minutes=65), png=b"\x89PNG")
+
+    with TestClient(
+        create_app(
+            tmp_path,
+            lambda: a_planner(FakeRouter(), FakeContent(content())),
+            radar=FakeRadar(old_img),
+        )
+    ) as client:
+        res = client.get("/api/radar")
+        assert res.status_code == 200
+        assert res.json()["is_old"] is True
+
+    for radar in (None, FakeRadar(None), FakeRadar(expired_img)):
+        with TestClient(
+            create_app(
+                tmp_path, lambda: a_planner(FakeRouter(), FakeContent(content())), radar=radar
+            )
+        ) as client:
+            res = client.get("/api/radar")
+            assert res.status_code == 503
+            assert res.json()["detail"] == "The rain radar isn't available right now."
