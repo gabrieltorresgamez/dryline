@@ -604,7 +604,7 @@ def test_fr27_a_shared_ride_leaves_exactly_at_its_time(tmp_path: Path) -> None:
         (ride,) = post(app, "/api/rides", body).json()["loops"]
         assert ride["forecast"]["departure"] == "2027-07-03T08:10:00Z"
         past = post(app, "/api/rides", {**body, "date": "2025-07-03"})
-        assert (past.status_code, "already started" in past.json()["detail"]) == (422, True)
+        assert (past.status_code, "already passed" in past.json()["detail"]) == (422, True)
 
 
 def test_fr49_rides_and_tracks_outside_are_refused(tmp_path: Path) -> None:

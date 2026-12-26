@@ -3,19 +3,24 @@
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount } from "svelte";
-  import type { Loop, Position, Start } from "./api";
+  import type { Loop, Position, Start, Waypoint } from "./api";
   import { MAP_STYLE } from "./swisstopo";
 
   let {
     start,
     loops,
     selected,
+    waypoints = [],
     onpick,
+    onmove,
   }: {
     start: Start | null;
     loops: Loop[];
     selected: Loop | null;
+    /** Numbered, and the rider can drag them. */
+    waypoints?: Waypoint[];
     onpick: (position: Position) => void;
+    onmove?: (index: number, position: Position) => void;
   } = $props();
 
   // MapLibre takes only plain colours, and the base map is light in every theme.
@@ -33,6 +38,7 @@
   let missing = $state(false);
   let MarkerClass: typeof Marker | undefined;
   let marker: Marker | undefined;
+  let fitted = false;
 
   onMount(() => {
     let gone = false;
@@ -126,17 +132,17 @@
     const lons = current.line.map(([lon]) => lon);
     const lats = current.line.map(([, lat]) => lat);
     map.resize(); // The elevation below it may have just appeared.
-    map.fitBounds(
-      [
-        [least(lons), least(lats)],
-        [most(lons), most(lats)],
-      ],
-      {
-        // The marker stands above its point.
-        padding: { top: 56, right: 32, bottom: 32, left: 32 },
-        animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
-      },
-    );
+    const southWest: Position = [least(lons), least(lats)];
+    const northEast: Position = [most(lons), most(lats)];
+    const shown = map.getBounds();
+    // The map must not jump while the rider moves waypoints.
+    if (onmove && fitted && shown.contains(southWest) && shown.contains(northEast)) return;
+    fitted = true;
+    map.fitBounds([southWest, northEast], {
+      // The marker stands above its point.
+      padding: { top: 56, right: 32, bottom: 32, left: 32 },
+      animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
+    });
   });
 
   $effect(() => {
@@ -144,6 +150,29 @@
     if (map && start && MarkerClass) {
       marker = new MarkerClass({ color: OUTLINE }).setLngLat(start.position).addTo(map);
     }
+  });
+
+  $effect(() => {
+    if (!map || !MarkerClass || !onmove) return;
+    const target = map;
+    const Numbered = MarkerClass;
+    const move = onmove;
+    const markers = waypoints.map(({ position }, i) => {
+      const element = document.createElement("div");
+      element.className = "waypoint";
+      element.textContent = String(i + 1);
+      const numbered = new Numbered({ element, draggable: true }).setLngLat(position).addTo(target);
+      // The list of waypoints does the same with buttons.
+      element.setAttribute("aria-hidden", "true");
+      element.removeAttribute("tabindex");
+      element.addEventListener("click", (event) => event.stopPropagation());
+      numbered.on("dragend", () => {
+        const { lng, lat } = numbered.getLngLat();
+        move(i, [lng, lat]);
+      });
+      return numbered;
+    });
+    return () => markers.forEach((one) => one.remove());
   });
 </script>
 
@@ -182,6 +211,19 @@
     border-radius: var(--radius-sm);
     background: var(--canvas);
     font: var(--text-meta);
+  }
+
+  /* 48 px to touch, with a smaller circle inside. In the colours of the base map, like the route. */
+  .map :global(.waypoint) {
+    display: grid;
+    place-items: center;
+    width: var(--control-height);
+    height: var(--control-height);
+    background: radial-gradient(circle, #fffefb 0.8rem, #201515 0.85rem 0.95rem, transparent 1rem);
+    color: #201515;
+    font: var(--text-label);
+    font-weight: 600;
+    cursor: grab;
   }
 
   /* Gloves need larger controls than MapLibre's 29 px. */

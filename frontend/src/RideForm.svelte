@@ -2,18 +2,26 @@
   import type { Ride, Start } from "./api";
   import { duration, isoDate, nextSaturday } from "./format";
   import Select from "./Select.svelte";
-  import StartField from "./StartField.svelte";
+  import PlaceField from "./PlaceField.svelte";
 
   let {
     start = $bindable(),
     problem = $bindable(),
     busy,
+    own,
     onsubmit,
+    onfile,
+    onloops,
   }: {
     start: Start | null;
     problem: string;
     busy: boolean;
+    /** The name of the rider's own ride, if they have one. */
+    own: string | null;
     onsubmit: (ride: Ride) => void;
+    onfile: (file: File, ride: Omit<Ride, "start">) => void;
+    /** Leaves the own ride. */
+    onloops: () => void;
   } = $props();
 
   const today = new Date();
@@ -28,13 +36,9 @@
     if (start) problem = "";
   });
 
-  function submit(event: SubmitEvent) {
-    event.preventDefault();
-    problem = "";
-    if (!start) {
-      problem = "Choose a start from the list, or tap the map.";
-      document.getElementById("start")?.focus();
-    } else if (!date || !leave || !back) {
+  /** Everything except the start, or nothing if something is wrong. */
+  function times(): Omit<Ride, "start"> | undefined {
+    if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
       document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
     } else if (date < isoDate(new Date())) {
@@ -44,21 +48,41 @@
       problem = "The time to be back must be after the time you leave.";
       document.getElementById("back")?.focus();
     } else {
-      onsubmit({
-        start,
+      return {
         date,
         leave,
         back,
         maxRidingMinutes: riding,
         breakMinutes: breaks === "auto" ? null : Number(breaks),
-      });
+      };
     }
+  }
+
+  function submit(event: SubmitEvent) {
+    event.preventDefault();
+    problem = "";
+    if (!start) {
+      problem = "Choose a start from the list, or tap the map.";
+      document.getElementById("start")?.focus();
+      return;
+    }
+    const ride = times();
+    if (ride) onsubmit({ start, ...ride });
+  }
+
+  function open({ currentTarget: field }: { currentTarget: HTMLInputElement }) {
+    problem = "";
+    const file = field.files?.[0];
+    const ride = file && times();
+    if (ride) onfile(file, ride);
+    field.value = ""; // So that the same file can be chosen again.
   }
 </script>
 
 <form id="ride" tabindex="-1" aria-label="Your ride" onsubmit={submit} novalidate>
   <fieldset disabled={busy}>
-    <StartField bind:start />
+    {#if own}<p class="own">For your ride “{own}”.</p>{/if}
+    <PlaceField id="start" label="Start" bind:place={start} canLocate />
     <div>
       <label for="date">Date</label>
       <input
@@ -106,7 +130,26 @@
     {#if problem}
       <p class="problem" role="alert">{problem}</p>
     {/if}
-    <button id="find" class="primary">{busy ? "Looking for loops…" : "Find loops"}</button>
+    {#if own}
+      <button id="find" class="primary">{busy ? "Calculating…" : "Update your ride"}</button>
+      <button type="button" class="control" onclick={onloops}>Find loops instead</button>
+    {:else}
+      <button id="find" class="primary">{busy ? "Working…" : "Find loops"}</button>
+      <div class="file">
+        <input
+          id="file"
+          class="hidden"
+          type="file"
+          accept=".gpx,application/gpx+xml"
+          aria-describedby="file-help"
+          onchange={open}
+        />
+        <label for="file" class="control">Open a GPX file</label>
+        <p id="file-help" class="meta-small">
+          To ride a route you already have. With a start above, Dryline adds the way there and back.
+        </p>
+      </div>
+    {/if}
   </fieldset>
 </form>
 
@@ -133,5 +176,33 @@
   .meta-small {
     margin-top: calc(-1 * var(--space-3));
     color: var(--ink-muted);
+  }
+
+  .own {
+    font: var(--text-meta);
+  }
+
+  .file {
+    position: relative;
+    display: grid;
+    gap: var(--space-2);
+    padding-top: var(--space-5);
+    border-top: 1px solid var(--hairline);
+  }
+
+  .file label {
+    display: grid;
+    place-items: center;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .file p {
+    margin: 0;
+  }
+
+  .file input:focus-visible + label {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
   }
 </style>

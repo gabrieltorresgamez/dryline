@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Forecast, Loop, Part, Suggestions } from "./api";
 import App from "./App.svelte";
 import { gpx, thin } from "./gpx";
+import { fromLink, type Shared, toLink } from "./link";
 import { degrees } from "./weather";
 
 const PART: Part = {
@@ -41,6 +42,11 @@ const LOOP: Loop = {
   break_seconds: 45 * 60,
   passes: [{ name: "Klausen", status: "unknown", source: null, date: null }],
   possible_closures: [],
+  closed_road: null,
+  waypoints: [
+    { name: "Einsiedeln", lon: 8.75, lat: 47.13 },
+    { name: "Klausen", lon: 8.85, lat: 46.87 },
+  ],
   forecast: FORECAST,
   line: [
     [8.54, 47.38],
@@ -487,7 +493,7 @@ test("FR25: a ride without warnings is saved at once", async () => {
 });
 
 test("QR4, C3: the file is valid XML with the whole track and the credits", () => {
-  const file = gpx({ ...LOOP, name: "A & <B>" }, 'Start "1"');
+  const file = gpx({ ...LOOP, name: "A & <B>" }, 'From Start "1" and back', true);
   const parsed = new DOMParser().parseFromString(file, "application/xml");
   expect(parsed.querySelector("parsererror")).toBeNull();
   expect(parsed.querySelector("trk > name")!.textContent).toBe("A & <B>");
@@ -512,7 +518,7 @@ test("QR19: a forecast that gets old just before or during the question is confi
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
-  expect(document.activeElement?.id).toBe("confirm-title");
+  expect(document.activeElement?.id).toBe("save-title");
   expect(text(dialog)).not.toContain("Old forecast");
   const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * 60 * 60 * 1000 + 1000);
   await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
@@ -553,4 +559,190 @@ test("C4: links to the notices of the host if they are set", async () => {
   const link = await screen.findByRole("link", { name: "Legal notice" });
   expect(link.getAttribute("href")).toBe("https://example.org/l");
   expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
+});
+
+/** The rider's own ride, and what the server makes of a shared one. */
+const START = [8.54, 47.38];
+const SHARED_LINE: [number, number][] = [
+  [8.75, 47.13],
+  [8.85, 46.87],
+  [8.75, 47.13],
+];
+const FAR = { name: "Shell", lon: 8.75, lat: 47.13, metres_from_start: 31_000, is_close: false };
+const NEAR = { name: "Avia", lon: 8.55, lat: 47.37, metres_from_start: 1200, is_close: true };
+
+function answerOwnRides(loop: Loop = { ...LOOP, id: "own", description: "" }) {
+  answers["/api/rides"] = (body) => {
+    const { stops } = JSON.parse(body);
+    const isShared = stops[0].lon !== START[0];
+    const line = isShared ? SHARED_LINE : loop.line;
+    return Response.json({ ...FOUND, loops: [{ ...loop, line }] });
+  };
+  answers["/api/shared-stops"] = (body) =>
+    Response.json(
+      JSON.parse(body).meeting
+        ? { proposed: [], stops: SHARED_LINE, seconds_to_meeting: 2400 }
+        : { proposed: [FAR, NEAR], stops: [], seconds_to_meeting: null },
+    );
+}
+
+const sent = (path: string) =>
+  asked.filter(({ url }) => url === path).map(({ body }) => JSON.parse(body));
+
+test("FR4: waypoints can be moved, removed, and added", async () => {
+  answerOwnRides();
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Move Klausen up" }));
+  await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
+  expect(sent("/api/rides")[0]).toMatchObject({
+    stops: [
+      { lon: 8.54, lat: 47.38 },
+      { lon: 8.85, lat: 46.87 },
+      { lon: 8.75, lat: 47.13 },
+      { lon: 8.54, lat: 47.38 },
+    ],
+    leave: "09:00",
+    back: "17:00",
+  });
+  expect(screen.getByText("Klausen is now waypoint 1.")).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Klausen, changed" })).toBeTruthy();
+  await vi.waitFor(() =>
+    expect(document.activeElement?.getAttribute("aria-label")).toBe("Move Klausen down"),
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Remove Einsiedeln" }));
+  await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(3));
+  await fireEvent.input(screen.getByRole("combobox", { name: "Add a waypoint" }), {
+    target: { value: "Zürich" },
+  });
+  await fireEvent.click(await screen.findByRole("option", { name: "Zürich (ZH)" }));
+  await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(4));
+  await fireEvent.click(screen.getByRole("button", { name: "Back to the loops" }));
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+});
+
+test("FR4: a change that no road allows is taken back", async () => {
+  answers["/api/rides"] = () =>
+    Response.json({ detail: "No road connects these places." }, { status: 422 });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Remove Klausen" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("No road connects");
+  expect(screen.getByRole("button", { name: "Remove Klausen" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Klausen" })).toBeTruthy();
+});
+
+test("FR21: an own ride over a closed pass or road is clearly marked", async () => {
+  answerOwnRides({
+    ...LOOP,
+    id: "own",
+    passes: [{ ...OPEN, status: "closed" }],
+    closed_road: { metres: 42_000, updated: "2027-06-30T00:00:00Z", is_part_time: false },
+  });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Move Klausen up" }));
+  expect(text((await screen.findByText("Closed.")).closest("p")!)).toContain("Klausen, as of");
+  expect(text(screen.getByText("Closed road.").closest("p")!)).toContain("42 km");
+  expect(screen.queryByText("Pass status unknown.")).toBeNull();
+});
+
+test("FR25: a GPX file becomes a ride", async () => {
+  answerOwnRides();
+  answers["/api/tracks"] = () =>
+    Response.json({ stops: [START, [8.85, 46.87], START], missed_metres: 0 });
+  render(App);
+  const points = [START, [8.85, 46.87], START].map(
+    ([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`,
+  );
+  const file = new File([`<gpx><trk><name>My day</name>${points.join("")}</trk></gpx>`], "a.gpx");
+  await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
+  expect(await screen.findByRole("heading", { name: "My day" })).toBeTruthy();
+  expect(JSON.stringify(asked)).not.toContain("My day"); // The name stays in the browser.
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.getByText(/For your ride “My day”/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
+  await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(2));
+});
+
+test("Gate 4, FR35: no shared link or file contains the start", async () => {
+  const saved = watchSaving();
+  const copied: string[] = [];
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: async (value: string) => void copied.push(value) },
+  });
+  answerOwnRides();
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  expect(await screen.findByRole("radio", { name: /Shell, 31.0 km/, checked: true })).toBeTruthy();
+  expect(text(screen.getByText("Close to your start.").closest("p")!)).toContain("less than 2 km");
+  const time = await screen.findByLabelText<HTMLInputElement>("Leave the meeting point at");
+  expect(time.value).toBe("11:10"); // 10:30 and 40 minutes.
+  expect(text(screen.getByText(/leave your start by/))).toContain("10:30");
+  await vi.waitFor(() =>
+    expect(screen.getByRole<HTMLButtonElement>("button", { name: "Copy link" }).disabled).toBe(
+      false,
+    ),
+  );
+  expect(sent("/api/rides").at(-1)).toMatchObject({ leave: "11:10", back: null });
+
+  await fireEvent.click(screen.getByRole("button", { name: "Copy link" }));
+  expect(copied).toEqual([]); // The unknown pass has to be confirmed first (QR19).
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, share it" }));
+  await vi.waitFor(() => expect(copied).toHaveLength(1));
+  await fireEvent.click(screen.getByRole("button", { name: "Save shared GPX" }));
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, share it" }));
+
+  const shared = fromLink(new URL(copied[0]!).hash);
+  expect(shared).toMatchObject({ name: "Klausen", meeting: "Shell", time: "11:10", end: null });
+  expect(shared.stops).toEqual(SHARED_LINE);
+  const content = await new Promise<string>((done) => {
+    const reader = new FileReader();
+    reader.onload = () => done(String(reader.result));
+    reader.readAsText(saved[0]!);
+  });
+  expect(content.match(/<trkpt/g)).toHaveLength(3);
+  for (const all of [JSON.stringify(shared), content]) {
+    expect(all).not.toMatch(/8\.54|47\.38|Zürich/);
+  }
+});
+
+const LINK: Shared = {
+  name: "Sunday ride",
+  meeting: "Shell",
+  end: null,
+  date: "2027-07-03",
+  time: "10:15",
+  breakMinutes: null,
+  isFromLoop: true,
+  stops: SHARED_LINE,
+};
+
+test("FR27: a shared link shows the ride with its current forecast and warnings", async () => {
+  answerOwnRides();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  render(App);
+  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "Sunday ride" })).toBeTruthy();
+  expect(text(screen.getByText("Meet at Shell").closest("p")!)).toContain(
+    "3 Jul, leaving at 10:15",
+  );
+  expect(screen.getByText("Pass status unknown.")).toBeTruthy();
+  expect(sent("/api/rides")[0]).toMatchObject({ date: "2027-07-03", leave: "10:15", back: null });
+  expect(JSON.stringify(asked)).not.toContain("Sunday ride");
+  await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
+  expect(location.hash).toBe("");
+  expect(screen.getByRole("button", { name: "Find loops" })).toBeTruthy();
+});
+
+test("FR45: damaged and outdated links give a clear message", async () => {
+  location.hash = "#ride=1.abc.def";
+  render(App);
+  expect((await screen.findByRole("alert")).textContent).toContain("This link is damaged");
+  answers["/api/rides"] = () =>
+    Response.json({ detail: "This departure time has already passed." }, { status: 422 });
+  location.hash = new URL(toLink({ ...LINK, date: "2025-07-03" }, "https://x.ch/")).hash;
+  await fireEvent(window, new HashChangeEvent("hashchange"));
+  await vi.waitFor(() => expect(screen.getByRole("alert").textContent).toContain("already passed"));
+  location.hash = "";
 });

@@ -39,3 +39,13 @@ export function nextSaturday(today: Date): string {
   day.setDate(day.getDate() + ((6 - day.getDay() + 7) % 7));
   return isoDate(day);
 }
+
+/** The source of a pass status is a page, or the name of the traffic feed. */
+export const isLink = (source: string | null) => /^https?:/.test(source ?? "");
+
+/** "10:05" and -20 give "09:45". */
+export function minutesLater(time: string, minutes: number): string {
+  const [hour, minute] = time.split(":").map(Number);
+  const total = (hour! * 60 + minute! + minutes + 2 * 1440) % 1440;
+  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
+}

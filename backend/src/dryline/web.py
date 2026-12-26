@@ -517,7 +517,7 @@ def create_app(
             )
             now = datetime.now(UTC)
             if leave < now - timedelta(hours=1):  # A group can leave a little late.
-                raise HTTPException(422, "This ride has already started. Choose another time.")
+                raise HTTPException(422, "This departure time has already passed.")
         ride = OwnRide(
             stops=tuple(Point(stop.lon, stop.lat) for stop in request.stops),
             leave=leave,
