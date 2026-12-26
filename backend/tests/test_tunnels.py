@@ -8,7 +8,8 @@ import pytest
 
 from dryline.adapters.heights import HeightReader
 from dryline.mappackage.manifest import MapPackageError
-from dryline.mappackage.tunnels import TUNNELS_NAME, build_tunnels, read_tunnels
+from dryline.mappackage.tunnelbuild import build_tunnels
+from dryline.mappackage.tunnels import TUNNELS_NAME, read_tunnels
 
 
 def ground(lon: float, _lat: float) -> float | None:

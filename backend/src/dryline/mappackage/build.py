@@ -44,7 +44,8 @@ from dryline.mappackage.manifest import (
     sha256_file,
     verify_package,
 )
-from dryline.mappackage.tunnels import TUNNELS_NAME, build_tunnels
+from dryline.mappackage.tunnelbuild import build_tunnels
+from dryline.mappackage.tunnels import TUNNELS_NAME
 
 OSM_URL = "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf"
 HEIGHTS_URL = "https://data.geo.admin.ch/ch.swisstopo.digitales-hoehenmodell_25/data.zip"
