@@ -183,6 +183,27 @@ def test_fr21_a_closure_at_one_place_is_named_but_does_not_leave_out_the_loop() 
     assert found.possible_closures == (one_place,)
 
 
+def test_fr21_a_closed_road_across_the_place_where_the_loop_is_joined_counts() -> None:
+    """One end is on the way there, the other on the loop."""
+    router = StraightRouter()
+    start = ride(1, 1).start
+    across = replace(CLOSED_ROAD, line=(Point(7.95, 47.0), Point(8.1, 47.0)))
+    found = plan(ride(40, 40), TRACKS, a_pass(), router, [across])
+    for one in found.fitting:
+        ends = [(leg.line[0], leg.line[1]) for leg in one.legs]
+        assert (start, CORNERS[0]) not in ends
+
+
+def test_fr22_a_fitting_way_over_an_unknown_pass_beats_a_known_one_that_is_too_long() -> None:
+    fresh = PassStatus("open", "https://example.org/", DAY, DAY)
+    passes = a_pass(fresh) | {"way": Pass("way", "Way", ON_THE_WAY, None)}
+    asked = ride(14, 14, 0)  # Only the quickest way fits.
+    (found,) = plan(asked, TRACKS, passes, ROUTER).fitting
+    assert found.passes == ("pass", "way")
+    found_without = plan(replace(asked, include_unknown=False), TRACKS, passes, ROUTER)
+    assert not found_without.fitting and len(found_without.unknown) == 1
+
+
 def test_fr22_a_way_over_known_passes_is_preferred_to_an_unknown_one() -> None:
     fresh = PassStatus("open", "https://example.org/", DAY, DAY)
     passes = a_pass(fresh) | {"way": Pass("way", "Way", ON_THE_WAY, None)}

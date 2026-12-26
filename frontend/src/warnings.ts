@@ -1,6 +1,6 @@
 import type { Loop } from "./api";
 import { kilometres, longDate } from "./format";
-import { clock, dayAndClock, degrees, worst } from "./weather";
+import { clock, dayAndClock, degrees, OLD_AFTER, worst } from "./weather";
 
 export interface Warning {
   title: string;
@@ -33,7 +33,8 @@ export function warnings(loop: Loop): Warning[] {
       text: `Up to ${Math.round(windy.gusts!)} km/h, around ${clock(windy.earliest)}.`,
     });
   }
-  if (is_old && fetched) {
+  // The page marks old forecasts only once a minute.
+  if (fetched && (is_old || Date.now() - Date.parse(fetched) > OLD_AFTER)) {
     found.push({
       title: "Old forecast",
       text: `It is from ${dayAndClock(fetched)}. Search again to check for a newer one.`,

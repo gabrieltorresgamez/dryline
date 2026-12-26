@@ -127,6 +127,7 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 **Small limits of the closed roads** (FR21)
 
 - FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned.
+- Winter barriers can be several kilometres below the top. If FEDRO names only the barrier, the pass itself isn't marked as closed, but a ride along that road gets a warning.
 
 ## Decision log
 

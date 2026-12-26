@@ -194,7 +194,7 @@ def _unpack_feed(raw: bytes, max_bytes: int) -> bytes:
             out.extend(decomp.decompress(raw[i : i + _CHUNK_SIZE], remaining))
             if len(out) > max_bytes or decomp.unconsumed_tail:
                 raise _ResponseTooLargeError
-        out.extend(decomp.flush(max_bytes + 1 - len(out)))
+        out.extend(decomp.flush())
     except zlib.error as exc:
         raise _InvalidResponseError from exc
     if len(out) > max_bytes:
@@ -400,16 +400,17 @@ def _is_excluded_vehicle(record: ET.Element) -> bool:
 
 
 def _is_excluded_carriageway(group: ET.Element) -> bool:
-    for el in group.iter():
-        if _local(el.tag) != "affectedCarriagewayAndLanes":
-            continue
+    """Only slip roads or single lanes, so that the road itself stays open."""
+
+    def is_part(el: ET.Element) -> bool:
         lanes = {_text(lane) for lane in _children(el, "lane")}
         if lanes and "allLanesCompleteCarriageway" not in lanes:
             return True
-        for cw in _children(el, "carriageway"):
-            if "sliproad" in _text(cw).lower():
-                return True
-    return False
+        ways = [_text(way).lower() for way in _children(el, "carriageway")]
+        return bool(ways) and all("sliproad" in way for way in ways)
+
+    affected = [el for el in group.iter() if _local(el.tag) == "affectedCarriagewayAndLanes"]
+    return bool(affected) and all(is_part(el) for el in affected)
 
 
 def _extract_locations(group: ET.Element) -> tuple[_ParsedLoc, ...]:

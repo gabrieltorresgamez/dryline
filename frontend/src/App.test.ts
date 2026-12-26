@@ -506,6 +506,23 @@ test("QR4: the track keeps every bend, also if start and end are the same place"
   expect(thin(line)).toEqual([straight[0], straight[2], bend, straight[0]]);
 });
 
+test("QR19: a forecast that gets old just before or during the question is confirmed too", async () => {
+  const saved = watchSaving();
+  withForecast({ fetched: new Date().toISOString() }, { ice: true, temperature: -2 });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
+  const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
+  expect(document.activeElement?.id).toBe("confirm-title");
+  expect(text(dialog)).not.toContain("Old forecast");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * 60 * 60 * 1000 + 1000);
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
+  expect(saved).toHaveLength(0);
+  expect(text(dialog)).toContain("Old forecast");
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
+  expect(saved).toHaveLength(1);
+  clock.mockRestore();
+});
+
 test("QR9: says when closed roads aren't checked, and names the source when they are", async () => {
   await findLoops();
   expect(await screen.findByText(/Closed roads checked on Saturday 3 July,? .*08:00/)).toBeTruthy();

@@ -1,6 +1,6 @@
 import type { Loop, Part, Suggestions } from "./api";
 
-const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
+export const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
 
 export const rain = (value: number) => `${value.toFixed(1)} mm/h`;
 /** 3.4 would round to 3, where possible ice starts, and look like a missing warning. */
