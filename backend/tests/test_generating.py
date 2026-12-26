@@ -1,3 +1,4 @@
+import random
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
@@ -233,6 +234,22 @@ def test_qr2_calculates_only_a_few_loops() -> None:
     assert hurried.asked < easy.asked
     for roads in (easy, hard):
         assert len(set(roads.ways)) == roads.asked  # Never the same way twice
+
+
+def test_qr2_the_quick_search_finds_the_best_guess() -> None:
+    chance = random.Random(1)
+    flat = [(chance.uniform(-40, 40), chance.uniform(-40, 40)) for _ in range(30)]
+    learned = _Learned(flat, new=0.2, avoid=flat[20:])
+    guesses = [
+        _Guess((0, *chance.sample(range(1, 20), 3), 0), chance.randint(0, 5), chance.random())
+        for _ in range(300)
+    ]
+    for guess in guesses[:20]:
+        learned.hours |= dict.fromkeys(guess.ways, chance.uniform(0.2, 2))
+        learned.shared[guess.ways[0], guess.ways[1]] = chance.uniform(0, 1)
+        scores = [learned.score(one, 5) for one in guesses]
+        assert learned.score(learned.best(guesses, 5), 5) == max(scores)
+    assert any(learned.risky.values())
 
 
 def test_fr2_the_same_ride_gets_the_same_answer() -> None:
