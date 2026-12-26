@@ -1,10 +1,12 @@
 <script module lang="ts">
   /** How much of a phone's screen the panel covers. The map has the rest. */
-  export const SIZES = ["low", "half", "full"] as const;
+  const SIZES = ["low", "half", "full"] as const;
   export type Size = (typeof SIZES)[number];
 </script>
 
 <script lang="ts">
+  import { tick } from "svelte";
+
   let { size = $bindable() }: { size: Size } = $props();
 
   let bar: HTMLElement;
@@ -14,7 +16,7 @@
 
   // The sheet is the parent. Its height only follows the finger until it is let go.
   function grab(event: PointerEvent) {
-    if ((event.target as Element).closest("button")) return;
+    if (event.button || (event.target as Element).closest("button")) return;
     bar.setPointerCapture(event.pointerId);
     grabbed = {
       pointer: event.pointerId,
@@ -25,7 +27,14 @@
 
   function drag(event: PointerEvent) {
     if (grabbed?.pointer !== event.pointerId) return;
-    bar.parentElement!.style.height = `${grabbed.height + grabbed.from - event.clientY}px`;
+    bar.parentElement!.style.height = `${Math.max(grabbed.height + grabbed.from - event.clientY, 0)}px`;
+  }
+
+  async function step(by: number) {
+    size = SIZES[at + by]!;
+    await tick();
+    // At the ends, one of the buttons can't be used any more.
+    if (at === 0 || at === SIZES.length - 1) bar.querySelector<HTMLElement>(":enabled")!.focus();
   }
 
   function letGo() {
@@ -59,7 +68,7 @@
     type="button"
     aria-label="Make the map bigger"
     disabled={at === 0}
-    onclick={() => (size = SIZES[at - 1]!)}
+    onclick={() => step(-1)}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
   </button>
@@ -67,7 +76,7 @@
     type="button"
     aria-label="Make the map smaller"
     disabled={at === SIZES.length - 1}
-    onclick={() => (size = SIZES[at + 1]!)}
+    onclick={() => step(1)}
   >
     <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 15 6-6 6 6" /></svg>
   </button>

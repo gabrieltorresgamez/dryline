@@ -62,6 +62,10 @@
     void (async () => {
       try {
         const maplibre = await import("maplibre-gl");
+        // Where the page scrolls as a whole, see App.svelte. Elsewhere one finger moves the map.
+        const isPageScrolling = matchMedia(
+          "(pointer: coarse) and (height < 18rem), (pointer: coarse) and (width < 40rem) and (height <= 30rem)",
+        );
         if (gone) return;
         maplibre.setWorkerUrl(workerUrl);
         MarkerClass = maplibre.Marker;
@@ -74,12 +78,12 @@
           attributionControl: false,
           dragRotate: false,
           pitchWithRotate: false,
-          // Only where the page scrolls, see App.svelte. Otherwise one finger moves the map.
-          cooperativeGestures: matchMedia(
-            "(pointer: coarse) and (max-width: 39.99rem) and (max-height: 30rem)",
-          ).matches,
+          cooperativeGestures: isPageScrolling.matches,
         });
         created.touchZoomRotate.disableRotation();
+        isPageScrolling.addEventListener("change", ({ matches }) =>
+          created!.cooperativeGestures[matches ? "enable" : "disable"](),
+        );
         created.addControl(new maplibre.NavigationControl({ showCompass: false }));
         created.addControl(
           new maplibre.AttributionControl({
@@ -255,7 +259,7 @@
     fitted = true;
     map.fitBounds([southWest, northEast], {
       // The marker stands above its point, and below the switches.
-      padding: { top: 88, right: 64, bottom: 48, left: 32 },
+      padding: container.clientHeight < 220 ? 16 : { top: 88, right: 64, bottom: 48, left: 32 },
       animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
   });
@@ -322,6 +326,7 @@
 
   p {
     position: absolute;
+    right: var(--space-3);
     bottom: var(--space-12);
     left: var(--space-3);
     max-width: 24rem;

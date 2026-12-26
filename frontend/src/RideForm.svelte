@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import type { Ride, Start } from "./api";
   import { duration, swissDate } from "./format";
   import Select from "./Select.svelte";
@@ -15,6 +16,7 @@
     date = $bindable(),
     entries = $bindable(),
     problem = $bindable(),
+    covered = $bindable(),
     busy,
     own,
     onsubmit,
@@ -30,6 +32,8 @@
     date: string;
     entries: Kept;
     problem: string;
+    /** The height of the part that stays in sight, in px. Nothing with the focus may be behind it. */
+    covered: number;
     busy: boolean;
     /** The name of the rider's own ride, if they have one. */
     own: string | null;
@@ -40,9 +44,12 @@
   } = $props();
 
   const today = new Date();
-  // A new start can solve the problem.
+  // A new place can solve the problem.
   $effect(() => {
     if (start) problem = "";
+  });
+  $effect(() => {
+    if (end) problem = "";
   });
 
   /** Everything except the places, or nothing if something is wrong. */
@@ -50,13 +57,13 @@
     const { leave, back, riding, breaks, roads, limits, bike } = entries;
     if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
-      document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
+      void focus(!date ? "date" : !leave ? "leave" : "back");
     } else if (date < swissDate()) {
       problem = "Choose today or a later date.";
-      document.getElementById("date")?.focus();
+      void focus("date");
     } else if (back <= leave) {
       problem = `The time to be ${isOneWay ? "there" : "back"} must be after the time you leave.`;
-      document.getElementById("back")?.focus();
+      void focus("back");
     } else if (bike.full !== null && (bike.full < 50 || bike.full > 1000)) {
       complain("full", "Enter a range from 50 to 1,000 km, or leave it empty.");
     } else if (bike.full === null && bike.left !== null) {
@@ -77,10 +84,20 @@
     }
   }
 
+  let bar: HTMLElement;
+
+  /** After the message has its place, which can cover the field. */
+  async function focus(id: string) {
+    await tick();
+    covered = bar.offsetHeight;
+    await tick();
+    document.getElementById(id)?.focus();
+  }
+
   function complain(id: string, text: string) {
     problem = text;
     document.querySelector<HTMLDetailsElement>("#fuel")!.open = true;
-    document.getElementById(id)?.focus();
+    void focus(id);
   }
 
   function submit(event: SubmitEvent) {
@@ -88,12 +105,12 @@
     problem = "";
     if (!start) {
       problem = "Choose a start from the list, or tap the map.";
-      document.getElementById("start")?.focus();
+      void focus("start");
       return;
     }
     if (isOneWay && !end) {
       problem = "Choose a destination from the list, or tap the map.";
-      document.getElementById("destination")?.focus();
+      void focus("destination");
       return;
     }
     const ride = times();
@@ -124,7 +141,13 @@
         <span>Round trip</span>
       </label>
       <label>
-        <input type="radio" name="kind" value={true} bind:group={isOneWay} />
+        <input
+          type="radio"
+          name="kind"
+          value={true}
+          bind:group={isOneWay}
+          onchange={() => start && (aim = "end")}
+        />
         <span>A to B</span>
       </label>
     </div>
@@ -182,7 +205,7 @@
       </p>
     {/if}
     <!-- Always in sight, also while the fields above are scrolled. -->
-    <div class="go">
+    <div class="go" bind:this={bar} bind:offsetHeight={covered}>
       {#if problem}
         <p class="problem" role="alert">{problem}</p>
       {/if}
@@ -233,7 +256,6 @@
   .kind {
     display: grid;
     grid-template-columns: 1fr 1fr;
-    height: var(--control-height);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     overflow: hidden;
@@ -241,6 +263,8 @@
 
   .kind label {
     position: relative;
+    display: grid;
+    min-height: var(--control-height);
     margin: 0;
     cursor: pointer;
   }
@@ -256,7 +280,6 @@
   .kind span {
     display: grid;
     place-items: center;
-    height: 100%;
     font: var(--text-meta);
   }
 
@@ -272,8 +295,13 @@
     border-radius: var(--radius-sm);
   }
 
+  /* The accent is too close to the ink of the chosen one. */
+  .kind input:checked:focus-visible + span {
+    outline-color: var(--canvas);
+  }
+
   .go {
-    position: sticky;
+    position: var(--go-position);
     z-index: 1;
     bottom: 0;
     display: flex;
