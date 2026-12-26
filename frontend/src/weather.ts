@@ -78,12 +78,27 @@ export function mostRain(parts: Part[]): string {
   return `up to ${rain(amount!)} (${chance === null ? "chance unknown" : `${chance}%`})`;
 }
 
+/** A chance from here on is marked in the chart, even where the forecast has no rain. */
+export const SOME_CHANCE = 30; // %
+
+export const hasOnlyAChance = (part: Part) =>
+  part.rain === 0 && (part.rain_probability ?? 0) >= SOME_CHANCE;
+
+/** From the least to the most rain in one part and its arrival window. */
+export function rainRange({ rain: most, least_rain: least }: Part): string {
+  if (most === null) return "unknown";
+  if (least === null || least === undefined) return `up to ${rain(most)}`;
+  return least < most ? `${least.toFixed(1)}–${rain(most)}` : rain(most);
+}
+
 /** The worst that is known for one part of the ride. What is missing is named (QR18). */
 export function conditions(part: Part, isOld: boolean): string[] {
-  const { temperature, gusts } = part;
+  const { temperature, gusts, rain_probability: chance } = part;
   return [
     `${clock(part.earliest)}–${clock(part.latest)}`,
-    part.rain === null ? "rain unknown" : `rain ${mostRain([part])}`,
+    part.rain === null
+      ? "rain unknown"
+      : `rain ${rainRange(part)} (${chance === null ? "chance unknown" : `${chance}%`})`,
     temperature === null ? "temperature unknown" : `down to ${degrees(temperature)}`,
     gusts === null ? "gusts unknown" : `gusts up to ${Math.round(gusts)} km/h`,
     ...(part.is_complete ? [] : ["gaps in the forecast"]),

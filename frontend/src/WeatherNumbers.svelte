@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Loop } from "./api";
-  import { clock, degrees, isKnown, rain } from "./weather";
+  import { clock, degrees, isKnown, rainRange } from "./weather";
 
   let { loop }: { loop: Loop } = $props();
 
@@ -37,7 +37,7 @@
                 {clock(part.earliest)}–{clock(part.latest)}{#if !part.is_complete}, gaps{/if}
               </th>
               <td>{Math.round(part.from_metres / 1000)}–{Math.round(part.to_metres / 1000)}</td>
-              <td>{part.rain === null ? "unknown" : rain(part.rain)}</td>
+              <td>{rainRange(part)}</td>
               <td>{part.rain_probability === null ? "unknown" : `${part.rain_probability}%`}</td>
               <td>{part.temperature === null ? "unknown" : degrees(part.temperature)}</td>
               <td>{part.gusts === null ? "unknown" : `${Math.round(part.gusts)} km/h`}</td>
