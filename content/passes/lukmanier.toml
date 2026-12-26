@@ -1,3 +1,9 @@
 name = "Lukmanier"
 lon = 8.8006
 lat = 46.5634
+
+[status]
+state = "open"
+source = "https://www.lucomagno.ch/"
+date = 2026-12-26
+expires = 2026-12-27
