@@ -1,0 +1,93 @@
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
+
+import pytest
+
+from dryline.core.closures import (
+    FEDRO,
+    Closure,
+    closed_passes,
+    during,
+    metres_until,
+    on_the_way,
+    statuses,
+)
+from dryline.core.content import KnownStatus, Pass, PassStatus
+from dryline.core.routing import Point
+
+NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
+H = timedelta(hours=1)
+VALLEY, TOP, OTHER_VALLEY = Point(8.0, 47.0), Point(8.1, 47.0), Point(8.2, 47.0)
+CLOSED = Closure((VALLEY, TOP, OTHER_VALLEY), NOON - H, NOON + H, NOON - 2 * H)
+PASSES = {
+    "near": Pass("near", "Near", Point(8.1, 47.005)),  # 556 m
+    "far": Pass("far", "Far", Point(8.1, 47.01)),  # 1.1 km
+}
+
+
+def test_fr21_only_closures_during_the_ride_count() -> None:
+    assert during([CLOSED], NOON, NOON + 5 * H) == (CLOSED,)
+    assert during([CLOSED], NOON - 5 * H, NOON) == (CLOSED,)
+    assert during([CLOSED], NOON + 2 * H, NOON + 5 * H) == ()
+    assert during([CLOSED], NOON - 5 * H, NOON - 2 * H) == ()
+
+
+def test_qr18_a_closure_without_an_end_stays() -> None:
+    endless = replace(CLOSED, ends=None)
+    assert during([endless], NOON + 9000 * H, NOON + 9001 * H) == (endless,)
+
+
+def test_fr21_a_closure_closes_the_pass_it_crosses() -> None:
+    assert closed_passes([CLOSED], PASSES) == {"near": CLOSED}
+    only_the_top = replace(CLOSED, line=(TOP,))
+    assert closed_passes([only_the_top], PASSES) == {"near": only_the_top}
+
+
+def test_fr21_a_ride_uses_a_closed_stretch_only_if_two_places_are_on_the_way() -> None:
+    along = (Point(7.9, 47.0), Point(8.15, 47.0))
+    across = (Point(8.1, 46.9), Point(8.1, 47.1))
+    assert on_the_way(along, [CLOSED]) == (CLOSED, ())
+    assert on_the_way(across, [CLOSED]) == (None, (CLOSED,))
+
+
+def test_qr19_a_ride_that_joins_or_passes_near_a_closed_road_is_warned() -> None:
+    halfway = (Point(8.1, 47.2), Point(8.15, 47.01), Point(8.2, 47.0), Point(8.3, 47.0))
+    assert on_the_way(halfway, [CLOSED]) == (None, (CLOSED,))
+    beside = (Point(7.9, 47.002), Point(8.3, 47.002))  # 222 m
+    assert on_the_way(beside, [CLOSED]) == (None, (CLOSED,))
+    far = (Point(7.9, 47.01), Point(8.3, 47.01))  # 1.1 km
+    assert on_the_way(far, [CLOSED]) == (None, ())
+
+
+def test_fr21_both_ends_on_other_roads_are_only_a_warning() -> None:
+    """The ride touches both ends of the closed road, with a long way around between them."""
+    closed = replace(CLOSED, line=(VALLEY, TOP))
+    around = (VALLEY, Point(8.0, 47.3), Point(8.1, 47.3), TOP)
+    assert on_the_way(around, [closed]) == (None, (closed,))
+    winding = (VALLEY, Point(8.03, 47.05), Point(8.07, 46.95), TOP)
+    assert on_the_way(winding, [closed]) == (closed, ())
+
+
+def test_qr19_the_place_of_a_closure_on_the_ride() -> None:
+    line = (Point(7.9, 47.0), Point(8.0, 47.0), TOP, Point(8.3, 47.0))
+    assert metres_until(line, replace(CLOSED, line=(TOP,))) == pytest.approx(15_167, rel=0.01)
+
+
+def test_fr21_closures_at_one_place_or_certain_hours_are_only_possible() -> None:
+    along = (Point(7.9, 47.0), Point(8.15, 47.0))
+    at_night = replace(CLOSED, is_part_time=True)
+    one_place = replace(CLOSED, line=(TOP,))
+    elsewhere = replace(CLOSED, line=(Point(8.1, 47.01),))
+    found = on_the_way(along, [at_night, one_place, elsewhere])
+    assert found == (None, (at_night, one_place))
+
+
+def test_fr21_qr18_the_feed_closes_a_pass_but_never_opens_one() -> None:
+    day = NOON.date()
+    opened = PassStatus("open", "https://example.org", date(2027, 7, 1), date(2027, 7, 20))
+    passes = {name: replace(one, status=opened) for name, one in PASSES.items()}
+    assert statuses(passes, [CLOSED], day) == {
+        "near": KnownStatus("closed", FEDRO, day),
+        "far": KnownStatus("open", "https://example.org", date(2027, 7, 1)),
+    }
+    assert {one.state for one in statuses(PASSES, [], day).values()} == {"unknown"}

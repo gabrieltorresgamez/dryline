@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Forecast, Loop, Part, Suggestions } from "./api";
 import App from "./App.svelte";
+import { gpx, thin } from "./gpx";
 import { degrees } from "./weather";
 
 const PART: Part = {
@@ -38,7 +39,8 @@ const LOOP: Loop = {
   metres: 200_000,
   riding_seconds: 4.5 * 3600,
   break_seconds: 45 * 60,
-  passes: [{ name: "Klausen", status: "unknown" }],
+  passes: [{ name: "Klausen", status: "unknown", source: null, date: null }],
+  possible_closures: [],
   forecast: FORECAST,
   line: [
     [8.54, 47.38],
@@ -50,7 +52,9 @@ const FOUND: Suggestions = {
   loops: [LOOP],
   shortest: null,
   closed: [],
+  unknown: [],
   available: 1,
+  closures_checked: "2027-07-03T06:00:00Z",
 };
 const PLACES = {
   results: [
@@ -73,7 +77,7 @@ const PROFILE = [
 
 const text = (element: Element) => element.textContent.replace(/\s+/g, " ");
 
-let answers: Record<string, () => Response | Promise<Response>>;
+let answers: Record<string, (body: string) => Response | Promise<Response>>;
 let asked: { url: string; body: string }[];
 
 beforeEach(() => {
@@ -82,11 +86,12 @@ beforeEach(() => {
     SearchServer: () => Response.json(PLACES),
     "/api/suggestions": () => Response.json(FOUND),
     "profile.json": () => Response.json(PROFILE),
+    "/api/host": () => Response.json({ legal_url: null, privacy_url: null }),
   };
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
-    asked.push({ url, body: String(options?.body) });
+    if (url !== "/api/host") asked.push({ url, body: String(options?.body) }); // Asked at the start.
     const name = Object.keys(answers).find((part) => url.includes(part))!;
-    return answers[name]!();
+    return answers[name]!(String(options?.body));
   });
 });
 
@@ -150,13 +155,28 @@ test("names the shortest loop when none fits, and the closed ones", async () => 
     Response.json({
       loops: [],
       shortest,
-      closed: ["Klausen"],
+      closed: [
+        {
+          name: "Klausen loop",
+          passes: [
+            { name: "Klausen", status: "closed", source: "https://x.ch/k", date: "2027-01-01" },
+            { name: "Albis", status: "closed", source: "Data source: FEDRO", date: "2027-02-01" },
+          ],
+          road_updated: null,
+        },
+        { name: "Other loop", passes: [], road_updated: "2027-03-01T00:00:00Z" },
+      ],
+      unknown: [],
       available: 2,
     });
   await findLoops();
   expect(await screen.findByRole("heading", { name: "No loop fits your day" })).toBeTruthy();
   expect(text(screen.getByText(/shortest from here is Sattelegg/))).toContain("5 h of riding");
-  expect(screen.getByText(/a pass is closed: Klausen/)).toBeTruthy();
+  const closed = screen.getByText(/Left out: Klausen loop/);
+  expect(closed.textContent).toMatch(/Klausen is closed, as of 1 January 2027, source\./);
+  expect(closed.textContent).toMatch(/Albis is closed.*reported by the Federal Roads Office\./);
+  expect(closed.querySelectorAll("a").length).toBe(1);
+  expect(screen.getByText(/Other loop/).textContent).toMatch(/A road on the way.*1 March 2027/);
 });
 
 test("FR49: shows the server's message and keeps your entries", async () => {
@@ -321,7 +341,7 @@ test("QR7: names the source, the time, and an old forecast", async () => {
   withForecast({ outlook: "unknown", is_old: true });
   await findLoops();
   expect(text((await screen.findByText("Old forecast.")).closest("p")!)).toContain(
-    "from Saturday, 08:00",
+    "from Saturday 3 July, 08:00",
   );
   expect(screen.getByRole("link", { name: "Weather data by Open-Meteo.com" })).toBeTruthy();
   expect(screen.getByRole("link", { name: "MeteoSwiss" })).toBeTruthy();
@@ -387,4 +407,150 @@ test("FR24: temperatures stay visible if only the rain is missing", async () => 
   await findLoops();
   expect(await screen.findByText(/Part of the forecast is missing, so it may rain/)).toBeTruthy();
   expect(screen.getByText("Weather in numbers")).toBeTruthy();
+});
+
+test("FR22: loops over unknown passes appear only after a clear warning", async () => {
+  const asked: { include_unknown: boolean }[] = [];
+  answers["/api/suggestions"] = (body) => {
+    asked.push(JSON.parse(body));
+    return Response.json(
+      asked.length === 1
+        ? { ...FOUND, loops: [], unknown: [{ name: "Klausen", passes: ["Albis", "Klausen"] }] }
+        : FOUND,
+    );
+  };
+  await findLoops();
+  expect(await screen.findByRole("heading", { name: "No loop is known to be open" })).toBeTruthy();
+  expect(text(screen.getByText("Pass status unknown.").closest("p")!)).toContain("Albis, Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Show them anyway" }));
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  expect(asked.map((one) => one.include_unknown)).toEqual([false, true]);
+});
+
+const OPEN = {
+  name: "Klausen",
+  status: "open" as const,
+  source: "https://example.org/",
+  date: "2027-07-01",
+};
+
+test("FR21: an open pass shows its source and age", async () => {
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
+  await findLoops();
+  expect(text(await screen.findByText(/open, as of/))).toContain("1 July 2027");
+  expect(screen.getByRole("link", { name: "source" }).getAttribute("href")).toBe(OPEN.source);
+  expect(screen.queryByText("Pass status unknown.")).toBeNull();
+});
+
+/** Collects saved files, because jsdom has neither downloads nor dialogs. */
+function watchSaving() {
+  const saved: Blob[] = [];
+  URL.createObjectURL = (file) => {
+    saved.push(file as Blob);
+    return "blob:test";
+  };
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  return saved;
+}
+
+test("QR19: a ride with warnings is saved only after they are confirmed", async () => {
+  const saved = watchSaving();
+  withForecast({}, { ice: true, temperature: -2 });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
+  expect(saved).toHaveLength(0);
+  const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
+  expect(text(dialog)).toContain("Ice possible");
+  expect(text(dialog)).toContain("Pass status unknown");
+  await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(saved).toHaveLength(0);
+  await fireEvent.click(screen.getByRole("button", { name: "Save as GPX" }));
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
+  expect(saved).toHaveLength(1);
+});
+
+test("FR25: a ride without warnings is saved at once", async () => {
+  const saved = watchSaving();
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
+  expect(saved).toHaveLength(1);
+  expect(saved[0]!.type).toBe("application/gpx+xml");
+});
+
+test("QR4, C3: the file is valid XML with the whole track and the credits", () => {
+  const file = gpx({ ...LOOP, name: "A & <B>" }, 'Start "1"');
+  const parsed = new DOMParser().parseFromString(file, "application/xml");
+  expect(parsed.querySelector("parsererror")).toBeNull();
+  expect(parsed.querySelector("trk > name")!.textContent).toBe("A & <B>");
+  const points = [...parsed.querySelectorAll("trkpt")];
+  expect(points.map((point) => [point.getAttribute("lon"), point.getAttribute("lat")])).toEqual(
+    LOOP.line.map((position) => position.map(String)),
+  );
+  expect(parsed.querySelector("desc")!.textContent).toContain("OpenStreetMap contributors");
+  expect(parsed.querySelector("desc")!.textContent).toContain("CC BY-SA 4.0");
+});
+
+test("QR4: the track keeps every bend, also if start and end are the same place", () => {
+  const straight: [number, number][] = [8.5, 8.501, 8.502].map((lon) => [lon, 47]);
+  const bend: [number, number] = [8.502, 47.0001]; // 11 m
+  const line = [...straight, bend, straight[0]!];
+  expect(thin(line)).toEqual([straight[0], straight[2], bend, straight[0]]);
+});
+
+test("QR19: a forecast that gets old just before or during the question is confirmed too", async () => {
+  const saved = watchSaving();
+  withForecast({ fetched: new Date().toISOString() }, { ice: true, temperature: -2 });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
+  const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
+  expect(document.activeElement?.id).toBe("confirm-title");
+  expect(text(dialog)).not.toContain("Old forecast");
+  const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 3 * 60 * 60 * 1000 + 1000);
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
+  expect(saved).toHaveLength(0);
+  expect(text(dialog)).toContain("Old forecast");
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
+  expect(saved).toHaveLength(1);
+  clock.mockRestore();
+});
+
+test("QR9: says when closed roads aren't checked, and names the source when they are", async () => {
+  await findLoops();
+  expect(await screen.findByText(/Closed roads checked on Saturday 3 July,? .*08:00/)).toBeTruthy();
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, closures_checked: null });
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(await screen.findByText(/list of closed roads isn't available/)).toBeTruthy();
+});
+
+test("QR18, QR19: an old list of closed roads and the place of a closure are named", async () => {
+  const [loop] = FOUND.loops;
+  const closure = { metres: 84_200, updated: "2026-06-01T00:00:00Z", is_part_time: false };
+  answers["/api/suggestions"] = () =>
+    Response.json({
+      ...FOUND,
+      loops: [{ ...loop, possible_closures: [closure] }],
+      closures_checked: "2020-01-01T00:00:00Z",
+    });
+  await findLoops();
+  expect(await screen.findByText("Old list of closed roads.")).toBeTruthy();
+  expect(screen.getByText(/around 84 km from the start/)).toBeTruthy();
+});
+
+test("C4: links to the notices of the host if they are set", async () => {
+  answers["/api/host"] = () =>
+    Response.json({ legal_url: "https://example.org/l", privacy_url: null });
+  render(App);
+  const link = await screen.findByRole("link", { name: "Legal notice" });
+  expect(link.getAttribute("href")).toBe("https://example.org/l");
+  expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
 });

@@ -1,6 +1,14 @@
 <script lang="ts">
   import { tick } from "svelte";
-  import { ApiError, findLoops, type Loop, type Ride, type Start, type Suggestions } from "./api";
+  import {
+    ApiError,
+    findLoops,
+    hostNotices,
+    type Loop,
+    type Ride,
+    type Start,
+    type Suggestions,
+  } from "./api";
   import ElevationProfile from "./ElevationProfile.svelte";
   import { dayName } from "./format";
   import LoopList from "./LoopList.svelte";
@@ -22,7 +30,7 @@
     busy = true;
     problem = "";
     try {
-      found = await findLoops(asked);
+      found = aged(await findLoops(asked), Date.now());
       ride = asked;
       selected = found.loops[0] ?? null;
       editing = false;
@@ -32,7 +40,7 @@
       problem = error instanceof ApiError ? error.message : "Something went wrong. Try again.";
       busy = false;
       await tick();
-      document.getElementById("find")?.focus(); // It lost the focus while it was disabled.
+      document.getElementById(editing ? "find" : "show-unknown")?.focus(); // It lost the focus while it was disabled.
     } finally {
       busy = false;
     }
@@ -89,7 +97,14 @@
         </p>
         <button type="button" class="control" onclick={change}>Change</button>
       </div>
-      <LoopList {found} bind:selected />
+      <LoopList
+        {ride}
+        {found}
+        {busy}
+        onunknown={() => ride && find({ ...ride, includeUnknown: true })}
+        bind:selected
+      />
+      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     {/if}
   </div>
   <div class="view">
@@ -120,7 +135,13 @@
     Dryline contributors,
     <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
   </p>
-  <p><a href="/api/source">Source code</a> (AGPL-3.0)</p>
+  <p>
+    <a href="/api/source">Source code</a> (AGPL-3.0)
+    {#await hostNotices() then { legal_url, privacy_url }}
+      {#if legal_url}· <a href={legal_url}>Legal notice</a>{/if}
+      {#if privacy_url}· <a href={privacy_url}>Privacy</a>{/if}
+    {/await}
+  </p>
 </footer>
 
 <style>

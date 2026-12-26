@@ -13,6 +13,8 @@ export interface Ride {
   maxRidingMinutes: number;
   /** null lets the app choose. */
   breakMinutes: number | null;
+  /** Also loops over passes without a current status. */
+  includeUnknown?: boolean;
 }
 
 /** The worst known values of one part of the ride. null is missing, never zero. */
@@ -53,18 +55,35 @@ export interface Loop {
   metres: number;
   riding_seconds: number;
   break_seconds: number;
-  passes: { name: string; status: "open" | "closed" | "unknown" }[];
+  passes: PassStatus[];
+  /** Only nearby, at one place, or at certain hours, so they may not affect the ride. */
+  possible_closures: { metres: number; updated: string; is_part_time: boolean }[];
   forecast: Forecast;
   line: Position[];
+}
+
+export interface PassStatus {
+  name: string;
+  status: "open" | "closed" | "unknown";
+  /** A link, or the name of the traffic feed. */
+  source: string | null;
+  date: string | null;
 }
 
 export interface Suggestions {
   loops: Loop[];
   /** The shortest loop that takes too long, if none fits. */
   shortest: { name: string; riding_seconds: number; break_seconds: number } | null;
-  closed: string[];
+  /** Left out, with the closed passes, and when a closed road on it was reported. */
+  closed: { name: string; passes: PassStatus[]; road_updated: string | null }[];
+  /** Left out, because the status of these passes is unknown. */
+  unknown: { name: string; passes: string[] }[];
   /** How many loops exist at all. */
   available: number;
+  /** When the traffic feed last answered. null: never, or it is off. */
+  closures_checked: string | null;
+  /** Set by the page itself, which can stay open for hours. */
+  closures_old?: boolean;
 }
 
 export class ApiError extends Error {}
@@ -83,6 +102,7 @@ export async function findLoops(ride: Ride): Promise<Suggestions> {
         back: ride.back,
         max_riding_minutes: ride.maxRidingMinutes,
         break_minutes: ride.breakMinutes,
+        include_unknown: ride.includeUnknown ?? false,
       }),
     });
   } catch {
@@ -97,4 +117,14 @@ export async function findLoops(ride: Ride): Promise<Suggestions> {
   throw new ApiError(
     typeof detail === "string" ? detail : "Something went wrong. Check your entries and try again.",
   );
+}
+
+/** The notices of whoever runs this instance. Without an answer, there are no links. */
+export async function hostNotices(): Promise<{ legal_url?: string; privacy_url?: string }> {
+  try {
+    const answer = await fetch("/api/host");
+    return answer.ok ? await answer.json() : {};
+  } catch {
+    return {};
+  }
 }

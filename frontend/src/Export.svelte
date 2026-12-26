@@ -1,0 +1,99 @@
+<script lang="ts">
+  import { tick } from "svelte";
+  import type { Loop, Ride } from "./api";
+  import { fileName, gpx, save } from "./gpx";
+  import Warning from "./Warning.svelte";
+  import { warnings } from "./warnings";
+
+  let { loop, ride }: { loop: Loop; ride: Ride } = $props();
+
+  let dialog = $state<HTMLDialogElement>();
+  let asking = $state(false);
+  let toConfirm = $state<ReturnType<typeof warnings>>([]);
+  let title = $state<HTMLElement>();
+
+  async function start() {
+    toConfirm = warnings(loop);
+    if (!toConfirm.length) return download();
+    asking = true;
+    await tick();
+    dialog?.showModal();
+    title?.focus(); // Not a button at the end, which would scroll past the warnings.
+  }
+
+  function confirm() {
+    const now = warnings(loop);
+    const isNew = now.some(({ title }) => !toConfirm.some((one) => one.title === title));
+    toConfirm = now; // The forecast can get old while the question is open.
+    if (isNew) title?.focus();
+    else download();
+  }
+
+  function download() {
+    dialog?.close();
+    save(fileName(loop, ride.date), gpx(loop, ride.start.name));
+  }
+</script>
+
+<button type="button" class="primary" onclick={start}>Save as GPX</button>
+
+<dialog
+  bind:this={dialog}
+  aria-labelledby="confirm-title"
+  aria-describedby="confirm-warnings"
+  onclose={() => (asking = dialog?.open ?? false)}
+>
+  {#if asking}
+    <div class="content">
+      <h2 id="confirm-title" tabindex="-1" bind:this={title}>Before you save this ride</h2>
+      <div id="confirm-warnings" class="warnings">
+        {#each toConfirm as warning (warning.title)}
+          <Warning title={warning.title}>{warning.text}</Warning>
+        {/each}
+      </div>
+      <div class="actions">
+        <button type="button" class="control" onclick={() => dialog?.close()}>Cancel</button>
+        <button type="button" class="primary" onclick={confirm}>I understand, save it</button>
+      </div>
+    </div>
+  {/if}
+</dialog>
+
+<style>
+  dialog {
+    width: min(30rem, calc(100vw - 2 * var(--gutter)));
+    max-height: calc(100dvh - 2 * var(--gutter));
+    padding: 0;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--canvas);
+    color: var(--ink);
+  }
+
+  dialog::backdrop {
+    background: rgb(32 21 21 / 60%);
+  }
+
+  .warnings {
+    display: grid;
+    gap: var(--space-4);
+  }
+
+  .content {
+    display: grid;
+    gap: var(--space-4);
+    padding: var(--space-6) var(--space-5);
+  }
+
+  h2 {
+    font: var(--text-title);
+    outline: none;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: var(--space-3);
+  }
+</style>
