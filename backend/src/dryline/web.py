@@ -652,7 +652,7 @@ def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
         "ice": any(one.is_ice_possible for one in weather),
         "storm": any(one.thunderstorm for one in weather),
         "gusts": any(one.has_strong_gusts for one in weather),
-        "wet": loop.forecast.wet is not None and loop.forecast.wet.metres is not None,
+        "wet": loop.forecast.wet is not None,  # Also if nobody knows
         "dark": bool(loop.forecast.sunset or loop.forecast.sunrise),
         "unknown": "unknown" in states or bool(loop.unknown_heights),
         "closure": bool(loop.possible_closures),
@@ -852,6 +852,8 @@ def create_app(
         """The outlook of one ride on several days. Days that are over are left out."""
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
+        if request.back <= request.leave:
+            raise HTTPException(422, "The time to be back must be after the time you leave.")
         limits = request.limits.limits
         found = []
         for day in dict.fromkeys(request.days):
@@ -869,6 +871,10 @@ def create_app(
                 else timedelta(minutes=request.break_minutes),
             )
             one = await in_pool(partial(planner.own, ride, request.roads.roads))
+            (loop,) = one.suggestions.fitting
+            is_late = leave > in_utc(day, request.leave)
+            if is_late and leave + loop.riding + loop.breaks > back:
+                continue  # Too little is left of today.
             ranked = await asyncio.to_thread(planner.rank, one, leave, back, now, limits)
             found.append(_day_answer(day, ranked, limits))
         return found

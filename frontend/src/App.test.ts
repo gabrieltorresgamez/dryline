@@ -1322,19 +1322,28 @@ test("FR9: a range that can't be right is explained", async () => {
   await fireEvent.input(screen.getByLabelText("At the start, km"), { target: { value: "210" } });
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   expect(screen.getByRole("alert").textContent).toContain("up to that of a full tank");
+  await fireEvent.input(full, { target: { value: "0" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(screen.getByRole("alert").textContent).toContain("from 50 to 1,000 km");
+  await fireEvent.input(full, { target: { value: "" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(screen.getByRole("alert").textContent).toContain("with a full tank too");
   expect(asked.some(({ url }) => url === "/api/suggestions")).toBe(false);
 });
 
-const radarFrom = (minutes: number) => () =>
-  Response.json({
-    measured: new Date(Date.now() - minutes * 60_000).toISOString(),
-    image: "data:image/png;base64,",
-    corners: [],
-    steps: [
-      { from: 0.1, colour: "#a9c4e8" },
-      { from: 10, colour: "#1b2a5c" },
-    ],
-  });
+const radarFrom =
+  (minutes: number, isOld = false) =>
+  () =>
+    Response.json({
+      is_old: isOld,
+      measured: new Date(Date.now() - minutes * 60_000).toISOString(),
+      image: "data:image/png;base64,",
+      corners: [],
+      steps: [
+        { from: 0.1, colour: "#a9c4e8" },
+        { from: 10, colour: "#1b2a5c" },
+      ],
+    });
 
 test("FR19, QR18: the radar says when it was measured, and when that is old", async () => {
   answers["/api/radar"] = radarFrom(5);
@@ -1349,6 +1358,11 @@ test("FR19, QR18: the radar says when it was measured, and when that is old", as
   expect(document.body.textContent).not.toContain("Measured");
 
   answers["/api/radar"] = radarFrom(21);
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText(/^Old radar image, measured/);
+  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+
+  answers["/api/radar"] = radarFrom(5, true); // The clock of the phone is behind.
   await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
   await screen.findByText(/^Old radar image, measured/);
 });
@@ -1485,9 +1499,10 @@ test("FR46: the heights along a saved ride are kept with it", async () => {
 test("FR29, FR46: a ride that was only opened keeps its map too", async () => {
   await saveAndReturn();
   const tiles = new Map<string, unknown>();
+  const added: string[] = [];
   vi.stubGlobal("caches", {
     open: async () => ({
-      add: async () => {},
+      add: async (url: string) => added.push(url),
       match: async (url: string) => tiles.get(url),
       put: async (url: string, answer: unknown) => tiles.set(url, answer),
       keys: async () => [...tiles.keys()].map((url) => ({ url })),
@@ -1497,9 +1512,15 @@ test("FR29, FR46: a ride that was only opened keeps its map too", async () => {
   vi.stubGlobal("navigator", { serviceWorker: { controller: {} } });
   answerOwnRides();
   answers[".pbf"] = () => new Response("tile");
+  const letters = "https://vectortiles3.geo.admin.ch/fonts/Frutiger/0-255.pbf";
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+    { name: letters } as PerformanceEntry,
+  ]);
   render(App);
   await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
   await vi.waitFor(() => expect(tiles.size).toBeGreaterThan(20));
+  expect(added).toEqual([letters.replace("vectortiles3", "vectortiles")]);
+  vi.restoreAllMocks();
 });
 
 test("FR29: settings can be deleted without any saved ride", async () => {
@@ -1537,4 +1558,20 @@ test("FR30: one favourite that can't be checked doesn't stop the others", async 
     count++ ? Response.json([outlookOn(1)]) : Response.json({}, { status: 500 });
   render(App);
   expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
+});
+
+test("FR20, FR22: unknown passes replace the ways before, and equal length isn't the same way", async () => {
+  answerOwnRides({ ...LOOP, id: "own", metres: 120_000 });
+  const other = { ...MADE, id: "generated-0", name: "Way over Ricken", metres: 120_100 };
+  answers["/api/generated"] = (body) => {
+    const { end, include_unknown: isAnyway } = JSON.parse(body);
+    if (!end) return Response.json(NONE);
+    const direct = { ...DRY_WAY, metres: isAnyway ? 60_000 : 90_000 };
+    return Response.json({ ...FOUND, loops: [direct, other], avoids_unknown: !isAnyway });
+  };
+  await startTrip(HERE);
+  await fireEvent.click(await screen.findByRole("button", { name: "Use them anyway" }));
+  await screen.findByRole("button", { name: /Direct way 60 km/ });
+  expect(screen.queryByRole("button", { name: /Direct way 90 km/ })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /Way over Ricken/ })).toHaveLength(1);
 });

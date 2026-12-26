@@ -54,18 +54,23 @@ def main() -> None:
         )
         area = read_border(package)
         places = read_places(package, area)
-        return Planner(
-            router,
-            area,
-            content,
-            forecasts,
-            lambda point: heights.height(point.lon, point.lat),
-            closures,
-            stations_of(places),
-            places=places,
-            show_drafts=settings.show_drafts,
-            generator=ProcessGenerator(package, GENERATED_AT_ONCE),
-        )
+        generator = ProcessGenerator(package, GENERATED_AT_ONCE)
+        try:
+            return Planner(
+                router,
+                area,
+                content,
+                forecasts,
+                lambda point: heights.height(point.lon, point.lat),
+                closures,
+                stations_of(places),
+                places=places,
+                show_drafts=settings.show_drafts,
+                generator=generator,
+            )
+        except Exception:
+            generator.close()  # The next try starts new ones.
+            raise
 
     # The server repeats the signal once it has stopped. This way Python ends its helpers too.
     signal.signal(signal.SIGTERM, lambda *_: sys.exit())

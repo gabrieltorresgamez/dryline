@@ -391,6 +391,7 @@ export function stopsForOthers(
 /** Where it rains now. */
 export interface RadarImage {
   measured: string;
+  is_old: boolean;
   /** With its content, as a data URL. */
   image: string;
   /** From the top left, clockwise. */

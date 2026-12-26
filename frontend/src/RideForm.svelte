@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Ride, Start } from "./api";
-  import { duration, isoDate } from "./format";
+  import { duration, swissDate } from "./format";
   import Select from "./Select.svelte";
   import PlaceField from "./PlaceField.svelte";
   import Preferences from "./Preferences.svelte";
@@ -49,14 +49,16 @@
     if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
       document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
-    } else if (date < isoDate(new Date())) {
+    } else if (date < swissDate()) {
       problem = "Choose today or a later date.";
       document.getElementById("date")?.focus();
     } else if (back <= leave) {
       problem = `The time to be ${end ? "there" : "back"} must be after the time you leave.`;
       document.getElementById("back")?.focus();
-    } else if (bike.full && (bike.full < 50 || bike.full > 1000)) {
+    } else if (bike.full !== null && (bike.full < 50 || bike.full > 1000)) {
       complain("full", "Enter a range from 50 to 1,000 km, or leave it empty.");
+    } else if (bike.full === null && bike.left !== null) {
+      complain("full", "Enter the range with a full tank too, or leave both empty.");
     } else if (bike.full && bike.left !== null && (bike.left < 0 || bike.left > bike.full)) {
       complain("left", "Enter a range at the start from 0 km up to that of a full tank.");
     } else {
@@ -111,14 +113,7 @@
     </div>
     <div>
       <label for="date">Date</label>
-      <input
-        id="date"
-        class="control"
-        type="date"
-        required
-        min={isoDate(today)}
-        bind:value={date}
-      />
+      <input id="date" class="control" type="date" required min={swissDate()} bind:value={date} />
     </div>
     <div class="pair">
       <div>

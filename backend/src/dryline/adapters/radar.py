@@ -294,13 +294,10 @@ def _parse_h5(raw: bytes, now: datetime) -> tuple[datetime, NDArray[np.float64]]
     except (OSError, ValueError, KeyError, TypeError, UnicodeDecodeError) as exc:
         raise InvalidResponseError from exc
 
-    if math.isfinite(nodata):
-        arr = np.where(arr == nodata, np.nan, arr)
-    if math.isfinite(undetect):
-        arr = np.where(arr == undetect, 0.0, arr)
-    if gain != 1.0 or offset != 0.0:
-        arr = arr * gain + offset
-    return measured, arr
+    rain = arr * gain + offset
+    rain[arr == undetect] = 0.0
+    rain[arr == nodata] = np.nan
+    return measured, rain
 
 
 def _latest_rzc_asset(raw: bytes) -> tuple[str, str] | None:

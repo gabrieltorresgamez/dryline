@@ -33,6 +33,7 @@ from dryline.adapters.radar import (
     RADAR_STEPS,
     STAC_ITEM_URL,
     RainRadar,
+    _parse_h5,
     is_radar_old,
     wgs84_to_lv95,
 )
@@ -423,3 +424,14 @@ def test_qr9_run_stops_when_event_is_set() -> None:
     assert called.wait(timeout=2.0)
     thread.join(timeout=2.0)
     assert not thread.is_alive()
+
+
+def test_fr19_no_rain_stays_no_rain_when_the_values_are_scaled() -> None:
+    data = np.zeros((GRID_ROWS, GRID_COLS))
+    data[0, :2] = 2, 255
+    _, rain = _parse_h5(
+        _make_h5(data, gain=0.5, offset=0.5, nodata=255), datetime(2026, 12, 26, 9, tzinfo=UTC)
+    )
+    assert rain[0, 0] == 1.5
+    assert math.isnan(rain[0, 1])
+    assert rain[1:].max() == 0

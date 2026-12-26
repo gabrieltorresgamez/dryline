@@ -227,6 +227,13 @@ def generate(
         breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
         return Suggestion(loop, crossed, every, riding, breaks, between, possible)
 
+    def avoids_unknown(reach: float) -> bool:
+        return roads.has_unknown_height or any(
+            statuses[name].state == "unknown"
+            and _around(_flat(one.point, ride.start), flat, end) < reach
+            for name, one in unusable.items()
+        )
+
     tried: set[frozenset[int]] = set()
     found: list[_Found] = []
     direct: list[_Found] = []
@@ -234,7 +241,11 @@ def generate(
         guess = _Guess((0, end), 0, ROUNDEST)
         if one := ready(guess, [way], "direct"):
             if one.riding > most:
-                return Suggestions((), (_named(one, passes, places, end),), (), ())
+                # A little more, because the straight distances are rough.
+                kilometres = 1.05 * sum(leg.metres for leg in one.legs) / 1000
+                return Suggestions(
+                    (), (_named(one, passes, places, end),), (), (), avoids_unknown(kilometres)
+                )
             leg = _joined(way)
             cells, _ = _learn(learned, guess, [leg], [_steps(leg.line)])
             direct.append(_Found(one, cells, math.inf))
@@ -266,13 +277,7 @@ def generate(
         if one := ready(best, parts, f"generated-{number}"):
             found.append(_Found(one, cells, riding_quality(one) - 4 * repeated))
     made = tuple(_named(one, passes, places, end) for one in _different(direct + found))
-    reach = most_hours * REACH_PACE
-    avoids_unknown = roads.has_unknown_height or any(
-        statuses[name].state == "unknown"
-        and _around(_flat(one.point, ride.start), flat, end) < reach
-        for name, one in unusable.items()
-    )
-    return Suggestions(made, (), (), (), avoids_unknown)
+    return Suggestions(made, (), (), (), avoids_unknown(most_hours * REACH_PACE))
 
 
 @dataclass(slots=True)

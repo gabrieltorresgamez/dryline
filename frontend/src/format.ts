@@ -33,6 +33,10 @@ export function isoDate(day: Date): string {
   return `${day.getFullYear()}-${month}-${String(day.getDate()).padStart(2, "0")}`;
 }
 
+/** The date in Switzerland, also on a phone that is set to another time zone. */
+export const swissDate = (now = Date.now()): string =>
+  new Date(now).toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
+
 /** Today if it is a Saturday, otherwise the next one. */
 export function nextSaturday(today: Date): string {
   const day = new Date(today);

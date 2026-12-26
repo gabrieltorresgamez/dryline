@@ -170,3 +170,11 @@ def test_fr25_a_track_without_any_road_is_missed_as_a_whole() -> None:
 
     _, missed = follow([A, TOP, B], Nowhere())
     assert missed == pytest.approx(distance_metres(A, B))
+
+
+def test_fr10_distances_along_a_way_to_the_north_stay_right() -> None:
+    """A degree to the east is 3% shorter in Schaffhausen than in Lugano."""
+    line = [Point(8.0 + 0.2 * (i % 2), 46.0 + i / 40) for i in range(69)]
+    exact = sum(distance_metres(a, b) for a, b in pairwise(line))
+    until = Nearby(line, 200.0).metres_until(line[-1])
+    assert until == pytest.approx(exact, rel=0.001)
