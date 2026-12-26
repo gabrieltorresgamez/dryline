@@ -120,7 +120,7 @@ jobs:
       - name: Suggest a loop from Zürich within 3 seconds (QR2, FR3)
         run: |
           curl -fs --max-time 3 localhost:8000/api/suggestions -H 'Content-Type: application/json' -d '{
-            "start": {"lon": 8.5402, "lat": 47.3782}, "date": "2027-07-03",
+            "start": {"lon": 8.5402, "lat": 47.3782}, "date": "'"$(date -d '+30 days' +%F)"'",
             "leave": "09:00", "back": "17:00", "max_riding_minutes": 360, "include_unknown": true}' > suggestions.json
           jq --exit-status '.loops | length > 0' suggestions.json
           # The loops also come from the repository, so Git has to work in the container (C8).

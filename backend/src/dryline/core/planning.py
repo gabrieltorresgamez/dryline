@@ -67,6 +67,7 @@ class Suggestions:
     too_long: tuple[Suggestion, ...]
     closed: tuple[ClosedLoop, ...]
     unknown: tuple[Suggestion, ...]  # They would fit, but were left out (FR22).
+    avoids_unknown: bool = False  # Generated loops only: there are such passes nearby.
 
 
 def track(loop: Loop, passes: dict[str, Pass], router: Router) -> Track:

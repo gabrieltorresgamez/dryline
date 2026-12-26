@@ -4,7 +4,7 @@ import type { Forecast, Loop, Part, Suggestions } from "./api";
 import App from "./App.svelte";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
-import { degrees } from "./weather";
+import { aged, degrees } from "./weather";
 
 const PART: Part = {
   from_metres: 0,
@@ -42,6 +42,7 @@ const LOOP: Loop = {
   riding_seconds: 4.5 * 3600,
   break_seconds: 45 * 60,
   passes: [{ name: "Klausen", status: "unknown", source: null, date: null }],
+  unknown_heights: [],
   possible_closures: [],
   closed_road: null,
   waypoints: [
@@ -60,6 +61,7 @@ const FOUND: Suggestions = {
   shortest: null,
   closed: [],
   unknown: [],
+  avoids_unknown: false,
   available: 1,
   closures_checked: "2027-07-03T06:00:00Z",
 };
@@ -237,6 +239,7 @@ test("FR2: loops for an earlier search are not added to the next one", async () 
 });
 
 test("FR35, C3: the stops of a made loop count as private, and need no credit", async () => {
+  const saved = watchSaving();
   answerOwnRides();
   answers["/api/suggestions"] = () => Response.json(NONE);
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
@@ -245,6 +248,79 @@ test("FR35, C3: the stops of a made loop count as private, and need no credit", 
   await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(1));
   const { stops } = sent("/api/shared-stops")[0];
   expect(stops.map((stop: { is_public: boolean }) => stop.is_public)).not.toContain(true);
+  await fireEvent.click(screen.getByRole("button", { name: "Save as GPX" }));
+  expect(saved).toHaveLength(1);
+  expect(await saved[0]!.text()).not.toContain("CC BY-SA 4.0");
+});
+
+test("FR22: made loops avoid passes with an unknown status, unless the rider wants them", async () => {
+  answers["/api/suggestions"] = () => Response.json(NONE);
+  answers["/api/generated"] = () =>
+    Response.json({ ...FOUND, loops: [MADE], avoids_unknown: true });
+  await findLoops();
+  expect(await screen.findByText(/avoids some passes and high roads near you/)).toBeTruthy();
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  await fireEvent.click(screen.getByRole("button", { name: "Use them anyway" }));
+  await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
+  expect(sent("/api/generated")[1].include_unknown).toBe(true);
+  await vi.waitFor(() => expect(screen.queryByText(/avoids some passes/)).toBeNull());
+});
+
+test("FR22: without any loop, unknown passes are named as the reason", async () => {
+  answers["/api/suggestions"] = () => Response.json(NONE);
+  answers["/api/generated"] = () => Response.json({ ...NONE, avoids_unknown: true });
+  await findLoops();
+  await screen.findByText(/no good round trip on roads that are known to be open/);
+  expect(screen.getByRole("heading", { name: "No loop is known to be open" })).toBeTruthy();
+});
+
+test("QR19: a high road that nobody knows has to be confirmed before the export", async () => {
+  const saved = watchSaving();
+  const high = { ...MADE, unknown_heights: [{ metres: 45_000, height: 1778.4 }] };
+  answers["/api/suggestions"] = () => Response.json(NONE);
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [high] });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
+  expect(saved).toHaveLength(0);
+  const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
+  expect(text(dialog)).toContain("High road with unknown status");
+  expect(text(dialog)).toContain("1778 m, 45 km from the start");
+});
+
+test("QR9: a problem with the loops picked by hand doesn't stop the others", async () => {
+  answers["/api/suggestions"] = () => Response.json({}, { status: 500 });
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  await findLoops();
+  expect(await screen.findByRole("button", { name: /Ricken/, pressed: true })).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("picked by hand can't be shown");
+  expect(screen.queryByText(/none has been published/)).toBeNull();
+});
+
+test("QR9: without any answer, the page doesn't say that no loop fits", async () => {
+  answers["/api/suggestions"] = () => Response.json(NONE);
+  answers["/api/generated"] = () => Response.json({ detail: "Too busy." }, { status: 503 });
+  await findLoops();
+  expect((await screen.findByRole("alert")).textContent).toContain("Too busy.");
+  expect(screen.getByRole("heading", { name: "No loops to show" })).toBeTruthy();
+});
+
+test("QR3: a search that nobody waits for any more is stopped", async () => {
+  const signals: AbortSignal[] = [];
+  const answer = fetch;
+  vi.stubGlobal("fetch", (url: string, options?: RequestInit) => {
+    if (url !== "/api/generated") return answer(url, options);
+    signals.push(options!.signal!);
+    return new Promise(() => {});
+  });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+});
+
+test("QR18, FR14: a dry forecast that gets old no longer counts as dry in the order", () => {
+  const old = Date.parse(FORECAST.fetched!) + 4 * 60 * 60 * 1000;
+  const [loop] = aged(FOUND, old).loops;
+  expect(loop!.forecast).toMatchObject({ outlook: "unknown", rank: [1, 0, 0, 0] });
 });
 
 test("names the shortest loop when none fits, and the closed ones", async () => {

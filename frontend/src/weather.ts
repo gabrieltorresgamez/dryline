@@ -33,13 +33,15 @@ export function aged(found: Suggestions, now: number): Suggestions {
   const closures_old = checked !== null && now - Date.parse(checked) > OLD_AFTER;
   let changed = closures_old !== (found.closures_old ?? false);
   const loops = found.loops.map((loop) => {
-    const { is_old, fetched, outlook } = loop.forecast;
+    const { is_old, fetched, outlook, rank } = loop.forecast;
     if (is_old || !fetched || now - Date.parse(fetched) <= OLD_AFTER) return loop;
     changed = true;
     const forecast = {
       ...loop.forecast,
       is_old: true,
       outlook: outlook === "dry" ? ("unknown" as const) : outlook,
+      // Behind the dry ones, like on the server.
+      rank: outlook === "dry" ? rank.with(0, 1) : rank,
     };
     return { ...loop, forecast };
   });

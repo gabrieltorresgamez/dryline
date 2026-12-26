@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from dryline.core.content import distance_metres
 from dryline.core.routing import Leg, Point
 from dryline.core.weather import Cell, Forecast, Hour, cell_of
 
@@ -19,6 +20,10 @@ ICE_CELSIUS = 3.0
 STRONG_GUSTS = 60.0  # km/h
 OLD_AFTER = timedelta(hours=3)
 HOUR = timedelta(hours=1)
+HIGH_METRES = 1400.0  # Many roads above this close in winter.
+CLIMB_METRES = 200.0  # Less up and down is still the same height.
+KNOWN_METRES = 2000.0  # From the point of a pass to the highest place of its road.
+HEIGHT_STEP_METRES = 100.0  # The height model has a value every 200 m.
 DEPARTURE_STEP = timedelta(minutes=30)
 NOTHING = Hour(None, None, None, None, None)
 
@@ -77,7 +82,14 @@ def spots(legs: Sequence[Leg], height: Height) -> tuple[Spot, ...]:
         done += leg.seconds
         metres += leg.metres
 
-    heights = [height(point) for point, _, _ in every]
+    heights: list[float | None] = []
+    measured = -math.inf
+    for point, _, so_far in every:
+        if so_far - measured >= HEIGHT_STEP_METRES:
+            heights.append(height(point))
+            measured = so_far
+        else:
+            heights.append(heights[-1])
     highest = max(
         range(len(every)),
         key=lambda i: -math.inf if (value := heights[i]) is None else value,
@@ -91,6 +103,38 @@ def spots(legs: Sequence[Leg], height: Height) -> tuple[Spot, ...]:
             found.append(Spot(point, cell_of(point), heights[i], share, so_far))
             last = seconds
     return tuple(found)
+
+
+def unknown_heights(places: Sequence[Spot], passes: Sequence[Point]) -> tuple[Spot, ...]:
+    """High places of the ride that aren't one of these passes, so nobody knows if they are open.
+
+    Between two of them, the road goes down and up again. The ends of the ride don't count.
+    """
+    known = [(one.height, one) for one in places if one.height is not None]
+    if not known:
+        return ()
+    found = []
+    is_climbing = True
+    top = bottom = known[0]
+    for one in known:
+        if is_climbing:
+            top = max(top, one, key=lambda pair: pair[0])
+            if one[0] < top[0] - CLIMB_METRES:
+                found.append(top)
+                is_climbing, bottom = False, one
+        else:
+            bottom = min(bottom, one, key=lambda pair: pair[0])
+            if one[0] > bottom[0] + CLIMB_METRES:
+                is_climbing, top = True, one
+    if is_climbing:
+        found.append(top)
+    explained = [*passes, places[0].point, places[-1].point]
+    return tuple(
+        spot
+        for height, spot in found
+        if height >= HIGH_METRES
+        and all(distance_metres(spot.point, point) > KNOWN_METRES for point in explained)
+    )
 
 
 def _flat_distance(a: Point, b: Point) -> float:

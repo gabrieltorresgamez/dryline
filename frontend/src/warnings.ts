@@ -67,6 +67,16 @@ export function warnings(loop: Loop): Warning[] {
       text: `${unknown.join(", ")}. Check that the road is open before you leave.`,
     });
   }
+  const high = loop.unknown_heights;
+  if (high.length) {
+    const places = high.map(
+      ({ metres, height }) => `${Math.round(height)} m, ${kilometres(metres)} from the start`,
+    );
+    found.push({
+      title: "High road with unknown status",
+      text: `Dryline doesn't know whether the road is open here: ${places.join("; ")}. Check before you leave.`,
+    });
+  }
   const closures = loop.possible_closures;
   if (closures.length) {
     const places = [...new Set(closures.map((closure) => kilometres(closure.metres)))];

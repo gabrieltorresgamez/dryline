@@ -10,18 +10,20 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from httpx2 import Response
+from starlette.types import Message, Receive, Scope, Send
 
 from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
 from dryline.core.places import Station
+from dryline.core.planning import Ride
 from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
-from dryline.planner import Planner
-from dryline.web import create_app
+from dryline.planner import Found, Planner
+from dryline.web import MOST_WAITING, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
@@ -264,10 +266,7 @@ class HourRouter(FakeRouter):
 
 
 def test_fr2_generated_loops_have_their_own_answer(tmp_path: Path) -> None:
-    stations = [
-        Station("", Point(8.1 + x / 10, 46.7 + y / 12)) for x in range(13) for y in range(9)
-    ]
-    app = an_app(tmp_path, HourRouter, stations=stations)
+    app = an_app(tmp_path, HourRouter, stations=GRID)
     with TestClient(app) as client:
         until_ready(client)
         answer = client.post("/api/generated", json=RIDE).json()
@@ -282,6 +281,110 @@ def test_fr2_generated_loops_have_their_own_answer(tmp_path: Path) -> None:
     assert [loop["forecast"]["rank"] for loop in answer["loops"]] == sorted(
         loop["forecast"]["rank"] for loop in answer["loops"]
     )
+
+
+GRID = [Station("", Point(8.1 + x / 10, 46.7 + y / 12)) for x in range(13) for y in range(9)]
+
+
+def test_fr21_fr22_generated_loops_avoid_unknown_passes_and_say_so(tmp_path: Path) -> None:
+    class Feed:
+        current = (Closure((Point(8.5402, 47.3782),), NOW, None, NOW),)
+        checked = NOW
+
+    app = an_app(tmp_path, HourRouter, closures=Feed(), stations=GRID)
+    with TestClient(app) as client:
+        until_ready(client)
+        ride = RIDE | {"break_minutes": 30}
+        careful = client.post("/api/generated", json=ride | {"include_unknown": False}).json()
+        bold = client.post("/api/generated", json=ride).json()
+    assert (careful["avoids_unknown"], bold["avoids_unknown"]) == (True, False)
+    assert careful["loops"]
+    assert bold["loops"]
+    for loop in careful["loops"]:
+        assert loop["passes"] == []
+    for loop in (*careful["loops"], *bold["loops"]):
+        assert loop["break_seconds"] == 30 * 60
+        assert [one["metres"] for one in loop["possible_closures"]] == [0.0]
+    assert careful["closures_checked"] == "2027-07-01T00:00:00Z"
+
+
+def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
+    tmp_path: Path,
+) -> None:
+    release = threading.Event()
+    starts = []
+    begun = threading.Semaphore(0)
+
+    class Slow(Planner):
+        def generate(self, ride: Ride, leave: datetime) -> Found:
+            starts.append(ride.start)
+            begun.release()
+            release.wait(10)
+            return self.find(ride, leave)
+
+    def load() -> Planner:
+        return Slow(
+            FakeRouter(), AREA, FakeContent(content()), FakeForecasts(), lambda _: 1.0, NoClosures()
+        )
+
+    app = create_app(tmp_path, load)
+    gone = threading.Event()
+
+    async def hurried(scope: Scope, receive: Receive, send: Send) -> None:
+        """The third search is given up while it waits."""
+
+        async def leaving() -> Message:
+            if (b"x-gone", b"1") in scope["headers"] and gone.is_set():
+                return {"type": "http.disconnect"}
+            return await receive()
+
+        await app(scope, leaving if scope["type"] == "http" else receive, send)
+
+    answers: list[int] = []
+
+    def search(headers: dict[str, str] | None = None) -> None:
+        answer = client.post("/api/generated", json=RIDE, headers=headers)
+        answers.append(answer.status_code)
+
+    with TestClient(hurried) as client:
+        until_ready(client)
+        threads = [threading.Thread(target=search) for _ in range(2)]
+        for thread in threads:
+            thread.start()
+        assert all(begun.acquire(timeout=5) for _ in threads)
+        waiting = [threading.Thread(target=search, args=({"x-gone": "1"},))]
+        waiting += [threading.Thread(target=search) for _ in range(MOST_WAITING - 3)]
+        for thread in waiting:
+            thread.start()
+        time.sleep(0.5)
+        gone.set()
+        assert len(starts) == 2  # The others wait for their turn.
+        refused = client.post("/api/generated", json=RIDE)
+        assert refused.status_code == 503
+        assert "Many riders" in refused.json()["detail"]
+        release.set()
+        for thread in threads + waiting:
+            thread.join()
+        assert client.post("/api/generated", json=RIDE).status_code == 200
+    assert sorted(answers) == [200] * (MOST_WAITING - 1) + [499]
+    assert len(starts) == MOST_WAITING
+
+
+def test_fr22_a_high_road_that_nobody_knows_is_named(tmp_path: Path) -> None:
+    def load() -> Planner:
+        def height(point: Point) -> float:
+            return 2100.0 if point == Point(9.0, 47.0) else 400.0
+
+        return Planner(
+            FakeRouter(), AREA, FakeContent(content()), FakeForecasts(), height, NoClosures()
+        )
+
+    (loop,) = ask(create_app(tmp_path, load)).json()["loops"]
+    (place,) = loop["unknown_heights"]
+    assert place["height"] == 2100
+    assert 0 < place["metres"] < loop["metres"]
+    (loop,) = ask(an_app(tmp_path, FakeRouter)).json()["loops"]
+    assert loop["unknown_heights"] == []
 
 
 def test_fr3_suggests_a_loop_with_the_way_there_and_back(tmp_path: Path) -> None:

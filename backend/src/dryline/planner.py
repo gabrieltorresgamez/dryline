@@ -8,7 +8,7 @@ from typing import Protocol
 from dryline.core.area import Area
 from dryline.core.closures import Closure, Closures, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
-from dryline.core.generating import generate
+from dryline.core.generating import avoids_unknown, generate
 from dryline.core.judging import Assessment, Height, Spot, best_departure, spots
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, follow, own_ride
@@ -118,9 +118,10 @@ class Planner:
         self._check_area([ride.start])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
-        made = generate(ride, passes, known, closures, self._road_places, self.router)
+        made = generate(ride, passes, known, closures, self._road_places, self.router, self._height)
         places = tuple(spots(one.legs, self._height) for one in made)
-        return Found(Suggestions(made, (), (), ()), places, passes, known, checked)
+        found = Suggestions(made, (), (), (), avoids_unknown(ride, passes, known))
+        return Found(found, places, passes, known, checked)
 
     def _closed(
         self, passes: dict[str, Pass], ride: Ride, leave: datetime
@@ -189,7 +190,7 @@ class Planner:
             (one, best_departure(its, leave, back, one.riding, one.breaks, forecasts, now, end))
             for one, its in zip(fitting, found.places, strict=True)
         ]
-        # They are already sorted by riding, which stays the order between equal weather.
+        # Equal weather keeps their order: the longest or the best first.
         assessed.sort(key=lambda pair: pair[1].rank)
         return Ranked(
             tuple(assessed),
