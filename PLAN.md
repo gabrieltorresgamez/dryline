@@ -103,7 +103,7 @@ FR7, FR11, FR34, FR39, FR40, FR41, FR42, FR48, FR50, QR25. For the MCP endpoint,
 
 **Who renews the pass statuses?** (FR33, by the end of March 2027, [issue 1](https://github.com/gabrieltorresgamez/dryline/issues/1))
 
-By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Building can start without it. Ideas, none of them decided:
+By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Since rides also cross low passes such as Ricken and Hirzel, those need a current status too, or their loops are left out. Building can start without it. Ideas, none of them decided:
 
 - Get permission from IG Alpenpässe or the cantons to use their status. This solves it best.
 - Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
@@ -146,3 +146,5 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | Arrival windows are 15% of the time since departure each way, at most 45 minutes, with breaks spread evenly | The widest that QR1 allows, so that rain is rather found than missed. Recorded rides can narrow it |
 | 2026-12-26 | Strong gusts start at 60 km/h | The spec leaves it open. Riders can change it with FR17 |
 | 2026-12-26 | Order: dry, then unknown, then wet. Within each, fewer hazards, then less rain, then the longest ride | A missing forecast may not count as dry, but it isn't known rain either. SPEC.md leaves the weighing within the limits open |
+| 2026-12-26 | Ricken and Hemberg are fine in the loops. Newly found passes may be added without asking if they are real, their point is on the road, and motorcycles can ride them | The author said so in the working session |
+| 2026-12-26 | 30 passes added, found by calculating the ways to our loops from 42 places | Each is a "Strassenpass" or "Pass" at swisstopo and lies within 5 m of a road that the engine uses for motorcycles. Hemberg isn't added, because swisstopo lists it only as a village. Bans for certain days or noise weren't checked |
