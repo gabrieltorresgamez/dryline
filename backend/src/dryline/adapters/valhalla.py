@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import queue
+import tarfile
 import tempfile
 from collections.abc import Sequence
 from pathlib import Path
@@ -21,14 +23,19 @@ USE_CURVATURE = 1
 SEARCH_CUTOFF_METRES = 2000
 
 # Valhalla codes for unroutable stops, stops too far from a road, or stops outside the map.
-_NO_ROUTE_CODES = frozenset({154, 170, 171, 442, 444})
+_NO_ROUTE_CODES = frozenset({170, 171, 442, 444})
 
 
 def _build_config(tiles: Path) -> dict[str, Any]:
-    config: dict[str, Any] = valhalla.get_config(tile_extract=tiles, tile_dir="")
+    # The library returns its own defaults, not a copy, so changes would add up.
+    config: dict[str, Any] = copy.deepcopy(valhalla.get_config(tile_extract=tiles, tile_dir=""))
     config["logging"]["type"] = ""
     config["mjolnir"]["logging"] = {"type": ""}
     config["loki"]["service_defaults"]["search_cutoff"] = SEARCH_CUTOFF_METRES
+    limits = config["service_limits"]
+    limits["allow_hard_exclusions"] = True  # Without it, exclude_ferries is ignored.
+    # Straight-line limit over all stops. The default of 500 km refuses long tours.
+    limits["motorcycle"]["max_distance"] = 1e9
 
     thor: dict[str, Any] = config["thor"]
     for key, value in list(thor.items()):
@@ -46,6 +53,10 @@ class ValhallaRouter:
             raise FileNotFoundError(f"tiles file not found: {tiles}")
         if tiles.stat().st_size == 0:
             raise ValueError(f"tiles file is empty: {tiles}")
+        # Valhalla accepts any file, and then finds no road anywhere.
+        with tarfile.open(tiles) as tar:
+            if not any(member.name.endswith(".gph") for member in tar):
+                raise ValueError(f"tiles file has no routing tiles: {tiles}")
 
         config = _build_config(tiles)
         self._actors: queue.Queue[valhalla.Actor] = queue.Queue(maxsize=MAX_CONCURRENT_ROUTES)
@@ -69,6 +80,8 @@ class ValhallaRouter:
                 "motorcycle": {
                     "use_highways": USE_HIGHWAYS,
                     "use_curvature": USE_CURVATURE,
+                    # Also car trains. Both need a ticket and a timetable.
+                    "exclude_ferries": True,
                 }
             },
             "directions_type": "none",

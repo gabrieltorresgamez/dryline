@@ -39,7 +39,7 @@ def main() -> None:
     end = time.monotonic() + args.seconds
 
     def ask() -> None:
-        connection = http.client.HTTPConnection(host, timeout=30)
+        connection = http.client.HTTPConnection(host, timeout=60)
         while time.monotonic() < end and not errors:
             with lock:
                 pair = next(pairs)
