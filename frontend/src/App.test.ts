@@ -750,6 +750,45 @@ test("FR15: says when the chance of rain is unknown", async () => {
   ).toBeTruthy();
 });
 
+test("FR24, FR15, QR18: the chart tells what is known about each place on the ride", async () => {
+  const later = { ...PART, from_metres: 100_000, to_metres: 200_000, rain: 0.4 };
+  const gap = { ...later, temperature: null, gusts: null, is_complete: false };
+  withForecast({ outlook: "over", over: ["rain"], has_gaps: true, parts: [PART, gap] });
+  await findLoops();
+  await screen.findByRole("img", { name: "From 408 to 1948 metres above sea level" });
+  const place = screen.getByRole("slider", { name: "Place along the ride" });
+  const said = () => place.getAttribute("aria-valuetext");
+  expect(said()).toBe("None chosen");
+  await fireEvent.input(place, { target: { value: "50" } });
+  expect(said()).toBe(
+    "50 km, 793 m, 10:30–12:30, rain up to 0.0 mm/h (10%), down to 12 °C, gusts up to 20 km/h",
+  );
+  await fireEvent.input(place, { target: { value: "150" } });
+  expect(said()).toBe(
+    "150 km, 1563 m, 10:30–12:30, rain up to 0.4 mm/h (10%), temperature unknown, gusts unknown, gaps in the forecast",
+  );
+  // Everybody can read it, not only a screen reader.
+  expect(screen.getByText("temperature unknown")).toBeTruthy();
+  await fireEvent.blur(place);
+  expect(said()).toBe("None chosen");
+});
+
+test("FR24: the chart follows the mouse, and stays where a finger was", async () => {
+  await findLoops();
+  await screen.findByRole("img", { name: /metres above sea level/ });
+  const place = screen.getByRole<HTMLInputElement>("slider", { name: "Place along the ride" });
+  const plot = place.parentElement!;
+  plot.getBoundingClientRect = () => ({ left: 100, width: 400 }) as DOMRect;
+  await fireEvent.pointerMove(plot, { clientX: 200 });
+  expect(place.value).toBe("50");
+  await fireEvent.pointerLeave(plot, { pointerType: "touch" });
+  expect(place.value).toBe("50");
+  await fireEvent.pointerMove(plot, { clientX: 900 }); // Past the end
+  expect(place.value).toBe("200");
+  await fireEvent.pointerLeave(plot, { pointerType: "mouse" });
+  expect(place.getAttribute("aria-valuetext")).toBe("None chosen");
+});
+
 test("FR18: a temperature just above the ice limit is not rounded down to it", () => {
   expect(degrees(3.4)).toBe("3.4 °C");
   expect(degrees(3.6)).toBe("4 °C");
@@ -1360,7 +1399,7 @@ test("QR18: an old forecast within the limits is no longer within them", () => {
 test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
   withForecast({ outlook: "over", over: ["cold"] }, { temperature: 2 });
   await findLoops();
-  expect(await screen.findByRole("heading", { name: "No rain along the way" })).toBeTruthy();
+  expect(await screen.findByText("No rain along the way")).toBeTruthy();
 });
 
 const TODAY = new Date();

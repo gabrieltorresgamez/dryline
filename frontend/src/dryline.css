@@ -163,6 +163,23 @@ h2[tabindex="-1"] {
   min-width: 0;
 }
 
+/* Opens what is below a line of text. */
+.plus > summary {
+  display: flex;
+  align-items: center;
+  min-height: var(--control-height);
+  cursor: pointer;
+}
+
+.plus > summary::before {
+  width: 1.25rem;
+  content: "+";
+}
+
+.plus[open] > summary::before {
+  content: "−";
+}
+
 /* Fields that most riders set once. The summary says what is in them. */
 .fold {
   border: 1px solid var(--border);
@@ -181,7 +198,8 @@ h2[tabindex="-1"] {
 }
 
 /* Safari would add its own arrow. */
-.fold > summary::-webkit-details-marker {
+.fold > summary::-webkit-details-marker,
+.plus > summary::-webkit-details-marker {
   display: none;
 }
 

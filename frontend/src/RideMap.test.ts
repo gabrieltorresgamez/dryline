@@ -4,7 +4,9 @@ import type { Loop } from "./api";
 import RideMap from "./RideMap.svelte";
 
 // jsdom has no WebGL, so this map only keeps what it is told.
-const { shown, gestures, turn } = vi.hoisted(() => ({
+const { shown, gestures, turn, calls, placed } = vi.hoisted(() => ({
+  calls: {} as Record<string, (event: unknown) => void>,
+  placed: [] as unknown[],
   shown: {} as Record<string, { features: { properties: { sign?: string } }[] }>,
   gestures: { isOn: false, enable: () => {}, disable: () => {} },
   turn: new EventTarget(),
@@ -20,7 +22,11 @@ vi.mock("maplibre-gl", () => {
       gestures.disable = () => (gestures.isOn = false);
     }
     on(name: string, call: () => void) {
+      calls[name] = call;
       if (name === "load") setTimeout(call);
+    }
+    project([lon, lat]: [number, number]) {
+      return { x: lon * 1000, y: lat * 1000 };
     }
     addSource() {}
     getSource(id: string) {
@@ -36,9 +42,19 @@ vi.mock("maplibre-gl", () => {
     getBounds() {}
   }
   class Other {}
+  class Marker {
+    setLngLat(place: unknown) {
+      placed.push(place);
+      return this;
+    }
+    addTo() {}
+    remove() {
+      placed.push(null);
+    }
+  }
   return {
     Map,
-    Marker: Other,
+    Marker,
     Popup: Other,
     NavigationControl: Other,
     AttributionControl: Other,
@@ -85,4 +101,40 @@ test("QR17: a turned phone can need two fingers on the map, and then one again",
   expect(gestures.isOn).toBe(true);
   turn.dispatchEvent(Object.assign(new Event("change"), { matches: false }));
   expect(gestures.isOn).toBe(false);
+});
+
+test("FR24: the map and the chart show the same place on the ride", async () => {
+  let share: number | null = null;
+  const { rerender } = render(RideMap, {
+    start: null,
+    loops: [RIDE],
+    selected: RIDE,
+    onpick: () => false,
+    get share() {
+      return share;
+    },
+    set share(value) {
+      share = value;
+    },
+  });
+  await vi.waitFor(() => expect(shown.route).toBeTruthy());
+  const at = (lng: number, lat: number) => ({
+    lngLat: { lng, lat },
+    point: { x: lng * 1000, y: lat * 1000 },
+  });
+  await vi.waitFor(() => {
+    calls.mousemove!(at(8.6, 47.05));
+    expect(share).toBeCloseTo(0.5, 2);
+  });
+  calls.mousemove!(at(8.6, 47.09)); // Too far away
+  expect(share).toBeNull();
+  // A phone sends all of them for a tap.
+  for (const name of ["mousemove", "click", "mouseout"]) calls[name]!(at(8.6, 47.05));
+  expect(share).toBeCloseTo(0.5, 2);
+  for (const name of ["mousemove", "mouseout"]) calls[name]!(at(8.6, 47.05));
+  expect(share).toBeNull();
+  await rerender({ share: 0 });
+  expect(placed.at(-1)).toEqual([8.5, 47]);
+  await rerender({ share: null });
+  expect(placed.at(-1)).toBeNull();
 });
