@@ -259,18 +259,20 @@ class Planner:
         by_name = sorted(passes.items(), key=lambda pair: pair[1].name)
         return [(one, known[name]) for name, one in by_name], checked
 
-    def published_stops(self) -> frozenset[Point]:
-        """Of the curated loops. They say nothing about where a rider lives.
+    def published_stops(self) -> tuple[frozenset[Point], frozenset[Point]]:
+        """Of the curated loops, and all passes. They say nothing about where a rider lives.
 
-        Without the passes themselves, because rides that Dryline makes cross them too.
+        Separate, because rides that Dryline makes cross the passes too.
         """
         content = self._shown.content
-        return frozenset(
+        passes = frozenset(one.point for one in content.passes.values())
+        stops = frozenset(
             stop.point
             for loop in content.loops.values()
             if self._show_drafts or not loop.draft
             for stop in loop.waypoints
-        ) - {one.point for one in content.passes.values()}
+        )
+        return stops - passes, passes
 
     def follow(
         self, track: Sequence[Point], roads: Roads = USUAL_ROADS
