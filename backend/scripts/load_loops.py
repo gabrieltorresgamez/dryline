@@ -1,0 +1,173 @@
+"""The gate of milestone 5: do generated loops work, and are they ready in time (FR2, QR2, QR3)?
+
+First 18 rides one after the other: 6 towns, for 3, 5, and 7 hours. Then many riders at once.
+
+python backend/scripts/load_loops.py http://localhost:8000 --seconds 60 --per-second 2
+"""
+
+import argparse
+import http.client
+import json
+import math
+import random
+import time
+from concurrent.futures import ThreadPoolExecutor
+from itertools import pairwise
+from urllib.parse import urlsplit
+
+TOWNS = {
+    "Zürich": (8.5402, 47.3782),
+    "Bern": (7.4391, 46.9490),
+    "Luzern": (8.3100, 47.0500),
+    "Basel": (7.5896, 47.5476),
+    "St. Gallen": (9.3700, 47.4235),
+    "Chur": (9.5293, 46.8530),
+}
+HOURS = (3, 5, 7)
+USERS = 100
+ENOUGH = 16
+MOST_REPEATED = 0.25
+CURATED_SECONDS = 3.0
+GENERATED_SECONDS = 10.0
+
+
+def ask(host: str, path: str, ride: dict[str, object]) -> tuple[list[dict[str, object]], float]:
+    start = time.monotonic()
+    connection = http.client.HTTPConnection(host, timeout=120)
+    connection.request("POST", path, json.dumps(ride), {"Content-Type": "application/json"})
+    answer = connection.getresponse()
+    content = answer.read()
+    connection.close()
+    if answer.status != 200:
+        raise SystemExit(f"{path}: status {answer.status}")
+    return json.loads(content)["loops"], time.monotonic() - start
+
+
+def ride(place: tuple[float, float], hours: float, *, include_unknown: bool) -> dict[str, object]:
+    return {
+        "start": {"lon": place[0], "lat": place[1]},
+        "date": "2027-07-03",
+        "leave": "09:00",
+        "back": f"{9 + math.ceil(hours) + 2}:00",
+        "max_riding_minutes": round(hours * 60),
+        "include_unknown": include_unknown,
+    }
+
+
+def repeated(line: list[tuple[float, float]]) -> float:
+    """The share that is within about 60 m of another part, more than 1 km before or after.
+
+    Measured in another way than the app does it. Bends of the same road don't count.
+    """
+    size = 60.0
+    east, north = 111_195 * math.cos(math.radians(line[0][1])), 111_195
+    spots: list[tuple[float, float, float]] = []
+    metres = 0.0
+    for (lon, lat), (to_lon, to_lat) in pairwise(line):
+        length = math.hypot((to_lon - lon) * east, (to_lat - lat) * north)
+        count = max(1, round(length / 50))
+        for i in range(count):
+            part = (i + 0.5) / count
+            x = (lon + (to_lon - lon) * part) * east
+            y = (lat + (to_lat - lat) * part) * north
+            spots.append((x, y, metres + length * part))
+        metres += length
+    near: dict[tuple[int, int], list[float]] = {}
+    for x, y, at in spots:
+        near.setdefault((int(x // size), int(y // size)), []).append(at)
+    twice = 0.0
+    for (x, y, at), (_, _, after) in pairwise(spots):
+        column, row = int(x // size), int(y // size)
+        others = (
+            other
+            for i in (-1, 0, 1)
+            for j in (-1, 0, 1)
+            for other in near.get((column + i, row + j), ())
+        )
+        if any(abs(at - other) > 1000 for other in others):
+            twice += after - at
+    return twice / metres
+
+
+def cases(host: str, *, include_unknown: bool) -> tuple[int, float]:
+    """How many of the 18 rides get a loop, and the most repeated share."""
+    good, most = 0, 0.0
+    for town, place in TOWNS.items():
+        for hours in HOURS:
+            asked = ride(place, hours, include_unknown=include_unknown)
+            loops, seconds = ask(host, "/api/generated", asked)
+            shares = [repeated(loop["line"]) for loop in loops]  # type: ignore[arg-type]
+            riding = [loop["riding_seconds"] / 3600 / hours for loop in loops]  # type: ignore[operator]
+            if any(not 0.85 <= share <= 1 for share in riding):
+                raise SystemExit(f"{town}, {hours} h: the riding time is wrong")
+            good += bool(loops)
+            most = max([most, *shares])
+            print(
+                f"{town}, {hours} h: {len(loops)} loops in {seconds:.1f} s, "
+                f"repeated {', '.join(f'{share:.0%}' for share in shares) or '-'}"
+            )
+    print(f"{good} of 18, at most {most:.0%} repeated, unknown passes used: {include_unknown}")
+    return good, most
+
+
+def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
+    """The time within which 95% are ready, for curated and generated loops.
+
+    New searches start on time, also while the ones before are still running.
+    """
+    chance = random.Random(1)
+    towns = list(TOWNS.values())
+    curated: list[float] = []
+    generated: list[float] = []
+
+    def search(asked: dict[str, object]) -> None:
+        # Like the page, which asks for the generated ones once the curated ones are there.
+        curated.append(ask(host, "/api/suggestions", asked)[1])
+        generated.append(ask(host, "/api/generated", asked)[1])
+
+    count = round(seconds * per_second)
+    begin = time.monotonic()
+    with ThreadPoolExecutor(USERS) as users:
+        jobs = []
+        for number in range(count):
+            time.sleep(max(0.0, begin + number / per_second - time.monotonic()))
+            lon, lat = chance.choice(towns)
+            place = lon + chance.uniform(-0.03, 0.03), lat + chance.uniform(-0.03, 0.03)
+            asked = ride(
+                place, chance.choice((3, 4, 5, 6, 7)), include_unknown=chance.random() < 0.5
+            )
+            jobs.append(users.submit(search, asked))
+        for job in jobs:
+            job.result()
+    results = []
+    for name, times in (("curated", curated), ("generated", generated)):
+        times.sort()
+        results.append(times[math.ceil(len(times) * 0.95) - 1])
+        print(
+            f"{len(times)} {name} searches, {per_second:g} per second: half within "
+            f"{times[len(times) // 2]:.1f} s, 95% within {results[-1]:.1f} s, "
+            f"slowest {times[-1]:.1f} s"
+        )
+    print(f"All ready after {time.monotonic() - begin:.0f} s")
+    return results[0], results[1]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("url")
+    parser.add_argument("--seconds", type=float, default=60)
+    parser.add_argument("--per-second", type=float, default=2)
+    args = parser.parse_args()
+    host = urlsplit(args.url).netloc
+
+    good, most = cases(host, include_unknown=True)
+    _, also = cases(host, include_unknown=False)
+    curated, generated = many(host, args.seconds, args.per_second)
+    if good < ENOUGH or max(most, also) > MOST_REPEATED:
+        raise SystemExit("too few good loops")
+    if curated > CURATED_SECONDS or generated > GENERATED_SECONDS:
+        raise SystemExit("too slow")
+
+
+if __name__ == "__main__":
+    main()
