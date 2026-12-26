@@ -5,15 +5,18 @@ It asks the web API of the same app, so planning, input checks, and messages are
 
 import asyncio
 import json
+import logging
 import math
 import time
 from base64 import urlsafe_b64encode
 from collections import deque
-from collections.abc import Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Sequence
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from datetime import time as clock_time
 from typing import Annotated, Any
 
+from anyio import CancelScope
 from httpx2 import ASGITransport, AsyncClient, Timeout
 from mcp.server import MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
@@ -51,6 +54,8 @@ from dryline.wording import (
     outlook,
     warnings,
 )
+
+log = logging.getLogger(__name__)
 
 MOST_RIDES = 5
 MOST_LINK = 4000  # Characters (FR45)
@@ -264,12 +269,15 @@ def _notes(found: SuggestionAnswer) -> list[str]:
     notes = []
     for one in found.closed:
         reasons = [
-            f"{a_pass.name} is closed, as of {long_date(a_pass.date)}"
+            f"{a_pass.name} is closed, as of {long_date(a_pass.date)}, source: {a_pass.source}"
             for a_pass in one.passes
             if a_pass.date
         ]
         if one.road_updated and not one.passes:
-            reasons.append(f"a road on it is closed, as of {long_date(one.road_updated)}")
+            reasons.append(
+                f"a road on it is closed, as of {long_date(one.road_updated)}, "
+                "reported by the Federal Roads Office"
+            )
         notes.append(f"Left out: {one.name}. {', '.join(reasons)}.")
     if found.unknown:
         names = ", ".join(dict.fromkeys(name for one in found.unknown for name in one.passes))
@@ -283,7 +291,10 @@ def _notes(found: SuggestionAnswer) -> list[str]:
             "because nobody has checked lately whether they are open."
         )
     if found.unknown or found.avoids_unknown:
-        notes.append("With include_unknown, Dryline shows them too. Those roads can be closed.")
+        notes.append(
+            "With include_unknown, Dryline shows them too. "
+            "The roads can be closed, or have snow and ice."
+        )
     if not found.loops and found.shortest:
         notes.append(
             f"The shortest way is {found.shortest.name or 'the direct one'}, with "
@@ -333,6 +344,16 @@ class Chatbot:
             raise ToolError(detail if isinstance(detail, str) else "Check the values.")
         return answer.model_validate_json(response.content)
 
+    @asynccontextmanager
+    async def _alone(self) -> AsyncIterator[None]:
+        """One question at a time. A question that has begun ends even if nobody waits for it:
+
+        its thread can't be stopped, and the next question would run beside it.
+        """
+        async with self._turn:
+            with CancelScope(shield=True):
+                yield
+
     def _count(self) -> None:
         if not self._limit.take():
             raise ToolError(
@@ -358,7 +379,7 @@ class Chatbot:
         """
         self._count()
         body = ride.model_dump(mode="json")
-        async with self._turn:
+        async with self._alone():
             # Loops picked by hand always come back to the start.
             paths = ["/api/generated"] if ride.end else ["/api/suggestions", "/api/generated"]
             answers = await asyncio.gather(
@@ -368,6 +389,9 @@ class Chatbot:
         failed = [one for one in answers if isinstance(one, BaseException)]
         if not found:
             raise failed[0]
+        for error in failed:
+            if not isinstance(error, ToolError):  # Those have a message for the rider.
+                log.error("a part of the rides can't be suggested", exc_info=error)
         checked = [one.closures_checked for one in found]
         both = found[0].model_copy(
             update={
@@ -408,7 +432,7 @@ class Chatbot:
         exactly at `leave`. The answer has the weather along the way.
         """
         self._count()
-        async with self._turn:
+        async with self._alone():
             found = await self._ask("/api/rides", ride.model_dump(mode="json"), SuggestionAnswer)
         (loop,) = found.loops
         first, last = ride.stops[0], ride.stops[-1]
@@ -425,10 +449,12 @@ class Chatbot:
         A name can be a part, such as "furka".
         """
         self._count()
-        midnight = in_utc(date, clock_time.min)
-        async with self._turn:
+        midnight, next_midnight = (
+            in_utc(date + timedelta(days=days), clock_time.min) for days in (0, 1)
+        )
+        async with self._alone():
             known, checked = await asyncio.to_thread(
-                self._loaded().pass_statuses, date, midnight, midnight + timedelta(days=1)
+                self._loaded().pass_statuses, date, midnight, next_midnight
             )
         wanted = {
             name: [one for one in known if name.casefold() in one[0].name.casefold()]
@@ -471,7 +497,7 @@ class Chatbot:
         One close to the start hints at where the rider lives, so say so.
         """
         self._count()
-        async with self._turn:
+        async with self._alone():
             found = await self._ask(
                 "/api/shared-stops", ride.model_dump(mode="json"), SharedStopsAnswer
             )
@@ -503,8 +529,10 @@ class Chatbot:
         """
         self._count()
         planner = self._loaded()
-        public = planner.published_stops()
-        flags = [Point(stop.lon, stop.lat) in public for stop in ride.stops]
+        points = [Point(stop.lon, stop.lat) for stop in ride.stops]
+        published, passes = planner.published_stops()
+        is_from_loop = any(point in published for point in points)
+        flags = [point in published or (is_from_loop and point in passes) for point in points]
         body = ride.model_dump(
             mode="json", include={"date", "leave", "back", "roads", "meeting", "end"}
         ) | {
@@ -513,12 +541,14 @@ class Chatbot:
                 for stop, flag in zip(ride.stops, flags, strict=True)
             ]
         }
-        async with self._turn:
+        async with self._alone():
             seen = await self._ask("/api/shared-stops", body, SharedStopsAnswer)
             assert seen.seconds_to_meeting is not None
             there = timedelta(seconds=seen.seconds_to_meeting)
             arrival = in_utc(ride.date, ride.leave) + there
             leave = ride.meeting_time or _next_five_minutes(arrival)
+            if not ride.meeting_time and in_utc(ride.date, leave) < arrival:
+                raise ToolError("The rider only gets to the meeting point on the next day.")
             found = await self._ask(
                 "/api/rides",
                 {
@@ -542,7 +572,7 @@ class Chatbot:
         if any(one.title not in ride.confirmed_warnings for one in dangers):
             notes.insert(0, "No link yet: the rider has to confirm all warnings first.")
             return {"link": None, **about, "notes": notes, **self._about}
-        link = to_link(self._page, ride, seen.stops, leave, any(flags))
+        link = to_link(self._page, ride, seen.stops, leave, is_from_loop)
         if len(link) > MOST_LINK:
             raise ToolError("This ride has too many stops for a link.")
         return {"link": link, **about, "notes": notes, **self._about}
@@ -566,6 +596,7 @@ def session_manager(
         instructions=INSTRUCTIONS,
         website_url=page,
         version="1",
+        subscriptions=False,  # Nothing changes, and each one would keep a connection open.
         log_level=None,  # Otherwise it changes how the whole app writes its log (QR11).
     )
     for tool in (

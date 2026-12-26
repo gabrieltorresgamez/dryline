@@ -980,6 +980,18 @@ test("Gate 4, FR35: no shared link or file contains the start", async () => {
   }
 });
 
+test("FR28: a meeting point that is only reached after midnight is refused", async () => {
+  answerOwnRides();
+  const shared = answers["/api/shared-stops"]!;
+  answers["/api/shared-stops"] = (body) =>
+    JSON.parse(body).meeting
+      ? Response.json({ proposed: [], stops: SHARED_LINE, seconds_to_meeting: 14 * 3600 })
+      : shared(body);
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  expect((await screen.findByRole("alert")).textContent).toContain("on the next day");
+});
+
 const LINK: Shared = {
   name: "Sunday ride",
   meeting: "Shell",
