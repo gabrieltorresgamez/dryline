@@ -89,11 +89,11 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 **Passed** on 26 December 2026. A saved ride opened in a real browser with the network off, with its map, heights, forecast, age, and warnings, also right after the first visit. A test with recorded weather gives a drier way at a stop. In 300 random rides, the plan keeps the reserve or warns. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
 
-## 7. Public launch
+## 7. Public beta
 
 - [x] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23). Evidence: on GitHub, two instances run behind a proxy. After one is stopped without warning, all 25 following routes succeed on the other, and the same the other way round. A search that runs on the stopped instance fails and must be repeated. QR8 can only be measured after the launch. Recovery (QR10): on 26 December 2026, a fresh copy from GitHub was ready to plan after 3.5 minutes, with a map package built from new downloads. It ran without a container, and Python and Node packages were already on the machine. The image itself is built from nothing on GitHub at every push
-- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. Waits for the author (#45)
-- [ ] 7.3 A dependable source for pass status. Waits for the author (#1)
+- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. The author does both after the beta is out, and corrects what is wrong (#45)
+- [ ] 7.3 A dependable source for pass status. The beta can start without it (#1)
 - [x] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9). The author confirmed the text on 26 December 2026 (#44)
   - A page at `/privacy`, linked at the bottom. Structure and tone follow the author's notices at [fuet.ch](https://fuet.ch/privacy) and [arc.fuet.ch](https://arc.fuet.ch/privacy/): who is responsible, server logs, no cookies or tracking, data stored in the browser, who receives data, links, rights, changes, and the date of the last update.
   - The content is Dryline's own: everything listed under "Data protection" in [HOSTING.md](HOSTING.md), and what 6.2 saves on the device. "No third parties" from those notices would be wrong here, because the browser loads the map, address search, and heights from swisstopo.
@@ -101,9 +101,11 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
   - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. It only lets requests from Switzerland through (#44).
   - `PRIVACY_NOTICE_URL` stays as an option that replaces the built-in notice. Other hosts must set it, because the built-in one names the author as responsible. HOSTING.md says so.
   - No legal notice for the author's instance: probably not required. [Art. 3 para. 1 lit. s UWG](https://www.fedlex.admin.ch/eli/cc/1988/223_223_223/de) covers offers in electronic commerce, and its other duties are about orders and contracts. Dryline is free and private, without ads, sales, or contracts. The law has no explicit exception for free offers, but the privacy notice already gives a name and an email address. Check again before taking money, donations, or ads. `LEGAL_NOTICE_URL` stays as an option for other hosts.
-  - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast. **Waits for the author (#44):** whether the text is true, above all the country check, the logs, and that the server is in Switzerland.
+  - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast.
 
-**Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish. QR8 can only be measured after that.
+**Gate for the beta:** a second instance takes over when the first stops, and a test restore takes under 4 hours. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish.
+
+**After the beta is out** (author, 26 December 2026): QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured. Until then, Dryline is called a beta.
 
 ## 8. Could and later
 
@@ -246,3 +248,4 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | A forecast is used for two hours instead of one, and one hour gets a sixth of the daily calls | The models change every 3 to 6 hours, and a forecast only counts as old after 3 (QR18). A limit per address over hours would need the address in memory for longer than the privacy notice says (QR11) |
 | 2026-12-26 | Browsers keep only files whose name changes with their content, and each rider stays on one instance | After an update, an old page looked for files that no longer exist, and stayed blank |
 | 2026-12-26 | The author's instance only answers requests from Switzerland, and the privacy notice says so | Decided by the author (#44) |
+| 2026-12-26 | The public launch starts as a beta. Recorded rides, test users, and the source for pass statuses come after it | Decided by the author (#1, #45). Until then, passes without a current status are shown as unknown, never as open |
