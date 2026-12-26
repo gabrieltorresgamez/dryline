@@ -9,13 +9,24 @@
 
   let dialog = $state<HTMLDialogElement>();
   let asking = $state(false);
-  const toConfirm = $derived(warnings(loop));
+  let toConfirm = $state<ReturnType<typeof warnings>>([]);
+  let title = $state<HTMLElement>();
 
   async function start() {
+    toConfirm = warnings(loop);
     if (!toConfirm.length) return download();
     asking = true;
-    await tick(); // The browser moves the focus to a button inside.
+    await tick();
     dialog?.showModal();
+    title?.focus(); // Not a button at the end, which would scroll past the warnings.
+  }
+
+  function confirm() {
+    const now = warnings(loop);
+    const isNew = now.some(({ title }) => !toConfirm.some((one) => one.title === title));
+    toConfirm = now; // The forecast can get old while the question is open.
+    if (isNew) title?.focus();
+    else download();
   }
 
   function download() {
@@ -34,7 +45,7 @@
 >
   {#if asking}
     <div class="content">
-      <h2 id="confirm-title">Before you save this ride</h2>
+      <h2 id="confirm-title" tabindex="-1" bind:this={title}>Before you save this ride</h2>
       <div id="confirm-warnings" class="warnings">
         {#each toConfirm as warning (warning.title)}
           <Warning title={warning.title}>{warning.text}</Warning>
@@ -42,7 +53,7 @@
       </div>
       <div class="actions">
         <button type="button" class="control" onclick={() => dialog?.close()}>Cancel</button>
-        <button type="button" class="primary" onclick={download}>I understand, save it</button>
+        <button type="button" class="primary" onclick={confirm}>I understand, save it</button>
       </div>
     </div>
   {/if}
@@ -76,6 +87,7 @@
 
   h2 {
     font: var(--text-title);
+    outline: none;
   }
 
   .actions {

@@ -22,6 +22,7 @@ from dryline.core.routing import Point
 # The points of the location table are up to 621 m from ours, and the next motorway is 1.3 km away.
 PASS_METRES = 700.0
 ROUTE_METRES = 150.0
+MAX_DETOUR = 5  # Even a winding pass road is shorter than this many times the straight line.
 NEARBY_METRES = PASS_METRES  # Too far to be sure, but near enough to warn.
 FEDRO = "Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP)"
 
@@ -94,7 +95,8 @@ def on_the_way(
 ) -> tuple[Closure | None, tuple[Closure, ...]]:
     """A closed road that the ride uses, and the closures that are only possible on it.
 
-    A stretch is used if two neighbouring places of it are both on the way. Any other closure with
+    A stretch is used if two neighbouring places of it are both on the way, shortly after each
+    other. Otherwise the ride may reach the two ends on other roads. Any other closure with
     a place nearby may not affect the ride, so the rider has to check it.
     """
     margin = 0.01  # Degrees, more than 700 m. Most closures are far away.
@@ -109,12 +111,34 @@ def on_the_way(
     possible = []
     for closure in closures:
         metres = [metres_to(point) for point in closure.line]
-        is_used = any(max(pair) <= ROUTE_METRES for pair in pairwise(metres))
+        is_used = any(
+            max(metres[i : i + 2]) <= ROUTE_METRES and _is_ridden(a, b, line)
+            for i, (a, b) in enumerate(pairwise(closure.line))
+        )
         if is_used and not closure.is_part_time:
             return closure, ()
         if min(metres) <= NEARBY_METRES:
             possible.append(closure)
     return None, tuple(possible)
+
+
+def _is_ridden(a: Point, b: Point, line: Sequence[Point]) -> bool:
+    """Whether the ride gets from one place to the other without a long way around."""
+    at_a, at_b = _passings(a, line), _passings(b, line)
+    shortest = min(abs(x - y) for x in at_a for y in at_b)
+    return shortest <= MAX_DETOUR * distance_metres(a, b) + 1000.0
+
+
+def _passings(point: Point, line: Sequence[Point]) -> list[float]:
+    """How far along the ride it comes past this place, every time. Needs one that is near."""
+    found = []
+    ridden = 0.0
+    for a, b in pairwise(line):
+        away = distance_to_line_metres(point, (a, b))
+        if away <= ROUTE_METRES:
+            found.append(ridden + math.sqrt(max(0.0, distance_metres(a, point) ** 2 - away**2)))
+        ridden += distance_metres(a, b)
+    return found
 
 
 def metres_until(line: Sequence[Point], closure: Closure) -> float:

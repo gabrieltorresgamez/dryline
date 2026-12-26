@@ -487,6 +487,17 @@ def test_qr18_only_closures_that_surely_spare_motorcycles_are_left_out(
     assert bool(adapter.current) is is_closed
 
 
+def test_qr18_a_closed_road_with_its_slip_road_is_a_closure() -> None:
+    both = "".join(
+        f"<affectedCarriagewayAndLanes><carriageway>{way}</carriageway></affectedCarriagewayAndLanes>"
+        for way in ("mainCarriageway", "exitSlipRoad")
+    )
+    xml = _soap_envelope(_sit("S", _record(location_xml=_alertc_point(101), supp_xml=both)))
+    adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t: xml)
+    adapter.refresh()
+    assert [closure.line for closure in adapter.current] == [(P101,)]
+
+
 def test_qr18_an_active_closure_without_a_readable_start_has_started() -> None:
     no_start = _record(rec_id="A", location_xml=_alertc_point(101), overall_start="")
     no_times = _record(rec_id="B", location_xml=_alertc_point(201))

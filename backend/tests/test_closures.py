@@ -59,6 +59,15 @@ def test_qr19_a_ride_that_joins_or_passes_near_a_closed_road_is_warned() -> None
     assert on_the_way(far, [CLOSED]) == (None, ())
 
 
+def test_fr21_both_ends_on_other_roads_are_only_a_warning() -> None:
+    """The ride touches both ends of the closed road, with a long way around between them."""
+    closed = replace(CLOSED, line=(VALLEY, TOP))
+    around = (VALLEY, Point(8.0, 47.3), Point(8.1, 47.3), TOP)
+    assert on_the_way(around, [closed]) == (None, (closed,))
+    winding = (VALLEY, Point(8.03, 47.05), Point(8.07, 46.95), TOP)
+    assert on_the_way(winding, [closed]) == (closed, ())
+
+
 def test_qr19_the_place_of_a_closure_on_the_ride() -> None:
     line = (Point(7.9, 47.0), Point(8.0, 47.0), TOP, Point(8.3, 47.0))
     assert metres_until(line, replace(CLOSED, line=(TOP,))) == pytest.approx(15_167, rel=0.01)

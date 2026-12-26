@@ -70,7 +70,7 @@
         {[...new Set(found.unknown.flatMap((loop) => loop.passes))].join(", ")}. The roads can be
         closed, or have snow and ice.
       </Warning>
-      <button type="button" class="control" disabled={busy} onclick={onunknown}>
+      <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
         {busy ? "Looking for loops…" : "Show them anyway"}
       </button>
     </div>

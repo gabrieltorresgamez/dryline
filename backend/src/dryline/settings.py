@@ -75,7 +75,7 @@ class Settings:
             proxies = tuple(
                 ip_network(part.strip())
                 for part in env.get("TRUSTED_PROXIES", "").split(",")
-                if part
+                if part.strip()
             )
         except ValueError:
             raise SettingsError(
@@ -92,7 +92,7 @@ class Settings:
             show_drafts=drafts == "true",
             source_url=source_url,
             weather_calls_per_day=int(weather_calls),
-            fedro_token=env.get("FEDRO_TOKEN") or None,
+            fedro_token=env.get("FEDRO_TOKEN", "").strip() or None,
             legal_url=legal_url,
             privacy_url=privacy_url,
             requests_per_minute=int(requests),

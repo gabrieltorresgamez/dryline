@@ -40,7 +40,7 @@
       problem = error instanceof ApiError ? error.message : "Something went wrong. Try again.";
       busy = false;
       await tick();
-      document.getElementById("find")?.focus(); // It lost the focus while it was disabled.
+      document.getElementById(editing ? "find" : "show-unknown")?.focus(); // It lost the focus while it was disabled.
     } finally {
       busy = false;
     }
