@@ -101,7 +101,8 @@ jobs:
         run: |
           python3 -m http.server 8001 --directory data/map > /dev/null 2>&1 &
           echo $! > server.pid
-          docker run --detach --name dryline --env CONTENT_REPOSITORY --env CONTENT_BRANCH --env REQUESTS_PER_MINUTE=0 --memory=2g --memory-swap=2g --publish 8000:8000 \
+          docker run --detach --name dryline --env CONTENT_REPOSITORY --env CONTENT_BRANCH --env REQUESTS_PER_MINUTE=0 \
+            --env MCP_CALLS_PER_HOUR=60 --env PUBLIC_URL=http://localhost:8000 --memory=2g --memory-swap=2g --publish 8000:8000 \
             --add-host=host.docker.internal:host-gateway \
             --env MAP_PACKAGE_URL=http://host.docker.internal:8001/manifest.json dryline
           timeout 30 sh -c 'until curl -fs localhost:8000/api/health; do sleep 0.5; done'
@@ -125,6 +126,13 @@ jobs:
           jq --exit-status '.loops | length > 0' suggestions.json
           # The loops also come from the repository, so Git has to work in the container (C8).
           timeout 30 sh -c 'until docker exec dryline cat /data/content/state.json; do sleep 1; done'
+      - name: A chatbot gets a loop with its warnings (FR39, FR40)
+        run: |
+          curl -fs localhost:8000/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' -d '{
+            "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "suggest_rides", "arguments": {"ride": {
+              "start": {"lon": 8.5402, "lat": 47.3782}, "date": "'"$(date -d '+30 days' +%F)"'",
+              "leave": "09:00", "back": "17:00", "max_riding_minutes": 360, "include_unknown": true}}}}' > chatbot.json
+          jq --exit-status '.result.content[0].text | fromjson | .rides[0].warnings | length > 0' chatbot.json
       - name: Calculate routes nonstop, then loops for many riders, within 2 GB (QR26, QR3)
         run: |
           python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 60 --at-once 3 | tee result.txt

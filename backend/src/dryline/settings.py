@@ -1,5 +1,6 @@
 """Settings from environment variables (C6). Each feature adds its own here."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from ipaddress import ip_network
@@ -34,6 +35,8 @@ class Settings:
     requests_per_minute: int
     trusted_proxies: tuple[Network, ...]
     radar: bool
+    mcp_calls_per_hour: int
+    public_url: str
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -44,7 +47,9 @@ class Settings:
         source_url = env.get("SOURCE_URL") or DEFAULT_SOURCE_URL
         legal_url = env.get("LEGAL_NOTICE_URL") or None
         privacy_url = env.get("PRIVACY_NOTICE_URL") or None
+        public_url = env.get("PUBLIC_URL") or ""
         for name, address in (
+            ("PUBLIC_URL", public_url),
             ("MAP_PACKAGE_URL", url),
             ("SOURCE_URL", source_url),
             ("LEGAL_NOTICE_URL", legal_url),
@@ -52,6 +57,10 @@ class Settings:
         ):
             if address and not address.startswith(("https://", "http://")):
                 raise SettingsError(f"{name} must start with https:// or http://")
+        if public_url and not re.fullmatch(r"https?://[^/?#@\s]+/?", public_url):
+            raise SettingsError(
+                "PUBLIC_URL must be without a path, such as https://dryline.example"
+            )
         repository = env.get("CONTENT_REPOSITORY") or None
         branch = env.get("CONTENT_BRANCH") or "main"
         if repository:
@@ -75,6 +84,11 @@ class Settings:
         requests = env.get("REQUESTS_PER_MINUTE") or "60"
         if not requests.isdecimal() or int(requests) > 100_000:
             raise SettingsError("REQUESTS_PER_MINUTE must be a number from 0 to 100000")
+        mcp_calls = env.get("MCP_CALLS_PER_HOUR") or "0"
+        if not mcp_calls.isdecimal() or int(mcp_calls) > 100_000:
+            raise SettingsError("MCP_CALLS_PER_HOUR must be a number from 0 to 100000")
+        if int(mcp_calls) and not public_url:
+            raise SettingsError("MCP_CALLS_PER_HOUR needs PUBLIC_URL, for links to shared rides")
         try:
             proxies = tuple(
                 ip_network(part.strip())
@@ -102,4 +116,6 @@ class Settings:
             requests_per_minute=int(requests),
             trusted_proxies=proxies,
             radar=radar == "true",
+            mcp_calls_per_hour=int(mcp_calls),
+            public_url=public_url,
         )

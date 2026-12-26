@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import {
+    ApiError,
     type Loop,
     type MeetingPoint,
     meetingPoints,
@@ -12,7 +13,7 @@
     stopsForOthers,
   } from "./api";
   import Confirm from "./Confirm.svelte";
-  import { duration, kilometres, minutesLater } from "./format";
+  import { duration, kilometres, minutesLater, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { fileName, gpx, save } from "./gpx";
   import { MAX_LINK, toLink } from "./link";
@@ -137,7 +138,11 @@
       isKnown = true;
       if (!isOwnTime) {
         const there = Date.parse(loop.forecast.departure) + seconds * 1000;
-        time = clock(new Date(Math.ceil(there / 300_000) * 300_000).toISOString());
+        const leaving = Math.ceil(there / 300_000) * 300_000;
+        if (swissDate(leaving) !== swissDate(Date.parse(loop.forecast.departure))) {
+          throw new ApiError("You only get there on the next day. Leave earlier.");
+        }
+        time = clock(new Date(leaving).toISOString());
       }
       const found = await rideOver(
         seen.stops,

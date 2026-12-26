@@ -7,11 +7,11 @@ import threading
 from base64 import b64encode
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager
+from contextlib import asynccontextmanager, nullcontext
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request, Response
@@ -20,6 +20,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field, model_validator
+from starlette.routing import Route
 from starlette.types import Scope
 
 from dryline.adapters.radar import CORNERS as RADAR_CORNERS
@@ -63,6 +64,9 @@ from dryline.limits import TRACK_PATH, AnswerHeaders, LimitRequests, Network, Ra
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
 from dryline.settings import DEFAULT_SOURCE_URL
+
+if TYPE_CHECKING:
+    from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 
 log = logging.getLogger(__name__)
 
@@ -670,6 +674,11 @@ def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
     )
 
 
+def in_utc(day: date, clock: time) -> datetime:
+    """Because the clock can change during a ride."""
+    return datetime.combine(day, clock, SWITZERLAND).astimezone(UTC)
+
+
 def create_app(
     web_dir: Path,
     load_planner: Callable[[], Planner],
@@ -680,6 +689,8 @@ def create_app(
     requests_per_minute: int = 0,
     trusted_proxies: Sequence[Network] = (),
     radar: RadarSource | None = None,
+    mcp_calls_per_hour: int = 0,
+    public_url: str = "",
     retry_seconds: float = RETRY_SECONDS,
     refresh_seconds: float = REFRESH_SECONDS,
 ) -> FastAPI:
@@ -723,7 +734,8 @@ def create_app(
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
         threading.Thread(target=load, name="load", daemon=True).start()
-        yield
+        async with chatbots.run() if chatbots else nullcontext():
+            yield
         stop.set()
         pool.shutdown(wait=False, cancel_futures=True)
 
@@ -813,10 +825,6 @@ def create_app(
             request.fuel,
         )
         return Response(answer.model_dump_json(), media_type="application/json")
-
-    def in_utc(day: date, clock: time) -> datetime:
-        """Because the clock can change during a ride."""
-        return datetime.combine(day, clock, SWITZERLAND).astimezone(UTC)
 
     def times(day: date, leave: time, back: time) -> tuple[datetime, datetime, datetime]:
         """When the rider can leave, has to be back, and now."""
@@ -1030,6 +1038,21 @@ def create_app(
     @app.get("/api/source")
     async def source() -> RedirectResponse:
         return RedirectResponse(source_url)
+
+    chatbots: StreamableHTTPSessionManager | None = None
+    if mcp_calls_per_hour:
+        # Only here, because it needs memory and most instances don't use it.
+        from dryline.chatbot import session_manager
+
+        chatbots = session_manager(
+            app, lambda: planner, f"{public_url.rstrip('/')}/", source_url, mcp_calls_per_hour
+        )
+        app.router.routes.append(Route("/mcp", chatbots.asgi_app, methods=["POST"]))
+
+        @app.get("/mcp", include_in_schema=False)
+        async def no_stream() -> Response:
+            """It would keep a connection open for nothing."""
+            return Response(status_code=405, headers={"Allow": "POST"})
 
     class Pages(StaticFiles):
         """The built-in privacy notice names the author, so that of another host replaces it (C9).
