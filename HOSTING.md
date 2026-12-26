@@ -101,11 +101,27 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 | `CONTENT_BRANCH` | `main` | Branch of that repository |
 | `MAP_PACKAGE_URL` | none | Address of a `manifest.json`, if the map package should be downloaded |
 | `SOURCE_URL` | this project | Link to the source code. If you change the code, the licence (AGPL-3.0) requires a link to your version |
+| `PUBLIC_URL` | none | The address of your instance, such as `https://dryline.example`. Only needed for chatbots |
+| `MCP_CALLS_PER_HOUR` | `0` | Lets chatbots use Dryline, with this many questions an hour from all of them together. `0` turns it off |
 | `SHOW_DRAFTS` | `false` | Also shows loops that aren't approved yet, labelled "Draft" |
 
 `DATA_DIR`, `WEB_DIR`, and `CONTENT_DIR` are already right in the container.
 
 **Closed roads:** you get a free token for "Traffic situations" at [opentransportdata.swiss](https://opentransportdata.swiss). It ends after six months unless you extend it. Put it into a file that only you can read, and use `--env-file`, so that it isn't in your command history.
+
+## Chatbots
+
+Chatbots that support MCP can use Dryline to suggest rides, check the weather and passes, find a meeting point, and create a link to share. They can't change anything. This is off by default. To turn it on, set both variables, for example:
+
+```
+--env PUBLIC_URL=https://dryline.example --env MCP_CALLS_PER_HOUR=60
+```
+
+Then add `https://dryline.example/mcp` as a connector or MCP server in the chatbot. It needs no login, so anyone who knows the address can use it.
+
+- The limit counts for each instance, and restarts with it. One search for rides can need up to 70 forecast calls, so a high limit uses up your share for the riders in the app.
+- Many chatbots connect from the servers of their provider, often in the USA, and not from the rider's device. If your proxy only lets some countries through, they can't connect. Programs on the rider's own computer can.
+- Your privacy notice has to mention it, see below.
 
 ## What you are responsible for
 
@@ -128,7 +144,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 - that Dryline uses no cookies and no tracking. The browser stores the chosen colours, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
 - that the app sends saved rides to your server each time it is opened, to find days with good weather for them. Your server doesn't keep them
 
-If you later connect an assistant such as a chatbot to Dryline, its provider sees everything that its user types. Say so as well.
+If you turn on `MCP_CALLS_PER_HOUR`, your notice also has to say that the provider of a chatbot sees everything that its user types, and all answers from Dryline, and that your server then receives the ride from this provider. You decide whether to offer it. Which provider to trust is up to the rider.
 
 **Limits of the data providers.**
 

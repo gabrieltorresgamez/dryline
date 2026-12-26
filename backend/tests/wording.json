@@ -1,0 +1,1091 @@
+{
+  "cases": [
+    {
+      "name": "dry",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "dry",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T10:20:00Z",
+              "latest": "2027-07-03T13:45:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
+      "warnings": []
+    },
+    {
+      "name": "dry, no chance of rain",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "dry",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": null,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 1,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T09:00:00Z",
+              "rain": 0,
+              "rain_probability": 0,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Dry all the way, with 0% chance of rain.",
+      "warnings": []
+    },
+    {
+      "name": "dry, chance unknown",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "dry",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": -0.4,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 1,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T09:00:00Z",
+              "rain": 0,
+              "rain_probability": null,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Dry all the way, but the chance of rain is unknown. 0 °C at the highest point.",
+      "warnings": []
+    },
+    {
+      "name": "within",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "within",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 3.4,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0.25,
+              "rain_probability": 40,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T10:20:00Z",
+              "latest": "2027-07-03T13:45:00Z",
+              "rain": 1.25,
+              "rain_probability": null,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Within your limits: rain from around 10:30, up to 1.3 mm/h (chance unknown). 3.4 °C at the highest point.",
+      "warnings": []
+    },
+    {
+      "name": "over in everything, after midnight",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "over",
+          "over": ["rain", "cold", "gusts"],
+          "is_old": false,
+          "has_gaps": true,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": -2.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0.3,
+              "rain_probability": 68,
+              "temperature": -2.5,
+              "gusts": 60.5,
+              "thunderstorm": true,
+              "ice": true,
+              "strong_gusts": true,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T22:20:00Z",
+              "latest": "2027-07-03T23:45:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 3.25,
+              "gusts": 75,
+              "thunderstorm": true,
+              "ice": true,
+              "strong_gusts": true,
+              "is_complete": true
+            }
+          ],
+          "wet": {
+            "metres": 499,
+            "earliest": "2027-07-03T08:30:00Z"
+          },
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Over your limit: rain from around 10:30, up to 0.3 mm/h (68%); down to −2 °C; gusts up to 75 km/h. −2 °C at the highest point. Part of the forecast is missing.",
+      "warnings": [
+        {
+          "title": "Thunderstorm possible",
+          "text": "From around 10:30."
+        },
+        {
+          "title": "Ice possible",
+          "text": "Down to −2 °C on the road, around 10:30."
+        },
+        {
+          "title": "Strong gusts",
+          "text": "Up to 75 km/h, around 00:20."
+        },
+        {
+          "title": "Wet roads possible",
+          "text": "From rain or snow before you get there, first right at the start, at 10:30."
+        },
+        {
+          "title": "Incomplete forecast",
+          "text": "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here."
+        }
+      ]
+    },
+    {
+      "name": "over in the cold only",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "over",
+          "over": ["cold"],
+          "is_old": false,
+          "has_gaps": true,
+          "is_beyond": true,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0.3,
+              "rain_probability": 68,
+              "temperature": -2.5,
+              "gusts": 60.5,
+              "thunderstorm": true,
+              "ice": true,
+              "strong_gusts": true,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T22:20:00Z",
+              "latest": "2027-07-03T23:45:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 3.25,
+              "gusts": 75,
+              "thunderstorm": true,
+              "ice": true,
+              "strong_gusts": true,
+              "is_complete": true
+            }
+          ],
+          "wet": {
+            "metres": 12500,
+            "earliest": "2027-07-03T09:00:00Z"
+          },
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Over your limit: down to −2 °C. Also rain from around 10:30, up to 0.3 mm/h (68%). 12 °C at the highest point. The forecast doesn't reach to the end of the ride yet.",
+      "warnings": [
+        {
+          "title": "Thunderstorm possible",
+          "text": "From around 10:30."
+        },
+        {
+          "title": "Ice possible",
+          "text": "Down to −2 °C on the road, around 10:30."
+        },
+        {
+          "title": "Strong gusts",
+          "text": "Up to 75 km/h, around 00:20."
+        },
+        {
+          "title": "Wet roads possible",
+          "text": "From rain or snow before you get there, first around 13 km from the start, at 11:00."
+        },
+        {
+          "title": "Incomplete forecast",
+          "text": "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here."
+        }
+      ]
+    },
+    {
+      "name": "nothing known",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "unknown",
+          "over": [],
+          "is_old": false,
+          "has_gaps": true,
+          "is_beyond": false,
+          "fetched": null,
+          "top_height": 1948,
+          "top_temperature": null,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 1,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T09:00:00Z",
+              "rain": null,
+              "rain_probability": null,
+              "temperature": null,
+              "gusts": null,
+              "thunderstorm": null,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": false
+            }
+          ],
+          "wet": {
+            "metres": null,
+            "earliest": null
+          },
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "The forecast isn't available right now, so it may rain.",
+      "warnings": [
+        {
+          "title": "Incomplete forecast",
+          "text": "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here."
+        }
+      ]
+    },
+    {
+      "name": "too far ahead",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "unknown",
+          "over": [],
+          "is_old": false,
+          "has_gaps": true,
+          "is_beyond": true,
+          "fetched": null,
+          "top_height": 1948,
+          "top_temperature": null,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 1,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T09:00:00Z",
+              "rain": null,
+              "rain_probability": null,
+              "temperature": null,
+              "gusts": null,
+              "thunderstorm": null,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": false
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "No forecast is available yet.",
+      "warnings": [
+        {
+          "title": "Incomplete forecast",
+          "text": "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here."
+        }
+      ]
+    },
+    {
+      "name": "partly known",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "unknown",
+          "over": [],
+          "is_old": false,
+          "has_gaps": true,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 1,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T09:00:00Z",
+              "rain": null,
+              "rain_probability": null,
+              "temperature": 5,
+              "gusts": null,
+              "thunderstorm": null,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": false
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Part of the forecast is missing, so it may rain.",
+      "warnings": [
+        {
+          "title": "Incomplete forecast",
+          "text": "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here."
+        }
+      ]
+    },
+    {
+      "name": "partly too far ahead",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "unknown",
+          "over": [],
+          "is_old": false,
+          "has_gaps": true,
+          "is_beyond": true,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 1,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T09:00:00Z",
+              "rain": null,
+              "rain_probability": null,
+              "temperature": 5,
+              "gusts": null,
+              "thunderstorm": null,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": false
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "The forecast doesn't reach to the end of the ride yet, so it may rain.",
+      "warnings": [
+        {
+          "title": "Incomplete forecast",
+          "text": "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here."
+        }
+      ]
+    },
+    {
+      "name": "old",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "unknown",
+          "over": [],
+          "is_old": true,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T01:05:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T10:20:00Z",
+              "latest": "2027-07-03T13:45:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "The forecast is old, so it may rain.",
+      "warnings": [
+        {
+          "title": "Old forecast",
+          "text": "It is from Saturday 3 July, 03:05. Search again to check for a newer one."
+        }
+      ]
+    },
+    {
+      "name": "dark",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "dry",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T10:20:00Z",
+              "latest": "2027-07-03T13:45:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": "2027-07-03T13:00:00Z",
+          "sunrise": "2027-07-03T09:00:00Z",
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
+      "warnings": [
+        {
+          "title": "Before sunrise",
+          "text": "The sun rises at 11:00, and you leave at 10:30."
+        },
+        {
+          "title": "After sunset",
+          "text": "The sun sets at 15:00. You may be on the road until 15:45."
+        }
+      ]
+    },
+    {
+      "name": "roads",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [
+          {
+            "name": "Klausen",
+            "status": "closed",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Pragel",
+            "status": "closed",
+            "source": "https://example.org/",
+            "date": "2027-05-31",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Furka",
+            "status": "unknown",
+            "source": null,
+            "date": null,
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Susten",
+            "status": "unknown",
+            "source": null,
+            "date": null,
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Albis",
+            "status": "open",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          }
+        ],
+        "unknown_heights": [
+          {
+            "metres": 45000,
+            "height": 1778.5
+          }
+        ],
+        "possible_closures": [
+          {
+            "metres": 10400,
+            "updated": "2027-07-01T10:00:00Z",
+            "is_part_time": false
+          },
+          {
+            "metres": 10100,
+            "updated": "2027-07-02T10:00:00Z",
+            "is_part_time": false
+          },
+          {
+            "metres": 99000,
+            "updated": "2027-06-01T10:00:00Z",
+            "is_part_time": false
+          }
+        ],
+        "disruptions": [],
+        "closed_road": {
+          "metres": 45500,
+          "updated": "2027-07-02T22:30:00Z",
+          "is_part_time": false
+        },
+        "waypoints": [],
+        "places": [],
+        "fuel": {
+          "stops": [],
+          "gaps": [
+            {
+              "from_metres": 100500,
+              "to_metres": 150000
+            },
+            {
+              "from_metres": 160000,
+              "to_metres": 180000
+            }
+          ]
+        },
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "dry",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T10:20:00Z",
+              "latest": "2027-07-03T13:45:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
+      "warnings": [
+        {
+          "title": "Fuel may not last",
+          "text": "No fuel station that may be open is in reach with your reserve: from 101 to 150 km; from 160 to 180 km. Look for one off your way before that."
+        },
+        {
+          "title": "Closed",
+          "text": "Klausen, as of 1 July 2027; Pragel, as of 31 May 2027. Your stops leave no way around it."
+        },
+        {
+          "title": "Closed road",
+          "text": "Around 46 km from the start, reported by the Federal Roads Office. Last change: 3 July 2027. Your stops leave no way around it."
+        },
+        {
+          "title": "Pass status unknown",
+          "text": "Furka, Susten. Check that the road is open before you leave."
+        },
+        {
+          "title": "High road with unknown status",
+          "text": "Dryline doesn't know whether the road is open here: 1779 m, 45 km from the start. Check before you leave."
+        },
+        {
+          "title": "Possible closure on the way",
+          "text": "The Federal Roads Office reports 3 roads closed on or near your way, around 10 km, 99 km from the start. Check before you leave. Last change: 2 July 2027."
+        }
+      ]
+    },
+    {
+      "name": "one closure",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [],
+        "unknown_heights": [],
+        "possible_closures": [
+          {
+            "metres": 10400,
+            "updated": "2027-07-01T10:00:00Z",
+            "is_part_time": false
+          }
+        ],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "dry",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T10:20:00Z",
+              "latest": "2027-07-03T13:45:00Z",
+              "rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "sunrise": null,
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
+      "warnings": [
+        {
+          "title": "Possible closure on the way",
+          "text": "The Federal Roads Office reports a road closed on or near your way, around 10 km from the start. Check before you leave. Last change: 1 July 2027."
+        }
+      ]
+    }
+  ],
+  "link": "https://dryline.example/#ride=2.WyLDnGJlciBkZW4gUGFzcyDwn4-NIFwieFwiIiwiU2hlbGwiLCJCZXJuIiwiMjAyNy0wNy0wMyIsIjEwOjE1IiwwLHRydWUsWzEsMSwwLDFdLFs4NzUwMDAsNDcxMzAwMCw4ODUxMjMsNDY4NzAwMCw3NDQwMDAsNDY5NTAwMF1d.nwtjlc"
+}
