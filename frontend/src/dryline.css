@@ -128,6 +128,30 @@ button.control:disabled {
   cursor: default;
 }
 
+/* A less important action. As high as the others, for gloves (QR21). */
+.quiet {
+  min-height: var(--control-height);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--link);
+  font: var(--text-meta-small);
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+  cursor: pointer;
+}
+
+.quiet:disabled {
+  color: var(--ink-muted);
+  text-decoration: none;
+  cursor: default;
+}
+
+/* The way back above a title that gets the focus stays in sight. */
+h2[tabindex="-1"] {
+  scroll-margin-top: 6rem;
+}
+
 .pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
