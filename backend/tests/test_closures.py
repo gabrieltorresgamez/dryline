@@ -1,8 +1,8 @@
 from dataclasses import replace
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 
-from dryline.core.closures import Closure, closed_passes, closure_on, during
-from dryline.core.content import Pass
+from dryline.core.closures import FEDRO, Closure, closed_passes, during, on_the_way, statuses
+from dryline.core.content import KnownStatus, Pass, PassStatus
 from dryline.core.routing import Point
 
 NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
@@ -36,5 +36,25 @@ def test_fr21_a_closure_closes_the_pass_it_crosses() -> None:
 def test_fr21_a_ride_uses_a_closed_stretch_only_if_two_places_are_on_the_way() -> None:
     along = (Point(7.9, 47.0), Point(8.15, 47.0))
     across = (Point(8.1, 46.9), Point(8.1, 47.1))
-    assert closure_on(along, [CLOSED]) == CLOSED
-    assert closure_on(across, [CLOSED]) is None
+    assert on_the_way(along, [CLOSED]) == (True, ())
+    assert on_the_way(across, [CLOSED]) == (False, ())
+
+
+def test_fr21_closures_at_one_place_or_certain_hours_are_only_possible() -> None:
+    along = (Point(7.9, 47.0), Point(8.15, 47.0))
+    at_night = replace(CLOSED, is_part_time=True)
+    one_place = replace(CLOSED, line=(TOP,))
+    elsewhere = replace(CLOSED, line=(Point(8.1, 47.01),))
+    found = on_the_way(along, [at_night, one_place, elsewhere])
+    assert found == (False, (at_night, one_place))
+
+
+def test_fr21_qr18_the_feed_closes_a_pass_but_never_opens_one() -> None:
+    day = NOON.date()
+    opened = PassStatus("open", "https://example.org", date(2027, 7, 1), date(2027, 7, 20))
+    passes = {name: replace(one, status=opened) for name, one in PASSES.items()}
+    assert statuses(passes, [CLOSED], day) == {
+        "near": KnownStatus("closed", FEDRO, day),
+        "far": KnownStatus("open", "https://example.org", date(2027, 7, 1)),
+    }
+    assert {one.state for one in statuses(PASSES, [], day).values()} == {"unknown"}

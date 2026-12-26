@@ -13,6 +13,8 @@ export interface Ride {
   maxRidingMinutes: number;
   /** null lets the app choose. */
   breakMinutes: number | null;
+  /** Also loops over passes without a current status. */
+  includeUnknown?: boolean;
 }
 
 /** The worst known values of one part of the ride. null is missing, never zero. */
@@ -53,7 +55,14 @@ export interface Loop {
   metres: number;
   riding_seconds: number;
   break_seconds: number;
-  passes: { name: string; status: "open" | "closed" | "unknown" }[];
+  passes: {
+    name: string;
+    status: "open" | "closed" | "unknown";
+    source: string | null;
+    date: string | null;
+  }[];
+  /** At one place, or only at certain hours, so they may not affect the ride. */
+  possible_closures: { updated: string; is_part_time: boolean }[];
   forecast: Forecast;
   line: Position[];
 }
@@ -63,6 +72,8 @@ export interface Suggestions {
   /** The shortest loop that takes too long, if none fits. */
   shortest: { name: string; riding_seconds: number; break_seconds: number } | null;
   closed: string[];
+  /** Left out, because the status of these passes is unknown. */
+  unknown: { name: string; passes: string[] }[];
   /** How many loops exist at all. */
   available: number;
 }
@@ -83,6 +94,7 @@ export async function findLoops(ride: Ride): Promise<Suggestions> {
         back: ride.back,
         max_riding_minutes: ride.maxRidingMinutes,
         break_minutes: ride.breakMinutes,
+        include_unknown: ride.includeUnknown ?? false,
       }),
     });
   } catch {

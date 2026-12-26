@@ -18,6 +18,16 @@ export function dayName(date: string): string {
   });
 }
 
+/** With the year, because a pass status can be old. */
+export function longDate(date: string): string {
+  return new Date(date).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "Europe/Zurich",
+  });
+}
+
 export function isoDate(day: Date): string {
   const month = String(day.getMonth() + 1).padStart(2, "0");
   return `${day.getFullYear()}-${month}-${String(day.getDate()).padStart(2, "0")}`;

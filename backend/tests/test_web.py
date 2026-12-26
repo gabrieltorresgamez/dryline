@@ -13,6 +13,7 @@ from httpx2 import Response
 
 from dryline.content import ContentError
 from dryline.core.area import Area
+from dryline.core.closures import Closure, Closures, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint
 from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour
@@ -45,6 +46,7 @@ RIDE: dict[str, object] = {
     "leave": "09:00",
     "back": "17:00",
     "max_riding_minutes": 360,
+    "include_unknown": True,  # Most tests aren't about pass statuses.
 }
 
 
@@ -87,10 +89,21 @@ class FakeForecasts:
 
 
 def a_planner(
-    router: Router, store: FakeContent, hour: Hour | None = None, *, show_drafts: bool = False
+    router: Router,
+    store: FakeContent,
+    hour: Hour | None = None,
+    closures: Closures | None = None,
+    *,
+    show_drafts: bool = False,
 ) -> Planner:
     return Planner(
-        router, AREA, store, FakeForecasts(hour), lambda _: 400.0, show_drafts=show_drafts
+        router,
+        AREA,
+        store,
+        FakeForecasts(hour),
+        lambda _: 400.0,
+        closures or NoClosures(),
+        show_drafts=show_drafts,
     )
 
 
@@ -101,11 +114,16 @@ def an_app(
     *later: Content | Exception,
     show_drafts: bool = False,
     hour: Hour | None = None,
+    closures: Closures | None = None,
     **options: float,
 ) -> FastAPI:
     def load() -> Planner:
         return a_planner(
-            load_router(), FakeContent(first or content(), *later), hour, show_drafts=show_drafts
+            load_router(),
+            FakeContent(first or content(), *later),
+            hour,
+            closures,
+            show_drafts=show_drafts,
         )
 
     return create_app(web_dir, load, **options)  # type: ignore[arg-type]
@@ -242,7 +260,7 @@ def test_qr18_a_pass_without_a_current_status_is_unknown(
     tmp_path: Path, status: PassStatus | None
 ) -> None:
     (loop,) = ask(an_app(tmp_path, FakeRouter, content(status=status))).json()["loops"]
-    assert loop["passes"] == [{"name": "Klausen", "status": "unknown"}]
+    assert loop["passes"] == [UNKNOWN]
 
 
 def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None:
@@ -376,7 +394,14 @@ def test_fr44_the_forecast_ends_where_its_values_end(tmp_path: Path) -> None:
             return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), hours))
 
     def load() -> Planner:
-        return Planner(FakeRouter(), AREA, FakeContent(content()), ShortForecasts(), lambda _: 1.0)
+        return Planner(
+            FakeRouter(),
+            AREA,
+            FakeContent(content()),
+            ShortForecasts(),
+            lambda _: 1.0,
+            NoClosures(),
+        )
 
     in_four_days = (date.today() + timedelta(days=4)).isoformat()
     for day, beyond in ((in_four_days, True), (TOMORROW, False)):
@@ -417,7 +442,9 @@ def test_qr9_a_hanging_weather_service_does_not_hold_up_routes(tmp_path: Path) -
             return {}
 
     def load() -> Planner:
-        return Planner(FakeRouter(), AREA, FakeContent(content()), Hanging(), lambda _: 1.0)
+        return Planner(
+            FakeRouter(), AREA, FakeContent(content()), Hanging(), lambda _: 1.0, NoClosures()
+        )
 
     with TestClient(create_app(tmp_path, load)) as client:
         until_ready(client)
@@ -436,3 +463,42 @@ def test_qr9_a_hanging_weather_service_does_not_hold_up_routes(tmp_path: Path) -
             release.set()
             for thread in threads:
                 thread.join()
+
+
+def test_fr22_a_loop_over_an_unknown_pass_is_left_out_unless_included(tmp_path: Path) -> None:
+    answer = ask(an_app(tmp_path, FakeRouter), include_unknown=False).json()
+    assert answer["loops"] == []
+    assert answer["unknown"] == [{"name": "Test loop", "passes": ["Klausen"]}]
+    assert answer["available"] == 1
+    (loop,) = ask(an_app(tmp_path, FakeRouter), include_unknown=True).json()["loops"]
+    assert loop["passes"] == [
+        {"name": "Klausen", "status": "unknown", "source": None, "date": None}
+    ]
+
+
+def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
+    status = PassStatus("open", "https://example.org/", date(2027, 7, 1), date(2027, 7, 20))
+    app = an_app(tmp_path, FakeRouter, content(status=status))
+    (loop,) = ask(app, include_unknown=False).json()["loops"]
+    assert loop["passes"] == [
+        {
+            "name": "Klausen",
+            "status": "open",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+        }
+    ]
+
+
+def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
+    class Feed:
+        current = (Closure((Point(8.9, 47.0),), datetime(2027, 7, 1, tzinfo=UTC), None, NOW),)
+
+    answer = ask(an_app(tmp_path, FakeRouter, closures=Feed())).json()
+    assert (answer["loops"], answer["closed"]) == ([], ["Test loop"])
+
+
+NOW = datetime(2027, 7, 1, tzinfo=UTC)
+
+
+UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None}

@@ -20,7 +20,6 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field
 
 from dryline.content import ContentError
-from dryline.core.content import Pass, status_on
 from dryline.core.judging import Assessment, Outlook, Weather
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import NoRouteError, Point, Router
@@ -73,11 +72,21 @@ class SuggestionRequest(BaseModel):
     back: LocalTime
     max_riding_minutes: Annotated[int, Field(ge=1, le=1440)]
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+    include_unknown: bool = False
 
 
 class PassAnswer(BaseModel):
     name: str
     status: Literal["open", "closed", "unknown"]
+    source: str | None
+    date: date | None
+
+
+class PossibleClosureAnswer(BaseModel):
+    """At one place, or only at certain hours, so it may not affect the ride."""
+
+    updated: datetime
+    is_part_time: bool
 
 
 class WeatherAnswer(BaseModel):
@@ -119,6 +128,7 @@ class LoopAnswer(BaseModel):
     riding_seconds: float
     break_seconds: float
     passes: list[PassAnswer]
+    possible_closures: list[PossibleClosureAnswer]
     forecast: ForecastAnswer
     line: list[tuple[float, float]]
 
@@ -129,10 +139,18 @@ class ShortestAnswer(BaseModel):
     break_seconds: float
 
 
+class UnknownAnswer(BaseModel):
+    """A loop that was left out, and its passes without a current status (FR22)."""
+
+    name: str
+    passes: list[str]
+
+
 class SuggestionAnswer(BaseModel):
     loops: list[LoopAnswer]
     shortest: ShortestAnswer | None
     closed: list[str]
+    unknown: list[UnknownAnswer]
     available: int
 
 
@@ -180,9 +198,7 @@ def _forecast_answer(found: Assessment, taken: timedelta, end: datetime) -> Fore
     )
 
 
-def _loop_answer(
-    found: Suggestion, forecast: Assessment, passes: dict[str, Pass], day: date, end: datetime
-) -> LoopAnswer:
+def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
         for point in leg.line:
@@ -200,15 +216,24 @@ def _loop_answer(
         riding_seconds=found.riding.total_seconds(),
         break_seconds=found.breaks.total_seconds(),
         passes=[
-            PassAnswer(name=passes[name].name, status=status_on(passes[name], day))
+            PassAnswer(
+                name=ranked.passes[name].name,
+                status=ranked.statuses[name].state,
+                source=ranked.statuses[name].source,
+                date=ranked.statuses[name].date,
+            )
             for name in found.passes
         ],
-        forecast=_forecast_answer(forecast, found.riding + found.breaks, end),
+        possible_closures=[
+            PossibleClosureAnswer(updated=one.updated, is_part_time=one.is_part_time)
+            for one in found.possible_closures
+        ],
+        forecast=_forecast_answer(forecast, found.riding + found.breaks, ranked.end),
         line=line,
     )
 
 
-def _suggestion_answer(ranked: Ranked, day: date) -> SuggestionAnswer:
+def _suggestion_answer(ranked: Ranked) -> SuggestionAnswer:
     found = ranked.others
     shortest = None
     if not found.fitting and found.too_long:
@@ -219,13 +244,21 @@ def _suggestion_answer(ranked: Ranked, day: date) -> SuggestionAnswer:
             break_seconds=first.breaks.total_seconds(),
         )
     return SuggestionAnswer(
-        loops=[
-            _loop_answer(one, forecast, ranked.passes, day, ranked.end)
-            for one, forecast in ranked.fitting
-        ],
+        loops=[_loop_answer(one, forecast, ranked) for one, forecast in ranked.fitting],
         shortest=shortest,
         closed=[loop.name for loop in found.closed],
-        available=len(found.fitting) + len(found.too_long) + len(found.closed),
+        unknown=[
+            UnknownAnswer(
+                name=one.loop.name,
+                passes=[
+                    ranked.passes[name].name
+                    for name in one.passes
+                    if ranked.statuses[name].state == "unknown"
+                ],
+            )
+            for one in found.unknown
+        ],
+        available=len(found.fitting) + len(found.too_long) + len(found.closed) + len(found.unknown),
     )
 
 
@@ -332,9 +365,9 @@ def create_app(
             pool, calculate, planner.router, stops
         )
 
-    def find(planner: Planner, ride: Ride) -> Found:
+    def find(planner: Planner, ride: Ride, leave: datetime) -> Found:
         try:
-            return planner.find(ride)
+            return planner.find(ride, leave)
         except OutsideError:
             raise HTTPException(
                 422, "Your start is outside Switzerland. Dryline only covers Switzerland."
@@ -345,9 +378,9 @@ def create_app(
             ) from None
 
     def rank(
-        planner: Planner, found: Found, day: date, leave: datetime, back: datetime, now: datetime
+        planner: Planner, found: Found, leave: datetime, back: datetime, now: datetime
     ) -> Response:
-        answer = _suggestion_answer(planner.rank(found, leave, back, now), day)
+        answer = _suggestion_answer(planner.rank(found, leave, back, now))
         return Response(answer.model_dump_json(), media_type="application/json")
 
     @app.post("/api/suggestions", response_model=SuggestionAnswer)
@@ -374,10 +407,11 @@ def create_app(
             breaks=None
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
+            include_unknown=request.include_unknown,
         )
-        found = await asyncio.get_running_loop().run_in_executor(pool, find, planner, ride)
+        found = await asyncio.get_running_loop().run_in_executor(pool, find, planner, ride, leave)
         # Not in the pool: a slow weather service must not hold up the routes (QR9).
-        return await asyncio.to_thread(rank, planner, found, ride.day, leave, back, now)
+        return await asyncio.to_thread(rank, planner, found, leave, back, now)
 
     @app.get("/api/source")
     async def source() -> RedirectResponse:
