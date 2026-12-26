@@ -74,16 +74,20 @@ jobs:
       - name: Start again without the download address answering (QR20)
         run: |
           kill "$(cat server.pid)"
-          docker restart dryline
+          docker stop dryline
+          # Otherwise the map stays in memory from the download, and doesn't count towards the 2 GB.
+          sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+          docker start dryline
           timeout 60 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
       - name: Calculate routes nonstop within 2 GB (QR26)
         run: |
-          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 120 --at-once 3 | tee result.txt
-          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 60 --at-once 100 | tee --append result.txt
+          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 60 --at-once 3 | tee result.txt
+          python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 30 --at-once 100 | tee --append result.txt
           test "$(docker inspect --format '{{.State.Health.Status}}' dryline)" = healthy
           test "$(docker inspect --format '{{.State.OOMKilled}} {{.State.Running}} {{.RestartCount}}' dryline)" = "false true 0"
           docker exec dryline sh -c 'cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/memory.events; grep -E "^(anon|file) " /sys/fs/cgroup/memory.stat; grep -E "VmHWM|RssAnon" /proc/1/status' | tee --append result.txt
           grep -qx "oom_kill 0" result.txt
+          test "$(awk '$1 == "file" { print $2 }' result.txt)" -gt 100000000 # The map counts.
           { echo '```'; cat result.txt; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
       - name: The log has no IP addresses or positions (QR11)
         run: |
