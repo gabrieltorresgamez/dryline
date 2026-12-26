@@ -27,7 +27,26 @@ Once started, keep going through the milestones without asking again, unless the
 7. Update PLAN.md: tick the item, name the evidence, and note what wasn't checked. Update its issue if something important changed.
 8. Commit, then take the next item. Don't stop to report progress.
 
-A milestone is done when its gate in PLAN.md passes and a reviewer with a fresh context has compared the work with the requirements. Use a different model if one is available. Fix what is confirmed.
+A milestone is done when its gate in PLAN.md passes and a reviewer with a fresh context has compared the work with the requirements. See "Working with several models". Fix what is confirmed.
+
+## Working with several models
+
+One model leads: it designs, hands out the work, and is the only one that commits, pushes, and writes issues. The idea is to use each model for what it does best, and to let models from different labs check each other, because they make different mistakes.
+
+- **The other lab reviews**, with a fresh context. Review fully where mistakes are dangerous: planning rules, weather, pass status, privacy, input checks, and routing. For small chores, `make check` and a look at the diff are enough.
+- **At each gate**, one reviewer from each lab checks the whole milestone without seeing the other's findings.
+- **A finding is a claim.** Confirm it in the code or with a test before fixing it. Agreement between models is not proof.
+- **Every brief stands alone:** the goal, the requirements with their text, the files it may change, what is ruled out, and how it will be checked.
+- **If a model is unavailable**, use the other lab's for building, and note any review the other lab couldn't do.
+
+Roles as of 26 December 2026. They rest on vendor numbers and a few single tests, so the lead may change them if results here show otherwise. Update this table and log why.
+
+| Work | Model | Watch out for |
+|---|---|---|
+| Lead, design, safety rules, screens, and map | Claude Opus 5.6 | Simple solutions that miss edge cases |
+| Backend parts from a finished brief | Gemini 4 Neon | Bringing back ideas that were ruled out, so it doesn't decide the design |
+| Small, clear chores | Claude Sonnet 5.6 or Gemini Helium | Sonnet sometimes acts without being asked |
+| Problems unsolved after two serious attempts, and disputes between reviewers | Claude Fable 5.2 | Costs twice as much as Opus per token |
 
 ## Decide yourself
 
