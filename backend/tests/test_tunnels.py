@@ -98,7 +98,13 @@ def test_fr13_the_road_in_a_tunnel_has_its_own_height(tmp_path: Path) -> None:
         assert reader.height(7.439610, 46.951083) == 900  # A road above, two metres beside
 
 
-@pytest.mark.parametrize("text", ["", "{", "[1]", "[[8,47]]", '[["a",47,1]]', "[[8,47,NaN]]", "3"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        *("", "{", "{}", "3", "[1]", "[[8,47]]"),
+        *('[["a",47,1]]', '[[8,47,"1"]]', "[[8,47,true]]", "[[8,47,NaN],[8,47,500]]"),
+    ],
+)
 def test_qr20_wrong_tunnel_heights_are_refused(tmp_path: Path, text: str) -> None:
     (tmp_path / TUNNELS_NAME).write_text(text)
     with pytest.raises(MapPackageError):

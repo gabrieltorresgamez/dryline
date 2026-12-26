@@ -25,7 +25,7 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 - Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
 - Unpaved roads are avoided as far as the map knows them. A ride can still use one if there is no other way, and the app doesn't say so.
 - The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
-- In a tunnel, the height is an even slope between its two ends, whose heights can be up to about 70 m off, like those of other roads. The elevation profile still shows the mountain above, because it comes from swisstopo. Galleries and other roofs over the road keep the height of the ground.
+- In a tunnel, the height is an even slope between its two ends, whose heights can be up to about 70 m off, like those of other roads. The elevation profile still shows the mountain above, because it comes from swisstopo. A stop placed inside a tunnel also gets the height of the mountain, which can cause a needless warning. This can happen with an opened GPX file. Galleries and other roofs over the road keep the height of the ground.
 - The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
 
 ### The closed roads (FR21)
