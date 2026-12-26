@@ -1,0 +1,173 @@
+from collections.abc import Mapping
+from dataclasses import replace
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import pytest
+
+from dryline.core.judging import Assessment, arrival, assess, best_departure, judge, spots
+from dryline.core.routing import Leg, Point
+from dryline.core.weather import Cell, Forecast, Hour, cell_of
+
+NINE = datetime(2027, 7, 3, 9, tzinfo=UTC)
+H = timedelta(hours=1)
+FINE = Hour(rain=0.0, rain_probability=5.0, temperature=20.0, gusts=15.0, thunderstorm=False)
+VALLEY = Point(8.0, 47.0)
+TOP = Point(8.4, 47.0)
+RIDE = (
+    Leg(30_000.0, 7200.0, (VALLEY, TOP)),
+    Leg(30_000.0, 7200.0, (TOP, VALLEY)),
+)
+PLACES = spots(RIDE, lambda point: 1900.0 if point == TOP else 400.0)
+
+
+def weather_of(
+    changes: Mapping[tuple[Point, int], Hour | None] | None = None, height: float = 400.0
+) -> dict[Cell, Forecast]:
+    """Fine weather from 5 to 20 o'clock, with changes by place and hour."""
+    found = {}
+    for place in (VALLEY, TOP):
+        hours: dict[datetime, Hour] = {NINE.replace(hour=h): FINE for h in range(5, 21)}
+        for (where, hour), change in (changes or {}).items():
+            if where == place and change is None:
+                del hours[NINE.replace(hour=hour)]
+            elif where == place and change is not None:
+                hours[NINE.replace(hour=hour)] = change
+        found[cell_of(place)] = Forecast(height, NINE - H, hours)
+    return found
+
+
+def at_nine(forecasts: dict[Cell, Forecast], now: datetime = NINE) -> Assessment:
+    return assess(judge(PLACES, NINE, 4 * H, 0 * H, forecasts), NINE, now)
+
+
+def test_fr12_the_window_widens_with_riding_and_breaks() -> None:
+    assert arrival(NINE, 0, 4 * H, H) == (NINE, NINE)
+    early, late = arrival(NINE, 0.5, 4 * H, 0 * H)
+    assert (early, late) == (NINE + 1.7 * H, NINE + 2.3 * H)
+    with_break = arrival(NINE, 0.5, 4 * H, H)
+    assert with_break[1] - with_break[0] > late - early
+
+
+def test_qr1_the_window_is_never_more_than_45_minutes_each_way() -> None:
+    early, late = arrival(NINE, 1, 9 * H, H)
+    assert (early, late) == (NINE + 9.25 * H, NINE + 10.75 * H)
+
+
+def test_spots_cover_the_start_the_top_and_the_end() -> None:
+    assert [spot.point for spot in PLACES] == [VALLEY, TOP, VALLEY]
+    assert [spot.share for spot in PLACES] == [0, 0.5, 1]
+    assert [spot.height for spot in PLACES] == [400, 1900, 400]
+
+
+def test_fr15_fine_weather_is_dry() -> None:
+    found = at_nine(weather_of())
+    assert (found.outlook, found.hazards, found.has_gaps) == ("dry", 0, False)
+
+
+@pytest.mark.parametrize(("rain", "outlook"), [(0.04, "dry"), (0.06, "wet"), (0.1, "wet")])
+def test_fr15_trace_rain_is_compared_rounded(rain: float, outlook: str) -> None:
+    assert at_nine(weather_of({(TOP, 11): replace(FINE, rain=rain)})).outlook == outlook
+
+
+def test_fr15_only_the_arrival_window_counts() -> None:
+    # The top is reached between 10:42 and 11:18.
+    assert at_nine(weather_of({(TOP, 9): replace(FINE, rain=5.0)})).outlook == "dry"
+    assert at_nine(weather_of({(TOP, 12): replace(FINE, rain=5.0)})).outlook == "dry"
+    assert at_nine(weather_of({(TOP, 10): replace(FINE, rain=5.0)})).outlook == "wet"
+
+
+@pytest.mark.parametrize("field", ["rain", "temperature", "gusts", "thunderstorm"])
+def test_qr18_a_missing_value_is_never_dry(field: str) -> None:
+    changed = replace(FINE, **{field: None})
+    found = at_nine(weather_of({(TOP, 11): changed}))
+    assert (found.outlook, found.has_gaps) == ("unknown", True)
+
+
+def test_qr18_a_missing_hour_or_place_is_never_dry() -> None:
+    assert at_nine(weather_of({(TOP, 11): None})).outlook == "unknown"
+    assert at_nine({cell_of(VALLEY): weather_of()[cell_of(VALLEY)]}).outlook == "unknown"
+    assert at_nine({}).outlook == "unknown"
+
+
+def test_qr18_known_rain_counts_even_if_another_hour_is_missing() -> None:
+    found = at_nine(weather_of({(TOP, 10): None, (TOP, 11): replace(FINE, rain=2.0)}))
+    assert (found.outlook, found.has_gaps) == ("wet", True)
+
+
+def test_qr18_a_forecast_is_old_after_three_hours() -> None:
+    assert at_nine(weather_of(), NINE + 2 * H).outlook == "dry"  # Fetched at 8.
+    found = at_nine(weather_of(), NINE + 2.1 * H)
+    assert (found.outlook, found.is_old) == ("unknown", True)
+
+
+def test_fr18_ice_is_judged_at_the_height_of_the_road() -> None:
+    # 10 °C in the valley at 400 m, but the road goes up to 1900 m.
+    cold = {
+        (place, h): replace(FINE, temperature=10.0) for place in (VALLEY, TOP) for h in range(9, 15)
+    }
+    found = at_nine(weather_of(cold))
+    start, top, _ = found.weather
+    assert top.temperature == pytest.approx(0.25)
+    assert (start.is_ice_possible, top.is_ice_possible, found.hazards) == (False, True, 1)
+
+
+def test_fr18_exactly_three_degrees_is_possible_ice() -> None:
+    found = at_nine(weather_of({(VALLEY, 9): replace(FINE, temperature=3.0)}))
+    assert found.weather[0].is_ice_possible
+
+
+def test_qr18_without_a_road_height_the_temperature_is_missing() -> None:
+    places = [replace(spot, height=None) for spot in PLACES]
+    found = assess(judge(places, NINE, 4 * H, 0 * H, weather_of()), NINE, NINE)
+    assert found.weather[0].temperature is None
+    assert found.outlook == "unknown"
+
+
+def test_fr18_storms_and_gusts() -> None:
+    stormy = replace(FINE, gusts=60.0, thunderstorm=True)
+    found = at_nine(weather_of({(TOP, 11): stormy, (TOP, 10): None}))
+    assert found.weather[1].thunderstorm and found.weather[1].has_strong_gusts
+    assert found.hazards == 2
+
+
+def test_fr14_dry_before_unknown_before_wet() -> None:
+    dry = at_nine(weather_of())
+    windy = at_nine(weather_of({(TOP, 11): replace(FINE, gusts=80.0)}))
+    unknown = at_nine({})
+    damp = at_nine(weather_of({(TOP, 11): replace(FINE, rain=0.2)}))
+    wet = at_nine(weather_of({(TOP, 11): replace(FINE, rain=4.0)}))
+    order = [wet, unknown, damp, windy, dry]
+    assert sorted(order, key=lambda one: one.rank) == [dry, windy, unknown, damp, wet]
+
+
+def best(forecasts: dict[Cell, Forecast], back: datetime, now: datetime = NINE - H) -> datetime:
+    return best_departure(PLACES, NINE, back, 4 * H, 0 * H, forecasts, now).departure
+
+
+def test_fr16_rain_in_the_morning_suggests_leaving_later() -> None:
+    wet = replace(FINE, rain=1.0)
+    morning = weather_of({(VALLEY, 9): wet, (VALLEY, 10): wet})
+    assert best(morning, NINE + 8 * H) == NINE + 2 * H
+
+
+def test_fr16_the_ride_still_ends_in_the_window() -> None:
+    wet = replace(FINE, rain=1.0)
+    morning = weather_of({(VALLEY, hour): wet for hour in range(9, 12)})
+    assert best(morning, NINE + 5 * H) <= NINE + H
+
+
+def test_fr16_the_earliest_of_equal_times() -> None:
+    assert best(weather_of(), NINE + 8 * H) == NINE
+
+
+def test_fr16_never_suggests_a_time_that_has_passed() -> None:
+    wet = replace(FINE, rain=1.0)
+    evening = weather_of({(VALLEY, h): wet for h in (13, 14, 15, 16, 17)})
+    assert best(evening, NINE + 8 * H, now=NINE + 1.2 * H) == NINE + 1.5 * H
+
+
+def test_swiss_time_and_utc_give_the_same_weather() -> None:
+    swiss = NINE.astimezone(ZoneInfo("Europe/Zurich"))
+    rain = weather_of({(TOP, 11): replace(FINE, rain=1.0)})
+    assert judge(PLACES, swiss, 4 * H, 0 * H, rain) == judge(PLACES, NINE, 4 * H, 0 * H, rain)

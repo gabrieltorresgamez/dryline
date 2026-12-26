@@ -143,3 +143,6 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | Closed passes also count on the way to a loop and home, and passes there are named in the warning | A review found a ride over a closed Ibergeregg. Only passes in `content/` can be recognised, and the app says so |
 | 2026-12-26 | The Schwägalp point is the top of the road (1299 m), not the cable car station (1351 m) | The station is on a side road, so rides over the pass weren't recognised |
 | 2026-12-26 | The map sets the start only while the entries are open | Otherwise one accidental tap throws the loops away |
+| 2026-12-26 | Arrival windows are 15% of the time since departure each way, at most 45 minutes, with breaks spread evenly | The widest that QR1 allows, so that rain is rather found than missed. Recorded rides can narrow it |
+| 2026-12-26 | Strong gusts start at 60 km/h | The spec leaves it open. Riders can change it with FR17 |
+| 2026-12-26 | Order: dry, then unknown, then wet. Within each, fewer hazards, then less rain, then the longest ride | A missing forecast may not count as dry, but it isn't known rain either. SPEC.md leaves the weighing within the limits open |
