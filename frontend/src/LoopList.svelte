@@ -54,7 +54,10 @@
     if (isOneWay && !isBusy) return "";
     if (isBusy)
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
-    if (count) return `Dryline made ${count} of them for your start and times.`;
+    if (count) {
+      const which = found.loops.length > count ? `${count} of them` : count > 1 ? "them" : "it";
+      return `Dryline made ${which} for your start and times.`;
+    }
     if (problem || found.loops.length) return "";
     if (found.avoids_unknown)
       return "Dryline found no good round trip on roads that are known to be open.";

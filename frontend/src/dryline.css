@@ -138,6 +138,7 @@ button.control:disabled {
   font: var(--text-meta-small);
   text-decoration: underline;
   text-underline-offset: 0.18em;
+  text-align: left;
   cursor: pointer;
 }
 
