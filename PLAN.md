@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 2 and 3 wait to be merged. Milestone 4 is built, and its gate is next.
+**Now:** milestones 2 and 3 wait to be merged. Milestone 4 has passed its gate and waits too. Next item: 5.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -60,11 +60,13 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 4. Editing and sharing
 
-- [x] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes, and routes that leave Switzerland], QR14 [GPX])
-- [x] 4.2 Meeting point from fuel stations (FR28, FR35)
-- [x] 4.3 Share links, with warnings confirmed first (FR27, FR37 [sharing], FR45, QR19 [sharing])
+- [x] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes, and routes that leave Switzerland], QR14 [GPX]). Evidence: tests, and the real app at 360 and 1280 px. On the real map, five recorded rides are followed within 0.5 km of their length, and a ferry or a walk in a track is reported as missed. With each known pass closed in turn, 201 of 207 rides go around it. The other 6 cross the Bernina, which has no way around. Not checked: files from real devices.
+- [x] 4.2 Meeting point from fuel stations (FR28, FR35). Evidence: tests, and real stations in the app.
+- [x] 4.3 Share links, with warnings confirmed first (FR27, FR37 [sharing], FR45, QR19 [sharing]). Evidence: tests, and links and files opened again in the app. Not checked: the share menu of a phone, Safari, Firefox, and a screen reader.
 
 **Gate:** a test proves that no shared link or file contains the start location.
+
+**Passed** on 26 December 2026, in `test_meeting.py` (2,000 random rides, also from A to B) and `App.test.ts` (the finished link and file). One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed. The worst was that a ride from A to B could be shared with the rider's own start as its public end. The fixes were tested, but not reviewed again.
 
 ## 5. Generated round trips
 
@@ -78,7 +80,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [ ] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46)
 - [ ] 6.3 Fuel and rest stops (FR8, FR9, FR10)
 - [ ] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21)
-- [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36, FR43)
+- [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43)
 - [ ] 6.6 Rain radar (FR19, QR18 [radar])
 
 **Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
@@ -179,3 +181,5 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 | 2026-12-26 | The name of an opened file isn't shared. The rider can enter one | It can be something like "From home to work" |
 | 2026-12-26 | The meeting time is the suggested departure plus the way there, rounded up to 5 minutes | FR36 comes with it, because the way there is known anyway |
 | 2026-12-26 | The ride in a link is after the "#", with a version and a checksum | Browsers don't send that part, so it is in no log. Opening the link sends the shared stops to calculate the ride |
+| 2026-12-26 | To go around a closed pass, the engine leaves out the road that the ride uses there, up to 6 times in a row | An old road can run beside the main one, and one way around can lead to the next closed pass |
+| 2026-12-26 | The first and last point of an opened file are private like the own start | The file may have been recorded from home |
