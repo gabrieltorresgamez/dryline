@@ -4,7 +4,16 @@ from pathlib import Path
 import dryline.core
 
 # Extend it only with modules that do no input or output.
-PURE = {"collections", "dataclasses", "datetime", "enum", "itertools", "math", "typing"}
+PURE = {
+    "collections",
+    "dataclasses",
+    "datetime",
+    "enum",
+    "itertools",
+    "math",
+    "random",
+    "typing",
+}
 
 
 def test_qr16_core_uses_only_itself_and_pure_standard_library() -> None:

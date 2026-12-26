@@ -114,17 +114,22 @@ def distance_metres(a: Point, b: Point) -> float:
 
 def passes_on(line: Sequence[Point], passes: Mapping[str, Pass]) -> tuple[str, ...]:
     """The passes that a way crosses, by id."""
-    if not line:
-        return ()
-    margin = 0.01  # Degrees, more than 700 m. Most passes are far away and need no exact check.
-    west, east = min(p.lon for p in line) - margin, max(p.lon for p in line) + margin
-    south, north = min(p.lat for p in line) - margin, max(p.lat for p in line) + margin
+    margin = 0.01  # Degrees, more than 700 m. Most parts are far away and need no exact check.
+    parts = []
+    for i in range(0, len(line), 64):
+        part = line[i : i + 65]  # With the first point of the next one
+        lons, lats = [p.lon for p in part], [p.lat for p in part]
+        box = min(lons) - margin, max(lons) + margin, min(lats) - margin, max(lats) + margin
+        parts.append((part, *box))
     return tuple(
         name
         for name, one in passes.items()
-        if west <= one.point.lon <= east
-        and south <= one.point.lat <= north
-        and distance_to_line_metres(one.point, line) <= MAX_PASS_DISTANCE_METRES
+        if any(
+            west <= one.point.lon <= east
+            and south <= one.point.lat <= north
+            and distance_to_line_metres(one.point, part) <= MAX_PASS_DISTANCE_METRES
+            for part, west, east, south, north in parts
+        )
     )
 
 
