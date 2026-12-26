@@ -78,6 +78,15 @@ def is_valid_open_expiry(issued: datetime.date, expires: datetime.date) -> bool:
     return issued >= summer_start and expires <= summer_end and days <= _SUMMER_MAX_DAYS
 
 
+@dataclass(frozen=True, slots=True)
+class KnownStatus:
+    """What is known about a pass for the ride, where it comes from, and how old it is (FR21)."""
+
+    state: StatusResult
+    source: str | None = None
+    date: datetime.date | None = None
+
+
 def status_on(a_pass: Pass, day: datetime.date) -> StatusResult:
     """Return a pass's status on `day`. Missing, expired, or future data is 'unknown' (QR18)."""
     status = a_pass.status

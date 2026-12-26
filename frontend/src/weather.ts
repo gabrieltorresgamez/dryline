@@ -43,7 +43,7 @@ export function aged(found: Suggestions, now: number): Suggestions {
 }
 
 /** The part with the highest value. */
-function worst(parts: Part[], value: (part: Part) => number | null): Part | undefined {
+export function worst(parts: Part[], value: (part: Part) => number | null): Part | undefined {
   return parts.filter((part) => value(part) !== null).sort((a, b) => value(b)! - value(a)!)[0];
 }
 
@@ -87,32 +87,4 @@ export function outlook({ forecast }: Loop): string {
   return isKnown(parts)
     ? "Part of the forecast is missing, so it may rain."
     : "The forecast isn't available right now, so it may rain.";
-}
-
-/** Warnings about what is known. Missing values are said by the outlook. */
-export function hazards({ forecast: { parts } }: Loop): { title: string; text: string }[] {
-  const found = [];
-  const storm = parts.find((part) => part.thunderstorm);
-  if (storm) {
-    found.push({ title: "Thunderstorm possible", text: `From around ${clock(storm.earliest)}.` });
-  }
-  const icy = parts.filter((part) => part.ice);
-  const coldest = worst(icy, (part) => (part.temperature === null ? null : -part.temperature));
-  if (coldest) {
-    found.push({
-      title: "Ice possible",
-      text: `Down to ${degrees(coldest.temperature!)} on the road, around ${clock(coldest.earliest)}.`,
-    });
-  }
-  const windy = worst(
-    parts.filter((part) => part.strong_gusts),
-    (part) => part.gusts,
-  );
-  if (windy) {
-    found.push({
-      title: "Strong gusts",
-      text: `Up to ${Math.round(windy.gusts!)} km/h, around ${clock(windy.earliest)}.`,
-    });
-  }
-  return found;
 }

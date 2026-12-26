@@ -5,7 +5,8 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from dryline.core.area import Area
-from dryline.core.content import Content, Pass
+from dryline.core.closures import Closures, during, statuses
+from dryline.core.content import Content, KnownStatus, Pass
 from dryline.core.judging import Assessment, Height, Spot, best_departure, spots
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Router
@@ -39,6 +40,7 @@ class Found:
     suggestions: Suggestions
     places: tuple[tuple[Spot, ...], ...]  # One for each fitting suggestion
     passes: dict[str, Pass]
+    statuses: dict[str, KnownStatus]
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,6 +50,7 @@ class Ranked:
     fitting: tuple[tuple[Suggestion, Assessment], ...]
     others: Suggestions
     passes: dict[str, Pass]
+    statuses: dict[str, KnownStatus]
     end: datetime  # Of the forecast (FR44)
 
 
@@ -59,6 +62,7 @@ class Planner:
         content: ContentStore,
         forecasts: Forecasts,
         height: Height,
+        closures: Closures,
         *,
         show_drafts: bool = False,
     ) -> None:
@@ -66,6 +70,7 @@ class Planner:
         self._area = area
         self._forecasts = forecasts
         self._height = height
+        self._closures = closures
         self._content = content
         self._show_drafts = show_drafts
         self._shown = self._calculate()
@@ -87,14 +92,17 @@ class Planner:
                 self._shown = self._calculate()
         return changed
 
-    def find(self, ride: Ride) -> Found:
+    def find(self, ride: Ride, leave: datetime) -> Found:
         """Needs only the map data, so it never waits for the network."""
         if not self._area.contains(ride.start):
             raise OutsideError
         shown = self._shown
-        found = suggest(ride, shown.tracks, shown.content.passes, self.router)
+        passes = shown.content.passes
+        closures = during(self._closures.current, leave, leave + ride.window)
+        known = statuses(passes, closures, ride.day)
+        found = suggest(ride, shown.tracks, passes, known, closures, self.router)
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
-        return Found(found, places, shown.content.passes)
+        return Found(found, places, passes, known)
 
     def rank(self, found: Found, leave: datetime, back: datetime, now: datetime) -> Ranked:
         """Can wait for forecasts for some seconds. The times need a time zone."""
@@ -118,4 +126,4 @@ class Planner:
         ]
         # They are already sorted by riding, which stays the order between equal weather.
         assessed.sort(key=lambda pair: pair[1].rank)
-        return Ranked(tuple(assessed), found.suggestions, found.passes, end)
+        return Ranked(tuple(assessed), found.suggestions, found.passes, found.statuses, end)

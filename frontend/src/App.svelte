@@ -89,7 +89,14 @@
         </p>
         <button type="button" class="control" onclick={change}>Change</button>
       </div>
-      <LoopList {found} bind:selected />
+      <LoopList
+        {ride}
+        {found}
+        {busy}
+        onunknown={() => ride && find({ ...ride, includeUnknown: true })}
+        bind:selected
+      />
+      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
     {/if}
   </div>
   <div class="view">

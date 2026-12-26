@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import type { Forecast, Loop, Part, Suggestions } from "./api";
 import App from "./App.svelte";
+import { gpx } from "./gpx";
 import { degrees } from "./weather";
 
 const PART: Part = {
@@ -38,7 +39,8 @@ const LOOP: Loop = {
   metres: 200_000,
   riding_seconds: 4.5 * 3600,
   break_seconds: 45 * 60,
-  passes: [{ name: "Klausen", status: "unknown" }],
+  passes: [{ name: "Klausen", status: "unknown", source: null, date: null }],
+  possible_closures: [],
   forecast: FORECAST,
   line: [
     [8.54, 47.38],
@@ -50,6 +52,7 @@ const FOUND: Suggestions = {
   loops: [LOOP],
   shortest: null,
   closed: [],
+  unknown: [],
   available: 1,
 };
 const PLACES = {
@@ -73,7 +76,7 @@ const PROFILE = [
 
 const text = (element: Element) => element.textContent.replace(/\s+/g, " ");
 
-let answers: Record<string, () => Response | Promise<Response>>;
+let answers: Record<string, (body: string) => Response | Promise<Response>>;
 let asked: { url: string; body: string }[];
 
 beforeEach(() => {
@@ -86,7 +89,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
     asked.push({ url, body: String(options?.body) });
     const name = Object.keys(answers).find((part) => url.includes(part))!;
-    return answers[name]!();
+    return answers[name]!(String(options?.body));
   });
 });
 
@@ -151,12 +154,13 @@ test("names the shortest loop when none fits, and the closed ones", async () => 
       loops: [],
       shortest,
       closed: ["Klausen"],
+      unknown: [],
       available: 2,
     });
   await findLoops();
   expect(await screen.findByRole("heading", { name: "No loop fits your day" })).toBeTruthy();
   expect(text(screen.getByText(/shortest from here is Sattelegg/))).toContain("5 h of riding");
-  expect(screen.getByText(/a pass is closed: Klausen/)).toBeTruthy();
+  expect(screen.getByText(/a pass or road is closed: Klausen/)).toBeTruthy();
 });
 
 test("FR49: shows the server's message and keeps your entries", async () => {
@@ -387,4 +391,94 @@ test("FR24: temperatures stay visible if only the rain is missing", async () => 
   await findLoops();
   expect(await screen.findByText(/Part of the forecast is missing, so it may rain/)).toBeTruthy();
   expect(screen.getByText("Weather in numbers")).toBeTruthy();
+});
+
+test("FR22: loops over unknown passes appear only after a clear warning", async () => {
+  const asked: { include_unknown: boolean }[] = [];
+  answers["/api/suggestions"] = (body) => {
+    asked.push(JSON.parse(body));
+    return Response.json(
+      asked.length === 1
+        ? { ...FOUND, loops: [], unknown: [{ name: "Klausen", passes: ["Albis", "Klausen"] }] }
+        : FOUND,
+    );
+  };
+  await findLoops();
+  expect(await screen.findByRole("heading", { name: "No loop is known to be open" })).toBeTruthy();
+  expect(text(screen.getByText("Pass status unknown.").closest("p")!)).toContain("Albis, Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Show them anyway" }));
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  expect(asked.map((one) => one.include_unknown)).toEqual([false, true]);
+});
+
+const OPEN = {
+  name: "Klausen",
+  status: "open" as const,
+  source: "https://example.org/",
+  date: "2027-07-01",
+};
+
+test("FR21: an open pass shows its source and age", async () => {
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
+  await findLoops();
+  expect(text(await screen.findByText(/open, as of/))).toContain("1 July 2027");
+  expect(screen.getByRole("link", { name: "source" }).getAttribute("href")).toBe(OPEN.source);
+  expect(screen.queryByText("Pass status unknown.")).toBeNull();
+});
+
+/** Collects saved files, because jsdom has neither downloads nor dialogs. */
+function watchSaving() {
+  const saved: Blob[] = [];
+  URL.createObjectURL = (file) => {
+    saved.push(file as Blob);
+    return "blob:test";
+  };
+  vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  HTMLDialogElement.prototype.showModal = function () {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function () {
+    this.open = false;
+  };
+  return saved;
+}
+
+test("QR19: a ride with warnings is saved only after they are confirmed", async () => {
+  const saved = watchSaving();
+  withForecast({}, { ice: true, temperature: -2 });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
+  expect(saved).toHaveLength(0);
+  const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
+  expect(text(dialog)).toContain("Ice possible");
+  expect(text(dialog)).toContain("Pass status unknown");
+  await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+  expect(saved).toHaveLength(0);
+  await fireEvent.click(screen.getByRole("button", { name: "Save as GPX" }));
+  await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
+  expect(saved).toHaveLength(1);
+});
+
+test("FR25: a ride without warnings is saved at once", async () => {
+  const saved = watchSaving();
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save as GPX" }));
+  expect(saved).toHaveLength(1);
+  expect(saved[0]!.type).toBe("application/gpx+xml");
+});
+
+test("QR4, C3: the file is valid XML with the whole track and the credits", () => {
+  const file = gpx({ ...LOOP, name: "A & <B>" }, 'Start "1"');
+  const parsed = new DOMParser().parseFromString(file, "application/xml");
+  expect(parsed.querySelector("parsererror")).toBeNull();
+  expect(parsed.querySelector("trk > name")!.textContent).toBe("A & <B>");
+  const points = [...parsed.querySelectorAll("trkpt")];
+  expect(points.map((point) => [point.getAttribute("lon"), point.getAttribute("lat")])).toEqual(
+    LOOP.line.map((position) => position.map(String)),
+  );
+  expect(parsed.querySelector("desc")!.textContent).toContain("OpenStreetMap contributors");
+  expect(parsed.querySelector("desc")!.textContent).toContain("CC BY-SA 4.0");
 });

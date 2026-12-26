@@ -1,13 +1,26 @@
 <script lang="ts">
-  import type { Loop, Suggestions } from "./api";
-  import { duration, kilometres } from "./format";
+  import type { Loop, Ride, Suggestions } from "./api";
+  import { duration, kilometres, longDate } from "./format";
+  import Export from "./Export.svelte";
   import Warning from "./Warning.svelte";
-  import { clock, dayAndClock, hazards, outlook } from "./weather";
+  import { warnings } from "./warnings";
+  import { clock, dayAndClock, outlook } from "./weather";
 
-  let { found, selected = $bindable() }: { found: Suggestions; selected: Loop | null } = $props();
+  let {
+    ride,
+    found,
+    busy,
+    onunknown,
+    selected = $bindable(),
+  }: {
+    ride: Ride;
+    found: Suggestions;
+    busy: boolean;
+    onunknown: () => void;
+    selected: Loop | null;
+  } = $props();
 
-  const unknown = (loop: Loop) =>
-    loop.passes.filter((pass) => pass.status !== "open").map((pass) => pass.name);
+  const open = (loop: Loop) => loop.passes.filter((pass) => pass.status === "open" && pass.source);
 
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
   const fetched = $derived(found.loops.flatMap((loop) => loop.forecast.fetched ?? []).sort());
@@ -17,6 +30,7 @@
   <h2 id="loops-title" tabindex="-1">
     {#if found.loops.length === 1}One loop fits your day
     {:else if found.loops.length}{found.loops.length} loops fit your day
+    {:else if found.unknown.length}No loop is known to be open
     {:else if !found.available}There are no loops yet
     {:else}No loop fits your day{/if}
   </h2>
@@ -32,7 +46,20 @@
     </p>
   {/if}
   {#if found.closed.length}
-    <p>Left out because a pass is closed: {found.closed.join("; ")}.</p>
+    <p>Left out because a pass or road is closed: {found.closed.join("; ")}.</p>
+  {/if}
+  {#if found.unknown.length}
+    <div class="unknown">
+      <Warning title="Pass status unknown">
+        {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out, because
+        nobody has checked lately whether these passes are open:
+        {[...new Set(found.unknown.flatMap((loop) => loop.passes))].join(", ")}. The roads can be
+        closed, or have snow and ice.
+      </Warning>
+      <button type="button" class="control" disabled={busy} onclick={onunknown}>
+        {busy ? "Looking for loops…" : "Show them anyway"}
+      </button>
+    </div>
   {/if}
 
   {#if outlooks.length && !outlooks.includes("dry") && outlooks.includes("wet")}
@@ -67,18 +94,16 @@
         {#if selected?.id === loop.id}
           <p>{loop.description}</p>
         {/if}
-        {#each hazards(loop) as hazard (hazard.title)}
-          <Warning title={hazard.title}>{hazard.text}</Warning>
+        {#each warnings(loop) as warning (warning.title)}
+          <Warning title={warning.title}>{warning.text}</Warning>
         {/each}
-        {#if loop.forecast.is_old && loop.forecast.fetched}
-          <Warning title="Old forecast">
-            It is from {dayAndClock(loop.forecast.fetched)}. Search again to check for a newer one.
-          </Warning>
-        {/if}
-        {#if unknown(loop).length}
-          <Warning title="Pass status unknown">
-            {unknown(loop).join(", ")}. Check that the road is open before you leave.
-          </Warning>
+        {#if selected?.id === loop.id}
+          {#each open(loop) as pass (pass.name)}
+            <p class="meta-small">
+              {pass.name}: open, as of {longDate(pass.date!)}, <a href={pass.source}>source</a>.
+            </p>
+          {/each}
+          <Export {loop} {ride} />
         {/if}
       </li>
     {/each}
@@ -113,6 +138,11 @@
     font: var(--text-meta);
   }
 
+  .unknown {
+    display: grid;
+    gap: var(--space-3);
+  }
+
   ul {
     display: grid;
     gap: var(--space-6);
@@ -126,7 +156,7 @@
     gap: var(--space-3);
   }
 
-  button {
+  li > button:first-child {
     display: grid;
     gap: var(--space-2);
     width: 100%;
@@ -140,14 +170,14 @@
     cursor: pointer;
   }
 
-  button[aria-pressed="true"] {
+  li > button[aria-pressed="true"] {
     border-color: var(--ink);
     background: var(--canvas-soft);
     box-shadow: inset 0 0 0 1px var(--ink);
   }
 
   @media (hover: hover) and (pointer: fine) {
-    button:hover {
+    li > button:first-child:hover {
       background: var(--canvas-soft);
     }
   }

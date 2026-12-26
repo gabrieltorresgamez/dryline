@@ -1,0 +1,69 @@
+import type { Loop } from "./api";
+import { longDate } from "./format";
+import { clock, dayAndClock, degrees, worst } from "./weather";
+
+export interface Warning {
+  title: string;
+  text: string;
+}
+
+/** Everything the rider has to know, and has to confirm before the export (FR18, FR22, QR19). */
+export function warnings(loop: Loop): Warning[] {
+  const { parts, is_old, has_gaps, fetched } = loop.forecast;
+  const found: Warning[] = [];
+  const storm = parts.find((part) => part.thunderstorm);
+  if (storm) {
+    found.push({ title: "Thunderstorm possible", text: `From around ${clock(storm.earliest)}.` });
+  }
+  const icy = parts.filter((part) => part.ice);
+  const coldest = worst(icy, (part) => (part.temperature === null ? null : -part.temperature));
+  if (coldest) {
+    found.push({
+      title: "Ice possible",
+      text: `Down to ${degrees(coldest.temperature!)} on the road, around ${clock(coldest.earliest)}.`,
+    });
+  }
+  const windy = worst(
+    parts.filter((part) => part.strong_gusts),
+    (part) => part.gusts,
+  );
+  if (windy) {
+    found.push({
+      title: "Strong gusts",
+      text: `Up to ${Math.round(windy.gusts!)} km/h, around ${clock(windy.earliest)}.`,
+    });
+  }
+  if (is_old && fetched) {
+    found.push({
+      title: "Old forecast",
+      text: `It is from ${dayAndClock(fetched)}. Search again to check for a newer one.`,
+    });
+  }
+  if (has_gaps) {
+    found.push({
+      title: "Incomplete forecast",
+      text: "There can be rain, ice, storms, or strong wind that isn't shown here.",
+    });
+  }
+  const unknown = loop.passes.filter((pass) => pass.status !== "open").map((pass) => pass.name);
+  if (unknown.length) {
+    found.push({
+      title: "Pass status unknown",
+      text: `${unknown.join(", ")}. Check that the road is open before you leave.`,
+    });
+  }
+  const closures = loop.possible_closures;
+  if (closures.length) {
+    const updated = closures
+      .map((closure) => closure.updated)
+      .sort()
+      .at(-1)!;
+    found.push({
+      title: "Possible closure on the way",
+      text: `The Federal Roads Office reports ${
+        closures.length === 1 ? "a road" : `${closures.length} roads`
+      } closed at one place or at certain hours. Last change: ${longDate(updated)}.`,
+    });
+  }
+  return found;
+}

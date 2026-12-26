@@ -1,12 +1,14 @@
 from collections.abc import Sequence
-from datetime import date, timedelta
+from dataclasses import replace
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 
 import pytest
 
+from dryline.core.closures import Closure, statuses
 from dryline.core.content import Loop, Pass, PassStatus, Waypoint
-from dryline.core.planning import Ride, default_breaks, suggest, track
-from dryline.core.routing import Leg, NoRouteError, Point
+from dryline.core.planning import Ride, Suggestions, Track, default_breaks, suggest, track
+from dryline.core.routing import Leg, NoRouteError, Point, Router
 
 DAY = date(2027, 7, 3)
 HOUR = timedelta(hours=1)
@@ -33,6 +35,16 @@ def loop(name: str = "test", corners: Sequence[Point] = CORNERS) -> Loop:
     return Loop(name, name, "A test loop", False, ("pass",), waypoints)
 
 
+def plan(
+    ride: Ride,
+    tracks: Sequence[Track],
+    passes: dict[str, Pass],
+    router: Router,
+    closures: Sequence[Closure] = (),
+) -> Suggestions:
+    return suggest(ride, tracks, passes, statuses(passes, closures, ride.day), closures, router)
+
+
 def a_pass(status: PassStatus | None = None) -> dict[str, Pass]:
     return {"pass": Pass("pass", "Pass", CORNERS[1], status)}
 
@@ -40,7 +52,7 @@ def a_pass(status: PassStatus | None = None) -> dict[str, Pass]:
 def ride(window: float, riding: float, breaks: float | None = None) -> Ride:
     # One hour west of the first corner. The loop itself takes 12 hours.
     pause = None if breaks is None else breaks * HOUR
-    return Ride(Point(7.9, 47.0), DAY, window * HOUR, riding * HOUR, pause)
+    return Ride(Point(7.9, 47.0), DAY, window * HOUR, riding * HOUR, pause, include_unknown=True)
 
 
 ROUTER = StraightRouter()
@@ -48,7 +60,7 @@ TRACKS = [track(loop(), a_pass(), ROUTER)]
 
 
 def test_fr3_ride_includes_the_way_there_and_back() -> None:
-    (found,) = suggest(ride(20, 20), TRACKS, a_pass(), ROUTER).fitting
+    (found,) = plan(ride(20, 20), TRACKS, a_pass(), ROUTER).fitting
     assert found.riding == 14 * HOUR
     assert found.legs[0].line[0] == found.legs[-1].line[-1] == Point(7.9, 47.0)
     for before, after in zip(found.legs, found.legs[1:], strict=False):
@@ -69,7 +81,7 @@ def test_fr3_ride_includes_the_way_there_and_back() -> None:
 def test_fr3_fr1_riding_and_breaks_must_fit(
     window: float, riding: float, breaks: float | None, fits: bool
 ) -> None:
-    found = suggest(ride(window, riding, breaks), TRACKS, a_pass(), ROUTER)
+    found = plan(ride(window, riding, breaks), TRACKS, a_pass(), ROUTER)
     assert (len(found.fitting), len(found.too_long)) == ((1, 0) if fits else (0, 1))
 
 
@@ -80,27 +92,27 @@ def test_fr1_default_break_is_a_quarter_hour_per_hour_and_a_half() -> None:
 
 
 def test_fr3_joins_the_loop_where_the_way_is_shortest() -> None:
-    near_third = Ride(Point(8.4, 47.3), DAY, 20 * HOUR, 20 * HOUR)
-    (found,) = suggest(near_third, TRACKS, a_pass(), ROUTER).fitting
+    near_third = Ride(Point(8.4, 47.3), DAY, 20 * HOUR, 20 * HOUR, include_unknown=True)
+    (found,) = plan(near_third, TRACKS, a_pass(), ROUTER).fitting
     assert found.legs[1].line[0] == CORNERS[2]
     assert found.riding == 14 * HOUR
 
 
 def test_fr3_another_entry_is_used_if_the_nearest_has_no_road() -> None:
     router = StraightRouter(no_road_at=CORNERS[0])
-    (found,) = suggest(ride(40, 40), TRACKS, a_pass(), router).fitting
+    (found,) = plan(ride(40, 40), TRACKS, a_pass(), router).fitting
     assert found.legs[1].line[0] != CORNERS[0]
 
 
 def test_a_start_without_a_road_is_an_error_and_not_an_empty_answer() -> None:
     router = StraightRouter(no_road_at=Point(7.9, 47.0))
     with pytest.raises(NoRouteError):
-        suggest(ride(20, 20), TRACKS, a_pass(), router)
+        plan(ride(20, 20), TRACKS, a_pass(), router)
 
 
 def test_fr21_a_loop_over_a_closed_pass_is_left_out() -> None:
     closed = PassStatus("closed", "https://example.org/", date(2027, 7, 1), None)
-    found = suggest(ride(20, 20), TRACKS, a_pass(closed), ROUTER)
+    found = plan(ride(20, 20), TRACKS, a_pass(closed), ROUTER)
     assert not found.fitting and not found.too_long
     assert [entry.id for entry in found.closed] == ["test"]
 
@@ -108,14 +120,14 @@ def test_fr21_a_loop_over_a_closed_pass_is_left_out() -> None:
 def test_fr3_longest_fitting_loop_first_and_shortest_too_long_first() -> None:
     small = track(loop("small", (*CORNERS[:2], Point(8.2, 47.1))), a_pass(), ROUTER)
     both = [small, *TRACKS]
-    found = suggest(ride(20, 20), both, a_pass(), ROUTER)
+    found = plan(ride(20, 20), both, a_pass(), ROUTER)
     assert [s.loop.id for s in found.fitting] == ["test", "small"]
-    found = suggest(ride(1, 1), both, a_pass(), ROUTER)
+    found = plan(ride(1, 1), both, a_pass(), ROUTER)
     assert [s.loop.id for s in found.too_long] == ["small", "test"]
 
 
 def test_no_loops_give_an_empty_answer() -> None:
-    found = suggest(ride(20, 20), [], {}, ROUTER)
+    found = plan(ride(20, 20), [], {}, ROUTER)
     assert not found.fitting and not found.too_long and not found.closed
 
 
@@ -125,24 +137,53 @@ ON_THE_WAY = Point(7.95, 47.0)  # Between the start and the first corner.
 
 def test_qr18_a_pass_on_the_way_to_the_loop_is_named() -> None:
     passes = a_pass() | {"way": Pass("way", "Way", ON_THE_WAY, None)}
-    (found,) = suggest(ride(20, 20), TRACKS, passes, ROUTER).fitting
+    (found,) = plan(ride(20, 20), TRACKS, passes, ROUTER).fitting
     assert found.passes == ("pass", "way")
 
 
 def test_fr21_the_way_avoids_a_closed_pass() -> None:
     passes = a_pass() | {"way": Pass("way", "Way", ON_THE_WAY, CLOSED)}
-    (found,) = suggest(ride(40, 40), TRACKS, passes, ROUTER).fitting
+    (found,) = plan(ride(40, 40), TRACKS, passes, ROUTER).fitting
     assert found.legs[1].line[0] != CORNERS[0]
     assert found.passes == ("pass",)
 
 
 def test_fr21_a_loop_that_is_only_reached_over_a_closed_pass_is_left_out() -> None:
     passes = a_pass() | {"way": Pass("way", "Way", Point(7.9, 47.0), CLOSED)}
-    found = suggest(ride(40, 40), TRACKS, passes, ROUTER)
+    found = plan(ride(40, 40), TRACKS, passes, ROUTER)
     assert not found.fitting and not found.too_long and len(found.closed) == 1
 
 
 def test_fr21_a_closed_pass_that_the_loop_crosses_without_naming_it_counts() -> None:
     passes = a_pass() | {"hidden": Pass("hidden", "Hidden", Point(8.4, 47.1), CLOSED)}
-    found = suggest(ride(20, 20), [track(loop(), passes, ROUTER)], passes, ROUTER)
+    found = plan(ride(20, 20), [track(loop(), passes, ROUTER)], passes, ROUTER)
     assert not found.fitting and len(found.closed) == 1
+
+
+SINCE = datetime(2027, 7, 1, tzinfo=UTC)
+CLOSED_ROAD = Closure((CORNERS[2], CORNERS[3]), SINCE, None, SINCE)
+
+
+def test_fr21_a_loop_over_a_closed_road_is_left_out() -> None:
+    found = plan(ride(40, 40), TRACKS, a_pass(), ROUTER, [CLOSED_ROAD])
+    assert not found.fitting and [one.id for one in found.closed] == ["test"]
+
+
+def test_fr21_the_way_avoids_a_closed_road() -> None:
+    on_the_way = replace(CLOSED_ROAD, line=(ride(1, 1).start, CORNERS[0]))
+    (found,) = plan(ride(40, 40), TRACKS, a_pass(), ROUTER, [on_the_way]).fitting
+    assert found.legs[1].line[0] != CORNERS[0]
+
+
+def test_fr21_a_closure_at_one_place_is_named_but_does_not_leave_out_the_loop() -> None:
+    one_place = replace(CLOSED_ROAD, line=(CORNERS[2],))
+    (found,) = plan(ride(40, 40), TRACKS, a_pass(), ROUTER, [one_place]).fitting
+    assert found.possible_closures == (one_place,)
+
+
+def test_fr22_a_way_over_known_passes_is_preferred_to_an_unknown_one() -> None:
+    fresh = PassStatus("open", "https://example.org/", DAY, DAY)
+    passes = a_pass(fresh) | {"way": Pass("way", "Way", ON_THE_WAY, None)}
+    asked = replace(ride(40, 40), include_unknown=False)
+    (found,) = plan(asked, TRACKS, passes, ROUTER).fitting
+    assert found.passes == ("pass",)
