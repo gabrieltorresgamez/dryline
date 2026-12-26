@@ -2,7 +2,7 @@
   import type { Disruption, Loop } from "./api";
   import { kilometres, longDate } from "./format";
 
-  let { loop }: { loop: Loop } = $props();
+  let { loop, isSimple }: { loop: Loop; isSimple: boolean } = $props();
 
   const NAMES: Record<Disruption["kind"], string> = {
     works: "Roadworks",
@@ -10,11 +10,12 @@
     hazard: "Disruption",
   };
   const kinds = $derived(
-    (["hazard", "jam", "works"] as const)
+    // Roadworks and jams only cost time, but anything else can be a danger.
+    (isSimple ? (["hazard"] as const) : (["hazard", "jam", "works"] as const))
       .map((kind) => ({ kind, all: loop.disruptions.filter((one) => one.kind === kind) }))
       .filter(({ all }) => all.length),
   );
-  const updated = $derived(loop.disruptions.map((one) => one.updated).sort());
+  const updated = $derived(kinds.flatMap(({ all }) => all.map((one) => one.updated)).sort());
 </script>
 
 {#each kinds as { kind, all } (kind)}

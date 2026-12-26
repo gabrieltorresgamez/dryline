@@ -4,10 +4,14 @@
 
   let {
     hasAny,
+    isSimple,
+    onview,
     ondeleteall,
   }: {
     /** Whether anything is kept on this device. */
     hasAny: boolean;
+    isSimple: boolean;
+    onview: (isSimple: boolean) => void;
     ondeleteall: () => void;
   } = $props();
 
@@ -38,10 +42,19 @@
   popover
   bind:this={panel}
   role="group"
-  aria-labelledby="settings-title"
+  aria-label="Settings"
   ontoggle={() => (isSure = false)}
 >
-  <h2 id="settings-title" class="heading-sm">On this device</h2>
+  <h2 class="heading-sm">{isSimple ? "Simple view" : "Full view"}</h2>
+  <p>
+    {isSimple
+      ? "The full view adds, for example, your own weather limits, rides from A to B, and fuel stations."
+      : "The simple view has fewer options. The rides and their warnings are the same."}
+  </p>
+  <button type="button" class="control" onclick={() => onview(!isSimple)}>
+    {isSimple ? "More options" : "Fewer options"}
+  </button>
+  <h2 class="heading-sm">On this device</h2>
   {#if hasAny}
     <p>Your rides and settings are only kept in this browser. Nobody else has a copy.</p>
     <div class="actions">
@@ -88,6 +101,10 @@
     background: var(--surface-raised);
     box-shadow: var(--elevation-2);
     color: var(--ink);
+  }
+
+  h2 ~ h2 {
+    margin-top: var(--space-5);
   }
 
   p {

@@ -4,8 +4,8 @@
   const CURVES = { most: "As many as possible", some: "Some", direct: "The quickest way" };
 
   /** What differs from the usual, so that it isn't forgotten while the fields are closed. */
-  function changes(roads: Roads, limits: Limits): string {
-    const found = [
+  export const changes = (roads: Roads, limits: Limits): string[] =>
+    [
       roads.curviness !== DEFAULT_ROADS.curviness &&
         (roads.curviness === "some" ? "some curves" : "quickest way"),
       roads.motorways && "motorways",
@@ -15,9 +15,7 @@
       limits.coldest !== null && `at least ${limits.coldest} °C`,
       limits.gusts !== null && `gusts up to ${limits.gusts} km/h`,
       limits.is_riding_first && "best roads first",
-    ].filter(Boolean);
-    return found.length ? found.join(", ") : "curvy roads, no rain";
-  }
+    ].filter((change) => typeof change === "string");
 </script>
 
 <script lang="ts">
@@ -35,7 +33,9 @@
 <details class="fold">
   <summary>
     <span>Roads and weather limits</span>
-    <span class="meta-small now">{changes(roads, limits)}</span>
+    <span class="meta-small now">
+      {changes(roads, limits).join(", ") || "curvy roads, no rain"}
+    </span>
   </summary>
   <div class="fields">
     <div>

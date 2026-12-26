@@ -47,6 +47,7 @@ export interface Saved {
 
 const RIDES = "dryline-rides";
 const PREFERENCES = "dryline-preferences";
+const VIEW = "dryline-view";
 const MOST_OPENED = 5;
 const MOST_HEIGHTS = 250;
 
@@ -102,6 +103,15 @@ export const isKept = () => read<object | null>(PREFERENCES, null) !== null;
 
 export const keepPreferences = (preferences: Preferences) => write(PREFERENCES, preferences);
 
+export const keepView = (isSimple: boolean) => write(VIEW, isSimple ? "simple" : "full");
+
+/** Whether the rider sees fewer options, as new riders do (FR52). Whoever kept something before
+ * there was a choice has the full view. */
+export function loadView(): boolean {
+  const kept = read<string | null>(VIEW, null);
+  return kept === null ? !isKept() && !loadRides().length : kept === "simple";
+}
+
 /** The same stops and roads are the same ride, also on another day. */
 export function rideId(own: Own, ride: Ride): string {
   return JSON.stringify([allStops(own, ride.start).map((stop) => stop.position), ride.roads]);
@@ -147,11 +157,15 @@ export function drop(rides: Saved[], id: string): Saved[] {
 
 export function dropEverything(): void {
   try {
-    for (const key of [RIDES, PREFERENCES, "theme"]) localStorage.removeItem(key);
+    for (const key of [RIDES, PREFERENCES, VIEW, "theme"]) localStorage.removeItem(key);
   } catch {
     // Storage is blocked, so there is nothing.
   }
 }
 
 export const everything = () =>
-  JSON.stringify({ rides: loadRides(), preferences: loadPreferences() }, null, 2);
+  JSON.stringify(
+    { rides: loadRides(), preferences: loadPreferences(), view: loadView() ? "simple" : "full" },
+    null,
+    2,
+  );

@@ -2,7 +2,7 @@
   import type { Bike } from "./saved";
 
   /** What is entered, so that it can be seen while the fields are closed. */
-  function entered({ full, left, reserve }: Bike): string {
+  export function entered({ full, left, reserve }: Bike): string {
     if (!full) return "enter it to see where to fill up";
     return `${full} km, ${left === null ? "full at the start" : `${left} km left`}, ${reserve}% reserve`;
   }
