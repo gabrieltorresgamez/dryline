@@ -41,23 +41,25 @@ def a_ride(*between: Stop) -> list[Stop]:
 LOOP = [Stop(p, True) for p in (km(10), km(20, 5), km(30), km(20, -5), km(10))]
 
 
-def test_fr28_three_stations_along_the_ride_and_not_near_home() -> None:
-    stations = [Station(str(x), km(x)) for x in (1, 3, 4, 7, 11, 15, 19)] + [
-        Station("off", km(5, 1))
-    ]
-    found = propose(legs(HOME, km(20), HOME), stations, HOME)
-    assert [one.station.name for one in found] == ["3", "7", "11"]
-    assert not any(one.is_close for one in found)
-
-
-def test_fr28_close_stations_only_if_there_are_no_others_and_marked() -> None:
-    stations = [Station(str(x), km(x)) for x in (1, 1.5, 9)]
-    found = propose(legs(HOME, km(20), HOME), stations, HOME)
+def test_fr28_the_three_nearest_stations_in_any_direction() -> None:
+    places = {
+        "far": km(9),
+        "west": km(-3),
+        "close": km(0, 1),
+        "north": km(0, 4),
+        "south": km(0, -5),
+    }
+    found = propose([Station(name, point) for name, point in places.items()], HOME)
     assert [(one.station.name, one.is_close) for one in found] == [
-        ("9", False),
-        ("1", True),
-        ("1.5", True),
+        ("close", True),
+        ("west", False),
+        ("north", False),
     ]
+
+
+def test_fr28_fr35_a_station_that_would_be_refused_is_not_proposed() -> None:
+    (found,) = propose([Station("next door", km(0.05)), Station("ok", km(0.2))], HOME)
+    assert found.station.name == "ok"
 
 
 def test_fr35_a_published_loop_is_shared_as_a_whole() -> None:
@@ -71,6 +73,8 @@ def test_fr35_a_published_loop_is_shared_as_a_whole() -> None:
     seen = shared(a_ride(*LOOP), on_the_loop)
     assert seen[0] == seen[-1] == on_the_loop
     assert seen[1:-1] == (km(30), km(20, -5), km(10), km(20, 5))
+    late = km(20, -5)
+    assert shared(a_ride(*LOOP), late) == (late, km(10), km(20, 5), km(30), late)
 
 
 def test_fr35_own_stops_before_the_meeting_point_and_near_home_are_left_out() -> None:
@@ -122,6 +126,24 @@ def test_fr27_no_stop_is_lost_if_the_way_home_passes_closer_to_the_meeting_point
     places = (km(8), km(30), km(30, 5), km(8, 0.1))
     seen = shared(a_ride(*(Stop(place, False) for place in places)), beside)
     assert {km(30), km(30, 5)} <= set(seen)
+
+
+def test_fr28_fr35_no_stop_is_lost_if_the_meeting_point_is_on_the_way_home() -> None:
+    far = [Stop(km(10), False), Stop(km(20, 10), False), Stop(km(5, 20), False)]
+    station = km(1, 4)
+    way = (
+        *legs(HOME, *(stop.point for stop in far)),
+        Leg(1.0, 1.0, (far[-1].point, station, HOME)),
+    )
+    seen = shared_stops(way, a_ride(*far), station, None)
+    assert seen == (station, *(stop.point for stop in far), station)
+
+
+def test_fr35_own_stops_on_the_way_to_a_late_meeting_point_stay_hidden() -> None:
+    lane, corner, station, after = km(10), km(2.5), km(0, 6), km(-9, 9)
+    ride = a_ride(Stop(lane, False), Stop(corner, False), Stop(after, False))
+    way = (*legs(HOME, lane, corner), Leg(1.0, 1.0, (corner, station, after)), *legs(after, HOME))
+    assert shared_stops(way, ride, station, None) == (station, after, station)
 
 
 def test_fr35_says_when_nothing_is_left() -> None:

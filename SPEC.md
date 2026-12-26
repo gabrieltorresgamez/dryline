@@ -85,7 +85,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR25 | Must | The user can import GPX, and export a personal GPX that includes the way from and to their start location. |
 | FR26 | Must | All functions work without an account. |
 | FR27 | Must | The user can share a ride by a link that contains the route, meeting point, date, and departure time. The link shows the current forecast and current warnings, and nothing is stored on the server. |
-| FR28 | Must | When sharing, the system proposes three fuel stations along the route as the meeting point, each at least 2 km from the user's start location where possible. The user can choose one of them or another place. If a proposed station is closer than 2 km, the app says so. |
+| FR28 | Must | When sharing, the system proposes the three fuel stations nearest to the user's start location, in any direction, as the meeting point. The user can choose one of them or another place. If a proposed station is closer than 2 km, the app says so. |
 | FR35 | Must | A shared ride starts at the meeting point. Round trips also end there, and A-to-B routes end at a public place the user chooses. The link and shared GPX never contain the user's own start location or the way to and from it. |
 | FR45 | Must | Share links carry a format version and stay under 4,000 characters. If a ride doesn't fit, the app offers the shared GPX instead. Damaged or outdated links give a clear message. |
 | FR36 | Should | The user sees when to leave home to reach the meeting point on time. This is not shared. |
