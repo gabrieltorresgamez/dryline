@@ -17,7 +17,7 @@ expires = 2026-07-10
 
 An open status lasts at most 7 days, or 30 days if all of it lies between June and September.
 
-Check your change with `make check`.
+How to propose a change, step by step: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Licence
 
