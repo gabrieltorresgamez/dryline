@@ -249,6 +249,8 @@ def _parse_loop(loop_id: str, path: str, raw: bytes, problems: list[str]) -> Loo
         for idx, item in enumerate(data["passes"]):
             if not isinstance(item, str) or not item.strip():
                 problems.append(f"{path}: 'passes[{idx}]' must be a non-empty string")
+            elif item in passes_list:
+                problems.append(f"{path}: 'passes' names '{item}' twice")
             else:
                 passes_list.append(item)
 

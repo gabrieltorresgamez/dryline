@@ -26,9 +26,9 @@
   {:else if !found.loops.length && found.shortest}
     <p>
       The shortest from here is {found.shortest.name}. It takes
-      {duration(found.shortest.riding_seconds)} of riding and
-      {duration(found.shortest.break_seconds)} of breaks. Leave earlier, ride longer, or start closer
-      to it.
+      {duration(found.shortest.riding_seconds)} of riding{found.shortest.break_seconds
+        ? ` and ${duration(found.shortest.break_seconds)} of breaks`
+        : ""}. Leave earlier, ride longer, or start closer to it.
     </p>
   {/if}
   {#if found.closed.length}

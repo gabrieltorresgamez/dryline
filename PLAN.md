@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestone 1. All items are built. Next: its gate.
+**Now:** milestone 2. Next item: 2.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -31,6 +31,8 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [x] 1.5 Map, elevation profile, notices, credits, and source code link (FR24 [map and elevation], FR47, C3 [app], C10). Evidence: screenshots and axe in all four themes, and interface tests for a missing map, search, and profile. Only Chromium was checked, not Safari, Firefox, or a real phone.
 
 **Gate:** a suitable loop appears from Zürich within 3 seconds, at phone and desktop size (QR2 [curated], FR37 [planning]). A draft loop stays hidden by default. With no approved loop, the app says that there are none yet.
+
+**Passed** on 26 December 2026: two loops from Zürich main station within a second at 360 and 1280 px, drafts hidden, and a clear message without approved loops. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed, among them a ride to a loop that crossed a closed pass.
 
 ## 2. Weather and ranking
 

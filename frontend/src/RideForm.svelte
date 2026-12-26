@@ -37,7 +37,7 @@
     } else if (!date || !leave || !back) {
       problem = "Fill in the date and both times.";
       document.getElementById(!date ? "date" : !leave ? "leave" : "back")?.focus();
-    } else if (date < isoDate(today)) {
+    } else if (date < isoDate(new Date())) {
       problem = "Choose today or a later date.";
       document.getElementById("date")?.focus();
     } else if (back <= leave) {

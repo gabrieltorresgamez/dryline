@@ -102,6 +102,10 @@
     line("route", "route", ROUTE, 4);
   }
 
+  // Spreading into Math.min fails in Safari above 65,000 points.
+  const least = (values: number[]) => values.reduce((a, b) => Math.min(a, b));
+  const most = (values: number[]) => values.reduce((a, b) => Math.max(a, b));
+
   const lines = (shown: Loop[]) => ({
     type: "FeatureCollection" as const,
     features: shown.map((loop) => ({
@@ -124,8 +128,8 @@
     map.resize(); // The elevation below it may have just appeared.
     map.fitBounds(
       [
-        [Math.min(...lons), Math.min(...lats)],
-        [Math.max(...lons), Math.max(...lats)],
+        [least(lons), least(lats)],
+        [most(lons), most(lats)],
       ],
       {
         // The marker stands above its point.

@@ -30,7 +30,7 @@ MAX_TOTAL_BYTES = 16 * 1024 * 1024
 DEFAULT_GIT_TIMEOUT = 30.0
 
 _ALLOWED_SCHEMES = frozenset({"https", "http", "file"})
-_CREDENTIAL_URL_RE = re.compile(r"(https?://)[^/\s@]+@")
+_CREDENTIAL_URL_RE = re.compile(r"(https?://)[^/\s]+@")
 _COMMIT_SHA_RE = re.compile(r"^([0-9a-f]{40}|[0-9a-f]{64})$")
 _BAD_BRANCH_CHARS = frozenset(" \t\r\n~^:?*[\\")
 
@@ -287,7 +287,7 @@ class ContentSource:
                 problems.append("content: malformed git tree entry")
                 continue
             meta = record[:tab].decode("ascii", errors="replace").split()
-            raw_path = record[tab + 1 :].decode("utf-8", errors="surrogateescape")
+            raw_path = record[tab + 1 :].decode("utf-8", errors="replace")
             if len(meta) != 4:
                 problems.append(f"{raw_path}: malformed git tree metadata")
                 continue
@@ -386,16 +386,19 @@ class ContentSource:
         err = _scrub(text, self._repository, self._safe_repo)
         return ContentError(f"could not fetch {self._safe_repo} ({self._branch}): {err}")
 
-    def _remote_object_format(self) -> str:
-        """Git can only fetch into a repository of the same format, SHA-1 or SHA-256."""
+    def _newest_commit(self) -> str:
         assert self._repository is not None
         res = self._run_git(["ls-remote", "--", self._repository, f"refs/heads/{self._branch}"])
-        commit = res.stdout.decode("ascii", errors="replace").partition("\t")[0]
-        if res.returncode != 0 or not _COMMIT_SHA_RE.match(commit):
-            raise self._fetch_error(res.stderr)
-        return _object_format(commit)
+        if res.returncode == 0:
+            for line in res.stdout.decode("utf-8", errors="replace").splitlines():
+                commit, _, name = line.partition("\t")
+                # Git also answers with other names that end the same way.
+                if name == f"refs/heads/{self._branch}" and _COMMIT_SHA_RE.match(commit):
+                    return commit
+        raise self._fetch_error(res.stderr)
 
-    def _fetch_branch(self) -> str:
+    def _fetch_branch(self, object_format: str) -> str:
+        """Git can only fetch into a repository of the same format, SHA-1 or SHA-256."""
         assert self._repository is not None
         assert self._safe_repo is not None
 
@@ -416,7 +419,6 @@ class ContentSource:
         for left_over in self._repo_dir.rglob("*.lock"):
             left_over.unlink(missing_ok=True)
 
-        object_format = self._remote_object_format()
         existed = self._repo_dir.exists()
         if not self._is_repo_healthy(object_format):
             self._reset_repo(object_format)
@@ -454,10 +456,11 @@ class ContentSource:
             return False
 
         with self._thread_lock, self._cache_lock():
-            commit = self._fetch_branch()
+            commit = self._newest_commit()
             if commit == self._state[1] or commit == self._failed_commit:
                 return False
 
+            commit = self._fetch_branch(_object_format(commit))
             try:
                 files = self._read_commit_files(commit)
                 new_content = read_content(files)

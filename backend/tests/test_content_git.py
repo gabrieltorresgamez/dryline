@@ -10,7 +10,7 @@ from pathlib import Path
 import pytest
 
 from dryline.content.files import ContentError
-from dryline.content.git import ContentSource
+from dryline.content.git import ContentSource, _scrub
 from dryline.core.content import Content
 
 PASS_V1 = b'name = "Klausen"\nlon = 8.8554\nlat = 46.8681\n'
@@ -419,3 +419,21 @@ def test_c8_a_short_failure_does_not_block_a_commit(
         source.refresh()
     assert source.refresh() is True
     assert source.version == commit
+
+
+def test_c8_a_strange_file_name_can_be_logged(tmp_path: Path) -> None:
+    work = tmp_path / "work"
+    _init_repo(work)
+    (work / "content" / "passes" / os.fsdecode(b"\xff.toml")).write_bytes(PASS_V1)
+    _git(work, "add", ".")
+    _git(work, "commit", "-m", "strange")
+    built_in = _write_built_in(tmp_path / "built_in")
+    source = ContentSource(built_in, tmp_path / "cache", work.as_uri(), "main", _noop_check)
+    with pytest.raises(ContentError) as error:
+        source.refresh()
+    assert str(error.value).encode()
+
+
+def test_qr11_a_password_with_an_at_sign_is_removed_completely() -> None:
+    text = _scrub("fatal: https://user:p@ss@example.org/other.git", None, None)
+    assert text == "fatal: https://example.org/other.git"
