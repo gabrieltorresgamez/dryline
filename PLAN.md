@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 0 to 5 are merged. Milestone 6 is built. Its gate has passed.
+**Now:** milestones 0 to 6 are merged. Milestone 7 is ready for the beta, without what comes after it.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -89,20 +89,25 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 **Passed** on 26 December 2026. A saved ride opened in a real browser with the network off, with its map, heights, forecast, age, and warnings, also right after the first visit. A test with recorded weather gives a drier way at a stop. In 300 random rides, the plan keeps the reserve or warns. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
 
-## 7. Public launch
+## 7. Public beta
 
-- [ ] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23)
-- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5)
-- [ ] 7.3 A dependable source for pass status
-- [ ] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9)
+- [x] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23). Evidence: on GitHub, two instances run behind a proxy. After one is stopped without warning, all 25 following routes succeed on the other, and the same the other way round. A search that runs on the stopped instance fails and must be repeated. QR8 can only be measured after the launch. Recovery (QR10): on 26 December 2026, a fresh copy from GitHub was ready to plan after 3.5 minutes, with a map package built from new downloads. It ran without a container, and Python and Node packages were already on the machine. The image itself is built from nothing on GitHub at every push
+- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. The author does both after the beta is out, and corrects what is wrong (#45)
+- [ ] 7.3 A dependable source for pass status. The beta can start without it (#1)
+- [x] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9). The author confirmed the text on 26 December 2026 (#44)
   - A page at `/privacy`, linked at the bottom. Structure and tone follow the author's notices at [fuet.ch](https://fuet.ch/privacy) and [arc.fuet.ch](https://arc.fuet.ch/privacy/): who is responsible, server logs, no cookies or tracking, data stored in the browser, who receives data, links, rights, changes, and the date of the last update.
   - The content is Dryline's own: everything listed under "Data protection" in [HOSTING.md](HOSTING.md), and what 6.2 saves on the device. "No third parties" from those notices would be wrong here, because the browser loads the map, address search, and heights from swisstopo.
   - The log section says the same as the other notices, because the author's proxy (Pangolin) logs all apps alike: IP address, time, page or file with the response code, browser, and referrer, deleted after 7 days. Dryline itself logs none of this (QR11), and the notice keeps the two apart. C9 advises hosts to keep IP addresses out of proxy logs. The author's instance differs from that on purpose, and the advice stays.
-  - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. The author will probably allow only Switzerland. The text must match the setting at launch.
+  - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. It only lets requests from Switzerland through (#44).
   - `PRIVACY_NOTICE_URL` stays as an option that replaces the built-in notice. Other hosts must set it, because the built-in one names the author as responsible. HOSTING.md says so.
   - No legal notice for the author's instance: probably not required. [Art. 3 para. 1 lit. s UWG](https://www.fedlex.admin.ch/eli/cc/1988/223_223_223/de) covers offers in electronic commerce, and its other duties are about orders and contracts. Dryline is free and private, without ads, sales, or contracts. The law has no explicit exception for free offers, but the privacy notice already gives a name and an email address. Check again before taking money, donations, or ads. `LEGAL_NOTICE_URL` stays as an option for other hosts.
+  - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast.
 
-**Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish. QR8 can only be measured after that.
+**Gate for the beta:** a second instance takes over when the first stops, and a test restore takes under 4 hours. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish.
+
+**Passed** on 26 December 2026, on GitHub and in the real app. A Claude reviewer checked the whole code before the launch, and Gemini the milestone and the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
+
+**After the beta is out** (author, 26 December 2026): QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured. Until then, Dryline is called a beta.
 
 ## 8. Could and later
 
@@ -114,7 +119,6 @@ FR7, FR11, FR34, FR39, FR40, FR41, FR42, FR48, FR50, QR25. For the MCP endpoint,
 - A FEDRO token in `FEDRO_TOKEN`, for testing the live feed in 3.1
 - Recorded rides for the riding times
 - Permission from a source for pass statuses
-- The final country setting in the proxy, for the privacy notice in 7.4. Probably only Switzerland
 - Hosting, domain, and the decision to publish, also for the map package and the container image
 
 ## Open problems
@@ -130,7 +134,8 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 **Small limits of the forecast** (FR18, C11)
 
 - When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
-- Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. If riders search all day long, the 9,000 calls a day run out after about 8 hours, and the app then says that the forecast is missing. Fine for a group of friends. Before the public launch, it needs a decision: longer use of each forecast, larger squares, or a paid plan.
+- Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. Each forecast is used for two hours, so a day full of searches needs about 6,000 to 9,000 of the 9,000 calls (estimated, not measured). One hour gets at most a sixth of them, so someone who asks for forecasts everywhere can empty one hour, but needs six to empty the day. The app then says that the forecast is missing. If that happens often, see the question in #46.
+- Two instances with the same FEDRO token fetch the whole list twice a day, and FEDRO wants once at most. The guide tells hosts to ask FEDRO first.
 - The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
 
 **Small limits of generated loops** (FR2)
@@ -239,3 +244,10 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | A motorway service area is only shown if it can be reached from the rider's side of the road | Leaving and coming back would otherwise cost many kilometres |
 | 2026-12-26 | Favourites that came from a link get no outlook for the next days | Their start and times belong to a group, so another day would be wrong. They still open with the current forecast |
 | 2026-12-26 | A saved ride isn't suggested for today if too little of the day is left | FR30. The weather alone would say yes |
+| 2026-12-26 | Arrivals are compared at each quarter of a recorded ride, with automatic breaks. A ride counts only if Dryline can follow at least 90% of it | QR1. One ride then gives four arrivals, and rides on other roads would say nothing about the times |
+| 2026-12-26 | Several instances share the map package, but each has its own data folder. The guide shows Caddy, which the automatic check also uses | QR22, C7, C13. Any proxy with health checks works |
+| 2026-12-26 | Four requests of one address run at once, and more wait instead of being refused | The audit before the launch found that one address could keep all threads busy. Many riders on mobile networks share an address, so refusing would hit the wrong ones |
+| 2026-12-26 | A forecast is used for two hours instead of one, and one hour gets a sixth of the daily calls | The models change every 3 to 6 hours, and a forecast only counts as old after 3 (QR18). A limit per address over hours would need the address in memory for longer than the privacy notice says (QR11) |
+| 2026-12-26 | Browsers keep only files whose name changes with their content, and each rider stays on one instance. A new version of the app takes over once all its pages are closed | After an update, an old page looked for files that no longer exist, and stayed blank |
+| 2026-12-26 | The author's instance only answers requests from Switzerland, and the privacy notice says so | Decided by the author (#44) |
+| 2026-12-26 | The public launch starts as a beta. Recorded rides, test users, and the source for pass statuses come after it | Decided by the author (#1, #45). Until then, passes without a current status are shown as unknown, never as open |

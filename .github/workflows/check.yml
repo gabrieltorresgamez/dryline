@@ -151,3 +151,27 @@ jobs:
           sh -e guide.sh
           timeout 60 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
           timeout 60 sh -c 'until test -s data/content/state.json; do sleep 1; done'
+      - name: If one of two instances stops, the other answers (QR22, QR23)
+        run: |
+          docker rm --force dryline
+          sed -n '/^docker network create/,/^done$/p' HOSTING.md | tee guide.sh
+          sh -e guide.sh
+          sed -n '/^```caddy$/,/^```$/p' HOSTING.md | sed '1d;$d' | tee Caddyfile
+          docker run --detach --name proxy --network dryline --publish 8000:80 \
+            --volume "$PWD/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2
+          ready() { docker exec "$1" python -c 'import urllib.request as r; r.urlopen("http://127.0.0.1:8000/api/ready")' 2> /dev/null; }
+          both() { for i in $(seq 90); do ready dryline-1 && ready dryline-2 && return; sleep 1; done; false; }
+          ask() {
+            for i in $(seq 25); do
+              curl -fsS -o /dev/null localhost:8000/api/route -H 'Content-Type: application/json' \
+                -d '{"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.31, "lat": 47.05}]}'
+            done
+          }
+          both; sleep 6 # Until the proxy knows it too
+          ask
+          docker kill dryline-1
+          ask
+          docker start dryline-1
+          both; sleep 6
+          docker kill dryline-2
+          ask
