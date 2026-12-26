@@ -1,0 +1,59 @@
+name = "Sattelegg and Schwägalp"
+description = "From Einsiedeln over the Sattelegg (1190 m) to the Linth plain, then through the Toggenburg and over the Schwägalp (1351 m). Back by Hemberg and Rapperswil."
+draft = false
+passes = ["sattelegg", "schwaegalp"]
+
+[[waypoints]]
+name = "Einsiedeln"
+lon = 8.7494
+lat = 47.131
+
+[[waypoints]]
+name = "Sattelegg"
+lon = 8.8469
+lat = 47.1273
+
+[[waypoints]]
+name = "Siebnen"
+lon = 8.8979
+lat = 47.1762
+
+[[waypoints]]
+name = "Uznach"
+lon = 8.9842
+lat = 47.2244
+
+[[waypoints]]
+name = "Wattwil"
+lon = 9.0865
+lat = 47.3
+
+[[waypoints]]
+name = "Nesslau"
+lon = 9.2002
+lat = 47.2233
+
+[[waypoints]]
+name = "Schwägalp"
+lon = 9.3192
+lat = 47.2559
+
+[[waypoints]]
+name = "Urnäsch"
+lon = 9.2814
+lat = 47.3165
+
+[[waypoints]]
+name = "Hemberg"
+lon = 9.1766
+lat = 47.3009
+
+[[waypoints]]
+name = "Rapperswil"
+lon = 8.8281
+lat = 47.2294
+
+[[waypoints]]
+name = "Schindellegi"
+lon = 8.7124
+lat = 47.1739
