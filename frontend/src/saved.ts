@@ -1,0 +1,157 @@
+import {
+  DEFAULT_LIMITS,
+  DEFAULT_ROADS,
+  type FuelRange,
+  type Limits,
+  type Ride,
+  type Roads,
+  type Suggestions,
+} from "./api";
+import { thin } from "./gpx";
+import { allStops, type Own } from "./own";
+import type { Height } from "./swisstopo";
+
+/** The range in kilometres, and the reserve in percent. */
+export interface Bike {
+  full: number | null;
+  /** At the start. null: a full tank. */
+  left: number | null;
+  reserve: number;
+}
+
+/** What the rider enters besides the places. */
+export interface Preferences {
+  leave: string;
+  back: string;
+  riding: number;
+  /** "auto", or minutes. */
+  breaks: string;
+  roads: Roads;
+  limits: Limits;
+  bike: Bike;
+}
+
+/** A ride on this device, as it was last seen. Everything in it can be shown without a network. */
+export interface Saved {
+  id: string;
+  name: string;
+  /** Kept until the rider deletes it. The others are the last ones that were opened. */
+  isFavourite: boolean;
+  /** When the ride and its forecast were last loaded. */
+  loaded: string;
+  found: Suggestions;
+  /** null: opened from a link. */
+  plan: { own: Own; ride: Ride } | null;
+  hash: string | null;
+}
+
+const RIDES = "dryline-rides";
+const PREFERENCES = "dryline-preferences";
+const MOST_OPENED = 5;
+const MOST_HEIGHTS = 250;
+
+export const DEFAULT_PREFERENCES: Preferences = {
+  leave: "09:00",
+  back: "17:00",
+  riding: 360,
+  breaks: "auto",
+  roads: DEFAULT_ROADS,
+  limits: DEFAULT_LIMITS,
+  bike: { full: null, left: null, reserve: 20 }, // FR10
+};
+
+function read<Kept>(key: string, otherwise: Kept): Kept {
+  try {
+    return JSON.parse(localStorage.getItem(key) ?? "null") ?? otherwise;
+  } catch {
+    return otherwise; // Blocked, or damaged.
+  }
+}
+
+/** Gives back whether there was room for it, and storage is allowed at all. */
+function write(key: string, value: unknown): boolean {
+  try {
+    localStorage.setItem(key, JSON.stringify(value));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export const loadRides = () => read<Saved[]>(RIDES, []);
+
+/** With the usual values for what an older version didn't know. */
+export function loadPreferences(): Preferences {
+  const kept = read<Partial<Preferences>>(PREFERENCES, {});
+  return {
+    ...DEFAULT_PREFERENCES,
+    ...kept,
+    roads: { ...DEFAULT_ROADS, ...kept.roads },
+    limits: { ...DEFAULT_LIMITS, ...kept.limits },
+    // What was left in the tank last time says nothing about today.
+    bike: { ...DEFAULT_PREFERENCES.bike, ...kept.bike, left: null },
+  };
+}
+
+/** As the server wants it. */
+export const fuelOf = ({ full, left, reserve }: Bike): FuelRange | null =>
+  full ? { full_km: full, remaining_km: left ?? full, reserve: reserve / 100 } : null;
+
+/** Whether the rider's settings are on this device. */
+export const isKept = () => read<object | null>(PREFERENCES, null) !== null;
+
+export const keepPreferences = (preferences: Preferences) => write(PREFERENCES, preferences);
+
+/** The same stops and roads are the same ride, also on another day. */
+export function rideId(own: Own, ride: Ride): string {
+  return JSON.stringify([allStops(own, ride.start).map((stop) => stop.position), ride.roads]);
+}
+
+/** Adds the ride, or updates it. Gives back the new list, or null if it can't be kept. */
+export function keep(rides: Saved[], added: Saved): Saved[] | null {
+  const before = rides.find(({ id }) => id === added.id);
+  const loops = added.found.loops.map((loop) => ({ ...loop, line: thin(loop.line) }));
+  const kept: Saved = {
+    ...added,
+    name: before?.name ?? added.name,
+    isFavourite: added.isFavourite || (before?.isFavourite ?? false),
+    found: { ...added.found, loops },
+  };
+  const all = [kept, ...rides.filter(({ id }) => id !== added.id)];
+  const opened = all.filter((one) => !one.isFavourite).slice(0, MOST_OPENED);
+  const now = all.filter((one) => one.isFavourite || opened.includes(one));
+  return write(RIDES, now) ? now : null;
+}
+
+/** Fewer than on the screen, because the browser has little room. */
+export function addHeights(rides: Saved[], id: string, points: Height[]): Saved[] {
+  const step = Math.ceil(points.length / MOST_HEIGHTS);
+  const heights = points
+    .filter((_, i) => i % step === 0 || i === points.length - 1)
+    .map(({ distance, height }) => ({
+      distance: Math.round(distance),
+      height: Math.round(height),
+    }));
+  const now = rides.map((one) => {
+    if (one.id !== id) return one;
+    return { ...one, found: { ...one.found, loops: [{ ...one.found.loops[0]!, heights }] } };
+  });
+  return write(RIDES, now) ? now : rides;
+}
+
+export function drop(rides: Saved[], id: string): Saved[] {
+  const now = rides.filter((one) => one.id !== id);
+  write(RIDES, now);
+  return now;
+}
+
+export function dropEverything(): void {
+  try {
+    for (const key of [RIDES, PREFERENCES, "theme"]) localStorage.removeItem(key);
+  } catch {
+    // Storage is blocked, so there is nothing.
+  }
+}
+
+export const everything = () =>
+  JSON.stringify({ rides: loadRides(), preferences: loadPreferences() }, null, 2);

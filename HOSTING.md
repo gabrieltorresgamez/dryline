@@ -42,6 +42,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 | `TRUSTED_PROXIES` | none | Addresses or networks of your proxy, with commas, such as `172.17.0.1` |
 | `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. `0` means no limit |
 | `WEATHER_CALLS_PER_DAY` | `9000` | Your share of the 10,000 free calls a day to Open-Meteo. `0` turns the forecast off |
+| `RADAR` | `true` | Fetches the MeteoSwiss rain radar every five minutes. `false` turns it off |
 | `FEDRO_TOKEN` | none | Token for the list of closed roads. Without it, closed roads aren't checked |
 | `CONTENT_REPOSITORY` | this project | Git repository with the loops and pass statuses. Empty: only those in the image |
 | `CONTENT_BRANCH` | `main` | Branch of that repository |
@@ -68,7 +69,8 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 - that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the addresses they type, and the routes whose elevation is shown
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
 - that a shared link contains the ride from the meeting point on. Your server doesn't keep it, but gets the ride whenever someone opens the link
-- that Dryline uses no cookies and no tracking. The chosen colours are stored in the browser
+- that Dryline uses no cookies and no tracking. The browser stores the chosen colours, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
+- that the app sends saved rides to your server each time it is opened, to find days with good weather for them. Your server doesn't keep them
 
 If you later connect an assistant such as a chatbot to Dryline, its provider sees everything that its user types. Say so as well.
 

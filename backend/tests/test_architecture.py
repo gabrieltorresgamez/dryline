@@ -5,6 +5,7 @@ import dryline.core
 
 # Extend it only with modules that do no input or output.
 PURE = {
+    "bisect",
     "collections",
     "dataclasses",
     "datetime",

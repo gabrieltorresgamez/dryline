@@ -10,6 +10,7 @@ import io
 import json
 import math
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -19,7 +20,7 @@ import time
 import urllib.request
 import zipfile
 from collections import defaultdict
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,8 @@ from typing import Any
 import osmium
 
 from dryline.core.area import Area
+from dryline.core.content import distance_metres
+from dryline.core.near import Nearby
 from dryline.core.routing import Point
 from dryline.mappackage.border import read_border
 from dryline.mappackage.manifest import (
@@ -52,6 +55,17 @@ _METRES_PER_DEG = 6_371_000.0 * math.pi / 180.0
 _BORDER_TOLERANCE_METRES = 100.0
 _FINE_CELL_METRES = 150.0
 _COARSE_CELL_METRES = 1000.0
+# A short piece on a paved road, such as a crossing, doesn't stop anyone.
+SHORTEST_UNPAVED_METRES = 50.0
+MOTORWAY_METRES = 150.0
+REST_AREA_METRES = 400.0
+_UNPAVED = re.compile(
+    r"unpaved|gravel|compacted|dirt|earth|ground|mud|sand|soil|rock|pebblestone|woodchips|grit"
+    r"|grass(?!_paver)|clay|scree"
+)
+_PAVED = re.compile(
+    r"paved|pavement|asphalt|concrete|cement|chipseal|sett|stone|brick|metal|wood|tiles|grass_paver"
+)
 _Segment = tuple[float, float, float, float]
 
 
@@ -270,6 +284,28 @@ def _area_centre(area: osmium.osm.Area) -> tuple[float, float] | None:
     return (min_lon + max_lon) / 2.0, (min_lat + max_lat) / 2.0
 
 
+def _mark_motorway_places(osm_path: Path, places: list[dict[str, Any]]) -> None:
+    """Riders who avoid motorways can't get to their rest areas, even if they pass right beside."""
+    motorways = [
+        Nearby([Point(n.lon, n.lat) for n in way.nodes if n.location.valid()], MOTORWAY_METRES)
+        for way in osmium.FileProcessor(osm_path)
+        .with_locations("flex_mem")
+        .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY))
+        .with_filter(osmium.filter.TagFilter(("highway", "motorway"), ("highway", "motorway_link")))
+        if isinstance(way, osmium.osm.Way) and any(n.location.valid() for n in way.nodes)
+    ]
+    points = [Point(place["lon"], place["lat"]) for place in places]
+    areas = [
+        point
+        for place, point in zip(places, points, strict=True)
+        if place["kind"] in ("rest_area", "services")
+        and any(way.metres_until(point) is not None for way in motorways)
+    ]
+    for place, point in zip(places, points, strict=True):
+        if any(distance_metres(point, area) < REST_AREA_METRES for area in areas):
+            place["motorway"] = True
+
+
 def _build_places(osm_path: Path, out_path: Path) -> None:
     tag_filter = osmium.filter.TagFilter(
         ("amenity", "fuel"),
@@ -327,6 +363,7 @@ def _build_places(osm_path: Path, out_path: Path) -> None:
 
     if fuel_count == 0:
         raise MapPackageError("places extraction found no fuel stations")
+    _mark_motorway_places(osm_path, places)
 
     places.sort(key=lambda p: (p["kind"], p["lat"], p["lon"], p.get("name", "")))
     out_path.write_text(
@@ -490,55 +527,57 @@ class _BorderAllowance:
         return False
 
 
-def _find_abroad_way_ids(osm_path: Path, border_path: Path) -> list[int]:
+def is_unpaved(tags: Mapping[str, str]) -> bool:
+    """As the routing engine sees it: without a surface, only tracks are unpaved."""
+    surface = tags.get("surface", "")
+    if _UNPAVED.search(surface):
+        return True
+    if _PAVED.search(surface):
+        return False
+    grade = tags.get("tracktype", "grade5" if tags.get("highway") == "track" else "grade1")
+    return grade != "grade1"
+
+
+def _prepare_roads(osm_path: Path, border_path: Path, out_path: Path) -> None:
+    """Write a copy of osm_path without highway/route ways that leave the border (FR49), and with
+    the bridge tag on unpaved roads instead of bridges (FR6). The engine can leave out bridges,
+    but not unpaved roads, and nothing else here uses that tag.
+    """
     area = read_border(border_path.parent)
     rings: list[list[list[float]]] = json.loads(border_path.read_text(encoding="utf-8"))
     allowance = _BorderAllowance(area, rings)
 
-    processor = (
-        osmium.FileProcessor(osm_path)
-        .with_locations("flex_mem")
-        .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY))
-        .with_filter(osmium.filter.KeyFilter("highway", "route"))
-    )
-
-    dropped_ids: list[int] = []
+    out_path.unlink(missing_ok=True)
     kept_highways = 0
-    for obj in processor:
-        if not isinstance(obj, osmium.osm.Way):
-            continue
-        abroad = len(obj.nodes) == 0
-        for node in obj.nodes:
-            if not node.location.valid() or not allowance.allows(
-                node.location.lon, node.location.lat
+    with osmium.SimpleWriter(str(out_path)) as writer:
+        processor = (
+            osmium.FileProcessor(osm_path)
+            .with_locations("flex_mem")
+            .with_filter(osmium.filter.EntityFilter(osmium.osm.WAY))
+            .with_filter(osmium.filter.KeyFilter("highway", "route"))
+            .handler_for_filtered(writer)
+        )
+        for way in processor:
+            if not isinstance(way, osmium.osm.Way) or not way.nodes:
+                continue
+            if not all(
+                node.location.valid() and allowance.allows(node.location.lon, node.location.lat)
+                for node in way.nodes
             ):
-                abroad = True
-                break
-        if abroad:
-            dropped_ids.append(obj.id)
-        elif "highway" in obj.tags:
-            kept_highways += 1
+                continue
+            tags = dict(way.tags)
+            kept_highways += "highway" in tags
+            unpaved = (
+                is_unpaved(tags)
+                and osmium.geom.haversine_distance(way.nodes) >= SHORTEST_UNPAVED_METRES
+            )
+            if unpaved or "bridge" in tags:
+                writer.add_way(way.replace(tags={**tags, "bridge": "yes" if unpaved else "no"}))
+            else:
+                writer.add_way(way)
 
     if kept_highways == 0:
         raise MapPackageError("border filter left no highway ways inside the covered area")
-    return dropped_ids
-
-
-def _filter_roads_to_border(osm_path: Path, border_path: Path, out_path: Path) -> None:
-    """Write a copy of osm_path without highway/route ways that leave the border (FR49)."""
-    dropped_ids = _find_abroad_way_ids(osm_path, border_path)
-    out_path.unlink(missing_ok=True)
-    if not dropped_ids:
-        shutil.copy2(osm_path, out_path)
-        return
-
-    way_filter = osmium.filter.InvertFilter(osmium.filter.IdFilter(dropped_ids))
-    way_filter.enable_for(osmium.osm.WAY)
-    writer = osmium.SimpleWriter(str(out_path))
-    try:
-        osmium.apply(str(osm_path), way_filter, writer)
-    finally:
-        writer.close()
 
 
 def _run_valhalla_tool(tool: str, args: list[str]) -> None:
@@ -650,7 +689,7 @@ def build_package(
         border_path = staging_dir / "border.json"
         build_border(resolved_osm, border_path)
         filtered_osm = work_path / "filtered.osm.pbf"
-        _filter_roads_to_border(resolved_osm, border_path, filtered_osm)
+        _prepare_roads(resolved_osm, border_path, filtered_osm)
         _build_valhalla_tiles(filtered_osm, work_path, staging_dir / "tiles.tar", threads)
 
         files_meta: dict[str, dict[str, Any]] = {}

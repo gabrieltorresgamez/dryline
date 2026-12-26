@@ -10,14 +10,57 @@ export interface Waypoint extends Start {
   isPublic: boolean;
 }
 
+/** Which roads the rider likes. */
+export interface Roads {
+  curviness: "direct" | "some" | "most";
+  motorways: boolean;
+  tolls: boolean;
+  unpaved: boolean;
+}
+
+/** What weather the rider accepts. null: any. */
+export interface Limits {
+  rain: number;
+  coldest: number | null;
+  gusts: number | null;
+  is_riding_first: boolean;
+}
+
+// The same as on the server.
+export const DEFAULT_ROADS: Roads = {
+  curviness: "most",
+  motorways: false,
+  tolls: true,
+  unpaved: false,
+};
+export const DEFAULT_LIMITS: Limits = {
+  rain: 0,
+  coldest: null,
+  gusts: null,
+  is_riding_first: false,
+};
+
+/** How far the bike can go. The reserve is a share of the full range. */
+export interface FuelRange {
+  full_km: number;
+  remaining_km: number;
+  reserve: number;
+}
+
 export interface Ride {
   start: Start;
+  /** null: back to the start. */
+  end: Start | null;
   date: string;
   leave: string;
   back: string;
   maxRidingMinutes: number;
   /** null lets the app choose. */
   breakMinutes: number | null;
+  roads: Roads;
+  limits: Limits;
+  /** null: the rider didn't enter it. */
+  fuel: FuelRange | null;
   /** Also loops over passes without a current status. */
   includeUnknown?: boolean;
 }
@@ -41,7 +84,10 @@ export interface Part {
 export interface Forecast {
   departure: string;
   back: string;
-  outlook: "dry" | "unknown" | "wet";
+  /** Within: some rain, but not more than the rider accepts. */
+  outlook: "dry" | "within" | "unknown" | "over";
+  /** Which limits of the rider. */
+  over: ("rain" | "cold" | "gusts")[];
   is_old: boolean;
   has_gaps: boolean;
   /** At least the end of the ride is too far ahead for a forecast. */
@@ -50,8 +96,28 @@ export interface Forecast {
   top_height: number | null;
   top_temperature: number | null;
   parts: Part[];
+  /** Where the road may first be wet from earlier rain or snow. metres null: that isn't known. */
+  wet: { metres: number | null; earliest: string | null } | null;
+  /** Only if part of the ride is after it. */
+  sunset: string | null;
+  /** Only if part of the ride is before it. */
+  sunrise: string | null;
   /** To sort loops from several answers. Lower is better, and the first difference decides. */
   rank: number[];
+}
+
+/** A fuel station or a place to rest, close to the way. */
+export interface Place {
+  kind: "fuel" | "rest_area" | "services" | "picnic_site";
+  name: string;
+  lon: number;
+  lat: number;
+  /** From the start of the ride. */
+  metres: number;
+  /** As written in OpenStreetMap. */
+  opening_hours: string | null;
+  /** When the ride gets there. null: unknown. */
+  is_open: boolean | null;
 }
 
 export interface Loop {
@@ -67,14 +133,25 @@ export interface Loop {
   unknown_heights: { metres: number; height: number }[];
   /** Only nearby, at one place, or at certain hours, so they may not affect the ride. */
   possible_closures: Closure[];
+  /** Roadworks and the like on the ride, in riding order. The road is open. */
+  disruptions: Disruption[];
   /** Only if the rider's own stops leave no way around it. */
   closed_road: Closure | null;
   /** Without the start and the end. */
   waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
+  places: Place[];
+  /** Which places to fill up at, and where no station is in reach. null: the range is unknown. */
+  fuel: { stops: number[]; gaps: { from_metres: number; to_metres: number }[] } | null;
   line: Position[];
+  /** Only for rides from this device. */
+  heights?: { distance: number; height: number }[];
   /** Made for this ride, not picked by hand. Its stops can show where the rider lives. */
   isGenerated?: boolean;
+}
+
+export interface Disruption extends Closure {
+  kind: "works" | "jam" | "hazard";
 }
 
 export interface Closure {
@@ -90,6 +167,8 @@ export interface PassStatus {
   /** A link, or the name of the traffic feed. */
   source: string | null;
   date: string | null;
+  /** Until when it counts as open. */
+  expires: string | null;
 }
 
 export interface Suggestions {
@@ -153,30 +232,36 @@ const place = ([lon, lat]: Position) => ({ lon, lat });
 
 const details = (ride: Ride) => ({
   start: place(ride.start.position),
+  end: ride.end && place(ride.end.position),
   date: ride.date,
   leave: ride.leave,
   back: ride.back,
   max_riding_minutes: ride.maxRidingMinutes,
   break_minutes: ride.breakMinutes,
   include_unknown: ride.includeUnknown ?? false,
+  roads: ride.roads,
+  limits: ride.limits,
+  fuel: ride.fuel,
 });
+
+const NOTHING: Suggestions = {
+  loops: [],
+  shortest: null,
+  closed: [],
+  unknown: [],
+  avoids_unknown: false,
+  available: 0,
+  closures_checked: null,
+};
 
 /** Loops picked by hand. If only they have a problem, Dryline can still make others. */
 export async function findLoops(ride: Ride): Promise<Suggestions> {
+  if (ride.end) return NOTHING; // All of them come back to the start.
   try {
     return await post<Suggestions>("/api/suggestions", details(ride));
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 500) throw error;
-    return {
-      loops: [],
-      shortest: null,
-      closed: [],
-      unknown: [],
-      avoids_unknown: false,
-      available: 0,
-      closures_checked: null,
-      is_partial: true,
-    };
+    return { ...NOTHING, is_partial: true };
   }
 }
 
@@ -187,7 +272,8 @@ export async function makeLoops(ride: Ride, signal: AbortSignal): Promise<Sugges
 }
 
 /** Both in one list, the best weather first (FR14). */
-export function together(picked: Suggestions, made: Suggestions): Suggestions {
+export function together(picked: Suggestions, made: Suggestions, ride: Ride): Suggestions {
+  if (!picked.loops.length && ride.end) return made;
   const checked = [made.closures_checked];
   if (!picked.is_partial) checked.push(picked.closures_checked);
   return {
@@ -205,7 +291,15 @@ export function together(picked: Suggestions, made: Suggestions): Suggestions {
 /** One ride over these stops. Without a time to be back, it leaves exactly at the given time. */
 export async function rideOver(
   stops: Position[],
-  ride: { date: string; leave: string; back?: string; breakMinutes: number | null },
+  ride: {
+    date: string;
+    leave: string;
+    back?: string;
+    breakMinutes: number | null;
+    roads: Roads;
+    limits?: Limits;
+    fuel?: FuelRange | null;
+  },
   name: string,
 ): Promise<Suggestions> {
   const found = await post<Suggestions>("/api/rides", {
@@ -214,15 +308,41 @@ export async function rideOver(
     leave: ride.leave,
     back: ride.back ?? null,
     break_minutes: ride.breakMinutes,
+    roads: ride.roads,
+    limits: ride.limits ?? DEFAULT_LIMITS,
+    fuel: ride.fuel ?? null,
   });
   // The name stays in the browser, because it can come from a private file.
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };
 }
 
+/** What the rider has to know before choosing this day. */
+export interface DayOutlook {
+  date: string;
+  outlook: Forecast["outlook"];
+  departure: string;
+  is_closed: boolean;
+  warnings: ("ice" | "storm" | "gusts" | "wet" | "dark" | "unknown" | "closure")[];
+}
+
+/** The outlook of one ride on several days. Days that are over are left out. */
+export function daysOf(stops: Position[], ride: Ride, days: string[]): Promise<DayOutlook[]> {
+  return post("/api/days", {
+    stops: stops.map(place),
+    days,
+    leave: ride.leave,
+    back: ride.back,
+    break_minutes: ride.breakMinutes,
+    roads: ride.roads,
+    limits: ride.limits,
+  });
+}
+
 export function followTrack(
   points: Position[],
+  roads: Roads,
 ): Promise<{ stops: Position[]; missed_metres: number }> {
-  return post("/api/tracks", { points });
+  return post("/api/tracks", { points, roads });
 }
 
 export interface MeetingPoint {
@@ -247,6 +367,7 @@ const privately = ({ stops, privatePlaces, ride }: Private) => ({
   date: ride.date,
   leave: ride.leave,
   back: ride.back,
+  roads: ride.roads,
 });
 
 export async function meetingPoints(whole: Private): Promise<MeetingPoint[]> {
@@ -265,6 +386,24 @@ export function stopsForOthers(
     meeting: place(meeting),
     end: end && place(end),
   });
+}
+
+/** Where it rains now. */
+export interface RadarImage {
+  measured: string;
+  is_old: boolean;
+  /** With its content, as a data URL. */
+  image: string;
+  /** From the top left, clockwise. */
+  corners: [Position, Position, Position, Position];
+  /** The least rain of each colour, in mm/h. */
+  steps: { from: number; colour: string }[];
+}
+
+export async function radarNow(): Promise<RadarImage> {
+  const answer = await fetch("/api/radar");
+  if (!answer.ok) throw new ApiError("The rain radar isn't available.", answer.status);
+  return answer.json();
 }
 
 /** The notices of whoever runs this instance. Without an answer, there are no links. */

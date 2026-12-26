@@ -13,12 +13,15 @@
   import LoopDetails from "./LoopDetails.svelte";
   import LoopFacts from "./LoopFacts.svelte";
   import Sources from "./Sources.svelte";
+  import { isBetter, isTrouble } from "./trip";
   import Warning from "./Warning.svelte";
 
   let {
     found,
     busy,
     making,
+    isOneWay,
+    isRest = false,
     onunknown,
     actions,
     selected = $bindable(),
@@ -27,6 +30,10 @@
     busy: boolean;
     /** Loops that Dryline makes for this ride, besides the ones picked by hand. */
     making: Making;
+    /** All of them are ways to another place, made by Dryline. */
+    isOneWay: boolean;
+    /** The first one that Dryline didn't make is the rest of a ride that has begun. */
+    isRest?: boolean;
     onunknown: () => void;
     /** What the rider can do with the selected loop. */
     actions: Snippet<[Loop]>;
@@ -35,7 +42,18 @@
 
   const said = $derived.by(() => {
     const { isBusy, count, problem } = making;
-    if (isBusy) return found.loops.length ? "Looking for more loops…" : "This takes a few seconds.";
+    if (isRest) {
+      const plan = found.loops.find((loop) => loop.id === "rest")!;
+      if (!isTrouble(plan)) return "Nothing on it needs your attention. Stay on your ride.";
+      if (isBusy) return "Looking for ways with better weather…";
+      if (problem) return "";
+      return isBetter(found.loops[0]!, plan)
+        ? "There is something better than riding on as planned now. The best comes first."
+        : "Dryline found nothing better than riding on as planned now.";
+    }
+    if (isOneWay && !isBusy) return "";
+    if (isBusy)
+      return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
     const made = "made by Dryline for your start and times, not picked by hand.";
     if (count && count === found.loops.length) return `M${made.slice(1)}`;
     if (count) return `${count === 1 ? "One of them is" : `${count} of them are`} ${made}`;
@@ -45,26 +63,37 @@
     return "Dryline found no good round trip for your start and times. Try other times, or another start.";
   });
 
+  const what = $derived(isOneWay ? "ride" : "loop");
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
 </script>
 
 <section aria-labelledby="loops-title">
   <h2 id="loops-title" tabindex="-1">
-    {#if found.loops.length === 1}One loop fits your day
-    {:else if found.loops.length}{found.loops.length} loops fit your day
-    {:else if making.isBusy}Looking for loops…
-    {:else if making.problem || found.is_partial}No loops to show
-    {:else if found.unknown.length || found.avoids_unknown}No loop is known to be open
-    {:else}No loop fits your day{/if}
+    {#if isRest}The rest of your ride
+    {:else if found.loops.length === 1}One {what} fits your day
+    {:else if found.loops.length}{found.loops.length} {what}s fit your day
+    {:else if making.isBusy}Looking for {what}s…
+    {:else if making.problem || found.is_partial}No {what}s to show
+    {:else if found.unknown.length || found.avoids_unknown}No {what} is known to be open
+    {:else}No {what} fits your day{/if}
   </h2>
 
   <p role="status" class={{ hidden: !said }}>{said}</p>
   {#if making.problem}
     <p class="problem" role="alert">
-      Dryline couldn't make loops for your start and times. {making.problem}
+      Dryline couldn't make {what}s for your start and times. {making.problem}
     </p>
   {/if}
-  {#if found.is_partial}
+  {#if isOneWay}
+    {#if found.shortest}
+      <p>
+        The direct way takes {duration(found.shortest.riding_seconds)} of riding{found.shortest
+          .break_seconds
+          ? ` and ${duration(found.shortest.break_seconds)} of breaks`
+          : ""}. Leave earlier, or ride longer.
+      </p>
+    {/if}
+  {:else if found.is_partial}
     <p class="problem" role="alert">The loops picked by hand can't be shown right now.</p>
   {:else if !found.available && !making.isBusy}
     <p>Loops picked by hand can appear here too, but none has been published so far.</p>
@@ -107,7 +136,7 @@
       </Warning>
       <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
         {busy
-          ? "Looking for loops…"
+          ? `Looking for ${what}s…`
           : found.unknown.length
             ? "Show them anyway"
             : "Use them anyway"}
@@ -115,9 +144,11 @@
     </div>
   {/if}
 
-  {#if outlooks.length && !outlooks.includes("dry") && outlooks.includes("wet")}
+  {#if !isRest && outlooks.length && !outlooks.includes("dry") && !outlooks.includes("within") && outlooks.includes("over")}
     <p>
-      {outlooks.includes("unknown") ? "No loop is sure to stay dry." : "No loop stays dry."}
+      {outlooks.includes("unknown")
+        ? `No ${what} is sure to meet your weather limits.`
+        : `No ${what} meets your weather limits.`}
       The ones with the fewest gaps and warnings come first, then the driest.
     </p>
   {/if}
@@ -134,7 +165,7 @@
           <span class="heading-sm">
             {loop.name}{#if loop.draft}<span class="draft label">Draft</span>{/if}
           </span>
-          <LoopFacts {loop} />
+          <LoopFacts {loop} {isOneWay} isFixed={loop.id === "rest"} />
         </button>
         <LoopDetails {loop} isSelected={selected?.id === loop.id}>
           {@render actions(loop)}

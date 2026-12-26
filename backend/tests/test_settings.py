@@ -13,6 +13,7 @@ def test_c6_defaults_work_without_any_variable() -> None:
     assert settings.weather_calls_per_day == 9000
     assert settings.requests_per_minute == 60
     assert settings.trusted_proxies == ()
+    assert settings.radar is True
 
 
 def test_c6_settings_come_from_the_environment() -> None:
@@ -24,6 +25,7 @@ def test_c6_settings_come_from_the_environment() -> None:
             "WEATHER_CALLS_PER_DAY": "0",
             "TRUSTED_PROXIES": "10.0.0.1, 172.16.0.0/12",
             "FEDRO_TOKEN": "secret",
+            "RADAR": "false",
         }
     )
     assert settings.port == 9000
@@ -33,6 +35,7 @@ def test_c6_settings_come_from_the_environment() -> None:
     assert [str(one) for one in settings.trusted_proxies] == ["10.0.0.1/32", "172.16.0.0/12"]
     assert settings.fedro_token == "secret"
     assert "secret" not in repr(settings)
+    assert settings.radar is False
 
 
 @pytest.mark.parametrize(
@@ -54,6 +57,7 @@ def test_c6_settings_come_from_the_environment() -> None:
         {"TRUSTED_PROXIES": "proxy"},
         {"LEGAL_NOTICE_URL": "javascript:x"},
         {"PRIVACY_NOTICE_URL": "javascript:x"},
+        {"RADAR": "maybe"},
     ],
 )
 def test_c6_wrong_settings_name_the_variable(env: dict[str, str]) -> None:

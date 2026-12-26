@@ -33,6 +33,7 @@ class Settings:
     privacy_url: str | None
     requests_per_minute: int
     trusted_proxies: tuple[Network, ...]
+    radar: bool
 
     @classmethod
     def from_env(cls, env: Mapping[str, str]) -> "Settings":
@@ -65,6 +66,9 @@ class Settings:
         drafts = env.get("SHOW_DRAFTS") or "false"
         if drafts not in ("true", "false"):
             raise SettingsError("SHOW_DRAFTS must be true or false")
+        radar = env.get("RADAR") or "true"
+        if radar not in ("true", "false"):
+            raise SettingsError("RADAR must be true or false")
         weather_calls = env.get("WEATHER_CALLS_PER_DAY") or "9000"
         if not weather_calls.isdecimal() or not 0 <= int(weather_calls) <= 10000:
             raise SettingsError("WEATHER_CALLS_PER_DAY must be a number from 0 to 10000")
@@ -97,4 +101,5 @@ class Settings:
             privacy_url=privacy_url,
             requests_per_minute=int(requests),
             trusted_proxies=proxies,
+            radar=radar == "true",
         )

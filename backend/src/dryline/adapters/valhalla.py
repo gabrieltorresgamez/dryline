@@ -8,18 +8,19 @@ import queue
 import tarfile
 import tempfile
 from collections.abc import Sequence
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
 import valhalla
 from valhalla.midgard.utils import decode_polyline
 
-from dryline.core.routing import Leg, NoRouteError, Point, RoutingError
+from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, RoutingError
 
 TIME_FACTOR = 1.3
 MAX_CONCURRENT_ROUTES = 3
-USE_HIGHWAYS = 0
-USE_CURVATURE = 1
+# Measured on 26 December 2026: up to 0.5 has no effect at all.
+USE_CURVATURE: dict[Curviness, float] = {"direct": 0, "some": 0.75, "most": 1}
 SEARCH_CUTOFF_METRES = 2000
 MAX_AVOIDED = 50  # The limit of Valhalla.
 
@@ -49,7 +50,10 @@ def _build_config(tiles: Path) -> dict[str, Any]:
 class ValhallaRouter:
     """In-process Valhalla motorcycle router with bounded concurrency and memory."""
 
-    def __init__(self, tiles: Path) -> None:
+    _actors: queue.Queue[valhalla.Actor]
+    _roads: Roads
+
+    def __init__(self, tiles: Path, *, at_once: int = MAX_CONCURRENT_ROUTES) -> None:
         if not tiles.is_file():
             raise FileNotFoundError(f"tiles file not found: {tiles}")
         if tiles.stat().st_size == 0:
@@ -60,54 +64,81 @@ class ValhallaRouter:
                 raise ValueError(f"tiles file has no routing tiles: {tiles}")
 
         config = _build_config(tiles)
-        self._actors: queue.Queue[valhalla.Actor] = queue.Queue(maxsize=MAX_CONCURRENT_ROUTES)
+        self._roads = Roads()
+        self._actors = queue.Queue(maxsize=at_once)
 
         # Pass a temporary file path so pyvalhalla does not leak a NamedTemporaryFile(delete=False).
         with tempfile.TemporaryDirectory() as tmp_dir:
             config_path = Path(tmp_dir) / "valhalla.json"
             config_path.write_text(json.dumps(config), encoding="utf-8")
-            for _ in range(MAX_CONCURRENT_ROUTES):
+            for _ in range(at_once):
                 self._actors.put(valhalla.Actor(config_path))
+
+    def preferring(self, roads: Roads) -> ValhallaRouter:
+        """Shares the engine, so that the limits of memory and concurrency stay."""
+        other = copy.copy(self)
+        other._roads = roads
+        return other
 
     def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         """Calculate one motorcycle leg per neighbouring pair of stops."""
         if len(stops) < 2:
             raise ValueError("at least two stops are required")
+        actor = self._actors.get()
+        try:
+            return self._legs(actor, stops, avoid)
+        finally:
+            self._actors.put(actor)
 
+    def _legs(
+        self, actor: valhalla.Actor, stops: Sequence[Point], avoid: Sequence[Point]
+    ) -> tuple[Leg, ...]:
+        """Better an unpaved road than no way at all (FR6), but only between the stops that need it,
+        so that the same two stops always get the same way.
+        """
+        if self._roads.unpaved:
+            return self._ask(actor, stops, avoid, unpaved=True)
+        try:
+            return self._ask(actor, stops, avoid, unpaved=False)
+        except NoRouteError:
+            if len(stops) == 2:
+                return self._ask(actor, stops, avoid, unpaved=True)
+        return tuple(leg for pair in pairwise(stops) for leg in self._legs(actor, pair, avoid))
+
+    def _options(self, unpaved: bool) -> dict[str, Any]:
+        return {
+            "use_highways": 1 if self._roads.motorways else 0,
+            "use_curvature": USE_CURVATURE[self._roads.curviness],
+            # Also car trains. Both need a ticket and a timetable.
+            "exclude_ferries": True,
+            "exclude_tolls": not self._roads.tolls,
+            # The map package marks unpaved roads as bridges, and nothing else. The engine's own
+            # setting for unpaved roads has no effect for motorcycles.
+            "exclude_bridges": not unpaved,
+        }
+
+    def _ask(
+        self, actor: valhalla.Actor, stops: Sequence[Point], avoid: Sequence[Point], unpaved: bool
+    ) -> tuple[Leg, ...]:
         request = {
             "locations": [{"lon": stop.lon, "lat": stop.lat, "type": "break"} for stop in stops],
             "costing": "motorcycle",
-            "costing_options": {
-                "motorcycle": {
-                    "use_highways": USE_HIGHWAYS,
-                    "use_curvature": USE_CURVATURE,
-                    # Also car trains. Both need a ticket and a timetable.
-                    "exclude_ferries": True,
-                }
-            },
+            "costing_options": {"motorcycle": self._options(unpaved)},
             "exclude_locations": [{"lon": p.lon, "lat": p.lat} for p in avoid[:MAX_AVOIDED]],
             "directions_type": "none",
             "units": "kilometers",
         }
-
-        actor = self._actors.get()
         try:
             response = actor.route(request)
         except valhalla.ValhallaError as exc:
             if exc.code in _NO_ROUTE_CODES:
                 raise NoRouteError(f"no route found (code {exc.code})") from None
             raise RoutingError(f"routing failed (code {exc.code})") from None
-        finally:
-            self._actors.put(actor)
-
         return tuple(
             Leg(
                 metres=float(leg["summary"]["length"]) * 1000.0,
                 seconds=float(leg["summary"]["time"]) * TIME_FACTOR,
-                line=tuple(
-                    Point(lon=lon, lat=lat)
-                    for lon, lat in decode_polyline(leg["shape"], 6, "lnglat")
-                ),
+                line=tuple(map(Point._make, decode_polyline(leg["shape"], 6, "lnglat"))),
             )
             for leg in response["trip"]["legs"]
         )

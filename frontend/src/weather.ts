@@ -1,4 +1,5 @@
-import type { Loop, Part, Suggestions } from "./api";
+import type { Loop, Part, PassStatus, Suggestions } from "./api";
+import { swissDate } from "./format";
 
 export const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
 
@@ -27,8 +28,22 @@ export function dayAndClock(iso: string): string {
   return `${day}, ${clock(iso)}`;
 }
 
+/** A pass that was open may be closed by now if nobody has checked again (QR18). */
+function withoutExpired(found: Suggestions, today: string): Suggestions {
+  const isExpired = (pass: PassStatus) =>
+    pass.status === "open" && pass.expires !== null && today > pass.expires;
+  if (!found.loops.some((loop) => loop.passes.some(isExpired))) return found;
+  const none = { status: "unknown", source: null, date: null, expires: null } as const;
+  const loops = found.loops.map((loop) => ({
+    ...loop,
+    passes: loop.passes.map((pass) => (isExpired(pass) ? { ...pass, ...none } : pass)),
+  }));
+  return { ...found, loops };
+}
+
 /** The page can stay open for hours. Gives back the same object as long as nothing got old. */
-export function aged(found: Suggestions, now: number): Suggestions {
+export function aged(before: Suggestions, now: number): Suggestions {
+  const found = withoutExpired(before, swissDate(now));
   const { closures_checked: checked } = found;
   const closures_old = checked !== null && now - Date.parse(checked) > OLD_AFTER;
   let changed = closures_old !== (found.closures_old ?? false);
@@ -36,12 +51,13 @@ export function aged(found: Suggestions, now: number): Suggestions {
     const { is_old, fetched, outlook, rank } = loop.forecast;
     if (is_old || !fetched || now - Date.parse(fetched) <= OLD_AFTER) return loop;
     changed = true;
+    const isGood = outlook === "dry" || outlook === "within";
     const forecast = {
       ...loop.forecast,
       is_old: true,
-      outlook: outlook === "dry" ? ("unknown" as const) : outlook,
-      // Behind the dry ones, like on the server.
-      rank: outlook === "dry" ? rank.with(0, 1) : rank,
+      outlook: isGood ? ("unknown" as const) : outlook,
+      // Behind the good ones, like on the server.
+      rank: isGood ? rank.with(0, 1) : rank,
     };
     return { ...loop, forecast };
   });
@@ -80,9 +96,20 @@ export function outlook({ forecast }: Loop): string {
     : beyond
       ? " The forecast doesn't reach to the end of the ride yet."
       : " Part of the forecast is missing.";
-  if (forecast.outlook === "wet") {
-    const start = clock(parts.find((part) => part.rain)!.earliest);
-    return `Over your limit: rain from around ${start}, ${mostRain(parts)}.${atTheTop}${gaps}`;
+  const wet = parts.find((part) => part.rain);
+  const rainy = wet ? `rain from around ${clock(wet.earliest)}, ${mostRain(parts)}` : "";
+  if (forecast.outlook === "within") return `Within your limits: ${rainy}.${atTheTop}`;
+  if (forecast.outlook === "over") {
+    const { over } = forecast;
+    const coldest = worst(parts, (part) => (part.temperature === null ? null : -part.temperature));
+    const windiest = worst(parts, (part) => part.gusts);
+    const reasons = [
+      over.includes("rain") && rainy,
+      over.includes("cold") && `down to ${degrees(coldest!.temperature!)}`,
+      over.includes("gusts") && `gusts up to ${Math.round(windiest!.gusts!)} km/h`,
+    ].filter(Boolean);
+    const also = rainy && !over.includes("rain") ? ` Also ${rainy}.` : "";
+    return `Over your limit: ${reasons.join("; ")}.${also}${atTheTop}${gaps}`;
   }
   if (forecast.is_old) return `The forecast is old, so it may rain.${gaps}`;
   if (beyond) {

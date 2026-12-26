@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 2 and 3 wait to be merged. Milestones 4 and 5 have passed their gates and wait too. Next item: 6.1.
+**Now:** milestones 0 to 5 are merged. Milestone 6 is built. Its gate has passed.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -74,26 +74,35 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 **Gate:** 18 test cases (6 towns, 3, 5, and 7 hours): at least 16 give a loop, none repeats more than 25% of its road, and 95% are ready within 10 seconds with 100 active users in the 2 GB container (QR2, QR3, QR26). The prototype reached 13 of 18, with up to 49% repeated.
 
-**Passed** on 26 December 2026, on GitHub's machine: 18 of 18 with unknown passes and 16 of 18 without, at most 23% repeated. With 2 searches per second, 95% were ready within 5.3 seconds, counted from the start of the search, and 0.8 seconds for loops picked by hand. A second run of the same code failed with 10.3 seconds on a slightly slower machine, so the search was made about 30% faster after that. No kill, with 294 MB of its own memory plus 761 MB for the map file. The two without a loop are 3 and 5 hours from Chur, where most ways out lead over a pass. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last fixes were tested, but not reviewed again.
+**Passed** on 26 December 2026, on GitHub's machine: 18 of 18 with unknown passes and 16 of 18 without, at most 23% repeated. With 2 searches per second, 95% were ready within 3.9 and 3.8 seconds in two runs, counted from the start of the search, and at most 1.0 seconds for loops picked by hand. Before that, one version passed with 5.3 seconds and then failed with 10.3 on a slightly slower machine, so the search was made about 30% faster. No kill, with 298 MB of its own memory plus 761 MB for the map file. The two without a loop are 3 and 5 hours from Chur, where most ways out lead over a pass. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last fixes, also those for speed, were tested, but not reviewed again.
 
 ## 6. Should
 
-- [ ] 6.1 A to B, and riding preferences (FR5, FR6, FR17)
-- [ ] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46)
-- [ ] 6.3 Fuel and rest stops (FR8, FR9, FR10)
-- [ ] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21)
-- [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43)
-- [ ] 6.6 Rain radar (FR19, QR18 [radar])
+- [x] 6.1 A to B, and riding preferences (FR5, FR6, FR17). Evidence: tests with the real engine on a small made-up map, tests of the limits and the order, and the real app at 360 and 1280 px with live weather. On the Swiss map, only 4 of 400 trips between petrol stations and rest stops use unpaved roads away from their ends, because no other road leads there. Needs a new map package (`make map`). Not checked: whether the ways are nice to ride.
+- [x] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46). Evidence: tests, and a real browser with the network off and the server stopped, which showed the ride with its route, map, forecast, age, and warnings. Tests cover the heights and the map of rides that were only opened. Offline use needs HTTPS. Not checked: Safari, Firefox, and a real phone.
+- [x] 6.3 Fuel and rest stops (FR8, FR9, FR10). Evidence: tests of the plan with 300 random rides, of opening hours, and of the screens, and the real app at 360 and 1280 px with real stations. Needs the new map package (`make map`). Not checked: whether the stations really exist and are open.
+- [x] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21). Evidence: the gate test with recorded weather, tests of which stops are left, and the real app at 360 and 1280 px with a set location, today's roads, and the live forecast. Not checked: a real phone on a real ride.
+- [x] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43). Evidence: tests with made-up messages and weather, three known sunset times, and the real app at 360 and 1280 px with the live feed and forecast. Not checked: whether a road that is called wet really is, and FEDRO's messages about jams and hazards on a ride.
+- [x] 6.6 Rain radar (FR19, QR18 [radar]). Evidence: tests with made-up radar files, known places on the right pixel, and the real app at 360 and 1280 px, with live data on a dry day and with made-up rain. Not checked: real rain on the map.
 
 **Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
+
+**Passed** on 26 December 2026. A saved ride opened in a real browser with the network off, with its map, heights, forecast, age, and warnings, also right after the first visit. A test with recorded weather gives a drier way at a stop. In 300 random rides, the plan keeps the reserve or warns. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
 
 ## 7. Public launch
 
 - [ ] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23)
 - [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5)
 - [ ] 7.3 A dependable source for pass status
+- [ ] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9)
+  - A page at `/privacy`, linked at the bottom. Structure and tone follow the author's notices at [fuet.ch](https://fuet.ch/privacy) and [arc.fuet.ch](https://arc.fuet.ch/privacy/): who is responsible, server logs, no cookies or tracking, data stored in the browser, who receives data, links, rights, changes, and the date of the last update.
+  - The content is Dryline's own: everything listed under "Data protection" in [HOSTING.md](HOSTING.md), and what 6.2 saves on the device. "No third parties" from those notices would be wrong here, because the browser loads the map, address search, and heights from swisstopo.
+  - The log section says the same as the other notices, because the author's proxy (Pangolin) logs all apps alike: IP address, time, page or file with the response code, browser, and referrer, deleted after 7 days. Dryline itself logs none of this (QR11), and the notice keeps the two apart. C9 advises hosts to keep IP addresses out of proxy logs. The author's instance differs from that on purpose, and the advice stays.
+  - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. The author will probably allow only Switzerland. The text must match the setting at launch.
+  - `PRIVACY_NOTICE_URL` stays as an option that replaces the built-in notice. Other hosts must set it, because the built-in one names the author as responsible. HOSTING.md says so.
+  - No legal notice for the author's instance: probably not required. [Art. 3 para. 1 lit. s UWG](https://www.fedlex.admin.ch/eli/cc/1988/223_223_223/de) covers offers in electronic commerce, and its other duties are about orders and contracts. Dryline is free and private, without ads, sales, or contracts. The law has no explicit exception for free offers, but the privacy notice already gives a name and an email address. Check again before taking money, donations, or ads. `LEGAL_NOTICE_URL` stays as an option for other hosts.
 
-**Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. The author decides whether to publish. QR8 can only be measured after that.
+**Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish. QR8 can only be measured after that.
 
 ## 8. Could and later
 
@@ -105,6 +114,7 @@ FR7, FR11, FR34, FR39, FR40, FR41, FR42, FR48, FR50, QR25. For the MCP endpoint,
 - A FEDRO token in `FEDRO_TOKEN`, for testing the live feed in 3.1
 - Recorded rides for the riding times
 - Permission from a source for pass statuses
+- The final country setting in the proxy, for the privacy notice in 7.4. Probably only Switzerland
 - Hosting, domain, and the decision to publish, also for the map package and the container image
 
 ## Open problems
@@ -126,14 +136,14 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 **Small limits of generated loops** (FR2)
 
 - Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
-- Some loops use short unpaved stretches. Avoiding them comes with the riding preferences (6.1).
+- Unpaved roads are avoided as far as the map knows them. A ride can still use one if there is no other way, and the app doesn't say so.
 - The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
 - Above a tunnel, the height model gives the mountain. This causes needless warnings about unknown high roads, for example in the Gotschna tunnel between Davos and Klosters, and loops avoid that road unless the rider allows unknown ones. The weather also uses the wrong height there. To solve it, the map package has to say where tunnels are.
 - The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
 
 **Small limits of the closed roads** (FR21)
 
-- FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned.
+- FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned. Roadworks beside it aren't shown either.
 - Winter barriers can be several kilometres below the top. If FEDRO names only the barrier, the pass itself isn't marked as closed, but a ride along that road gets a warning.
 
 ## Decision log
@@ -202,3 +212,30 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | At most 20 searches for generated loops may wait. More get a message to try again, and abandoned ones are skipped | Otherwise everybody waits longer and longer, also for searches that nobody needs any more |
 | 2026-12-26 | While other riders wait, the generator takes the first good loop instead of the best few, and tries loops that lead around closed or unknown passes last | Both cost the most time. This way nobody waits long at busy times. Calculating only parts of a loop, a cache shared between searches, and a third search at once were tried and didn't help |
 | 2026-12-26 | The way from the start joins a loop at the nearest waypoint, and the next two are only tried if that way doesn't fit or isn't known to be open | Saves almost half the routes. In 60 random searches the same loops fit, and their rides got about 5 minutes longer on average |
+| 2026-12-26 | The map package marks unpaved roads with the bridge tag, and only them, and the engine leaves out bridges. An older package is refused | The engine can't leave out unpaved roads for motorcycles, and nothing else uses that tag. Asking it for the unpaved parts of each way took too long, and it calls main roads with a mountain bike tag unpaved, such as the Glaubenberg |
+| 2026-12-26 | Fuel stations and rest stops in a motorway rest area are only used if the rider wants motorways. The map package marks those within 400 m of a rest area beside a motorway | About 70 stations and half of the rest areas can't be reached from other roads, even if the ride passes right beside |
+| 2026-12-26 | A fuel station with unknown opening hours can be recommended, and is labelled so. One that is closed at that time is not | Only 3 in 10 stations have opening hours. Leaving out the others would warn about gaps that don't exist |
+| 2026-12-26 | The range of the bike is remembered, but not how much was left in the tank | FR29. An old value would be wrong the next time |
+| 2026-12-26 | The server fetches the radar image from MeteoSwiss every 5 minutes, and sends it to the app only when the rider turns it on. After 60 minutes it isn't shown any more | QR12: MeteoSwiss doesn't see the rider's address. An old image would say nothing about now |
+| 2026-12-26 | A road may be wet for 3 hours after rain, for 12 hours below 10 °C, and for 24 hours after snow. These are our estimates. The warning doesn't change the order of the rides | FR43 only asks for a warning. No source tells whether a road is wet |
+| 2026-12-26 | Roadworks, jams, and hazards from FEDRO are named with their place, but don't need to be confirmed. A jam or hazard without an end counts for one day | The road stays open, and motorways nearly always have some. FEDRO's points are up to 621 m off the road, and those more than 150 m away aren't shown, so the app says that there can be more |
+| 2026-12-26 | Generated loops are calculated in two helper processes of the app, each with its own routing engine. The map file stays shared | GitHub's machines differ by half in speed, and the slower ones didn't reach two searches per second, also with the version of milestone 5. Python runs one thread at a time, so a third search at once didn't help. Measured here on four cores: 9.3 searches per second instead of 6.3, for about 200 MB more memory |
+| 2026-12-26 | An update at a stop shows the rest of the ride leaving now. Only if it has a warning or doesn't meet the weather limits, the app also looks for a better time to go on, the direct way, and other ways that take about as long | FR20 asks for an alternative "if needed" |
+| 2026-12-26 | Which stops are left follows from the closest part of the ride. Where a road is ridden twice, the time decides | Riders don't have to tick off stops. "Whole ride" goes back if it guessed wrong |
+| 2026-12-26 | By default: as many curves as possible, no motorways, no unpaved roads, but toll roads | In Switzerland, nearly all toll roads are roads that need the motorway sticker, which most riders have. Some main roads need it too |
+| 2026-12-26 | A ride from A to B gets the direct way and up to two others that use 85 to 100% of the riding time | The engine alone skips the best roads. The same search as for round trips makes them |
+| 2026-12-26 | Rain up to the rider's own limit is called "within your limits", never "dry". Limits for cold and gusts are off by default, and the warnings stay on whatever the limits are | FR15 and QR18 |
+| 2026-12-26 | "Best roads first" sorts rides within the limits by passes and bends. Rides over a limit are always sorted by weather | FR15 asks for the driest ones if no ride meets the limits |
+| 2026-12-26 | Links to shared rides also carry the choice of roads, as version 2. Weather limits aren't shared | Without the roads, others would get another way. The app isn't published yet, so no links of version 1 are in use |
+| 2026-12-26 | The search shows towns before municipalities, whose point is the middle of their area | For Chur, that point is on a mountain, 850 m above the town |
+| 2026-12-26 | The privacy notice becomes part of the app (7.4) | The author wants an instance that needs no settings for it |
+| 2026-12-26 | The author's proxy logs IP addresses for 7 days, also for Dryline, and the privacy notice says so | The proxy is set up once for all of the author's apps |
+| 2026-12-26 | Saved rides and settings are kept in the browser's simple storage, and the map along them in its cache. No account, no copy on the server | FR26, FR29, QR11. There is room for about 50 rides |
+| 2026-12-26 | A saved ride keeps its map down to a zoom level at which villages can be read, about 14 to 18 MB | One level more would be three times as much. Offline, the map doesn't zoom in further |
+| 2026-12-26 | The last five rides opened from a link or file are kept too, until newer ones replace them | FR46 asks for opened rides without a network. Their map is kept as well, about 14 MB each |
+| 2026-12-26 | At the start, the app asks for the outlook of up to 10 favourites on the next 5 days. A day is only suggested if the weather is within the limits and nothing on the way is closed | FR30. Ice, storms, gusts, and unknown passes are named beside the day |
+| 2026-12-26 | On days that can be a public holiday, opening hours are shown as unknown, unless a station is always open | Holidays differ by canton, and "open" would be a guess (QR18) |
+| 2026-12-26 | A saved pass status that was "open" becomes unknown once it is out of date, also without a network | QR18. The app gets the end date with each status |
+| 2026-12-26 | A motorway service area is only shown if it can be reached from the rider's side of the road | Leaving and coming back would otherwise cost many kilometres |
+| 2026-12-26 | Favourites that came from a link get no outlook for the next days | Their start and times belong to a group, so another day would be wrong. They still open with the current forecast |
+| 2026-12-26 | A saved ride isn't suggested for today if too little of the day is left | FR30. The weather alone would say yes |

@@ -6,13 +6,16 @@ import pytest
 from dryline.core.closures import (
     FEDRO,
     Closure,
+    Disruption,
+    DisruptionKind,
     closed_passes,
+    disruptions_on,
     during,
     metres_until,
     on_the_way,
     statuses,
 )
-from dryline.core.content import KnownStatus, Pass, PassStatus
+from dryline.core.content import KnownStatus, Pass, PassStatus, distance_metres
 from dryline.core.routing import Point
 
 NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
@@ -90,6 +93,30 @@ def test_fr21_qr18_the_feed_closes_a_pass_but_never_opens_one() -> None:
     passes = {name: replace(one, status=opened) for name, one in PASSES.items()}
     assert statuses(passes, [CLOSED], day) == {
         "near": KnownStatus("closed", FEDRO, day),
-        "far": KnownStatus("open", "https://example.org", date(2027, 7, 1)),
+        "far": KnownStatus("open", "https://example.org", date(2027, 7, 1), date(2027, 7, 20)),
     }
     assert {one.state for one in statuses(PASSES, [], day).values()} == {"unknown"}
+
+
+def test_fr23_disruptions_on_the_ride_in_order_and_each_only_once() -> None:
+    def works(*line: Point, kind: DisruptionKind = "works") -> Disruption:
+        return Disruption(line, NOON - H, None, NOON, False, kind)
+
+    along = (VALLEY, TOP, OTHER_VALLEY)
+    beside = Point(TOP.lon, TOP.lat + 0.003)  # About 330 m away
+    found = disruptions_on(
+        along,
+        [
+            works(OTHER_VALLEY),
+            works(TOP, OTHER_VALLEY),
+            works(TOP),
+            works(beside),
+            works(TOP, beside),
+            works(VALLEY, kind="jam"),
+        ],
+    )
+    assert [(one.kind, round(metres)) for one, metres in found] == [
+        ("jam", 0),
+        ("works", round(distance_metres(VALLEY, TOP))),
+        ("works", round(distance_metres(VALLEY, TOP) + distance_metres(TOP, OTHER_VALLEY))),
+    ]

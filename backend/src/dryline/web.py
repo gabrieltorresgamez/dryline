@@ -4,6 +4,7 @@ import asyncio
 import logging
 import math
 import threading
+from base64 import b64encode
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
@@ -18,18 +19,48 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, Field
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
+from dryline.adapters.radar import CORNERS as RADAR_CORNERS
+from dryline.adapters.radar import (
+    RADAR_STEPS,
+    RadarSource,
+    is_radar_expired,
+    is_radar_old,
+)
 from dryline.content import ContentError
-from dryline.core.closures import Closure, metres_until
-from dryline.core.judging import Assessment, Outlook, Weather, unknown_heights
+from dryline.core.closures import (
+    Closure,
+    DisruptionKind,
+    disruptions_on,
+    during,
+    metres_until,
+)
+from dryline.core.fuel import (
+    DEFAULT_RESERVE,
+    FuelStop,
+    RoutePlace,
+    arrival_at,
+    is_open_during,
+    plan,
+)
+from dryline.core.judging import (
+    Assessment,
+    Excess,
+    Limits,
+    Outlook,
+    Weather,
+    daylight,
+    unknown_heights,
+)
 from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
 from dryline.core.own import MAX_STOPS, OwnRide
+from dryline.core.places import PlaceKind
 from dryline.core.planning import Ride, Suggestion
-from dryline.core.routing import NoRouteError, Point, Router
+from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, Router
 from dryline.limits import TRACK_PATH, LimitRequests, Network, RateLimit
 from dryline.mappackage.manifest import MapPackageError
-from dryline.planner import Found, OutsideError, Planner, Ranked
+from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
 from dryline.settings import DEFAULT_SOURCE_URL
 
 log = logging.getLogger(__name__)
@@ -41,6 +72,8 @@ SWITZERLAND = ZoneInfo("Europe/Zurich")
 GENERATED_AT_ONCE = 2  # Leaves a thread for everything that must answer quickly (QR2).
 MOST_WAITING = 20  # More would wait longer than a rider does.
 WEATHER_STEPS = 24  # Along the route, for the screen
+type PlacesAlong = Callable[[Sequence[Leg]], Sequence[RoutePlace]]
+type DayWarning = Literal["ice", "storm", "gusts", "wet", "dark", "unknown", "closure"]
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
 
@@ -78,14 +111,58 @@ LocalTime = Annotated[time, AfterValidator(_without_time_zone)]
 Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2999, 12, 31))]
 
 
+class RoadsRequest(BaseModel):
+    """Which roads the rider likes (FR6)."""
+
+    curviness: Curviness = "most"
+    motorways: bool = False
+    tolls: bool = True
+    unpaved: bool = False
+
+    @property
+    def roads(self) -> Roads:
+        return Roads(**self.model_dump())
+
+
+class LimitsRequest(BaseModel):
+    """What weather the rider accepts (FR17)."""
+
+    rain: Annotated[float, Field(ge=0, le=50)] = 0  # mm/h
+    coldest: Annotated[float, Field(ge=-20, le=40)] | None = None  # °C
+    gusts: Annotated[float, Field(ge=10, le=200)] | None = None  # km/h
+    is_riding_first: bool = False
+
+    @property
+    def limits(self) -> Limits:
+        return Limits(**self.model_dump())
+
+
+class FuelRequest(BaseModel):
+    """The bike's full range, remaining range at the start, and reserve (FR9, FR10)."""
+
+    full_km: Annotated[float, Field(ge=50, le=1000)]
+    remaining_km: Annotated[float, Field(ge=0, le=1000)]
+    reserve: Annotated[float, Field(ge=0, le=0.5)] = DEFAULT_RESERVE
+
+    @model_validator(mode="after")
+    def _remaining_fits(self) -> "FuelRequest":
+        if self.remaining_km > self.full_km:
+            raise ValueError("remaining_km must not exceed full_km")
+        return self
+
+
 class SuggestionRequest(BaseModel):
     start: Position
+    end: Position | None = None  # Only for made rides. None: back to the start.
     date: Day
     leave: LocalTime
     back: LocalTime
     max_riding_minutes: Annotated[int, Field(ge=1, le=1440)]
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
     include_unknown: bool = False
+    roads: RoadsRequest = RoadsRequest()
+    limits: LimitsRequest = LimitsRequest()
+    fuel: FuelRequest | None = None
 
 
 class OwnRideRequest(BaseModel):
@@ -96,10 +173,36 @@ class OwnRideRequest(BaseModel):
     leave: LocalTime
     back: LocalTime | None = None  # None: leave exactly then, such as from a meeting point.
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+    roads: RoadsRequest = RoadsRequest()
+    limits: LimitsRequest = LimitsRequest()
+    fuel: FuelRequest | None = None
+
+
+class DaysRequest(BaseModel):
+    """A saved ride, and the days on which it could be ridden (FR30)."""
+
+    stops: Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]
+    days: Annotated[list[Day], Field(min_length=1, max_length=5)]
+    leave: LocalTime
+    back: LocalTime
+    break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+    roads: RoadsRequest = RoadsRequest()
+    limits: LimitsRequest = LimitsRequest()
+
+
+class DayAnswer(BaseModel):
+    """What the rider has to know before choosing this day."""
+
+    date: date
+    outlook: Outlook
+    departure: datetime
+    is_closed: bool
+    warnings: list[DayWarning]
 
 
 class TrackRequest(BaseModel):
     points: Annotated[list[tuple[Longitude, Latitude]], Field(min_length=2, max_length=4000)]
+    roads: RoadsRequest = RoadsRequest()
 
 
 class TrackAnswer(BaseModel):
@@ -115,12 +218,13 @@ class SharedStopsRequest(BaseModel):
     """The whole ride, from the rider's own start. The answer never contains that start."""
 
     stops: Annotated[list[StopRequest], Field(min_length=2, max_length=MAX_STOPS + 2)]
-    private: Annotated[list[Position], Field(max_length=2)] = []  # Such as the ends of a file
+    private: Annotated[list[Position], Field(max_length=10)] = []  # Such as the ends of a file
     date: Day  # The times say which roads are closed.
     leave: LocalTime
     back: LocalTime
     meeting: Position | None = None
     end: Position | None = None  # Only for rides that don't come back
+    roads: RoadsRequest = RoadsRequest()
 
 
 class MeetingPointAnswer(BaseModel):
@@ -144,16 +248,39 @@ class HostAnswer(BaseModel):
     privacy_url: str | None
 
 
+class RadarStepAnswer(BaseModel):
+    from_mm_h: float = Field(serialization_alias="from")
+    colour: str
+
+
+class RadarAnswer(BaseModel):
+    measured: datetime
+    is_old: bool
+    image: str  # With its content, so that it always belongs to this time.
+    corners: list[list[float]]
+    steps: list[RadarStepAnswer]
+
+
 class PassAnswer(BaseModel):
     name: str
     status: Literal["open", "closed", "unknown"]
     source: str | None
+    expires: date | None  # Only if it is open
     date: date | None
 
 
 class PossibleClosureAnswer(BaseModel):
     """Only nearby, at one place, or at certain hours, so it may not affect the ride."""
 
+    metres: float  # From the start of the ride
+    updated: datetime
+    is_part_time: bool
+
+
+class DisruptionAnswer(BaseModel):
+    """Roadworks and the like on the ride (FR23)."""
+
+    kind: DisruptionKind
     metres: float  # From the start of the ride
     updated: datetime
     is_part_time: bool
@@ -183,10 +310,18 @@ class WeatherAnswer(BaseModel):
     is_complete: bool
 
 
+class WetAnswer(BaseModel):
+    """Where the road may first be wet from earlier rain or snow. Nulls: that isn't known."""
+
+    metres: float | None
+    earliest: datetime | None
+
+
 class ForecastAnswer(BaseModel):
     departure: datetime
     back: datetime
     outlook: Outlook
+    over: list[Excess]  # Which limits of the rider (FR17)
     is_old: bool
     has_gaps: bool
     is_beyond: bool  # At least the end of the ride is too far ahead (FR44)
@@ -194,6 +329,9 @@ class ForecastAnswer(BaseModel):
     top_height: float | None
     top_temperature: float | None
     parts: list[WeatherAnswer]
+    wet: WetAnswer | None  # FR43
+    sunset: datetime | None  # Only if part of the ride is after it
+    sunrise: datetime | None  # Only if part of the ride is before it
     rank: list[float]  # To sort loops from several answers. Lower is better (FR14).
 
 
@@ -201,6 +339,32 @@ class WaypointAnswer(BaseModel):
     name: str
     lon: float
     lat: float
+
+
+class PlaceAnswer(BaseModel):
+    """A fuel station or rest stop along the ride (FR8)."""
+
+    kind: PlaceKind
+    name: str
+    lon: float
+    lat: float
+    metres: float
+    opening_hours: str | None
+    is_open: bool | None
+
+
+class FuelGapAnswer(BaseModel):
+    """A stretch without a reachable fuel station while keeping the reserve (FR10)."""
+
+    from_metres: float
+    to_metres: float
+
+
+class FuelAnswer(BaseModel):
+    """Recommended fuel stops (indices into places) and stretches without a reachable station."""
+
+    stops: list[int]
+    gaps: list[FuelGapAnswer]
 
 
 class LoopAnswer(BaseModel):
@@ -214,9 +378,12 @@ class LoopAnswer(BaseModel):
     passes: list[PassAnswer]
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
+    disruptions: list[DisruptionAnswer]
     closed_road: PossibleClosureAnswer | None  # Only if the rider's own stops leave no way around.
     waypoints: list[WaypointAnswer]  # Without the start and the end
     forecast: ForecastAnswer
+    places: list[PlaceAnswer]
+    fuel: FuelAnswer | None
     line: list[tuple[float, float]]
 
 
@@ -275,16 +442,27 @@ def _part(weather: Sequence[Weather]) -> WeatherAnswer:
     )
 
 
-def _forecast_answer(found: Assessment, taken: timedelta, end: datetime) -> ForecastAnswer:
+def _forecast_answer(
+    found: Assessment, taken: timedelta, end: datetime, rank: Sequence[float]
+) -> ForecastAnswer:
     weather = found.weather
     size = max(1, math.ceil((len(weather) - 1) / WEATHER_STEPS))
     # Each part also has the first spot of the next one, so that no stretch is left out.
     parts = [weather[i : i + size + 1] for i in range(0, max(len(weather) - 1, 1), size)]
     top = max(weather, key=lambda one: one.spot.height or -math.inf)
+    day = found.departure.astimezone(SWITZERLAND).date()
+    morning, _ = daylight(weather[0].spot.point, day)
+    _, evening = daylight(weather[-1].spot.point, day)
+    wet = found.wet
+    if wet == "unknown":
+        wet_answer = WetAnswer(metres=None, earliest=None)
+    elif wet:
+        wet_answer = WetAnswer(metres=wet.spot.metres, earliest=wet.earliest)
     return ForecastAnswer(
         departure=found.departure,
         back=found.departure + taken,
         outlook=found.outlook,
+        over=list(found.over),
         is_old=found.is_old,
         has_gaps=found.has_gaps,
         is_beyond=weather[-1].latest > end,
@@ -292,14 +470,21 @@ def _forecast_answer(found: Assessment, taken: timedelta, end: datetime) -> Fore
         top_height=top.spot.height,
         top_temperature=top.temperature,
         parts=[_part(part) for part in parts],
-        rank=list(found.rank),
+        wet=wet_answer if wet else None,
+        sunset=evening if weather[-1].latest > evening else None,
+        sunrise=morning if found.departure < morning else None,
+        rank=list(rank),
     )
 
 
 def _pass_answer(name: str, ranked: Ranked) -> PassAnswer:
     status = ranked.statuses[name]
     return PassAnswer(
-        name=ranked.passes[name].name, status=status.state, source=status.source, date=status.date
+        name=ranked.passes[name].name,
+        status=status.state,
+        source=status.source,
+        date=status.date,
+        expires=status.expires,
     )
 
 
@@ -311,7 +496,14 @@ def _closure_answer(closure: Closure, line: Sequence[Point]) -> PossibleClosureA
     )
 
 
-def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> LoopAnswer:
+def _loop_answer(
+    found: Suggestion,
+    forecast: Assessment,
+    ranked: Ranked,
+    limits: Limits,
+    places: PlacesAlong,
+    bike: FuelRequest | None = None,
+) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
         for point in leg.line:
@@ -321,6 +513,42 @@ def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> Loo
     loop = found.loop
     points = [point for leg in found.legs for point in leg.line]
     metres = sum(leg.metres for leg in found.legs)
+    route_spots = [one.spot for one in forecast.weather]
+    place_answers = [
+        PlaceAnswer(
+            kind=one.place.kind,
+            name=one.place.name,
+            lon=one.place.point.lon,
+            lat=one.place.point.lat,
+            metres=one.metres,
+            opening_hours=one.place.opening_hours,
+            is_open=is_open_during(
+                one.place.opening_hours,
+                *(
+                    time.astimezone(SWITZERLAND)
+                    for time in arrival_at(
+                        one.metres, route_spots, forecast.departure, found.riding, found.breaks
+                    )
+                ),
+            ),
+        )
+        for one in places(found.legs)
+    ]
+    fuel_answer: FuelAnswer | None = None
+    if bike is not None:
+        usable = [
+            FuelStop(i, one.metres)
+            for i, one in enumerate(place_answers)
+            if one.kind == "fuel" and one.is_open is not False
+        ]
+        planned = plan(metres, usable, bike.full_km * 1000, bike.remaining_km * 1000, bike.reserve)
+        fuel_answer = FuelAnswer(
+            stops=list(planned.stops),
+            gaps=[
+                FuelGapAnswer(from_metres=gap.from_metres, to_metres=gap.to_metres)
+                for gap in planned.gaps
+            ],
+        )
     return LoopAnswer(
         id=loop.id,
         name=loop.name,
@@ -333,7 +561,7 @@ def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> Loo
         unknown_heights=[
             HighPlaceAnswer(metres=spot.metres, height=spot.height)
             for spot in unknown_heights(
-                [one.spot for one in forecast.weather],
+                route_spots,
                 [ranked.passes[name].point for name in found.passes],
             )
             if spot.height is not None
@@ -342,17 +570,39 @@ def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> Loo
             (_closure_answer(one, points) for one in found.possible_closures),
             key=lambda one: one.metres,
         ),
+        disruptions=[
+            DisruptionAnswer(
+                kind=one.kind, metres=at, updated=one.updated, is_part_time=one.is_part_time
+            )
+            for one, at in disruptions_on(
+                points,
+                during(
+                    ranked.disruptions,
+                    forecast.departure,
+                    forecast.departure + found.riding + found.breaks,
+                ),
+            )
+        ],
         closed_road=_closure_answer(found.closed_road, points) if found.closed_road else None,
         waypoints=[
             WaypointAnswer(name=one.name, lon=one.point.lon, lat=one.point.lat)
             for one in found.stops
         ],
-        forecast=_forecast_answer(forecast, found.riding + found.breaks, ranked.end),
+        forecast=_forecast_answer(
+            forecast, found.riding + found.breaks, ranked.end, rank_of(found, forecast, limits)
+        ),
+        places=place_answers,
+        fuel=fuel_answer,
         line=line,
     )
 
 
-def _suggestion_answer(ranked: Ranked) -> SuggestionAnswer:
+def _suggestion_answer(
+    ranked: Ranked,
+    limits: Limits,
+    places: PlacesAlong,
+    bike: FuelRequest | None,
+) -> SuggestionAnswer:
     found = ranked.others
     shortest = None
     if not found.fitting and found.too_long:
@@ -363,7 +613,10 @@ def _suggestion_answer(ranked: Ranked) -> SuggestionAnswer:
             break_seconds=first.breaks.total_seconds(),
         )
     return SuggestionAnswer(
-        loops=[_loop_answer(one, forecast, ranked) for one, forecast in ranked.fitting],
+        loops=[
+            _loop_answer(one, forecast, ranked, limits, places, bike)
+            for one, forecast in ranked.fitting
+        ],
         shortest=shortest,
         closed=[
             ClosedAnswer(
@@ -390,6 +643,29 @@ def _suggestion_answer(ranked: Ranked) -> SuggestionAnswer:
     )
 
 
+def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
+    ((ride, forecast),) = ranked.fitting
+    loop = _loop_answer(ride, forecast, ranked, limits, lambda _: ())
+    states = [one.status for one in loop.passes]
+    weather = forecast.weather
+    warnings: dict[DayWarning, bool] = {
+        "ice": any(one.is_ice_possible for one in weather),
+        "storm": any(one.thunderstorm for one in weather),
+        "gusts": any(one.has_strong_gusts for one in weather),
+        "wet": loop.forecast.wet is not None,  # Also if nobody knows
+        "dark": bool(loop.forecast.sunset or loop.forecast.sunrise),
+        "unknown": "unknown" in states or bool(loop.unknown_heights),
+        "closure": bool(loop.possible_closures),
+    }
+    return DayAnswer(
+        date=day,
+        outlook=forecast.outlook,
+        departure=forecast.departure,
+        is_closed="closed" in states or loop.closed_road is not None,
+        warnings=[name for name, applies in warnings.items() if applies],
+    )
+
+
 def create_app(
     web_dir: Path,
     load_planner: Callable[[], Planner],
@@ -399,6 +675,7 @@ def create_app(
     privacy_url: str | None = None,
     requests_per_minute: int = 0,
     trusted_proxies: Sequence[Network] = (),
+    radar: RadarSource | None = None,
     retry_seconds: float = RETRY_SECONDS,
     refresh_seconds: float = REFRESH_SECONDS,
 ) -> FastAPI:
@@ -515,9 +792,21 @@ def create_app(
             raise HTTPException(422, no_road) from None
 
     def rank(
-        planner: Planner, found: Found, leave: datetime, back: datetime, now: datetime
+        planner: Planner,
+        found: Found,
+        leave: datetime,
+        back: datetime,
+        now: datetime,
+        request: SuggestionRequest | OwnRideRequest,
     ) -> Response:
-        answer = _suggestion_answer(planner.rank(found, leave, back, now))
+        limits = request.limits.limits
+        answer = _suggestion_answer(
+            planner.rank(found, leave, back, now, limits),
+            limits,
+            # It can ask for routes, so it belongs in the pool.
+            lambda legs: pool.submit(planner.places_along, legs, request.roads.roads).result(),
+            request.fuel,
+        )
         return Response(answer.model_dump_json(), media_type="application/json")
 
     def in_utc(day: date, clock: time) -> datetime:
@@ -556,8 +845,40 @@ def create_app(
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
         )
-        found = await in_pool(partial(planner.own, ride))
-        return await asyncio.to_thread(rank, planner, found, leave, back, now)
+        found = await in_pool(partial(planner.own, ride, request.roads.roads))
+        return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
+
+    @app.post("/api/days")
+    async def days(request: DaysRequest) -> list[DayAnswer]:
+        """The outlook of one ride on several days. Days that are over are left out."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        if request.back <= request.leave:
+            raise HTTPException(422, "The time to be back must be after the time you leave.")
+        limits = request.limits.limits
+        found = []
+        for day in dict.fromkeys(request.days):
+            try:
+                leave, back, now = times(day, request.leave, request.back)
+            except HTTPException:
+                continue
+            ride = OwnRide(
+                stops=tuple(Point(stop.lon, stop.lat) for stop in request.stops),
+                day=day,
+                leave=leave,
+                back=back,
+                breaks=None
+                if request.break_minutes is None
+                else timedelta(minutes=request.break_minutes),
+            )
+            one = await in_pool(partial(planner.own, ride, request.roads.roads))
+            (loop,) = one.suggestions.fitting
+            is_late = leave > in_utc(day, request.leave)
+            if is_late and leave + loop.riding + loop.breaks > back:
+                continue  # Too little is left of today.
+            ranked = await asyncio.to_thread(planner.rank, one, leave, back, now, limits)
+            found.append(_day_answer(day, ranked, limits))
+        return found
 
     @app.post(TRACK_PATH)
     async def follow(request: TrackRequest) -> TrackAnswer:
@@ -565,7 +886,7 @@ def create_app(
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         track = [Point(*point) for point in request.points]
-        stops, missed = await in_pool(partial(planner.follow, track))
+        stops, missed = await in_pool(partial(planner.follow, track, request.roads.roads))
         return TrackAnswer(stops=[(stop.lon, stop.lat) for stop in stops], missed_metres=missed)
 
     @app.post("/api/shared-stops")
@@ -581,7 +902,7 @@ def create_app(
             back=in_utc(request.date, request.back),
         )
         if not request.meeting:
-            proposed = await in_pool(partial(planner.meeting_points, ride))
+            proposed = await in_pool(partial(planner.meeting_points, ride, request.roads.roads))
             return SharedStopsAnswer(
                 proposed=[
                     MeetingPointAnswer(
@@ -599,8 +920,11 @@ def create_app(
         meeting = Point(request.meeting.lon, request.meeting.lat)
         end = Point(request.end.lon, request.end.lat) if request.end else None
         private = [Point(place.lon, place.lat) for place in request.private]
+        roads = request.roads.roads
         try:
-            seen, there = await in_pool(partial(planner.shared, ride, stops, meeting, end, private))
+            seen, there = await in_pool(
+                partial(planner.shared, ride, stops, meeting, end, private, roads)
+            )
         except TooCloseError:
             raise HTTPException(
                 422,
@@ -630,6 +954,7 @@ def create_app(
             breaks=None
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
+            end=Point(request.end.lon, request.end.lat) if request.end else None,
             include_unknown=request.include_unknown,
         )
         return ride, leave, back, now
@@ -640,11 +965,11 @@ def create_app(
             raise HTTPException(503, STILL_LOADING)
         ride, leave, back, now = asked(request)
         found = await in_pool(
-            partial(planner.find, ride, leave),
+            partial(planner.find, ride, leave, request.roads.roads),
             "No road leads from your start to a loop. Choose a place closer to a road.",
         )
         # Not in the pool: a slow weather service must not hold up the routes (QR9).
-        return await asyncio.to_thread(rank, planner, found, leave, back, now)
+        return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
     @app.post("/api/generated", response_model=SuggestionAnswer)
     async def generated(request: SuggestionRequest, connection: Request) -> Response:
@@ -661,17 +986,41 @@ def create_app(
                 if await connection.is_disconnected():  # The rider has gone on while waiting.
                     return Response(status_code=499)
                 found = await in_pool(
-                    partial(planner.generate, ride, leave, is_hurried=waiting > GENERATED_AT_ONCE)
+                    partial(
+                        planner.generate,
+                        ride,
+                        leave,
+                        request.roads.roads,
+                        is_hurried=waiting > GENERATED_AT_ONCE,
+                    )
                 )
         finally:
             waiting -= 1
         if await connection.is_disconnected():  # Saves the forecast calls.
             return Response(status_code=499)
-        return await asyncio.to_thread(rank, planner, found, leave, back, now)
+        return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
     @app.get("/api/host")
     async def host() -> HostAnswer:
         return HostAnswer(legal_url=legal_url, privacy_url=privacy_url)
+
+    @app.get("/api/radar", response_model=RadarAnswer)
+    async def radar_meta(response: Response) -> RadarAnswer:
+        snap = radar.current if radar is not None else None
+        now = datetime.now(UTC)
+        if snap is None or is_radar_expired(snap.measured, now):
+            raise HTTPException(503, "The rain radar isn't available right now.")
+        response.headers["Cache-Control"] = "max-age=60"
+        return RadarAnswer(
+            measured=snap.measured,
+            is_old=is_radar_old(snap.measured, now),
+            image="data:image/png;base64," + b64encode(snap.png).decode(),
+            corners=[[lon, lat] for lon, lat in RADAR_CORNERS],
+            steps=[
+                RadarStepAnswer(from_mm_h=step.from_mm_h, colour=step.colour)
+                for step in RADAR_STEPS
+            ],
+        )
 
     @app.get("/api/source")
     async def source() -> RedirectResponse:

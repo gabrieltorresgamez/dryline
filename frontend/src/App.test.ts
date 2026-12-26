@@ -1,7 +1,8 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import type { Forecast, Loop, Part, Suggestions } from "./api";
+import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
 import App from "./App.svelte";
+import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
 import { aged, degrees } from "./weather";
@@ -24,6 +25,7 @@ const FORECAST: Forecast = {
   departure: "2027-07-03T08:30:00Z",
   back: "2027-07-03T13:45:00Z",
   outlook: "dry",
+  over: [],
   is_old: false,
   has_gaps: false,
   is_beyond: false,
@@ -32,6 +34,9 @@ const FORECAST: Forecast = {
   top_temperature: 11.2,
   parts: [PART, { ...PART, from_metres: 100_000, to_metres: 200_000 }],
   rank: [0, 0, 0, 0],
+  wet: null,
+  sunset: null,
+  sunrise: null,
 };
 const LOOP: Loop = {
   id: "klausen",
@@ -41,15 +46,18 @@ const LOOP: Loop = {
   metres: 200_000,
   riding_seconds: 4.5 * 3600,
   break_seconds: 45 * 60,
-  passes: [{ name: "Klausen", status: "unknown", source: null, date: null }],
+  passes: [{ name: "Klausen", status: "unknown", source: null, date: null, expires: null }],
   unknown_heights: [],
   possible_closures: [],
+  disruptions: [],
   closed_road: null,
   waypoints: [
     { name: "Einsiedeln", lon: 8.75, lat: 47.13 },
     { name: "Klausen", lon: 8.85, lat: 46.87 },
   ],
   forecast: FORECAST,
+  places: [],
+  fuel: null,
   line: [
     [8.54, 47.38],
     [8.85, 46.87],
@@ -69,7 +77,15 @@ const MADE: Loop = {
   ...LOOP,
   id: "generated-1",
   name: "Round trip over Ricken",
-  passes: [{ name: "Ricken", status: "open", source: "https://x.ch/r", date: "2027-07-01" }],
+  passes: [
+    {
+      name: "Ricken",
+      status: "open",
+      source: "https://x.ch/r",
+      date: "2027-07-01",
+      expires: "2027-08-01",
+    },
+  ],
   waypoints: [
     { name: "", lon: 8.75, lat: 47.13 },
     { name: "Ricken", lon: 9.0, lat: 47.25 },
@@ -78,7 +94,15 @@ const MADE: Loop = {
 const NONE: Suggestions = { ...FOUND, loops: [], available: 0 };
 const PLACES = {
   results: [
-    { attrs: { origin: "gg25", label: "<b>Zürich (ZH)</b>", lon: 8.54, lat: 47.38 } },
+    {
+      attrs: {
+        origin: "gazetteer",
+        objectclass: "TLM_SIEDLUNGSNAME",
+        label: "<b>Zürich\n</b> (ZH) - Dübendorf,Zollikon",
+        lon: 8.54,
+        lat: 47.38,
+      },
+    },
     {
       attrs: {
         origin: "gazetteer",
@@ -101,6 +125,8 @@ let answers: Record<string, (body: string) => Response | Promise<Response>>;
 let asked: { url: string; body: string }[];
 
 beforeEach(() => {
+  localStorage.clear();
+  window.applyTheme = () => {};
   asked = [];
   answers = {
     SearchServer: () => Response.json(PLACES),
@@ -175,7 +201,13 @@ test("says that there are no loops picked by hand yet", async () => {
 test("FR2, QR2: loops made for the ride join the others later, the best weather first", async () => {
   let arrive = () => {};
   const rainy = [{ ...PART, rain: 0.4 }];
-  const wet: Forecast = { ...FORECAST, outlook: "wet", rank: [2, 0, 0, 0.4], parts: rainy };
+  const wet: Forecast = {
+    ...FORECAST,
+    outlook: "over",
+    over: ["rain"],
+    rank: [2, 0, 0, 0.4],
+    parts: rainy,
+  };
   answers["/api/suggestions"] = () =>
     Response.json({ ...FOUND, loops: [{ ...LOOP, forecast: wet }] });
   answers["/api/generated"] = () =>
@@ -493,13 +525,16 @@ test("FR14: gives the reason, with the chance of rain", async () => {
 });
 
 test("FR15: marks rain as over the limit, with amount, chance, and time", async () => {
-  withForecast({ outlook: "wet", has_gaps: true }, { rain: 0.4, rain_probability: 71 });
+  withForecast(
+    { outlook: "over", over: ["rain"], has_gaps: true },
+    { rain: 0.4, rain_probability: 71 },
+  );
   await findLoops();
   expect(
     await screen.findByText(/Over your limit: rain from around 10:30, up to 0.4 mm\/h \(71%\)/),
   ).toBeTruthy();
   expect(screen.getByText(/Part of the forecast is missing/)).toBeTruthy();
-  expect(screen.getByText(/No loop stays dry/)).toBeTruthy();
+  expect(screen.getByText(/No loop meets your weather limits/)).toBeTruthy();
 });
 
 test("QR18: a missing forecast is never shown as dry", async () => {
@@ -526,6 +561,49 @@ test("FR18: warns about ice, gusts, and thunderstorms", async () => {
   expect(await warning("Ice possible.")).toContain("−6 °C");
   expect(await warning("Strong gusts.")).toContain("72 km/h");
   expect(await warning("Thunderstorm possible.")).toContain("10:30");
+});
+
+test("FR43: warns about wet roads and the time after sunset", async () => {
+  withForecast({
+    wet: { metres: 45_000, earliest: "2027-07-03T09:10:00Z" },
+    sunset: "2027-07-03T10:15:00Z",
+  });
+  await findLoops();
+  const wet = text((await screen.findByText("Wet roads possible.")).closest("p")!);
+  expect(wet).toContain("around 45 km from the start, at 11:10");
+  const dark = text(screen.getByText("After sunset.").closest("p")!);
+  expect(dark).toContain("sets at 12:15. You may be on the road until 12:30");
+});
+
+test("FR43, QR18: says if nobody knows whether the roads are wet", async () => {
+  withForecast({ wet: { metres: null, earliest: null } });
+  await findLoops();
+  expect(text((await screen.findByText("Incomplete forecast.")).closest("p")!)).toContain(
+    "wet roads",
+  );
+});
+
+test("FR23: names roadworks and disruptions on the way", async () => {
+  const works = { kind: "works", metres: 12_000, updated: "2027-06-30T00:00:00Z" } as const;
+  answers["/api/suggestions"] = () =>
+    Response.json({
+      ...FOUND,
+      loops: [
+        {
+          ...LOOP,
+          disruptions: [
+            { ...works, is_part_time: true },
+            { ...works, kind: "hazard", metres: 30_000, is_part_time: false },
+            { ...works, metres: 40_000, updated: "2027-07-01T00:00:00Z", is_part_time: false },
+          ],
+        },
+      ],
+    });
+  await findLoops();
+  const roadworks = text((await screen.findByText("Roadworks")).closest("p")!);
+  expect(roadworks).toContain("around 12 km (only at certain hours), 40 km from the start");
+  expect(text(screen.getByText("Disruption").closest("p")!)).toContain("30 km");
+  expect(screen.getByText(/last change 1 July 2027/)).toBeTruthy();
 });
 
 test("QR7: names the source, the time, and an old forecast", async () => {
@@ -623,6 +701,7 @@ const OPEN = {
   status: "open" as const,
   source: "https://example.org/",
   date: "2027-07-01",
+  expires: "2027-08-01",
 };
 
 test("FR21: an open pass shows its source and age", async () => {
@@ -909,6 +988,7 @@ const LINK: Shared = {
   time: "10:15",
   breakMinutes: null,
   isFromLoop: true,
+  roads: DEFAULT_ROADS,
   stops: SHARED_LINE,
 };
 
@@ -930,7 +1010,7 @@ test("FR27: a shared link shows the ride with its current forecast and warnings"
 });
 
 test("FR45: damaged and outdated links give a clear message", async () => {
-  location.hash = "#ride=1.abc.def";
+  location.hash = "#ride=2.abc.def";
   render(App);
   expect((await screen.findByRole("alert")).textContent).toContain("This link is damaged");
   answers["/api/rides"] = () =>
@@ -971,4 +1051,552 @@ test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't
   answerOwnRides();
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
   await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(4));
+});
+
+async function chooseDestination() {
+  const field = screen.getByRole("combobox", { name: /Destination/ });
+  await fireEvent.input(field, { target: { value: "Chur" } });
+  await fireEvent.click(await screen.findByRole("option", { name: "Chur (GR)" }));
+}
+
+const DIRECT: Loop = { ...MADE, id: "direct", name: "Direct way" };
+
+function withChur() {
+  const town = { origin: "gazetteer", objectclass: "TLM_SIEDLUNGSNAME" };
+  const attrs = { ...town, label: "<b>Chur</b> (GR) - Churwalden,Chur", lon: 9.53, lat: 46.85 };
+  answers.SearchServer = () => Response.json({ results: [...PLACES.results, { attrs }] });
+}
+
+test("FR5: a destination gives rides that end there, not loops", async () => {
+  withChur();
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [DIRECT, MADE] });
+  render(App);
+  await chooseZurich();
+  await chooseDestination();
+  expect(screen.getByLabelText("There by")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  expect(await screen.findByRole("heading", { name: "2 rides fit your day" })).toBeTruthy();
+  expect(sent("/api/suggestions")).toEqual([]);
+  expect(sent("/api/generated")[0].end).toEqual({ lon: 9.53, lat: 46.85 });
+  expect(screen.getByText(/Zürich \(ZH\) to Chur \(GR\)/)).toBeTruthy();
+  expect(text(screen.getByRole("button", { name: /Direct way/ }))).toContain("there around");
+
+  // Changing it keeps the end.
+  answers["/api/rides"] = () => Response.json({ ...FOUND, loops: [DIRECT] });
+  await fireEvent.click(screen.getByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
+  await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
+  expect(sent("/api/rides")[0].stops.at(-1)).toEqual({ lon: 9.53, lat: 46.85 });
+});
+
+test("FR5: says how long the direct way takes if it doesn't fit", async () => {
+  withChur();
+  const shortest = { name: "Direct way", riding_seconds: 7 * 3600, break_seconds: 3600 };
+  answers["/api/generated"] = () => Response.json({ ...NONE, shortest, available: 1 });
+  render(App);
+  await chooseZurich();
+  await chooseDestination();
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  expect(await screen.findByRole("heading", { name: "No ride fits your day" })).toBeTruthy();
+  expect(screen.getByText(/direct way takes 7 h of riding and 1 h of breaks/)).toBeTruthy();
+});
+
+test("FR6, FR17: the roads and limits of the rider are sent with every search", async () => {
+  render(App);
+  await chooseZurich();
+  expect(screen.getByText("curvy roads, no rain")).toBeTruthy();
+  await fireEvent.change(screen.getByLabelText("Curves"), { target: { value: "direct" } });
+  await fireEvent.click(screen.getByLabelText("Motorways"));
+  await fireEvent.click(screen.getByLabelText("Toll roads"));
+  await fireEvent.click(screen.getByLabelText("Unpaved roads"));
+  for (const [label, index] of [
+    ["Most rain", 2],
+    ["Coldest", 3],
+    ["Strongest gusts", 2],
+    ["Show first", 1],
+  ] as const) {
+    const select = screen.getByLabelText<HTMLSelectElement>(label);
+    select.selectedIndex = index;
+    await fireEvent.change(select);
+  }
+  expect(
+    screen.getByText(
+      "quickest way, motorways, no toll roads, unpaved roads, rain up to 0.5 mm/h, at least 15 °C, gusts up to 40 km/h, best roads first",
+    ),
+  ).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  for (const path of ["/api/suggestions", "/api/generated"]) {
+    expect(sent(path)[0]).toMatchObject({
+      roads: { curviness: "direct", motorways: true, tolls: false, unpaved: true },
+      limits: { rain: 0.5, coldest: 15, gusts: 40, is_riding_first: true },
+    });
+  }
+});
+
+test("FR17: rain within the limits is never called dry, and every broken limit is named", async () => {
+  withForecast({ outlook: "within" }, { rain: 0.4, rain_probability: 71 });
+  await findLoops();
+  expect(
+    await screen.findByText(/Within your limits: rain from around 10:30, up to 0.4 mm\/h \(71%\)/),
+  ).toBeTruthy();
+  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+});
+
+test("FR17: cold and gusts over a limit are named, with the rain that is fine", async () => {
+  withForecast(
+    { outlook: "over", over: ["cold", "gusts"] },
+    { rain: 0.4, rain_probability: 71, temperature: 8, gusts: 48 },
+  );
+  await findLoops();
+  expect(
+    await screen.findByText(
+      /Over your limit: down to 8 °C; gusts up to 48 km\/h. Also rain from around 10:30/,
+    ),
+  ).toBeTruthy();
+});
+
+test("QR18: an old forecast within the limits is no longer within them", () => {
+  const old = { ...LOOP, forecast: { ...FORECAST, outlook: "within" as const } };
+  const found = aged({ ...FOUND, loops: [old] }, Date.parse(FORECAST.fetched!) + 4 * 3600_000);
+  expect(found.loops[0]!.forecast).toMatchObject({ outlook: "unknown", rank: [1, 0, 0, 0] });
+});
+
+test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
+  withForecast({ outlook: "over", over: ["cold"] }, { temperature: 2 });
+  await findLoops();
+  expect(await screen.findByRole("heading", { name: "No rain along the way" })).toBeTruthy();
+});
+
+const TODAY = new Date();
+const inDays = (days: number) => {
+  const day = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + days);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+};
+const outlookOn = (days: number, more = {}) => ({
+  date: inDays(days),
+  outlook: "dry",
+  departure: `${inDays(days)}T09:00:00Z`,
+  is_closed: false,
+  warnings: [],
+  ...more,
+});
+
+/** Finds a loop, saves it, and opens the app again. */
+async function saveAndReturn() {
+  answers["/api/days"] = () => Response.json([]);
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  await screen.findByText(/^Saved, but the map/); // jsdom has no service worker.
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saved" }).disabled).toBe(true);
+  cleanup();
+  asked = [];
+}
+
+test("FR29, FR46: a saved ride opens without a network, with its age and its warnings", async () => {
+  await saveAndReturn();
+  answers["/api/rides"] = answers["/api/days"] = () => Promise.reject(new TypeError("offline"));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
+  expect(await screen.findByText(/This is how the ride was on/)).toBeTruthy();
+  expect(screen.getByText("Pass status unknown.")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("can't be reached");
+});
+
+test("FR30: names the days on which a favourite meets the limits, with what to check", async () => {
+  await saveAndReturn();
+  answers["/api/days"] = () =>
+    Response.json([
+      outlookOn(0, { outlook: "over" }),
+      outlookOn(1, { warnings: ["ice", "unknown"] }),
+      outlookOn(2, { is_closed: true }),
+      outlookOn(3, { outlook: "unknown" }),
+      outlookOn(4, { outlook: "within" }),
+    ]);
+  answers["/api/rides"] = () => Response.json(FOUND);
+  render(App);
+  expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
+  const days = screen.getAllByRole("button", { name: /leave \d\d:\d\d/ });
+  expect(days).toHaveLength(2);
+  expect(screen.getByText(/ice possible, pass status unknown/)).toBeTruthy();
+  expect(sent("/api/days")[0].days).toEqual([0, 1, 2, 3, 4].map(inDays));
+  await fireEvent.click(days[1]!);
+  await vi.waitFor(() => expect(sent("/api/rides")[0]?.date).toBe(inDays(4)));
+  await vi.waitFor(() => expect(screen.queryByText(/This is how the ride was/)).toBeNull());
+});
+
+test("FR29: a ride and then everything can be deleted, after asking once", async () => {
+  await saveAndReturn();
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+  expect(localStorage.getItem("dryline-rides")).toContain("Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all" }));
+  expect(localStorage).toHaveLength(0);
+  expect(screen.queryByRole("heading", { name: "Your rides" })).toBeNull();
+});
+
+test("FR29: the entries are there again the next time, but not the start", async () => {
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "07:15" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  cleanup();
+  render(App);
+  expect(screen.getByLabelText<HTMLInputElement>("Leave at").value).toBe("07:15");
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe("");
+  expect(JSON.stringify(localStorage)).not.toContain("Zürich");
+});
+
+const STATIONS: Loop["places"] = [
+  {
+    kind: "fuel",
+    name: "Agip",
+    lon: 8.6,
+    lat: 47.3,
+    metres: 20_000,
+    opening_hours: "24/7",
+    is_open: true,
+  },
+  {
+    kind: "picnic_site",
+    name: "Picnic site",
+    lon: 8.7,
+    lat: 47.1,
+    metres: 60_000,
+    opening_hours: null,
+    is_open: null,
+  },
+  {
+    kind: "fuel",
+    name: "Avia",
+    lon: 8.8,
+    lat: 46.9,
+    metres: 90_000,
+    opening_hours: null,
+    is_open: null,
+  },
+];
+const withFuel = (fuel: Loop["fuel"]) =>
+  Response.json({ ...FOUND, loops: [{ ...LOOP, places: STATIONS, fuel }] });
+
+test("FR8, FR9, FR10: with the range of the bike, the ride says where to fill up", async () => {
+  answers["/api/suggestions"] = () => withFuel({ stops: [2], gaps: [] });
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("With a full tank, km"), {
+    target: { value: "200" },
+  });
+  await fireEvent.input(screen.getByLabelText("At the start, km"), { target: { value: "120" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "Fill up here" });
+  const sent = JSON.parse(asked.find(({ url }) => url === "/api/suggestions")!.body);
+  expect(sent.fuel).toEqual({ full_km: 200, remaining_km: 120, reserve: 0.2 });
+  expect(document.body.textContent).toMatch(/Avia, after 90 km\s+Opening hours unknown/);
+  const all = text(screen.getByRole("region", { name: "Fuel stations and rest stops" }));
+  expect(all).toContain("20 km: Agip Fuel station. Open when you get there (24/7)");
+  expect(all).toContain("60 km: Picnic site");
+
+  cleanup();
+  render(App);
+  // The bike stays the same, but not what is in its tank.
+  expect(screen.getByLabelText<HTMLInputElement>("With a full tank, km").value).toBe("200");
+  expect(screen.getByLabelText<HTMLInputElement>("At the start, km").value).toBe("");
+});
+
+test("FR10: warns where no station is in reach", async () => {
+  answers["/api/suggestions"] = () =>
+    withFuel({ stops: [], gaps: [{ from_metres: 0, to_metres: 90_000 }] });
+  await findLoops();
+  await screen.findByText("Fuel may not last.");
+  expect(document.body.textContent).toContain("from 0 to 90 km");
+  expect(document.body.textContent).not.toContain("Your fuel is enough");
+});
+
+test("FR9: a range that can't be right is explained", async () => {
+  render(App);
+  await chooseZurich();
+  const full = screen.getByLabelText("With a full tank, km");
+  await fireEvent.input(full, { target: { value: "200" } });
+  await fireEvent.input(screen.getByLabelText("At the start, km"), { target: { value: "210" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(screen.getByRole("alert").textContent).toContain("up to that of a full tank");
+  await fireEvent.input(full, { target: { value: "0" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(screen.getByRole("alert").textContent).toContain("from 50 to 1,000 km");
+  await fireEvent.input(full, { target: { value: "" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(screen.getByRole("alert").textContent).toContain("with a full tank too");
+  expect(asked.some(({ url }) => url === "/api/suggestions")).toBe(false);
+});
+
+const radarFrom =
+  (minutes: number, isOld = false) =>
+  () =>
+    Response.json({
+      is_old: isOld,
+      measured: new Date(Date.now() - minutes * 60_000).toISOString(),
+      image: "data:image/png;base64,",
+      corners: [],
+      steps: [
+        { from: 0.1, colour: "#a9c4e8" },
+        { from: 10, colour: "#1b2a5c" },
+      ],
+    });
+
+test("FR19, QR18: the radar says when it was measured, and when that is old", async () => {
+  answers["/api/radar"] = radarFrom(5);
+  render(App);
+  expect(asked.some(({ url }) => url === "/api/radar")).toBe(false); // Only on request.
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText(/^Measured \d\d:\d\d\.$/);
+  expect(document.body.textContent).toMatch(/0\.1.*10.*No data/);
+  await new Promise((done) => setTimeout(done, 50));
+  expect(asked.filter(({ url }) => url === "/api/radar")).toHaveLength(1);
+  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  expect(document.body.textContent).not.toContain("Measured");
+
+  answers["/api/radar"] = radarFrom(21);
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText(/^Old radar image, measured/);
+  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+
+  answers["/api/radar"] = radarFrom(5, true); // The clock of the phone is behind.
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText(/^Old radar image, measured/);
+});
+
+test("QR9, QR18: without a current radar image, the app says so", async () => {
+  answers["/api/radar"] = () => new Response(null, { status: 503 });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText("The rain radar isn't available right now.");
+  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  answers["/api/radar"] = radarFrom(61);
+  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await screen.findByText("The rain radar isn't available right now.");
+});
+
+/** A ride for today, and the rider is on its way to the Klausen. */
+async function startTrip(getCurrentPosition: unknown) {
+  vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } });
+  render(App);
+  await chooseZurich();
+  const today = isoDate(new Date());
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: today } });
+  await fireEvent.input(screen.getByLabelText("Back by"), { target: { value: "23:59" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "On the way? Update from here" }),
+  );
+}
+const HERE = (done: PositionCallback) =>
+  done({ coords: { longitude: 8.75, latitude: 47.034 } } as GeolocationPosition);
+const DRY_WAY: Loop = { ...MADE, name: "Direct way", metres: 60_000, id: "direct" };
+
+test("FR20, QR21: at a stop, the rest of the ride gets a new forecast and a drier way", async () => {
+  const over: Forecast = { ...FORECAST, outlook: "over", over: ["rain"], rank: [2, 1, 0, 0] };
+  answerOwnRides({ ...LOOP, metres: 120_000, forecast: over });
+  answers["/api/generated"] = (body) =>
+    Response.json(JSON.parse(body).end ? { ...FOUND, loops: [DRY_WAY] } : NONE);
+  await startTrip(HERE);
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  await screen.findByText(/^There is something better than riding on/);
+  const names = screen.getAllByRole("button", { pressed: false }).map((one) => text(one));
+  expect(names.some((name) => name.includes("Direct way"))).toBe(true);
+
+  const [now, later] = sent("/api/rides");
+  // Einsiedeln is behind the rider, and the Klausen and the way home are still ahead.
+  expect(now.stops.map(({ lon }: { lon: number }) => lon)).toEqual([8.75, 8.85, 8.54]);
+  expect(now.back).toBeNull(); // Leaving right now
+  expect(later.back).toBe("23:59");
+  const made = sent("/api/generated").at(-1);
+  expect(made).toMatchObject({ start: { lon: 8.75 }, end: { lon: 8.54 } });
+  expect(made.fuel).toBeNull();
+
+  await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+});
+
+test("FR20: a ride without trouble stays as it is", async () => {
+  const open = LOOP.passes.map((one) => ({ ...one, status: "open" as const, date: "2027-07-01" }));
+  answerOwnRides({ ...LOOP, passes: open, forecast: { ...FORECAST, fetched: null } });
+  await startTrip(HERE);
+  await screen.findByText("Nothing on it needs your attention. Stay on your ride.");
+  expect(sent("/api/rides")).toHaveLength(1);
+  expect(sent("/api/generated")).toHaveLength(1); // Only the one for the whole ride.
+});
+
+test("FR20: without a location, the rider can tap the map", async () => {
+  await startTrip((_: unknown, failed: () => void) => failed());
+  // The hidden form has it too.
+  await screen.findAllByText("Your location isn't available. Tap the map where you are.");
+});
+
+test("FR35: sharing the rest of a ride still hides where it began", async () => {
+  answerOwnRides({ ...LOOP, id: "own", metres: 120_000 });
+  answers["/api/generated"] = (body) =>
+    Response.json(JSON.parse(body).end ? { ...FOUND, loops: [DRY_WAY] } : NONE);
+  await startTrip(HERE);
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(1));
+  expect(sent("/api/shared-stops")[0].private).toContainEqual({ lon: 8.54, lat: 47.38 });
+
+  await fireEvent.click(await screen.findByRole("button", { name: /Direct way/ }));
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(2));
+  expect(sent("/api/shared-stops")[1].private).toContainEqual({ lon: 8.54, lat: 47.38 });
+});
+
+test("FR20, FR2: an update stops the search for more loops, and the way back starts it again", async () => {
+  answerOwnRides({ ...LOOP, forecast: { ...FORECAST, fetched: null }, passes: [OPEN] });
+  let isStopped = false;
+  const plain = window.fetch;
+  vi.stubGlobal("fetch", (url: string, options?: RequestInit) => {
+    if (url === "/api/generated")
+      options!.signal!.addEventListener("abort", () => (isStopped = true));
+    return plain(url, options);
+  });
+  answers["/api/generated"] = () => new Promise(() => {});
+  await startTrip(HERE);
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  expect(isStopped).toBe(true);
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+});
+
+test("QR18: a saved pass status runs out", async () => {
+  const open = { ...OPEN, date: inDays(-40), expires: inDays(-1) };
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [open] }] });
+  await saveAndReturn();
+  answers["/api/rides"] = answers["/api/days"] = () => Promise.reject(new TypeError("offline"));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  expect(await screen.findByText("Pass status unknown.")).toBeTruthy();
+  expect(screen.queryByText(/open, as of/)).toBeNull();
+});
+
+test("FR46: the heights along a saved ride are kept with it", async () => {
+  await saveAndReturn();
+  await vi.waitFor(() => {
+    const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+    expect(ride.found.loops[0].heights).toEqual([
+      { distance: 0, height: 408 },
+      { distance: 200_000, height: 1948 },
+    ]);
+  });
+  answers["/api/rides"] = answers["/api/days"] = () => Promise.reject(new TypeError("offline"));
+  answers["profile.json"] = answers["/api/rides"];
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  await vi.waitFor(() => expect(document.body.textContent).toMatch(/1[’' ,]?948 m/));
+});
+
+test("FR29, FR46: a ride that was only opened keeps its map too", async () => {
+  await saveAndReturn();
+  const tiles = new Map<string, unknown>();
+  const added: string[] = [];
+  vi.stubGlobal("caches", {
+    open: async () => ({
+      add: async (url: string) => added.push(url),
+      match: async (url: string) => tiles.get(url),
+      put: async (url: string, answer: unknown) => tiles.set(url, answer),
+      keys: async () => [...tiles.keys()].map((url) => ({ url })),
+      delete: async (url: string) => tiles.delete(url),
+    }),
+  });
+  vi.stubGlobal("navigator", { serviceWorker: { controller: {} } });
+  answerOwnRides();
+  answers[".pbf"] = () => new Response("tile");
+  const letters = "https://vectortiles3.geo.admin.ch/fonts/Frutiger/0-255.pbf";
+  vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+    { name: letters } as PerformanceEntry,
+  ]);
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  await vi.waitFor(() => expect(tiles.size).toBeGreaterThan(20));
+  expect(added).toEqual([letters.replace("vectortiles3", "vectortiles")]);
+  vi.restoreAllMocks();
+});
+
+test("FR29: settings can be deleted without any saved ride", async () => {
+  render(App);
+  expect(screen.queryByRole("button", { name: "Delete everything" })).toBeNull();
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all" }));
+  expect(localStorage).toHaveLength(0);
+  expect(screen.queryByRole("button", { name: "Delete everything" })).toBeNull();
+});
+
+test("FR43: warns if the ride begins before sunrise", async () => {
+  withForecast({ sunrise: "2027-07-03T10:15:00Z" });
+  await findLoops();
+  const dark = text((await screen.findByText("Before sunrise.")).closest("p")!);
+  expect(dark).toContain("The sun rises at 12:15");
+});
+
+test("FR20: leaving the ride also ends the wait for a tap on the map", async () => {
+  await startTrip((_: unknown, failed: () => void) => failed());
+  await screen.findAllByText("Your location isn't available. Tap the map where you are.");
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.queryByText(/Tap the map where you are/)).toBeNull();
+});
+
+test("FR30: one favourite that can't be checked doesn't stop the others", async () => {
+  await saveAndReturn();
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  localStorage.setItem("dryline-rides", JSON.stringify([ride, { ...ride, id: "second" }]));
+  let count = 0;
+  answers["/api/days"] = () =>
+    count++ ? Response.json([outlookOn(1)]) : Response.json({}, { status: 500 });
+  render(App);
+  expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
+});
+
+test("FR20, FR22: unknown passes replace the ways before, and equal length isn't the same way", async () => {
+  answerOwnRides({ ...LOOP, id: "own", metres: 120_000 });
+  const other = { ...MADE, id: "generated-0", name: "Way over Ricken", metres: 120_100 };
+  answers["/api/generated"] = (body) => {
+    const { end, include_unknown: isAnyway } = JSON.parse(body);
+    if (!end) return Response.json(NONE);
+    const direct = { ...DRY_WAY, metres: isAnyway ? 60_000 : 90_000 };
+    return Response.json({ ...FOUND, loops: [direct, other], avoids_unknown: !isAnyway });
+  };
+  await startTrip(HERE);
+  await fireEvent.click(await screen.findByRole("button", { name: "Use them anyway" }));
+  await screen.findByRole("button", { name: /Direct way 60 km/ });
+  expect(screen.queryByRole("button", { name: /Direct way 90 km/ })).toBeNull();
+  expect(screen.getAllByRole("button", { name: /Way over Ricken/ })).toHaveLength(1);
+});
+
+test("FR20: updating a shared ride uses its own roads and breaks, not those of a search before", async () => {
+  answerOwnRides();
+  answers["/api/generated"] = () => new Promise(() => {}); // The rider doesn't wait for it.
+  vi.stubGlobal("navigator", { geolocation: { getCurrentPosition: HERE } });
+  render(App);
+  await chooseZurich();
+  await fireEvent.change(screen.getByLabelText("Breaks"), { target: { value: "0" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(sent("/api/suggestions")[0].break_minutes).toBe(0);
+  const link = { ...LINK, date: isoDate(new Date()), breakMinutes: 30 };
+  location.hash = new URL(toLink(link, "https://x.ch/")).hash;
+  await fireEvent(window, new HashChangeEvent("hashchange"));
+  await fireEvent.click(
+    await screen.findByRole("button", { name: "On the way? Update from here" }),
+  );
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  expect(sent("/api/rides").at(-1).break_minutes).not.toBe(0);
+  await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
+  await screen.findByRole("heading", { name: "Sunday ride" });
+  // The search before is over, and isn't started again.
+  expect(sent("/api/generated").filter(({ end }) => !end)).toHaveLength(1);
+  location.hash = "";
 });
