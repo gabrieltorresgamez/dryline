@@ -55,7 +55,8 @@ export const isTrouble = (loop: Loop) =>
 
 export const isBetter = ({ forecast: a }: Loop, { forecast: b }: Loop) => {
   const i = a.rank.findIndex((value, i) => value !== b.rank[i]);
-  return i >= 0 && a.rank[i]! < b.rank[i]!;
+  // More sun alone, the last value, is no reason to change the way.
+  return i >= 0 && i < a.rank.length - 1 && a.rank[i]! < b.rank[i]!;
 };
 
 /** The rest of the ride, leaving now, and leaving later if that has better weather. */

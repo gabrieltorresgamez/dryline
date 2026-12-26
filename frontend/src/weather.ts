@@ -57,7 +57,8 @@ export function aged(before: Suggestions, now: number): Suggestions {
       is_old: true,
       outlook: isGood ? ("unknown" as const) : outlook,
       // Behind the good ones, like on the server.
-      rank: isGood ? rank.with(0, 1) : rank,
+      // The sun of an old forecast doesn't count either. It comes last and is below 0.
+      rank: isGood ? rank.with(0, 1).with(-1, Math.max(rank.at(-1)!, 0)) : rank,
     };
     return { ...loop, forecast };
   });
@@ -103,11 +104,36 @@ export function windOf({ wind, wind_from: from }: Part): string {
   return wind ? `${wind} km/h from the ${DIRECTIONS[Math.round(from / 45) % 8]}` : "0 km/h";
 }
 
-/** The strongest wind in each of a few equal stretches. Undefined: not known everywhere there. */
-export function windAlong(parts: Part[], metres: number, count: number): (Part | undefined)[] {
+const SUN = {
+  sunny: "mostly sunny",
+  mixed: "some sun",
+  cloudy: "cloudy",
+  part_shadow: "partly in mountain shadow",
+  shadow: "in mountain shadow",
+  dark: "dark",
+};
+export const sunOf = (part: Part) => (part.sun ? SUN[part.sun] : "sun unknown");
+
+/** What the sun does in most of each of a few equal stretches, or the less sunny of two. */
+export function sunAlong(parts: Part[], metres: number, count: number): (Part["sun"] | null)[] {
+  const looks = ["dark", "shadow", "cloudy", "part_shadow", "mixed", "sunny"] as const;
+  return stretches(parts, metres, count).map((there) => {
+    if (!there.length || there.some((part) => !part.sun)) return null;
+    const often = (look: Part["sun"]) => there.filter((part) => part.sun === look).length;
+    return looks.toSorted((a, b) => often(b) - often(a))[0]!;
+  });
+}
+
+function stretches(parts: Part[], metres: number, count: number): Part[][] {
   return Array.from({ length: count }, (_, i) => {
     const [from, to] = [(i / count) * metres, ((i + 1) / count) * metres];
-    const there = parts.filter((part) => part.from_metres < to && part.to_metres > from);
+    return parts.filter((part) => part.from_metres < to && part.to_metres > from);
+  });
+}
+
+/** The strongest wind in each of a few equal stretches. Undefined: not known everywhere there. */
+export function windAlong(parts: Part[], metres: number, count: number): (Part | undefined)[] {
+  return stretches(parts, metres, count).map((there) => {
     if (there.some((part) => windOf(part) === "unknown")) return undefined;
     return worst(there, (part) => part.wind!);
   });
@@ -124,6 +150,7 @@ export function conditions(part: Part, isOld: boolean): string[] {
     temperature === null ? "temperature unknown" : `down to ${degrees(temperature)}`,
     `wind ${part.wind ? "up to " : ""}${windOf(part)}`,
     gusts === null ? "gusts unknown" : `gusts up to ${Math.round(gusts)} km/h`,
+    sunOf(part),
     ...(part.is_complete ? [] : ["gaps in the forecast"]),
     ...(isOld ? ["old forecast"] : []),
   ];
@@ -141,7 +168,12 @@ export function chanceOf(parts: Part[]): string {
 export function outlook({ forecast }: Loop): string {
   const { parts, top_temperature: top, is_beyond: beyond } = forecast;
   const atTheTop = top === null ? "" : ` ${degrees(top)} at the highest point.`;
-  if (forecast.outlook === "dry") return `Dry all the way, ${chanceOf(parts)}.${atTheTop}`;
+  const until = forecast.shadow_from;
+  const after = until ? ` until around ${clock(until)}, then in mountain shadow` : "";
+  const sunny = forecast.is_sunny ? ` Mostly sunny${after}.` : "";
+  if (forecast.outlook === "dry") {
+    return `Dry all the way, ${chanceOf(parts)}.${atTheTop}${sunny}`;
+  }
   // Without this, missing warnings would look like safe conditions (QR18).
   const gaps = !forecast.has_gaps
     ? ""
@@ -150,7 +182,7 @@ export function outlook({ forecast }: Loop): string {
       : " Part of the forecast is missing.";
   const wet = parts.find((part) => part.rain);
   const rainy = wet ? `rain from around ${clock(wet.earliest)}, ${mostRain(parts)}` : "";
-  if (forecast.outlook === "within") return `Within your limits: ${rainy}.${atTheTop}`;
+  if (forecast.outlook === "within") return `Within your limits: ${rainy}.${atTheTop}${sunny}`;
   if (forecast.outlook === "over") {
     const { over } = forecast;
     const coldest = worst(parts, (part) => (part.temperature === null ? null : -part.temperature));

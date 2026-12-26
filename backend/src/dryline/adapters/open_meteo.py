@@ -52,7 +52,9 @@ _HOURLY_FIELDS = (
     "wind_gusts_10m",
     "weather_code",
 )
-_WIND_FIELDS = ("wind_speed_10m", "wind_direction_10m")  # Only shown, so they may be missing.
+# Without these, a forecast is still good, so they may be missing.
+_WIND_FIELDS = ("wind_speed_10m", "wind_direction_10m")
+_SUN_FIELD = "sunshine_duration"  # Seconds in the preceding hour
 _THUNDERSTORM_CODES = frozenset({95, 96, 97, 99})
 
 type FetchFn = Callable[[str, float], bytes]
@@ -70,7 +72,7 @@ def _build_url(cells: Sequence[Cell]) -> str:
     lons = ",".join(str(p.lon) for p in points)
     return (
         f"{ENDPOINT}?latitude={lats}&longitude={lons}"
-        f"&hourly={','.join((*_HOURLY_FIELDS[1:], *_WIND_FIELDS))}"
+        f"&hourly={','.join((*_HOURLY_FIELDS[1:], *_WIND_FIELDS, _SUN_FIELD))}"
         "&models=meteoswiss_icon_seamless&forecast_days=6&past_days=1"
         "&timeformat=unixtime&timezone=UTC&wind_speed_unit=kmh"
     )
@@ -116,6 +118,16 @@ def _parse_winds(hourly: dict[str, Any], count: int) -> list[Wind | None]:
     return winds
 
 
+def _parse_sunshine(hourly: dict[str, Any], count: int) -> list[float | None]:
+    seconds = hourly.get(_SUN_FIELD)
+    if not isinstance(seconds, list) or len(seconds) != count:
+        return [None] * count
+    known = [_finite_float(value) for value in seconds]
+    return [
+        value / 3600 if value is not None and 0.0 <= value <= 3600.0 else None for value in known
+    ]
+
+
 def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
     if not isinstance(item, dict):
         return None
@@ -137,16 +149,17 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
         return None
 
     winds = _parse_winds(hourly, n)
+    sunshine = _parse_sunshine(hourly, n)
     hours: dict[datetime, Hour] = {}
     for i in range(n):
         ts = times[i]
         if isinstance(ts, bool) or not isinstance(ts, int):
             return None
         try:
-            # Precipitation, probability, gusts, and rain weather_code cover the preceding hour,
-            # so time T belongs to the hour starting at T - 1 h. temperature_2m is for the moment T,
-            # so the hour gets the colder of its two ends, or an ice warning could be missed. The
-            # wind is for the moment T too, so the hour gets the stronger of its two ends.
+            # Precipitation, probability, gusts, weather_code, and sunshine cover the hour
+            # before, so time T belongs to the hour starting at T - 1 h. temperature_2m is for the
+            # moment T, so the hour gets the colder of its two ends, or an ice warning could be
+            # missed. The wind is for the moment T too, so the hour gets the stronger end.
             hour_start = datetime.fromtimestamp(ts - 3600, tz=UTC)
         except (OverflowError, OSError, ValueError):
             return None
@@ -175,6 +188,7 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
             gusts=gust,
             thunderstorm=_parse_thunderstorm(codes[i]),
             wind=strongest(blowing),
+            sunshine=sunshine[i],
         )
 
     return Forecast(height=elevation, fetched=fetched, hours=hours)

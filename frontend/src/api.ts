@@ -81,6 +81,8 @@ export interface Part {
   wind?: number | null;
   /** Where it blows from, in degrees clockwise from north. */
   wind_from?: number | null;
+  /** Null: not known. Mountain shadows only, without trees and buildings. */
+  sun?: "sunny" | "mixed" | "cloudy" | "part_shadow" | "shadow" | "dark" | null;
   thunderstorm: boolean | null;
   ice: boolean;
   strong_gusts: boolean;
@@ -108,6 +110,10 @@ export interface Forecast {
   sunset: string | null;
   /** Only if part of the ride is before it. */
   sunrise: string | null;
+  /** Mostly. False also if that isn't known. Both are missing in older saved rides. */
+  is_sunny?: boolean;
+  /** From when on a sunny ride stays in the shadow of mountains. */
+  shadow_from?: string | null;
   /** To sort loops from several answers. Lower is better, and the first difference decides. */
   rank: number[];
 }

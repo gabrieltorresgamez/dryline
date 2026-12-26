@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 import mmap
 import struct
+from collections.abc import Sequence
 from pathlib import Path
 from typing import BinaryIO, Self
 
@@ -38,6 +39,15 @@ def wgs84_to_lv03[T: (float, NDArray[np.float64])](lon: T, lat: T) -> tuple[T, T
         + 119.79 * phi * phi * phi
     )
     return easting, northing
+
+
+# Close by in steps of half a cell, further away in whole ones. No mountain beyond 20 km hides a
+# sun that is still worth riding for.
+_DISTANCES = np.concatenate([np.arange(100.0, 3000.0, 100.0), np.arange(3000.0, 20001.0, 200.0)])
+_NEEDED_METRES = 10_000.0  # Without the heights up to here, a mountain could be missed.
+_METRES_PER_DEGREE = 111_200.0
+# The earth curves away under a line of sight, and the air bends the light back a little.
+_DROP = _DISTANCES**2 / (2 * 6_371_000.0) * 0.87
 
 
 class HeightReader:
@@ -107,6 +117,53 @@ class HeightReader:
         offset = (row * self._columns + col) * 2
         value: int = struct.unpack_from("<h", self._mm, offset)[0]
         return value
+
+    def horizon(self, asked: Sequence[tuple[float, float, float]]) -> list[float | None]:
+        """How high the mountains stand above each lon and lat in a direction, in degrees.
+
+        None if heights are missing there. In a tunnel, the mountain is overhead.
+        """
+        assert self._mm is not None, "HeightReader is closed"
+        if not asked:
+            return []
+        lon, lat, direction = (np.array(values)[:, None] for values in zip(*asked, strict=True))
+        turned = np.radians(direction)
+        # The first place is the road itself, from the same grid, so that both are smoothed alike.
+        away = np.concatenate([[0.0], _DISTANCES])
+        north = away * np.cos(turned) / _METRES_PER_DEGREE
+        east = away * np.sin(turned) / (_METRES_PER_DEGREE * np.cos(np.radians(lat)))
+        heights = self._heights(lon + east, lat + north)
+        there = heights[:, 1:]
+        angles = np.degrees(np.arctan2(there - heights[:, :1] - _DROP, _DISTANCES))
+        highest = np.where(np.isnan(angles), -90.0, angles).max(axis=1)
+        is_missing = np.isnan(heights[:, away <= _NEEDED_METRES]).any(axis=1)
+        return [
+            90.0 if tunnel_key(place[0], place[1]) in self._tunnels else None if gap else float(one)
+            for place, one, gap in zip(asked, highest, is_missing, strict=True)
+        ]
+
+    def _heights(self, lon: NDArray[np.float64], lat: NDArray[np.float64]) -> NDArray[np.float64]:
+        """Like height(), for many places at once and without tunnels. NaN: missing."""
+        assert self._mm is not None, "HeightReader is closed"
+        easting, northing = wgs84_to_lv03(lon, lat)
+        column = (easting - self._west) / self._cell - 0.5
+        row = (self._north - northing) / self._cell - 0.5
+        is_inside = (
+            (column >= 0) & (column <= self._columns - 1) & (row >= 0) & (row <= self._rows - 1)
+        )
+        column, row = np.where(is_inside, column, 0.0), np.where(is_inside, row, 0.0)
+        left, top = np.floor(column).astype(int), np.floor(row).astype(int)
+        right, bottom = np.ceil(column).astype(int), np.ceil(row).astype(int)
+        grid = np.frombuffer(self._mm, "<i2").reshape(self._rows, self._columns)
+
+        def at(row: NDArray[np.int64], column: NDArray[np.int64]) -> NDArray[np.float64]:
+            values = grid[row, column]
+            return np.where(values == self._nodata, np.nan, values)
+
+        across, down = column - left, row - top
+        above = at(top, left) * (1 - across) + at(top, right) * across
+        below = at(bottom, left) * (1 - across) + at(bottom, right) * across
+        return np.where(is_inside, above * (1 - down) + below * down, np.nan)
 
     def height(self, lon: float, lat: float) -> float | None:
         """Return the elevation of the road in metres, or None if outside grid or nodata."""

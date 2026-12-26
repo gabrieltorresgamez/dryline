@@ -29,6 +29,15 @@ class Wind:
 
 
 @dataclass(frozen=True, slots=True)
+class Sun:
+    """How much of a time or stretch has sun, 0 to 1. The rest is cloudy."""
+
+    shining: float | None
+    hidden: float  # Behind a mountain
+    down: float  # Before sunrise or after sunset
+
+
+@dataclass(frozen=True, slots=True)
 class Hour:
     """One forecast hour. None means that the value is missing, never zero."""
 
@@ -38,6 +47,7 @@ class Hour:
     gusts: float | None  # km/h
     thunderstorm: bool | None
     wind: Wind | None = None
+    sunshine: float | None = None  # The share of the hour, 0 to 1
 
 
 def strongest(winds: Iterable[Wind | None]) -> Wind | None:
