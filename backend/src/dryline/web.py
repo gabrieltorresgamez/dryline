@@ -2,13 +2,15 @@
 
 import asyncio
 import logging
+import math
 import threading
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
-from datetime import date, datetime, time, timedelta
+from datetime import UTC, date, datetime, time, timedelta
 from pathlib import Path
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
@@ -19,10 +21,11 @@ from pydantic import AfterValidator, BaseModel, Field
 
 from dryline.content import ContentError
 from dryline.core.content import Pass, status_on
+from dryline.core.judging import Assessment, Outlook, Weather
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import NoRouteError, Point, Router
 from dryline.mappackage.manifest import MapPackageError
-from dryline.planner import OutsideError, Planner
+from dryline.planner import OutsideError, Planner, Ranked
 from dryline.settings import DEFAULT_SOURCE_URL
 
 log = logging.getLogger(__name__)
@@ -30,6 +33,8 @@ log = logging.getLogger(__name__)
 RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
+SWITZERLAND = ZoneInfo("Europe/Zurich")
+WEATHER_STEPS = 24  # Along the route, for the screen
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
 
@@ -75,6 +80,34 @@ class PassAnswer(BaseModel):
     status: Literal["open", "closed", "unknown"]
 
 
+class WeatherAnswer(BaseModel):
+    """The worst known values of one part of the ride. null is missing, never zero."""
+
+    from_metres: float
+    to_metres: float
+    earliest: datetime
+    latest: datetime
+    rain: float | None
+    rain_probability: float | None
+    temperature: float | None
+    gusts: float | None
+    thunderstorm: bool | None
+    ice: bool
+    strong_gusts: bool
+    is_complete: bool
+
+
+class ForecastAnswer(BaseModel):
+    departure: str
+    outlook: Outlook
+    is_old: bool
+    has_gaps: bool
+    fetched: datetime | None  # The oldest part
+    top_height: float | None
+    top_temperature: float | None
+    parts: list[WeatherAnswer]
+
+
 class LoopAnswer(BaseModel):
     id: str
     name: str
@@ -84,6 +117,7 @@ class LoopAnswer(BaseModel):
     riding_seconds: float
     break_seconds: float
     passes: list[PassAnswer]
+    forecast: ForecastAnswer
     line: list[tuple[float, float]]
 
 
@@ -98,9 +132,53 @@ class SuggestionAnswer(BaseModel):
     shortest: ShortestAnswer | None
     closed: list[str]
     available: int
+    is_beyond_forecast: bool
 
 
-def _loop_answer(found: Suggestion, passes: dict[str, Pass], day: date) -> LoopAnswer:
+def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None:
+    return max((value for value in values if value is not None), default=None)
+
+
+def _part(weather: Sequence[Weather], metres: float) -> WeatherAnswer:
+    return WeatherAnswer(
+        from_metres=weather[0].spot.share * metres,
+        to_metres=weather[-1].spot.share * metres,
+        earliest=min(one.earliest for one in weather),
+        latest=max(one.latest for one in weather),
+        rain=_worst(one.rain for one in weather),
+        rain_probability=_worst(one.rain_probability for one in weather),
+        temperature=min(
+            (one.temperature for one in weather if one.temperature is not None), default=None
+        ),
+        gusts=_worst(one.gusts for one in weather),
+        thunderstorm=_worst(one.thunderstorm for one in weather),
+        ice=any(one.is_ice_possible for one in weather),
+        strong_gusts=any(one.has_strong_gusts for one in weather),
+        is_complete=all(one.is_complete for one in weather),
+    )
+
+
+def _forecast_answer(found: Assessment, metres: float) -> ForecastAnswer:
+    weather = found.weather
+    size = max(1, math.ceil((len(weather) - 1) / WEATHER_STEPS))
+    # Each part also has the first spot of the next one, so that no stretch is left out.
+    parts = [weather[i : i + size + 1] for i in range(0, max(len(weather) - 1, 1), size)]
+    top = max(weather, key=lambda one: one.spot.height or -math.inf)
+    return ForecastAnswer(
+        departure=found.departure.astimezone(SWITZERLAND).strftime("%H:%M"),
+        outlook=found.outlook,
+        is_old=found.is_old,
+        has_gaps=found.has_gaps,
+        fetched=min((one.fetched for one in weather if one.fetched), default=None),
+        top_height=top.spot.height,
+        top_temperature=top.temperature,
+        parts=[_part(part, metres) for part in parts],
+    )
+
+
+def _loop_answer(
+    found: Suggestion, forecast: Assessment, passes: dict[str, Pass], day: date
+) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
         for point in leg.line:
@@ -108,19 +186,40 @@ def _loop_answer(found: Suggestion, passes: dict[str, Pass], day: date) -> LoopA
             if not line or line[-1] != position:
                 line.append(position)
     loop = found.loop
+    metres = sum(leg.metres for leg in found.legs)
     return LoopAnswer(
         id=loop.id,
         name=loop.name,
         description=loop.description,
         draft=loop.draft,
-        metres=sum(leg.metres for leg in found.legs),
+        metres=metres,
         riding_seconds=found.riding.total_seconds(),
         break_seconds=found.breaks.total_seconds(),
         passes=[
             PassAnswer(name=passes[name].name, status=status_on(passes[name], day))
             for name in found.passes
         ],
+        forecast=_forecast_answer(forecast, metres),
         line=line,
+    )
+
+
+def _suggestion_answer(ranked: Ranked, day: date) -> SuggestionAnswer:
+    found = ranked.others
+    shortest = None
+    if not found.fitting and found.too_long:
+        first = found.too_long[0]
+        shortest = ShortestAnswer(
+            name=first.loop.name,
+            riding_seconds=first.riding.total_seconds(),
+            break_seconds=first.breaks.total_seconds(),
+        )
+    return SuggestionAnswer(
+        loops=[_loop_answer(one, forecast, ranked.passes, day) for one, forecast in ranked.fitting],
+        shortest=shortest,
+        closed=[loop.name for loop in found.closed],
+        available=len(found.fitting) + len(found.too_long) + len(found.closed),
+        is_beyond_forecast=ranked.is_beyond_forecast,
     )
 
 
@@ -227,9 +326,9 @@ def create_app(
             pool, calculate, planner.router, stops
         )
 
-    def suggest(planner: Planner, ride: Ride) -> Response:
+    def suggest(planner: Planner, ride: Ride, leave: datetime) -> Response:
         try:
-            found, passes = planner.suggest(ride)
+            ranked = planner.suggest(ride, leave, datetime.now(UTC))
         except OutsideError:
             raise HTTPException(
                 422, "Your start is outside Switzerland. Dryline only covers Switzerland."
@@ -238,29 +337,19 @@ def create_app(
             raise HTTPException(
                 422, "No road leads from your start to a loop. Choose a place closer to a road."
             ) from None
-        shortest = None
-        if not found.fitting and found.too_long:
-            first = found.too_long[0]
-            shortest = ShortestAnswer(
-                name=first.loop.name,
-                riding_seconds=first.riding.total_seconds(),
-                break_seconds=first.breaks.total_seconds(),
-            )
-        answer = SuggestionAnswer(
-            loops=[_loop_answer(one, passes, ride.day) for one in found.fitting],
-            shortest=shortest,
-            closed=[loop.name for loop in found.closed],
-            available=len(found.fitting) + len(found.too_long) + len(found.closed),
-        )
+        answer = _suggestion_answer(ranked, ride.day)
         return Response(answer.model_dump_json(), media_type="application/json")
 
     @app.post("/api/suggestions", response_model=SuggestionAnswer)
     async def suggestions(request: SuggestionRequest) -> Response:
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
-        window = datetime.combine(request.date, request.back) - datetime.combine(
-            request.date, request.leave
+        # In UTC, because the clock can change during a ride.
+        leave, back = (
+            datetime.combine(request.date, clock, SWITZERLAND).astimezone(UTC)
+            for clock in (request.leave, request.back)
         )
+        window = back - leave
         if window <= timedelta():
             raise HTTPException(422, "The time to be back must be after the time you leave.")
         ride = Ride(
@@ -272,7 +361,7 @@ def create_app(
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
         )
-        return await asyncio.get_running_loop().run_in_executor(pool, suggest, planner, ride)
+        return await asyncio.get_running_loop().run_in_executor(pool, suggest, planner, ride, leave)
 
     @app.get("/api/source")
     async def source() -> RedirectResponse:

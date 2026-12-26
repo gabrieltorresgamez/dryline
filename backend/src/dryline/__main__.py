@@ -5,6 +5,8 @@ import sys
 
 import uvicorn
 
+from dryline.adapters.heights import HeightReader
+from dryline.adapters.open_meteo import OpenMeteo
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.content import ContentSource, check_tracks
 from dryline.logs import set_up_logs
@@ -22,9 +24,12 @@ def main() -> None:
         sys.exit(f"Dryline can't start: {error}")
     set_up_logs()
 
+    forecasts = OpenMeteo(settings.weather_calls_per_day)
+
     def load_planner() -> Planner:
         package = ensure_package(settings.data_dir, settings.map_package_url)
         router = ValhallaRouter(package / "tiles.tar")
+        heights = HeightReader.from_package(package)
         content = ContentSource(
             settings.content_dir,
             settings.data_dir / "content",
@@ -32,7 +37,14 @@ def main() -> None:
             settings.content_branch,
             lambda content: check_tracks(content, router),
         )
-        return Planner(router, read_border(package), content, show_drafts=settings.show_drafts)
+        return Planner(
+            router,
+            read_border(package),
+            content,
+            forecasts,
+            lambda point: heights.height(point.lon, point.lat),
+            show_drafts=settings.show_drafts,
+        )
 
     uvicorn.run(
         create_app(settings.web_dir, load_planner, source_url=settings.source_url),
