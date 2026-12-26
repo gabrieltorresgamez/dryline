@@ -128,7 +128,7 @@
       source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP).
     </p>
   {:else if found.available}
-    <p>The list of closed roads isn't available right now.</p>
+    <p>The list of closed roads isn't available right now, so a road on your way can be closed.</p>
   {/if}
 </section>
 

@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestone 3. Next item: 3.1. Milestone 2 waits to be merged.
+**Now:** the gate of milestone 3. Milestone 2 waits to be merged.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -48,11 +48,11 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 3. Pass status and export
 
-- [ ] 3.1 Status from Git and FEDRO, never "open" when unclear (FR21, FR22, QR18)
-- [ ] 3.2 Warnings that must be confirmed before export (QR19 [export])
-- [ ] 3.3 GPX export with credits (FR25 [export], FR37 [export], QR4, C3 [GPX])
-- [ ] 3.4 Rate limits and input checks (QR14 [all but GPX])
-- [ ] 3.5 Guide for hosts, and links to their legal and privacy notices (C4, C6, C9)
+- [x] 3.1 Status from Git and FEDRO, never "open" when unclear (FR21, FR22, QR18). Evidence: tests with made-up messages, and the live feed: 55 closures, of which one was on a pass we know (Glaubenberg). Not checked: a feed with a reopened or withdrawn closure in real life, only made-up ones.
+- [x] 3.2 Warnings that must be confirmed before export (QR19 [export]). Evidence: tests, and the real app by keyboard and mouse at 360 and 1280 px.
+- [x] 3.3 GPX export with credits (FR25 [export], FR37 [export], QR4, C3 [GPX]). Evidence: tests, and a real file saved from the app. **Not checked: opening it in three navigation apps, as QR4 asks.** Someone has to do that on a phone.
+- [x] 3.4 Rate limits and input checks (QR14 [all but GPX]). Evidence: tests. Not checked: behind a real proxy.
+- [x] 3.5 Guide for hosts ([HOSTING.md](HOSTING.md)), and links to their legal and privacy notices (C4, C6, C9). Evidence: the "container" job runs the command from the guide. Not checked: the proxy settings, and whether the privacy notice is legally complete.
 
 **Gate:** with every source switched off, no pass is shown as open and nothing crashes. **This is the first usable version**, once real pass statuses exist.
 
@@ -158,3 +158,11 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | Each hour gets the colder of the temperatures at its start and its end | Open-Meteo gives temperatures for the full hour. A review showed a missed ice warning on a warming morning |
 | 2026-12-26 | If the time to leave has passed, the ride starts now | Otherwise the app suggested a departure in the past |
 | 2026-12-26 | Departure times that reach past the end of the forecast are only suggested if there is no other | Otherwise the app avoided known rain by leaving into hours that nobody knows (FR44) |
+| 2026-12-26 | From 3.1, loops over passes with an unknown status are left out until the rider asks for them (FR22) | Replaces the rule "Until 3.1" above. As long as there are no real statuses, this affects every loop |
+| 2026-12-26 | A closure within 700 m of the point of a pass closes the pass. A ride is blocked if two neighbouring places of a closure are within 150 m of it | A closure is given as places along a road, often some distance from the top. Two places in a row show that the ride uses that road and doesn't only cross it |
+| 2026-12-26 | Closures at a single place, or only at certain times, are a warning on the way. On a pass, closures at certain times close it | The feed doesn't say clearly enough whether the ride is affected, and a pass has no way around |
+| 2026-12-26 | The table that turns FEDRO's place codes into positions is downloaded at start, not kept in the repository | FEDRO's terms forbid passing on its data |
+| 2026-12-26 | The GPX file is made in the browser, with points left out if they are less than 3 m off the line | The server never learns what is saved, and older devices stop at 10,000 points |
+| 2026-12-26 | The GPX file credits OpenStreetMap and the loops, not swisstopo, FEDRO, or the forecast | Only roads and loops are in the file |
+| 2026-12-26 | One confirmation covers all warnings of a ride, also a missing or old forecast | QR19 asks for a confirmation. Several in a row would only be clicked away |
+| 2026-12-26 | 60 searches per minute and address, and at most 20 kB per request. Hosts can change the first | The spec leaves it open. A rider needs a few, and friends can share one address |

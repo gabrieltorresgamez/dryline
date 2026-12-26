@@ -155,10 +155,7 @@
     aria-label={selected ? `Map of ${selected.name}` : "Map of Switzerland"}
   ></div>
   {#if missing}
-    <p role="status">
-      The map can't be loaded completely. Everything else still works, and you can type a place to
-      set your start.
-    </p>
+    <p role="status">The map can't be loaded completely. You can still plan a ride.</p>
   {/if}
 </div>
 
