@@ -3,6 +3,7 @@
 import asyncio
 import ipaddress
 import math
+import posixpath
 import threading
 import time
 from collections import OrderedDict
@@ -143,11 +144,7 @@ class LimitRequests:
             retry = {"Retry-After": str(math.ceil(wait))}
             await JSONResponse({"detail": TOO_MANY}, 429, retry)(scope, receive, send)
             return
-        # Otherwise one address could keep all threads busy, and nobody else would get an answer.
-        async with self._limit.turn(address):
-            await self._answer(scope, receive, send)
 
-    async def _answer(self, scope: Scope, receive: Receive, send: Send) -> None:
         # Read here, so that a body without a stated length can't grow without a limit either.
         body = bytearray()
         more = True
@@ -169,7 +166,10 @@ class LimitRequests:
             is_read = True
             return {"type": "http.request", "body": bytes(body), "more_body": False}
 
-        await self._app(scope, replay, send)
+        # Otherwise one address could keep all threads busy, and nobody else would get an answer.
+        # Only from here on, so that slow uploads don't hold up others with the same address.
+        async with self._limit.turn(address):
+            await self._app(scope, replay, send)
 
 
 class AnswerHeaders:
@@ -186,7 +186,8 @@ class AnswerHeaders:
                 headers["Content-Security-Policy"] = "frame-ancestors 'none'"
                 # The names of these files change with their content. Everything else is asked for
                 # again, or an old page could look for files that an update has removed.
-                is_lasting = scope["path"].startswith("/assets/") and message["status"] < 400
+                path = posixpath.normpath(scope["path"])
+                is_lasting = path.startswith("/assets/") and message["status"] in (200, 304)
                 lasting = "public, max-age=31536000, immutable"
                 headers.setdefault("Cache-Control", lasting if is_lasting else "no-cache")
             await send(message)

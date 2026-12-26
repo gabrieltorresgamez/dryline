@@ -150,15 +150,45 @@ def test_qr14_one_address_can_not_keep_everybody_waiting() -> None:
     asyncio.run(many())
 
 
+def test_qr14_slow_uploads_do_not_hold_up_others_with_the_same_address() -> None:
+    answered = 0
+
+    async def app(_scope: Scope, _receive: Receive, _send: Send) -> None:
+        nonlocal answered
+        answered += 1
+
+    async def stalled() -> Message:
+        await asyncio.sleep(60)
+        raise AssertionError
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b""}
+
+    async def send(_: Message) -> None: ...
+
+    async def many() -> None:
+        guard = limits.LimitRequests(app, RateLimit(60), ())
+        scope = {"type": "http", "method": "POST", "path": "/", "headers": []}
+        slow = [asyncio.ensure_future(guard(dict(scope), stalled, send)) for _ in range(10)]
+        await asyncio.sleep(0.01)
+        await asyncio.wait_for(guard(dict(scope), receive, send), 1)
+        assert answered == 1
+        for task in slow:
+            task.cancel()
+
+    asyncio.run(many())
+
+
 def test_c10_only_files_that_never_change_are_kept(tmp_path: Path) -> None:
     """Otherwise an old page looks for files that an update has removed."""
     (tmp_path / "assets").mkdir()
     for name in ("index.html", "sw.js", "assets/index-abc.js"):
         (tmp_path / name).write_text("x")
+    escaping = ("/assets/../index.html",)
     with TestClient(create_app(tmp_path, FakeRouter)) as client:  # type: ignore[arg-type]
         kept = {
-            path: client.get(path).headers["Cache-Control"]
-            for path in ("/", "/sw.js", "/assets/index-abc.js", "/assets/gone.js")
+            path: client.get(f"http://testserver{path}").headers["Cache-Control"]
+            for path in ("/", "/sw.js", "/assets/index-abc.js", "/assets/gone.js", *escaping)
         }
         page = client.get("/")
     assert "immutable" in kept.pop("/assets/index-abc.js")

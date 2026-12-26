@@ -25,14 +25,14 @@ from dryline.core.routing import Point, Roads, Router
 PARTS = 4  # Arrivals at a quarter, half, and three quarters of the ride, and at the end
 APART_METRES = 25.0
 NEAR_METRES = 250.0  # Some recorders only save a point every ten seconds.
-LEFT_METRES = 300.0  # From the first point. Closer ones can be GPS noise while parked.
+LEFT_METRES = 300.0  # From the first point, or the last. Closer ones can be GPS noise while parked.
 MOST_MISSED = 0.1  # Of the way, or of its length. Otherwise the times belong to other roads.
 
 type Track = list[tuple[Point, datetime]]
 
 
 def read(path: Path) -> Track:
-    """The points with a time, from leaving on, without those where the rider stood still."""
+    """The points with a time, from leaving to arriving, without standing still."""
     track: Track = []
     for one in ElementTree.parse(path).iterfind("{*}trk[1]//{*}trkpt"):
         clock = (one.findtext("{*}time") or "").strip()
@@ -42,11 +42,11 @@ def read(path: Path) -> Track:
         point = Point(float(one.attrib["lon"]), float(one.attrib["lat"]))
         if not track or distance_metres(track[-1][0], point) >= APART_METRES:
             track.append((point, at))
-    home = track[0][0] if track else None
-    for i, (point, _) in enumerate(track):
-        if home and distance_metres(home, point) > LEFT_METRES:
-            return track[i:]
-    return []
+    if not track:
+        return []
+    left = [i for i, one in enumerate(track) if distance_metres(track[0][0], one[0]) > LEFT_METRES]
+    away = [i for i, one in enumerate(track) if distance_metres(track[-1][0], one[0]) > LEFT_METRES]
+    return track[left[0] : away[-1] + 2] if left and away else []
 
 
 def compare(track: Track, router: Router) -> list[tuple[timedelta, bool]] | None:
@@ -75,7 +75,7 @@ def compare(track: Track, router: Router) -> list[tuple[timedelta, bool]] | None
         actual = track[min(near, key=lambda i: abs(ridden[i] - share * ridden[-1]))][1]
         first, last = arrival_at(spot.metres, places, track[0][1], riding, default_breaks(riding))
         found.append((actual - (first + (last - first) / 2), first <= actual <= last))
-    return found
+    return found or None
 
 
 def main() -> None:
