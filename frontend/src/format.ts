@@ -10,13 +10,6 @@ export function kilometres(metres: number): string {
   return `${Math.round(metres / 1000)} km`;
 }
 
-/** "09:00" plus seconds, on the same day. */
-export function clockAfter(time: string, seconds: number): string {
-  const [hours = 0, minutes = 0] = time.split(":").map(Number);
-  const total = hours * 60 + minutes + Math.round(seconds / 60);
-  return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
-}
-
 export function dayName(date: string): string {
   return new Date(`${date}T12:00`).toLocaleDateString("en-GB", {
     weekday: "short",

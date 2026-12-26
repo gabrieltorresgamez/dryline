@@ -1,8 +1,8 @@
 <script lang="ts">
   import type { Loop, Suggestions } from "./api";
-  import { clockAfter, duration, kilometres } from "./format";
+  import { duration, kilometres } from "./format";
   import Warning from "./Warning.svelte";
-  import { dayAndClock, hazards, outlook } from "./weather";
+  import { clock, dayAndClock, hazards, outlook } from "./weather";
 
   let { found, selected = $bindable() }: { found: Suggestions; selected: Loop | null } = $props();
 
@@ -59,10 +59,10 @@
           </span>
           <span class="meta-small">
             {loop.forecast.outlook === "unknown" ? "Leave" : "Best departure"}
-            {loop.forecast.departure}, back around
-            {clockAfter(loop.forecast.departure, loop.riding_seconds + loop.break_seconds)}.
+            {clock(loop.forecast.departure)}, back around
+            {clock(loop.forecast.back)}.
           </span>
-          <span class="meta-small">{outlook(loop, found.is_beyond_forecast)}</span>
+          <span class="meta-small">{outlook(loop)}</span>
         </button>
         {#if selected?.id === loop.id}
           <p>{loop.description}</p>

@@ -141,8 +141,13 @@ def test_fr14_dry_before_unknown_before_wet() -> None:
     assert sorted(order, key=lambda one: one.rank) == [dry, windy, unknown, damp, wet]
 
 
-def best(forecasts: dict[Cell, Forecast], back: datetime, now: datetime = NINE - H) -> datetime:
-    return best_departure(PLACES, NINE, back, 4 * H, 0 * H, forecasts, now).departure
+def best(
+    forecasts: dict[Cell, Forecast],
+    back: datetime,
+    now: datetime = NINE - H,
+    end: datetime = NINE + 12 * H,
+) -> datetime:
+    return best_departure(PLACES, NINE, back, 4 * H, 0 * H, forecasts, now, end).departure
 
 
 def test_fr16_rain_in_the_morning_suggests_leaving_later() -> None:
@@ -197,6 +202,37 @@ def test_qr18_leaving_later_does_not_hide_ice_behind_the_end_of_the_forecast() -
         (place, h): None for place in (VALLEY, TOP) for h in range(12, 21)
     }
     changes |= {(TOP, h): replace(FINE, temperature=5.0) for h in (10, 11)}
-    found = best_departure(PLACES, NINE, NINE + 8 * H, 4 * H, 0 * H, weather_of(changes), NINE)
-    assert found.departure == NINE
-    assert found.hazards == 1
+    forecasts = weather_of(changes)
+    for end in (NINE + 3 * H, NINE + 12 * H):
+        found = best_departure(PLACES, NINE, NINE + 8 * H, 4 * H, 0 * H, forecasts, NINE - H, end)
+        assert (found.departure, found.hazards) == (NINE, 1)
+
+
+def test_fr44_known_rain_is_not_dodged_by_leaving_after_the_forecast_ends() -> None:
+    wet = replace(FINE, rain=2.0)
+    changes: dict[tuple[Point, int], Hour | None] = {
+        (place, h): wet if h < 14 else None for place in (VALLEY, TOP) for h in range(9, 21)
+    }
+    assert best(weather_of(changes), NINE + 9 * H, end=NINE + 5 * H) == NINE
+
+
+def test_fr44_without_any_forecast_the_length_of_a_ride_does_not_count() -> None:
+    longer = (*RIDE, *RIDE)
+    places = spots(longer, lambda _: 400.0)
+    long_ride = assess(judge(places, NINE, 8 * H, 0 * H, {}), NINE, NINE)
+    assert len(places) > len(PLACES)
+    assert long_ride.rank == at_nine({}).rank
+
+
+def test_fr12_a_window_that_ends_on_the_hour_leaves_out_the_next_hour() -> None:
+    # 5 h 15 min, and the longest spread of 45 min, end at 15:00.
+    (spot,) = [spot for spot in PLACES if spot.share == 1]
+    late = weather_of({(VALLEY, 15): replace(FINE, rain=5.0)})
+    (found,) = judge([spot], NINE, 5.25 * H, 0 * H, late)
+    assert found.latest == NINE + 6 * H
+    assert found.rain == 0
+
+
+def test_fr18_gusts_are_judged_as_shown() -> None:
+    found = at_nine(weather_of({(TOP, 11): replace(FINE, gusts=59.6)}))
+    assert (found.weather[1].gusts, found.weather[1].has_strong_gusts) == (60, True)

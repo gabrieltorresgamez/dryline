@@ -32,11 +32,13 @@ export interface Part {
 }
 
 export interface Forecast {
-  /** "HH:MM" */
   departure: string;
+  back: string;
   outlook: "dry" | "unknown" | "wet";
   is_old: boolean;
   has_gaps: boolean;
+  /** At least the end of the ride is too far ahead for a forecast. */
+  is_beyond: boolean;
   fetched: string | null;
   top_height: number | null;
   top_temperature: number | null;
@@ -63,8 +65,6 @@ export interface Suggestions {
   closed: string[];
   /** How many loops exist at all. */
   available: number;
-  /** The ride is, at least partly, too far ahead for a forecast. */
-  is_beyond_forecast: boolean;
 }
 
 export class ApiError extends Error {}

@@ -47,11 +47,18 @@ function worst(parts: Part[], value: (part: Part) => number | null): Part | unde
   return parts.filter((part) => value(part) !== null).sort((a, b) => value(b)! - value(a)!)[0];
 }
 
-export const isKnown = (parts: Part[]) => parts.some((part) => part.rain !== null);
+export const isKnown = (parts: Part[]) =>
+  parts.some((part) => (part.rain ?? part.temperature ?? part.gusts ?? part.thunderstorm) !== null);
+
+/** The most rain, always with its chance (FR15). */
+export function mostRain(parts: Part[]): string {
+  const { rain: amount, rain_probability: chance } = worst(parts, (part) => part.rain)!;
+  return `up to ${rain(amount!)} (${chance === null ? "chance unknown" : `${chance}%`})`;
+}
 
 /** One sentence that gives the reason for the order (FR14, FR15). */
-export function outlook({ forecast }: Loop, beyond: boolean): string {
-  const { parts, top_temperature: top } = forecast;
+export function outlook({ forecast }: Loop): string {
+  const { parts, top_temperature: top, is_beyond: beyond } = forecast;
   const atTheTop = top === null ? "" : ` ${degrees(top)} at the highest point.`;
   if (forecast.outlook === "dry") {
     const chances = parts.map((part) => part.rain_probability);
@@ -67,13 +74,11 @@ export function outlook({ forecast }: Loop, beyond: boolean): string {
     : beyond
       ? " The forecast doesn't reach to the end of the ride yet."
       : " Part of the forecast is missing.";
-  const wettest = worst(parts, (part) => part.rain);
-  if (forecast.outlook === "wet" && wettest) {
-    const chance = ` (${wettest.rain_probability === null ? "chance unknown" : `${wettest.rain_probability}%`})`;
+  if (forecast.outlook === "wet") {
     const start = clock(parts.find((part) => part.rain)!.earliest);
-    return `Over your limit: rain from around ${start}, up to ${rain(wettest.rain!)}${chance}.${atTheTop}${gaps}`;
+    return `Over your limit: rain from around ${start}, ${mostRain(parts)}.${atTheTop}${gaps}`;
   }
-  if (forecast.is_old) return "The forecast is old, so it may rain.";
+  if (forecast.is_old) return `The forecast is old, so it may rain.${gaps}`;
   if (beyond) {
     return isKnown(parts)
       ? "The forecast doesn't reach to the end of the ride yet, so it may rain."

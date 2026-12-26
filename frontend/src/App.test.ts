@@ -19,10 +19,12 @@ const PART: Part = {
   is_complete: true,
 };
 const FORECAST: Forecast = {
-  departure: "10:30",
+  departure: "2027-07-03T08:30:00Z",
+  back: "2027-07-03T13:45:00Z",
   outlook: "dry",
   is_old: false,
   has_gaps: false,
+  is_beyond: false,
   fetched: "2027-07-03T06:00:00Z",
   top_height: 1948,
   top_temperature: 11.2,
@@ -49,7 +51,6 @@ const FOUND: Suggestions = {
   shortest: null,
   closed: [],
   available: 1,
-  is_beyond_forecast: false,
 };
 const PLACES = {
   results: [
@@ -151,7 +152,6 @@ test("names the shortest loop when none fits, and the closed ones", async () => 
       shortest,
       closed: ["Klausen"],
       available: 2,
-      is_beyond_forecast: false,
     });
   await findLoops();
   expect(await screen.findByRole("heading", { name: "No loop fits your day" })).toBeTruthy();
@@ -263,14 +263,13 @@ test("FR47, C3, C10: notices, credits, and the source code", () => {
   expect(target("Source code")).toBe("/api/source");
 });
 
-function withForecast(changes: Partial<Forecast>, worst: Partial<Part> = {}, beyond = false) {
+function withForecast(changes: Partial<Forecast>, worst: Partial<Part> = {}) {
   const forecast = {
     ...FORECAST,
     parts: [PART, { ...PART, ...worst, from_metres: 1 }],
     ...changes,
   };
-  answers["/api/suggestions"] = () =>
-    Response.json({ ...FOUND, loops: [{ ...LOOP, forecast }], is_beyond_forecast: beyond });
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, forecast }] });
 }
 
 test("FR14: gives the reason, with the chance of rain", async () => {
@@ -301,7 +300,7 @@ test("QR18: a missing forecast is never shown as dry", async () => {
 });
 
 test("FR44: says that there is no forecast yet", async () => {
-  withForecast({ outlook: "unknown" }, {}, true);
+  withForecast({ outlook: "unknown", is_beyond: true });
   await findLoops();
   expect(await screen.findByText(/doesn't reach to the end of the ride yet/)).toBeTruthy();
 });
@@ -329,7 +328,14 @@ test("QR7: names the source, the time, and an old forecast", async () => {
 });
 
 test("QR9: says when there is no forecast at all, and shows no empty table", async () => {
-  const none = { ...PART, rain: null, rain_probability: null, temperature: null, gusts: null };
+  const none = {
+    ...PART,
+    rain: null,
+    rain_probability: null,
+    temperature: null,
+    gusts: null,
+    thunderstorm: null,
+  };
   withForecast({ outlook: "unknown", has_gaps: true, fetched: null, parts: [none] });
   await findLoops();
   expect(
@@ -373,4 +379,12 @@ test("FR18: a temperature just above the ice limit is not rounded down to it", (
   expect(degrees(3.4)).toBe("3.4 °C");
   expect(degrees(3.6)).toBe("4 °C");
   expect(degrees(3)).toBe("3 °C");
+});
+
+test("FR24: temperatures stay visible if only the rain is missing", async () => {
+  const cold = { ...PART, rain: null, temperature: -2, ice: true, is_complete: false };
+  withForecast({ outlook: "unknown", has_gaps: true, parts: [cold] });
+  await findLoops();
+  expect(await screen.findByText(/Part of the forecast is missing, so it may rain/)).toBeTruthy();
+  expect(screen.getByText("Weather in numbers")).toBeTruthy();
 });

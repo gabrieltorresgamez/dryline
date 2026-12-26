@@ -48,7 +48,7 @@ class Ranked:
     fitting: tuple[tuple[Suggestion, Assessment], ...]
     others: Suggestions
     passes: dict[str, Pass]
-    is_beyond_forecast: bool  # At least the end of the time window (FR44)
+    end: datetime  # Of the forecast (FR44)
 
 
 class Planner:
@@ -102,12 +102,6 @@ class Planner:
         cells = {spot.cell for its in found.places for spot in its}
         too_early = leave - now > FORECAST_REACH
         forecasts = {} if too_early or not cells else self._forecasts.get(cells)
-        assessed = [
-            (one, best_departure(its, leave, back, one.riding, one.breaks, forecasts, now))
-            for one, its in zip(fitting, found.places, strict=True)
-        ]
-        # They are already sorted by riding, which stays the order between equal weather.
-        assessed.sort(key=lambda pair: pair[1].rank)
         # The model starts some hours before it is published, so its real end is earlier.
         end = max(
             (
@@ -118,4 +112,10 @@ class Planner:
             ),
             default=now + FORECAST_REACH,
         )
-        return Ranked(tuple(assessed), found.suggestions, found.passes, back > end)
+        assessed = [
+            (one, best_departure(its, leave, back, one.riding, one.breaks, forecasts, now, end))
+            for one, its in zip(fitting, found.places, strict=True)
+        ]
+        # They are already sorted by riding, which stays the order between equal weather.
+        assessed.sort(key=lambda pair: pair[1].rank)
+        return Ranked(tuple(assessed), found.suggestions, found.passes, end)
