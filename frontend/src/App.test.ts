@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
 import App from "./App.svelte";
@@ -110,6 +110,8 @@ let answers: Record<string, (body: string) => Response | Promise<Response>>;
 let asked: { url: string; body: string }[];
 
 beforeEach(() => {
+  localStorage.clear();
+  window.applyTheme = () => {};
   asked = [];
   answers = {
     SearchServer: () => Response.json(PLACES),
@@ -1105,4 +1107,85 @@ test("QR18: without rain, only gaps make the rain unknown, not another limit", a
   withForecast({ outlook: "over", over: ["cold"] }, { temperature: 2 });
   await findLoops();
   expect(await screen.findByRole("heading", { name: "No rain along the way" })).toBeTruthy();
+});
+
+const TODAY = new Date();
+const inDays = (days: number) => {
+  const day = new Date(TODAY.getFullYear(), TODAY.getMonth(), TODAY.getDate() + days);
+  return `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+};
+const outlookOn = (days: number, more = {}) => ({
+  date: inDays(days),
+  outlook: "dry",
+  departure: `${inDays(days)}T09:00:00Z`,
+  is_closed: false,
+  warnings: [],
+  ...more,
+});
+
+/** Finds a loop, saves it, and opens the app again. */
+async function saveAndReturn() {
+  answers["/api/days"] = () => Response.json([]);
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  await screen.findByText(/^Saved, but the map/); // jsdom has no service worker.
+  expect(screen.getByRole<HTMLButtonElement>("button", { name: "Saved" }).disabled).toBe(true);
+  cleanup();
+  asked = [];
+}
+
+test("FR29, FR46: a saved ride opens without a network, with its age and its warnings", async () => {
+  await saveAndReturn();
+  answers["/api/rides"] = answers["/api/days"] = () => Promise.reject(new TypeError("offline"));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
+  expect(await screen.findByText(/This is how the ride was on/)).toBeTruthy();
+  expect(screen.getByText("Pass status unknown.")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).toContain("can't be reached");
+});
+
+test("FR30: names the days on which a favourite meets the limits, with what to check", async () => {
+  await saveAndReturn();
+  answers["/api/days"] = () =>
+    Response.json([
+      outlookOn(0, { outlook: "over" }),
+      outlookOn(1, { warnings: ["ice", "unknown"] }),
+      outlookOn(2, { is_closed: true }),
+      outlookOn(3, { outlook: "unknown" }),
+      outlookOn(4, { outlook: "within" }),
+    ]);
+  answers["/api/rides"] = () => Response.json(FOUND);
+  render(App);
+  expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
+  const days = screen.getAllByRole("button", { name: /leave \d\d:\d\d/ });
+  expect(days).toHaveLength(2);
+  expect(screen.getByText(/ice possible, pass status unknown/)).toBeTruthy();
+  expect(sent("/api/days")[0].days).toEqual([0, 1, 2, 3, 4].map(inDays));
+  await fireEvent.click(days[1]!);
+  await vi.waitFor(() => expect(sent("/api/rides")[0]?.date).toBe(inDays(4)));
+  await vi.waitFor(() => expect(screen.queryByText(/This is how the ride was/)).toBeNull());
+});
+
+test("FR29: a ride and then everything can be deleted, after asking once", async () => {
+  await saveAndReturn();
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything" }));
+  expect(localStorage.getItem("dryline-rides")).toContain("Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all" }));
+  expect(localStorage).toHaveLength(0);
+  expect(screen.queryByRole("heading", { name: "Your rides" })).toBeNull();
+});
+
+test("FR29: the entries are there again the next time, but not the start", async () => {
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "07:15" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  cleanup();
+  render(App);
+  expect(screen.getByLabelText<HTMLInputElement>("Leave at").value).toBe("07:15");
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe("");
+  expect(JSON.stringify(localStorage)).not.toContain("Zürich");
 });

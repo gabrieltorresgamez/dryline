@@ -4,6 +4,7 @@
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount } from "svelte";
   import type { Loop, Position, Start, Waypoint } from "./api";
+  import { LAST_ZOOM } from "./offline";
   import { MAP_STYLE } from "./swisstopo";
 
   let {
@@ -40,6 +41,11 @@
   let missing = $state(false);
   let MarkerClass: typeof Marker | undefined;
   let fitted = false;
+
+  /** Without a network, there are no closer tiles than those of a saved ride. */
+  function limitZoom() {
+    map?.setMaxZoom(navigator.onLine ? null : LAST_ZOOM + 0.99);
+  }
 
   onMount(() => {
     let gone = false;
@@ -81,6 +87,7 @@
           addLayers(created!);
           map = created;
           ready = true;
+          limitZoom();
         });
       } catch {
         missing = true; // For example without WebGL.
@@ -179,6 +186,8 @@
     return () => markers.forEach((one) => one.remove());
   });
 </script>
+
+<svelte:window ononline={limitZoom} onoffline={limitZoom} />
 
 <div class="map">
   <div

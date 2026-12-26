@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. Next item: 6.2.
+**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. Next item: 6.3.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -79,7 +79,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 ## 6. Should
 
 - [x] 6.1 A to B, and riding preferences (FR5, FR6, FR17). Evidence: tests with the real engine on a small made-up map, tests of the limits and the order, and the real app at 360 and 1280 px with live weather. On the Swiss map, 22 of 24 trips with unpaved stretches were led around them. Not checked: whether the ways are nice to ride.
-- [ ] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46)
+- [x] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46). Evidence: tests, and a real browser with the network off and the server stopped, which showed the ride with its route, map, forecast, age, and warnings. Offline use needs HTTPS. The elevation isn't kept. Not checked: Safari, Firefox, and a real phone.
 - [ ] 6.3 Fuel and rest stops (FR8, FR9, FR10)
 - [ ] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21)
 - [ ] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43)
@@ -92,8 +92,15 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [ ] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23)
 - [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5)
 - [ ] 7.3 A dependable source for pass status
+- [ ] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9)
+  - A page at `/privacy`, linked at the bottom. Structure and tone follow the author's notices at [fuet.ch](https://fuet.ch/privacy) and [arc.fuet.ch](https://arc.fuet.ch/privacy/): who is responsible, server logs, no cookies or tracking, data stored in the browser, who receives data, links, rights, changes, and the date of the last update.
+  - The content is Dryline's own: everything listed under "Data protection" in [HOSTING.md](HOSTING.md), and what 6.2 saves on the device. "No third parties" from those notices would be wrong here, because the browser loads the map, address search, and heights from swisstopo.
+  - The log section says the same as the other notices, because the author's proxy (Pangolin) logs all apps alike: IP address, time, page or file with the response code, browser, and referrer, deleted after 7 days. Dryline itself logs none of this (QR11), and the notice keeps the two apart. C9 advises hosts to keep IP addresses out of proxy logs. The author's instance differs from that on purpose, and the advice stays.
+  - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. The author will probably allow only Switzerland. The text must match the setting at launch.
+  - `PRIVACY_NOTICE_URL` stays as an option that replaces the built-in notice. Other hosts must set it, because the built-in one names the author as responsible. HOSTING.md says so.
+  - No legal notice for the author's instance: probably not required. [Art. 3 para. 1 lit. s UWG](https://www.fedlex.admin.ch/eli/cc/1988/223_223_223/de) covers offers in electronic commerce, and its other duties are about orders and contracts. Dryline is free and private, without ads, sales, or contracts. The law has no explicit exception for free offers, but the privacy notice already gives a name and an email address. Check again before taking money, donations, or ads. `LEGAL_NOTICE_URL` stays as an option for other hosts.
 
-**Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. The author decides whether to publish. QR8 can only be measured after that.
+**Gate:** a second instance takes over when the first stops, a test restore takes under 4 hours, QR1 and QR5 are met, and pass statuses are renewed without gaps. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish. QR8 can only be measured after that.
 
 ## 8. Could and later
 
@@ -105,6 +112,7 @@ FR7, FR11, FR34, FR39, FR40, FR41, FR42, FR48, FR50, QR25. For the MCP endpoint,
 - A FEDRO token in `FEDRO_TOKEN`, for testing the live feed in 3.1
 - Recorded rides for the riding times
 - Permission from a source for pass statuses
+- The final country setting in the proxy, for the privacy notice in 7.4. Probably only Switzerland
 - Hosting, domain, and the decision to publish, also for the map package and the container image
 
 ## Open problems
@@ -209,3 +217,9 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | "Best roads first" sorts rides within the limits by passes and bends. Rides over a limit are always sorted by weather | FR15 asks for the driest ones if no ride meets the limits |
 | 2026-12-26 | Links to shared rides also carry the choice of roads, as version 2. Weather limits aren't shared | Without the roads, others would get another way. The app isn't published yet, so no links of version 1 are in use |
 | 2026-12-26 | The search shows towns before municipalities, whose point is the middle of their area | For Chur, that point is on a mountain, 850 m above the town |
+| 2026-12-26 | The privacy notice becomes part of the app (7.4) | The author wants an instance that needs no settings for it |
+| 2026-12-26 | The author's proxy logs IP addresses for 7 days, also for Dryline, and the privacy notice says so | The proxy is set up once for all of the author's apps |
+| 2026-12-26 | Saved rides and settings are kept in the browser's simple storage, and the map along them in its cache. No account, no copy on the server | FR26, FR29, QR11. There is room for about 50 rides |
+| 2026-12-26 | A saved ride keeps its map down to a zoom level at which villages can be read, about 14 to 18 MB | One level more would be three times as much. Offline, the map doesn't zoom in further |
+| 2026-12-26 | The last five rides opened from a link or file are kept too, until newer ones replace them | FR46 asks for opened rides without a network |
+| 2026-12-26 | At the start, the app asks for the outlook of up to 10 favourites on the next 5 days. A day is only suggested if the weather is within the limits and nothing on the way is closed | FR30. Ice, storms, gusts, and unknown passes are named beside the day |

@@ -129,6 +129,28 @@ class OwnRideRequest(BaseModel):
     limits: LimitsRequest = LimitsRequest()
 
 
+class DaysRequest(BaseModel):
+    """A saved ride, and the days on which it could be ridden (FR30)."""
+
+    stops: Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]
+    days: Annotated[list[Day], Field(min_length=1, max_length=5)]
+    leave: LocalTime
+    back: LocalTime
+    break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+    roads: RoadsRequest = RoadsRequest()
+    limits: LimitsRequest = LimitsRequest()
+
+
+class DayAnswer(BaseModel):
+    """What the rider has to know before choosing this day."""
+
+    date: date
+    outlook: Outlook
+    departure: datetime
+    is_closed: bool
+    warnings: list[Literal["ice", "storm", "gusts", "unknown", "closure"]]
+
+
 class TrackRequest(BaseModel):
     points: Annotated[list[tuple[Longitude, Latitude]], Field(min_length=2, max_length=4000)]
     roads: RoadsRequest = RoadsRequest()
@@ -431,6 +453,27 @@ def _suggestion_answer(ranked: Ranked, limits: Limits) -> SuggestionAnswer:
     )
 
 
+def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
+    ((ride, forecast),) = ranked.fitting
+    loop = _loop_answer(ride, forecast, ranked, limits)
+    states = [one.status for one in loop.passes]
+    weather = forecast.weather
+    warnings: dict[Literal["ice", "storm", "gusts", "unknown", "closure"], bool] = {
+        "ice": any(one.is_ice_possible for one in weather),
+        "storm": any(one.thunderstorm for one in weather),
+        "gusts": any(one.has_strong_gusts for one in weather),
+        "unknown": "unknown" in states or bool(loop.unknown_heights),
+        "closure": bool(loop.possible_closures),
+    }
+    return DayAnswer(
+        date=day,
+        outlook=forecast.outlook,
+        departure=forecast.departure,
+        is_closed="closed" in states or loop.closed_road is not None,
+        warnings=[name for name, applies in warnings.items() if applies],
+    )
+
+
 def create_app(
     web_dir: Path,
     load_planner: Callable[[], Planner],
@@ -605,6 +648,32 @@ def create_app(
         limits = request.limits.limits
         found = await in_pool(partial(planner.own, ride, request.roads.roads))
         return await asyncio.to_thread(rank, planner, found, leave, back, now, limits)
+
+    @app.post("/api/days")
+    async def days(request: DaysRequest) -> list[DayAnswer]:
+        """The outlook of one ride on several days. Days that are over are left out."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        limits = request.limits.limits
+        found = []
+        for day in dict.fromkeys(request.days):
+            try:
+                leave, back, now = times(day, request.leave, request.back)
+            except HTTPException:
+                continue
+            ride = OwnRide(
+                stops=tuple(Point(stop.lon, stop.lat) for stop in request.stops),
+                day=day,
+                leave=leave,
+                back=back,
+                breaks=None
+                if request.break_minutes is None
+                else timedelta(minutes=request.break_minutes),
+            )
+            one = await in_pool(partial(planner.own, ride, request.roads.roads))
+            ranked = await asyncio.to_thread(planner.rank, one, leave, back, now, limits)
+            found.append(_day_answer(day, ranked, limits))
+        return found
 
     @app.post(TRACK_PATH)
     async def follow(request: TrackRequest) -> TrackAnswer:

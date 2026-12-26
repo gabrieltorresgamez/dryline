@@ -271,6 +271,28 @@ export async function rideOver(
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };
 }
 
+/** What the rider has to know before choosing this day. */
+export interface DayOutlook {
+  date: string;
+  outlook: Forecast["outlook"];
+  departure: string;
+  is_closed: boolean;
+  warnings: ("ice" | "storm" | "gusts" | "unknown" | "closure")[];
+}
+
+/** The outlook of one ride on several days. Days that are over are left out. */
+export function daysOf(stops: Position[], ride: Ride, days: string[]): Promise<DayOutlook[]> {
+  return post("/api/days", {
+    stops: stops.map(place),
+    days,
+    leave: ride.leave,
+    back: ride.back,
+    break_minutes: ride.breakMinutes,
+    roads: ride.roads,
+    limits: ride.limits,
+  });
+}
+
 export function followTrack(
   points: Position[],
   roads: Roads,
