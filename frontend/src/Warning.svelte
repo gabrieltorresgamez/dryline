@@ -5,27 +5,32 @@
     $props();
 </script>
 
-<div class="meta-small">
+<div class="warning meta-small">
   <svg viewBox="0 0 24 24" aria-hidden="true">
     <path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2v1" />
   </svg>
-  <p><strong>{title}.</strong> {@render children()}</p>
-  {@render action?.()}
+  <div class="text">
+    <p><strong>{title}.</strong> {@render children()}</p>
+    {@render action?.()}
+  </div>
 </div>
 
 <style>
   /* Unlike anything that can be tapped. */
-  div {
+  .warning {
     display: flex;
-    flex-wrap: wrap;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     border-left: 4px solid var(--border);
     background: var(--canvas-soft);
   }
 
-  p {
+  .text {
+    display: grid;
     flex: 1;
+    gap: var(--space-3);
+    justify-items: start;
+    min-width: 0;
   }
 
   svg {

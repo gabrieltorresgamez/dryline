@@ -1800,7 +1800,28 @@ test("FR20: leaving the ride also ends the wait for a tap on the map", async () 
   await startTrip((_: unknown, failed: () => void) => failed());
   await screen.findAllByText("Your location isn't available. Tap the map where you are.");
   await fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.queryByText(/Tap the map where you are/)).toBeNull();
+});
+
+test("FR20: going back to the list ends the update of a ride, also while the place is looked up", async () => {
+  let arrive: (() => void) | undefined;
+  let fail: (() => void) | undefined;
+  await startTrip((done: PositionCallback, failed: () => void) => {
+    arrive = () => HERE(done);
+    fail = failed;
+  });
+  const before = sent("/api/rides").length;
+  await fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  arrive!();
+  await openLoop();
+  expect(sent("/api/rides")).toHaveLength(before);
+  expect(screen.getByRole("heading", { name: "Klausen" })).toBeTruthy();
+
+  const button = screen.getByRole("button", { name: "On the way? Update from here" });
+  await fireEvent.click(button);
+  await fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
+  fail!();
+  await openLoop();
   expect(screen.queryByText(/Tap the map where you are/)).toBeNull();
 });
 

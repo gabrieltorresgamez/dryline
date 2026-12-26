@@ -195,7 +195,7 @@
     } catch {
       result = "Saved, but the map along it isn't available without a network.";
     }
-    if (current === run) told = result;
+    if (current === run && selected?.id === loop.id) told = result;
   }
 
   const isSaved = (id: string) => rides.some((one) => one.id === id && one.isFavourite);
@@ -391,8 +391,11 @@
       if (!current.signal.aborted) making = { isBusy: false, count: 0, problem: message(error) };
     }
   }
+  let opened = 0;
+
   function openLoop(loop: Loop) {
     selected = loop;
+    opened = run;
     told = "";
     problem = "";
     isOpen = true;
@@ -400,6 +403,10 @@
   }
 
   async function closeLoop() {
+    if (locating || run !== opened) {
+      run++; // An update from here belongs to this ride. A search from the list goes on.
+      busy = locating = false;
+    }
     isOpen = false;
     sharing = false;
     problem = "";
@@ -811,6 +818,9 @@
                   : "Back to the list"}
               </button>
               <h2 id="loop-title" tabindex="-1">{selected.name}</h2>
+              <p class="meta-small">
+                {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
+              </p>
               <Tag loop={selected} />
               <div class="facts">
                 <LoopFacts
@@ -1006,6 +1016,7 @@
 
   .ride {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-5);
   }
 
@@ -1043,7 +1054,7 @@
   }
 
   /* As wide as there is room, and never cut. */
-  .more :global(.control) {
+  .more > :global(.control) {
     flex: 1 0 auto;
   }
 
