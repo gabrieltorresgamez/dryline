@@ -73,6 +73,7 @@ test("FR25: a start elsewhere adds the way there and back", async () => {
   expect(start.name).toBe("Zürich");
   expect(own.waypoints).toHaveLength(3);
   expect(own.end).toBeNull();
+  expect(own.privatePlaces).toEqual([A, C]); // Where the file was recorded can be home.
   expect(own.notes.join(" ")).toMatch(/more than one ride.*other roads for about 4 km/);
 });
 
@@ -103,6 +104,7 @@ test("FR4: a new waypoint goes where it adds the least distance", () => {
     publicName: "",
     waypoints: [stop([9, 47]), stop([9, 46.5])],
     end: null,
+    privatePlaces: [],
     notes: [],
   };
   const at = (position: Position) =>

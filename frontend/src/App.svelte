@@ -92,6 +92,7 @@
       () => calculate(current, asked),
       () => {
         ride = asked;
+        suggestions = null; // They are for the old start and times.
         view = "own";
       },
     );
@@ -117,6 +118,8 @@
   }
 
   function edit(loop: Loop) {
+    run++; // A late answer must not close the editor.
+    busy = false;
     own = ownOf(loop);
     found = { ...found!, loops: [loop], closed: [], unknown: [] };
     sharing = false;
@@ -134,6 +137,7 @@
       isPublic: true,
     })),
     end: null,
+    privatePlaces: [],
     notes: [],
   });
 
@@ -175,6 +179,7 @@
   }
 
   function backToForm() {
+    if (busy && view === "own") own = working; // The last change isn't checked yet.
     run++;
     busy = false;
     problem = "";
@@ -281,7 +286,13 @@
         isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
       />
       {#if !sharing}
-        <button id="share" type="button" class="control" onclick={() => (sharing = true)}>
+        <button
+          id="share"
+          type="button"
+          class="control"
+          disabled={busy}
+          onclick={() => (sharing = true)}
+        >
           Share
         </button>
         {#if canEdit}

@@ -23,6 +23,8 @@ export interface Own {
   waypoints: Waypoint[];
   /** null: back to the start. */
   end: Start | null;
+  /** The ends of an opened file, which can be the rider's home. Never shared. */
+  privatePlaces: Position[];
   /** What the rider has to know about an opened file. */
   notes: string[];
 }
@@ -88,6 +90,7 @@ export async function fromFile(
     name: file.name,
     publicName: "Motorcycle ride",
     waypoints: between.map((position) => ({ name: "", position, isPublic: false })),
+    privatePlaces: [file.points[0]!, file.points.at(-1)!],
     end: fromChosen || isLoop ? null : { name: "Last point of the file", position: last },
     notes,
   };

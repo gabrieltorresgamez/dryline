@@ -16,7 +16,7 @@ STATION_METRES = 100.0
 
 
 class TooCloseError(Exception):
-    """The meeting point is the rider's own start."""
+    """The meeting point or the public end is a private place."""
 
 
 class NothingLeftError(Exception):
@@ -64,16 +64,23 @@ def propose(
 
 
 def shared_stops(
-    legs: Sequence[Leg], stops: Sequence[Stop], meeting: Point, end: Point | None
+    legs: Sequence[Leg],
+    stops: Sequence[Stop],
+    meeting: Point,
+    end: Point | None,
+    also_private: Sequence[Point] = (),
 ) -> tuple[Point, ...]:
     """The stops of the ride that others see. Leg number i starts at stop number i.
 
     It starts at the meeting point, and ends there too unless an end is given. The rider's own
     start is the first stop, and is always left out. So are their own stops on the way from it
-    to the meeting point, on the way home from there, and anywhere near it.
+    to the meeting point, on the way home from there, and anywhere near a private place. The
+    rider can have more of those, such as the ends of a recorded track.
     """
     start = stops[0].point
-    if distance_metres(start, meeting) < STATION_METRES:
+    private = [start, stops[-1].point, *also_private]
+    seen_ends = [meeting] if end is None else [meeting, end]
+    if any(distance_metres(p, seen) < STATION_METRES for p in private for seen in seen_ends):
         raise TooCloseError
     way = [point for leg in legs for point in leg.line]
     until = _metres_until(way, meeting)
@@ -90,7 +97,6 @@ def shared_stops(
         after.pop()
     # A published loop is ridden as a whole, wherever the group joins it.
     kept = after if end else [*after, *(stop for stop in before if stop.is_public)]
-    private = [start] if end is None else [start, stops[-1].point]
     seen = tuple(
         stop.point
         for stop in kept
@@ -108,5 +114,8 @@ def leg_metres(leg: Leg) -> float:
 
 
 def _metres_until(way: Sequence[Point], place: Point) -> float:
-    nearest = min(range(len(way)), key=lambda i: distance_metres(way[i], place))
-    return sum(distance_metres(a, b) for a, b in pairwise(way[: nearest + 1]))
+    """Until it first comes about as near as it gets, because the way home is often the same."""
+    away = [distance_metres(point, place) for point in way]
+    near = min(away) + STATION_METRES
+    first = next(i for i, metres in enumerate(away) if metres <= near)
+    return sum(distance_metres(a, b) for a, b in pairwise(way[: first + 1]))

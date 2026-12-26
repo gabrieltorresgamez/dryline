@@ -176,24 +176,34 @@ export interface MeetingPoint {
   is_close: boolean;
 }
 
-const sharedStops = (stops: Waypoint[]) =>
-  stops.map((stop) => ({ ...place(stop.position), is_public: stop.isPublic }));
+/** The whole ride with the rider's own start, only for the server. */
+export interface Private {
+  stops: Waypoint[];
+  privatePlaces: Position[];
+  ride: Ride;
+}
 
-export async function meetingPoints(stops: Waypoint[]): Promise<MeetingPoint[]> {
-  const answer = await post<{ proposed: MeetingPoint[] }>("/api/shared-stops", {
-    stops: sharedStops(stops),
-  });
+const privately = ({ stops, privatePlaces, ride }: Private) => ({
+  stops: stops.map((stop) => ({ ...place(stop.position), is_public: stop.isPublic })),
+  private: privatePlaces.map(place),
+  date: ride.date,
+  leave: ride.leave,
+  back: ride.back,
+});
+
+export async function meetingPoints(whole: Private): Promise<MeetingPoint[]> {
+  const answer = await post<{ proposed: MeetingPoint[] }>("/api/shared-stops", privately(whole));
   return answer.proposed;
 }
 
 /** What others see of the ride, which never includes its start. */
 export function stopsForOthers(
-  stops: Waypoint[],
+  whole: Private,
   meeting: Position,
   end: Position | null,
 ): Promise<{ stops: Position[]; seconds_to_meeting: number }> {
   return post("/api/shared-stops", {
-    stops: sharedStops(stops),
+    ...privately(whole),
     meeting: place(meeting),
     end: end && place(end),
   });

@@ -22,6 +22,10 @@
 
   const nameOf = (i: number) => own.waypoints[i]!.name || `Waypoint ${i + 1}`;
 
+  /** Several can have the same name. */
+  const labelOf = (i: number) =>
+    `waypoint ${i + 1}${own.waypoints[i]!.name && `, ${own.waypoints[i]!.name}`}`;
+
   function add(place: Start) {
     if (own.waypoints.length >= MAX_STOPS) {
       said = `A ride can have ${MAX_STOPS} waypoints. Remove one first.`;
@@ -73,7 +77,7 @@
         <button
           type="button"
           class="control up"
-          aria-label="Move {nameOf(i)} up"
+          aria-label={`Move ${labelOf(i)} up`}
           disabled={i === 0}
           onclick={() => move(i, i - 1)}
         >
@@ -82,7 +86,7 @@
         <button
           type="button"
           class="control down"
-          aria-label="Move {nameOf(i)} down"
+          aria-label={`Move ${labelOf(i)} down`}
           disabled={i === own.waypoints.length - 1}
           onclick={() => move(i, i + 1)}
         >
@@ -91,7 +95,7 @@
         <button
           type="button"
           class="control remove"
-          aria-label="Remove {nameOf(i)}"
+          aria-label={`Remove ${labelOf(i)}`}
           onclick={() => remove(i)}
         >
           <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>

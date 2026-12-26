@@ -28,8 +28,10 @@ def legs(*stops: Point) -> tuple[Leg, ...]:
     return tuple(Leg(1.0, 1.0, pair) for pair in pairwise(stops))
 
 
-def shared(stops: list[Stop], meeting: Point, end: Point | None = None) -> tuple[Point, ...]:
-    return shared_stops(legs(*(stop.point for stop in stops)), stops, meeting, end)
+def shared(
+    stops: list[Stop], meeting: Point, end: Point | None = None, private: tuple[Point, ...] = ()
+) -> tuple[Point, ...]:
+    return shared_stops(legs(*(stop.point for stop in stops)), stops, meeting, end, private)
 
 
 def a_ride(*between: Stop) -> list[Stop]:
@@ -88,6 +90,30 @@ def test_fr35_the_own_start_is_refused_as_the_meeting_point() -> None:
         shared(a_ride(*LOOP), km(0.05))
 
 
+def test_fr35_the_own_start_and_end_are_refused_as_the_public_end() -> None:
+    hotel = km(0.3)
+    ride = [Stop(HOME, False), Stop(km(30), False), Stop(hotel, False)]
+    for end in (HOME, km(0.05), hotel):
+        with pytest.raises(TooCloseError):
+            shared(ride, km(8), end)
+
+
+def test_fr35_the_ends_of_a_recorded_track_are_private_too() -> None:
+    hotel, home = HOME, km(40)
+    track = [Stop(p, False) for p in (home, km(41), km(60, 9), km(20, 9), home)]
+    ride = [Stop(hotel, False), *track, Stop(hotel, False)]
+    assert shared(ride, km(4), private=(home, home)) == (km(4), km(60, 9), km(20, 9), km(4))
+    with pytest.raises(TooCloseError):
+        shared(ride, home, private=(home, home))
+
+
+def test_fr27_no_stop_is_lost_if_the_way_home_passes_closer_to_the_meeting_point() -> None:
+    beside = km(8, 0.15)
+    places = (km(8), km(30), km(30, 5), km(8, 0.1))
+    seen = shared(a_ride(*(Stop(place, False) for place in places)), beside)
+    assert {km(30), km(30, 5)} <= set(seen)
+
+
 def test_fr35_says_when_nothing_is_left() -> None:
     with pytest.raises(NothingLeftError):
         shared(a_ride(Stop(km(4), False)), km(8))
@@ -101,15 +127,24 @@ def test_gate_4_no_shared_ride_contains_the_start_or_an_own_stop_near_it() -> No
             Stop(km(chance.uniform(-15, 15), chance.uniform(-15, 15)), chance.random() < 0.3)
             for _ in range(chance.randint(1, 8))
         ]
-        meeting = km(chance.uniform(-10, 10), chance.uniform(-10, 10))
+        # Often close to a private place, because that is where it matters.
+        meeting = km(chance.gauss(0, 5), chance.gauss(0, 5))
+        away = km(chance.gauss(0, 5), chance.gauss(0, 5))  # Where a ride from A to B ends
+        end = km(chance.gauss(0, 5), chance.gauss(0, 5)) if chance.random() < 0.5 else None
+        if chance.random() < 0.2:
+            end = chance.choice((HOME, away))
+        ride = [Stop(HOME, False), *between, Stop(away if end else HOME, False)]
+        private = [HOME, away] if end else [HOME]
         try:
-            seen = shared(a_ride(*between), meeting)
+            seen = shared(ride, meeting, end)
         except (TooCloseError, NothingLeftError):
             continue
         checked += 1
         public = {stop.point for stop in between if stop.is_public}
-        assert HOME not in seen
-        assert seen[0] == seen[-1] == meeting
-        for point in set(seen) - public - {meeting}:
-            assert distance_metres(point, HOME) >= PRIVATE_METRES
+        assert (seen[0], seen[-1]) == (meeting, end or meeting)
+        for place in private:
+            assert place not in seen
+            assert min(distance_metres(one, place) for one in (seen[0], seen[-1])) >= 100
+            for point in set(seen) - public - {meeting, end}:
+                assert distance_metres(point, place) >= PRIVATE_METRES
     assert checked > 1000
