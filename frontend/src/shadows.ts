@@ -63,7 +63,7 @@ export const UNKNOWN = 255;
 /** All of the place is in the shadow. 0: none of it. */
 export const DARKEST = 200;
 const MARGIN = 0.5; // Degrees, the same as on the server
-const NEEDED = 10_000; // Metres towards the sun without a gap, the same as on the server
+const NEEDED = 10_300; // Metres towards the sun without a gap: 10 km on the server, and the cells around
 const SOFT = 20; // Metres of height from sun to shadow, so that the edges have no steps
 const MISSING = -1e6;
 const CORNERS = [
@@ -94,9 +94,6 @@ export function fromSwissGrid(east: number, north: number): Position {
  * shadow of everything before it reaches, which is far quicker than looking from each place. */
 export function shade(grid: Grid, time: Date): Uint8Array | null {
   const { columns, rows, west, north, cell, nodata, heights } = grid;
-  const middle = fromSwissGrid(west + (columns * cell) / 2, north - (rows * cell) / 2);
-  if (sunAt(middle, time)[1] <= 0) return null;
-
   // The sun stands a little differently in Geneva and in St. Moritz.
   const suns = CORNERS.map(([x, y]) => {
     const [east, up] = [west + x * columns * cell, north - y * rows * cell];
@@ -108,8 +105,9 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
       place[1] + 0.01 * Math.cos(turned),
     ]);
     const [towards, upwards] = [ahead[0] - 2e6 - east, ahead[1] - 1e6 - up];
-    return { towards, upwards, slope: Math.tan((height - MARGIN) * RADIANS) };
+    return { towards, upwards, height, slope: Math.tan((height - MARGIN) * RADIANS) };
   });
+  if (suns.every((sun) => sun.height <= 0)) return null;
   const mean = (values: number[]) => values.reduce((a, b) => a + b) / values.length;
   const towards = mean(suns.map((sun) => sun.towards));
   const upwards = mean(suns.map((sun) => sun.upwards));
@@ -202,6 +200,7 @@ export function cellsBelow({ columns, rows, west, north, cell }: Grid): Int32Arr
 const INK = [32, 21, 21] as const; // As the outline of the route
 const STRONGEST = 115; // Of 255, so that the map below stays readable
 const HATCH = 6; // Points from line to line
+const BETWEEN = 45; // Zoomed in, no line may be in view, and it must not look sunny (QR18).
 
 /** Dark where a mountain hides the sun, and hatched where nobody knows. */
 export function paint(shadows: Uint8Array, cells: Int32Array): Uint8ClampedArray<ArrayBuffer> {
@@ -210,7 +209,8 @@ export function paint(shadows: Uint8Array, cells: Int32Array): Uint8ClampedArray
     const cell = cells[i]!;
     const shadow = cell < 0 ? UNKNOWN : shadows[cell]!;
     const isLine = ((i % WIDTH) + Math.floor(i / WIDTH)) % HATCH === 0;
-    const strength = shadow === UNKNOWN ? (isLine ? STRONGEST : 0) : (shadow / DARKEST) * STRONGEST;
+    const strength =
+      shadow === UNKNOWN ? (isLine ? STRONGEST : BETWEEN) : (shadow / DARKEST) * STRONGEST;
     if (!strength) continue;
     picture.set(INK, i * 4);
     picture[i * 4 + 3] = strength;
