@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 2 and 3 wait to be merged. Milestones 4 and 5 have passed their gates and wait too. Next item: 6.1.
+**Now:** milestones 0 to 5 are merged. Milestone 6 is being built. Next item: 6.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -74,7 +74,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 **Gate:** 18 test cases (6 towns, 3, 5, and 7 hours): at least 16 give a loop, none repeats more than 25% of its road, and 95% are ready within 10 seconds with 100 active users in the 2 GB container (QR2, QR3, QR26). The prototype reached 13 of 18, with up to 49% repeated.
 
-**Passed** on 26 December 2026, on GitHub's machine: 18 of 18 with unknown passes and 16 of 18 without, at most 23% repeated. With 2 searches per second, 95% were ready within 5.3 seconds, counted from the start of the search, and 0.8 seconds for loops picked by hand. A second run of the same code failed with 10.3 seconds on a slightly slower machine, so the search was made about 30% faster after that. No kill, with 294 MB of its own memory plus 761 MB for the map file. The two without a loop are 3 and 5 hours from Chur, where most ways out lead over a pass. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last fixes were tested, but not reviewed again.
+**Passed** on 26 December 2026, on GitHub's machine: 18 of 18 with unknown passes and 16 of 18 without, at most 23% repeated. With 2 searches per second, 95% were ready within 3.9 and 3.8 seconds in two runs, counted from the start of the search, and at most 1.0 seconds for loops picked by hand. Before that, one version passed with 5.3 seconds and then failed with 10.3 on a slightly slower machine, so the search was made about 30% faster. No kill, with 298 MB of its own memory plus 761 MB for the map file. The two without a loop are 3 and 5 hours from Chur, where most ways out lead over a pass. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last fixes, also those for speed, were tested, but not reviewed again.
 
 ## 6. Should
 
