@@ -7,6 +7,10 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    shell: bash # Also fails when a command before a pipe fails.
+
 concurrency:
   group: check-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true

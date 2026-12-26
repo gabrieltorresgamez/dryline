@@ -2,8 +2,11 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
+import threading
 import zipfile
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 import pytest
@@ -16,6 +19,7 @@ from mapfixture import (
 )
 
 from dryline.adapters.heights import HeightReader
+from dryline.mappackage import build
 from dryline.mappackage.build import build_package
 from dryline.mappackage.manifest import MapPackageError, verify_package
 
@@ -139,3 +143,29 @@ def test_c13_build_aborts_when_all_heights_are_nodata(tmp_path: Path) -> None:
             threads=1,
         )
     assert not (tmp_path / "map").exists()
+
+
+def test_c13_a_source_that_breaks_off_is_downloaded_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lengths = iter([10, 4])  # The first answer promises more than it sends.
+
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header("Content-Length", str(next(lengths)))
+            self.end_headers()
+            self.wfile.write(b"data")
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    monkeypatch.setattr(build, "RETRY_PAUSES", (0,))
+    with HTTPServer(("127.0.0.1", 0), Handler) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{server.server_port}/file"
+        assert build._download_with_hash(url, tmp_path / "file", "md5") == (
+            url,
+            hashlib.md5(b"data").hexdigest(),
+        )
+        server.shutdown()

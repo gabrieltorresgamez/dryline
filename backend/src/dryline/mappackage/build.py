@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import array
 import hashlib
+import http.client
 import io
 import json
 import os
@@ -13,6 +14,7 @@ import subprocess
 import sys
 import tarfile
 import tempfile
+import time
 import urllib.request
 import zipfile
 from collections.abc import Iterable
@@ -37,6 +39,7 @@ HEIGHTS_URL = "https://data.geo.admin.ch/ch.swisstopo.digitales-hoehenmodell_25/
 HEIGHTS_ZIP_SHA256 = "9d283f198f829202e09859954d54553001f7ff1a79e3614ad47ac9cd98641887"
 HEIGHTS_DATE = "2010-03-15"  # Of DHM200.asc inside the archive, fixed by the checksum.
 HEIGHTS_NODATA = -32768
+RETRY_PAUSES = (10, 30, 60)
 _CHUNK_SIZE = 256 * 1024
 _PLACE_OPTIONAL_TAGS = ("name", "brand", "opening_hours")
 
@@ -48,13 +51,30 @@ def _iso_utc(ts: float | None = None) -> str:
 
 def _download_with_hash(url: str, dest: Path, algorithm: str) -> tuple[str, str]:
     """Download URL to dest, returning (final_url, hex_digest)."""
+    for pause in (*RETRY_PAUSES, None):
+        try:
+            return _download_once(url, dest, algorithm)
+        except (OSError, http.client.HTTPException) as error:
+            if pause is None:
+                raise MapPackageError(f"can't download {url}: {error}") from error
+            print(f"download of {url} failed ({error}), trying again in {pause} s", file=sys.stderr)
+            time.sleep(pause)
+    raise AssertionError("unreachable")
+
+
+def _download_once(url: str, dest: Path, algorithm: str) -> tuple[str, str]:
     req = urllib.request.Request(url, headers={"User-Agent": "dryline-mapbuild/1"})
     hasher = hashlib.new(algorithm)
+    received = 0
     with urllib.request.urlopen(req, timeout=60) as resp, dest.open("wb") as out:
         final_url = str(resp.geturl())
+        expected = resp.headers.get("Content-Length")
         while chunk := resp.read(_CHUNK_SIZE):
             out.write(chunk)
             hasher.update(chunk)
+            received += len(chunk)
+    if expected and received != int(expected):
+        raise OSError(f"only {received} of {expected} bytes arrived")
     return final_url, hasher.hexdigest()
 
 
@@ -82,10 +102,9 @@ def _acquire_osm(osm_path: Path | None, work_dir: Path) -> tuple[Path, SourceInf
 
     dest = work_dir / "switzerland.osm.pbf"
     final_url, actual_md5 = _download_with_hash(OSM_URL, dest, "md5")
-    md5_url = f"{final_url}.md5"
-    req = urllib.request.Request(md5_url, headers={"User-Agent": "dryline-mapbuild/1"})
-    with urllib.request.urlopen(req, timeout=30) as resp:
-        md5_text = resp.read(1024).decode("utf-8").strip()
+    md5_file = work_dir / "switzerland.osm.pbf.md5"
+    _download_with_hash(f"{final_url}.md5", md5_file, "md5")
+    md5_text = md5_file.read_text(encoding="utf-8").strip()
     expected_md5 = md5_text.split()[0].lower() if md5_text else ""
     if len(expected_md5) != 32 or actual_md5 != expected_md5:
         raise MapPackageError(
