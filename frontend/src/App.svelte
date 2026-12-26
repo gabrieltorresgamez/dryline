@@ -48,6 +48,7 @@
     type Saved,
   } from "./saved";
   import SavedRides from "./SavedRides.svelte";
+  import Shadows, { type Shadows as ShadowPicture } from "./Shadows.svelte";
   import Share from "./Share.svelte";
   import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
@@ -56,7 +57,7 @@
   import ThemeSelect from "./ThemeSelect.svelte";
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
   import WaypointEditor from "./WaypointEditor.svelte";
-  import { aged, clock, dayAndClock } from "./weather";
+  import { aged, clock, dayAndClock, partAt } from "./weather";
 
   let view = $state<"form" | "loops" | "own" | "shared">("form");
   let start = $state<Start | null>(null);
@@ -73,6 +74,7 @@
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
   let radar = $state.raw<RadarImage | null>(null);
+  let shadows = $state.raw<ShadowPicture | null>(null);
   /** What the rider chose. Otherwise they only show if the range of the bike is known (FR8). */
   let wantsPlaces = $state<boolean | null>(null);
   /** The size of the chart below the map. */
@@ -178,6 +180,12 @@
     showView(simple);
     keepView(simple);
   }
+
+  /** The middle of the arrival window at the place that the rider points at (FR53). */
+  const arrival = $derived.by(() => {
+    const part = share === null || !selected ? null : partAt(selected, share);
+    return part ? (Date.parse(part.earliest) + Date.parse(part.latest)) / 2 : null;
+  });
 
   function setEnd(place: Start | null) {
     end = place;
@@ -1158,6 +1166,7 @@
             loops={found?.loops ?? []}
             {selected}
             {radar}
+            {shadows}
             {hasPlaces}
             onlyFill={isSimple}
             covered={layersHeight}
@@ -1175,7 +1184,10 @@
             onmove={view === "own" && !sharing && !isSimple ? moveWaypoint : undefined}
           />{/if}
         <div class="layers" bind:offsetHeight={layersHeight}>
-          {#if !isSimple}<Radar bind:image={radar} />{/if}
+          {#if !isSimple}
+            <Radar bind:image={radar} />
+            <Shadows bind:shadows {arrival} />
+          {/if}
           {#if selected?.places.length && !isSimple}
             <button
               type="button"
