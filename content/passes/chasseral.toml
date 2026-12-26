@@ -1,3 +1,8 @@
 name = "Col du Chasseral"
 lon = 7.0322
 lat = 47.1196
+
+[status]
+state = "closed"
+source = "https://www.rtn.ch/rtn/Actualite/Region/20261113-La-route-de-Chasseral-ferme-pour-l-hiver.html"
+date = 2026-12-26
