@@ -1,6 +1,6 @@
 import type { Loop, Part, Suggestions } from "./api";
 
-const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
+export const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
 
 export const rain = (value: number) => `${value.toFixed(1)} mm/h`;
 /** 3.4 would round to 3, where possible ice starts, and look like a missing warning. */
@@ -16,10 +16,12 @@ export function clock(iso: string): string {
   });
 }
 
-/** With the day, because an old forecast can be from yesterday. */
+/** With the date, because old data can be from last week. */
 export function dayAndClock(iso: string): string {
   const day = new Date(iso).toLocaleDateString("en-GB", {
     weekday: "long",
+    day: "numeric",
+    month: "long",
     timeZone: "Europe/Zurich",
   });
   return `${day}, ${clock(iso)}`;
@@ -27,7 +29,9 @@ export function dayAndClock(iso: string): string {
 
 /** The page can stay open for hours. Gives back the same object as long as nothing got old. */
 export function aged(found: Suggestions, now: number): Suggestions {
-  let changed = false;
+  const { closures_checked: checked } = found;
+  const closures_old = checked !== null && now - Date.parse(checked) > OLD_AFTER;
+  let changed = closures_old !== (found.closures_old ?? false);
   const loops = found.loops.map((loop) => {
     const { is_old, fetched, outlook } = loop.forecast;
     if (is_old || !fetched || now - Date.parse(fetched) <= OLD_AFTER) return loop;
@@ -39,11 +43,11 @@ export function aged(found: Suggestions, now: number): Suggestions {
     };
     return { ...loop, forecast };
   });
-  return changed ? { ...found, loops } : found;
+  return changed ? { ...found, loops, closures_old } : found;
 }
 
 /** The part with the highest value. */
-function worst(parts: Part[], value: (part: Part) => number | null): Part | undefined {
+export function worst(parts: Part[], value: (part: Part) => number | null): Part | undefined {
   return parts.filter((part) => value(part) !== null).sort((a, b) => value(b)! - value(a)!)[0];
 }
 
@@ -87,32 +91,4 @@ export function outlook({ forecast }: Loop): string {
   return isKnown(parts)
     ? "Part of the forecast is missing, so it may rain."
     : "The forecast isn't available right now, so it may rain.";
-}
-
-/** Warnings about what is known. Missing values are said by the outlook. */
-export function hazards({ forecast: { parts } }: Loop): { title: string; text: string }[] {
-  const found = [];
-  const storm = parts.find((part) => part.thunderstorm);
-  if (storm) {
-    found.push({ title: "Thunderstorm possible", text: `From around ${clock(storm.earliest)}.` });
-  }
-  const icy = parts.filter((part) => part.ice);
-  const coldest = worst(icy, (part) => (part.temperature === null ? null : -part.temperature));
-  if (coldest) {
-    found.push({
-      title: "Ice possible",
-      text: `Down to ${degrees(coldest.temperature!)} on the road, around ${clock(coldest.earliest)}.`,
-    });
-  }
-  const windy = worst(
-    parts.filter((part) => part.strong_gusts),
-    (part) => part.gusts,
-  );
-  if (windy) {
-    found.push({
-      title: "Strong gusts",
-      text: `Up to ${Math.round(windy.gusts!)} km/h, around ${clock(windy.earliest)}.`,
-    });
-  }
-  return found;
 }

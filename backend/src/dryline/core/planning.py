@@ -1,11 +1,12 @@
 """Which curated loops fit the rider's day (FR1, FR3)."""
 
 import math
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, timedelta
 
-from dryline.core.content import Loop, Pass, passes_on, status_on
+from dryline.core.closures import Closure, on_the_way
+from dryline.core.content import KnownStatus, Loop, Pass, passes_on
 from dryline.core.routing import Leg, NoRouteError, Point, Router
 
 DEFAULT_BREAK = timedelta(minutes=15)
@@ -22,6 +23,7 @@ class Ride:
     window: timedelta
     max_riding: timedelta
     breaks: timedelta | None = None
+    include_unknown: bool = False  # Also loops over passes without a current status (FR22)
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,13 +47,24 @@ class Suggestion:
     legs: tuple[Leg, ...]
     riding: timedelta
     breaks: timedelta
+    possible_closures: tuple[Closure, ...] = ()  # The rider has to check them.
+
+
+@dataclass(frozen=True, slots=True)
+class ClosedLoop:
+    """Left out, because of these passes, or because of a closed road."""
+
+    loop: Loop
+    passes: tuple[str, ...]
+    road: Closure | None
 
 
 @dataclass(frozen=True, slots=True)
 class Suggestions:
     fitting: tuple[Suggestion, ...]
     too_long: tuple[Suggestion, ...]
-    closed: tuple[Loop, ...]
+    closed: tuple[ClosedLoop, ...]
+    unknown: tuple[Suggestion, ...]  # They would fit, but were left out (FR22).
 
 
 def track(loop: Loop, passes: dict[str, Pass], router: Router) -> Track:
@@ -66,39 +79,62 @@ def default_breaks(riding: timedelta) -> timedelta:
 
 
 def suggest(
-    ride: Ride, tracks: Sequence[Track], passes: dict[str, Pass], router: Router
+    ride: Ride,
+    tracks: Sequence[Track],
+    passes: dict[str, Pass],
+    statuses: Mapping[str, KnownStatus],
+    closures: Sequence[Closure],
+    router: Router,
 ) -> Suggestions:
     """Raises NoRouteError if no road leads from the start to any loop."""
     fitting: list[Suggestion] = []
     too_long: list[Suggestion] = []
-    closed: list[Loop] = []
+    unknown: list[Suggestion] = []
+    closed: list[ClosedLoop] = []
     unreachable = 0
 
-    def is_closed(name: str) -> bool:
-        return status_on(passes[name], ride.day) == "closed"
+    def closed_of(names: Sequence[str]) -> tuple[str, ...]:
+        return tuple(name for name in names if statuses[name].state == "closed")
 
     for candidate in tracks:
         loop = candidate.loop
-        if any(is_closed(name) for name in candidate.passes):
-            closed.append(loop)
+        around_line = [point for leg in candidate.legs for point in leg.line]
+        road, _ = on_the_way(around_line, closures)  # Saves routes, the whole ride is below.
+        if road or closed_of(candidate.passes):
+            closed.append(ClosedLoop(loop, closed_of(candidate.passes), road))
             continue
         options = _ways_there_and_back(ride.start, candidate, router)
         if not options:
             unreachable += 1
             continue
-        for option in options:
-            there, around, back = option
+        usable = []
+        blocked = []
+        for there, around, back in options:
             crossed = _with_passes_on((there, back), candidate.passes, passes)
-            if not any(is_closed(name) for name in crossed):
-                break
-        else:
-            closed.append(loop)
+            legs = (there, *around, back)
+            # At once, because a closed road can start on the way there and end on the loop.
+            road, possible = on_the_way([p for leg in legs for p in leg.line], closures)
+            if road or closed_of(crossed):
+                blocked.append(ClosedLoop(loop, closed_of(crossed), road))
+                continue
+            riding = timedelta(seconds=sum(leg.seconds for leg in legs))
+            breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
+            usable.append(Suggestion(loop, crossed, legs, riding, breaks, possible))
+        if not usable:
+            closed.append(blocked[0])  # Of the quickest way.
             continue
-        legs = (there, *around, back)
-        riding = timedelta(seconds=sum(leg.seconds for leg in legs))
-        breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
-        fits = riding <= ride.max_riding and riding + breaks <= ride.window
-        (fitting if fits else too_long).append(Suggestion(loop, crossed, legs, riding, breaks))
+        short = [
+            one
+            for one in usable
+            if one.riding <= ride.max_riding and one.riding + one.breaks <= ride.window
+        ]
+        known = [one for one in short if all(statuses[name].state == "open" for name in one.passes)]
+        if not short:
+            too_long.append(usable[0])
+        elif known or ride.include_unknown:
+            fitting.append((known or short)[0])
+        else:
+            unknown.append(short[0])
     if unreachable and unreachable == len(tracks) - len(closed):
         raise NoRouteError("no road from the start to any loop")
     return Suggestions(
@@ -106,6 +142,7 @@ def suggest(
         tuple(sorted(fitting, key=lambda s: s.riding, reverse=True)),
         tuple(sorted(too_long, key=lambda s: s.riding)),
         tuple(closed),
+        tuple(unknown),
     )
 
 
