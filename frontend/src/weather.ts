@@ -86,9 +86,12 @@ export const hasOnlyAChance = (part: Part) =>
   part.least_rain === 0 && part.rain === 0 && (part.rain_probability ?? 0) >= SOME_CHANCE;
 
 /** From the least to the most rain in one part and its arrival window. */
-export function rainRange({ rain: most, least_rain: least }: Part): string {
+export function rainRange({ rain: most, least_rain: least, is_complete }: Part): string {
   if (most === null) return "unknown";
-  if (least === null || least === undefined) return `up to ${rain(most)}`;
+  if (least === null || least === undefined) {
+    if (most) return `up to ${rain(most)}`;
+    return is_complete ? rain(0) : `${rain(0)}, partly unknown`; // Never "up to 0.0" (QR18).
+  }
   return least < most ? `${least.toFixed(1)}–${rain(most)}` : rain(most);
 }
 
