@@ -2516,7 +2516,7 @@ test("FR53: the shadows are for the arrival at the place that the rider points a
   // The rider is gone before the picture is ready. Its label still says what it shows.
   await fireEvent.blur(place);
   answer();
-  expect(await screen.findByText("When you get there, around 11:30, Sat 3 Jul.")).toBeTruthy();
+  expect(await screen.findByText("Your arrival, around 11:30, Sat 3 Jul.")).toBeTruthy();
   await vi.waitFor(() => expect(asked).toHaveLength(3));
   // Nothing of it stays in the simple view.
   await fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);

@@ -96,18 +96,20 @@
 
 <div class="shadows">
   <button type="button" class="control" aria-pressed={isOn} onclick={toggle}>
-    Mountain shadows
+    <span class="long">Mountain</span> shadows
   </button>
   <div class="card meta-small" hidden={!isOn}>
     {#if shown}
       <p>
         <strong>
-          {shown.isArrival ? "When you get there, around" : "Now,"}
+          {shown.isArrival ? "Your arrival, around" : "Now,"}
           {clock(new Date(shown.time).toISOString())}{shown.isArrival
             ? `, ${dayName(swissDate(shown.time))}`
             : ""}.
         </strong>
-        {shown.isNight ? "The sun is down." : "Without trees and buildings. Hatched: unknown."}
+        {shown.isNight
+          ? "The sun is down."
+          : "Without trees and buildings. Hatched and farther out: unknown."}
       </p>
     {/if}
     <p role="status" class={{ hidden: !!shown }}>
@@ -123,6 +125,21 @@
 <style>
   .shadows {
     display: contents;
+  }
+
+  .control::first-letter {
+    text-transform: uppercase;
+  }
+
+  /* Out of sight only, so that the name of the switch stays the same. */
+  @media (max-width: 40rem) {
+    .long {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
   }
 
   /* Below all the switches, like the radar. */
