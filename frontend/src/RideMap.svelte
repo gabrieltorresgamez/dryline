@@ -2,7 +2,7 @@
   import type { GeoJSONSource, Map, Marker, Popup } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
-  import { onMount } from "svelte";
+  import { onMount, untrack } from "svelte";
   import { follow } from "./along";
   import type { Loop, Position, RadarImage, Start, Waypoint } from "./api";
   import { kilometres } from "./format";
@@ -19,6 +19,7 @@
     hasPlaces = true,
     share = $bindable(null),
     waypoints = [],
+    covered = 48,
     onpick,
     onselect,
     onmove,
@@ -34,6 +35,8 @@
     share?: number | null;
     /** Numbered, and the rider can drag them. */
     waypoints?: Waypoint[];
+    /** The height of the buttons at its top, in px. */
+    covered?: number;
     /** Gives back whether the place was needed. If not, the tap can show what is there. */
     onpick: (position: Position) => boolean;
     /** The rider can choose one of the other loops here. The list does the same with buttons. */
@@ -81,10 +84,6 @@
     void (async () => {
       try {
         const maplibre = await import("maplibre-gl");
-        // Where the page scrolls as a whole, see App.svelte. Elsewhere one finger moves the map.
-        const isPageScrolling = matchMedia(
-          "(pointer: coarse) and (height < 18rem), (pointer: coarse) and (width < 40rem) and (height <= 30rem)",
-        );
         if (gone) return;
         maplibre.setWorkerUrl(workerUrl);
         MarkerClass = maplibre.Marker;
@@ -97,12 +96,8 @@
           attributionControl: false,
           dragRotate: false,
           pitchWithRotate: false,
-          cooperativeGestures: isPageScrolling.matches,
         });
         created.touchZoomRotate.disableRotation();
-        isPageScrolling.addEventListener("change", ({ matches }) =>
-          created!.cooperativeGestures[matches ? "enable" : "disable"](),
-        );
         created.addControl(new maplibre.NavigationControl({ showCompass: false }));
         created.addControl(
           new maplibre.AttributionControl({
@@ -119,19 +114,21 @@
             return onselect!(other);
           }
           look([lngLat.lng, lngLat.lat], point);
-          isTapped = true;
+          isHovering = false;
         });
-        // After a tap, a phone also says that a mouse left. The rider still wants to read then.
-        let isTapped = false;
+        // After a tap here or beside the map, a phone also says that a mouse left. The rider still
+        // wants to read then.
+        let isHovering = false;
         created.on("mousemove", ({ lngLat, point }) => {
-          isTapped = false;
+          isHovering = true;
           const place: Position = [lngLat.lng, lngLat.lat];
           offer(otherAt(place, point), place);
           look(place, point);
         });
         created.on("mouseout", () => {
           offer(undefined);
-          if (!isTapped) share = null;
+          if (isHovering) share = null;
+          isHovering = false;
         });
         created.on("movestart", ({ originalEvent }) => {
           if (originalEvent) isMoved = true;
@@ -351,9 +348,10 @@
     if (onmove && fitted && shown.contains(southWest) && shown.contains(northEast)) return;
     fitted = true;
     isMoved = false;
+    // The marker stands above its point, and below the switches.
+    const top = Math.min(untrack(() => covered) + 56, container.clientHeight * 0.45);
     map.fitBounds([southWest, northEast], {
-      // The marker stands above its point, and below the switches.
-      padding: container.clientHeight < 260 ? 16 : { top: 104, right: 68, bottom: 48, left: 32 },
+      padding: container.clientHeight < 260 ? 16 : { top, right: 68, bottom: 48, left: 32 },
       animate: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
   }
@@ -366,8 +364,10 @@
       .setData(lines(loops.filter((loop) => loop !== current)));
     map.getSource<GeoJSONSource>("route")!.setData(lines(current ? [current] : []));
     if (!current) return;
+    const before = isMoved;
     isMoved = true; // One fit is enough if the size changes now.
     map.resize(); // The elevation below it may have just appeared.
+    isMoved = before;
     fit(true);
   });
 

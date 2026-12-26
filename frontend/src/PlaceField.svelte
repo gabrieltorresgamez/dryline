@@ -1,4 +1,13 @@
+<script module lang="ts">
+  /** Phones have no room for the map beside the fields, so it opens on its own. */
+  export interface MapAccess {
+    readonly isApart: boolean;
+    open: () => void;
+  }
+</script>
+
 <script lang="ts">
+  import { getContext, tick } from "svelte";
   import type { Start } from "./api";
   import { searchPlaces } from "./swisstopo";
   import { whereAmI } from "./trip";
@@ -21,6 +30,9 @@
     canTap?: boolean;
   } = $props();
 
+  const map = getContext<MapAccess>("map");
+  let field: HTMLElement;
+  let list: HTMLElement;
   let text = $state("");
   let places = $state<Start[]>([]);
   let active = $state(-1);
@@ -59,10 +71,14 @@
       const found = await searchPlaces(text, current.signal);
       if (current.signal.aborted) return;
       places = found;
-      if (!found.length) problem = "No place found. Check the spelling, or tap the map.";
+      if (!found.length) problem = "No place found. Check the spelling, or choose it on the map.";
+      await tick();
+      // With a keyboard on the screen, the places would be behind it.
+      const height = visualViewport?.height ?? innerHeight;
+      if (list.getBoundingClientRect().bottom > height - 80) field.scrollIntoView();
     } catch {
       if (current.signal.aborted) return;
-      problem = `The address search isn't available. Tap the map${canLocate ? ", or use your location" : ""}.`;
+      problem = `The address search isn't available. Choose the place on the map${canLocate ? ", or use your location" : ""}.`;
     }
   }
 
@@ -93,7 +109,7 @@
     const outdated = () => place !== before.place || text !== before.text;
     const failed = () => {
       if (outdated()) return;
-      problem = "Your location isn't available. Type a place, or tap the map.";
+      problem = "Your location isn't available. Type a place, or choose it on the map.";
     };
     whereAmI().then((position) => {
       if (!outdated()) choose({ name: "Your location", position });
@@ -104,6 +120,7 @@
 <!-- Firefox on a phone moves the focus to the tapped place, and the list must still be there. -->
 <div
   class="field"
+  bind:this={field}
   onfocusout={({ currentTarget, relatedTarget }) => {
     if (!currentTarget.contains(relatedTarget as Node | null)) stop();
   }}
@@ -135,8 +152,21 @@
         </svg>
       </button>
     {/if}
+    {#if map.isApart}
+      <button
+        type="button"
+        class="control"
+        aria-label="Map: choose the place there"
+        onclick={({ currentTarget }) => {
+          currentTarget.focus(); // Safari doesn't, and the fields around it have to know.
+          map.open();
+        }}
+      >
+        Map
+      </button>
+    {/if}
   </div>
-  <ul id="{id}-places" role="listbox" aria-label="Places" hidden={!places.length}>
+  <ul id="{id}-places" role="listbox" aria-label="Places" hidden={!places.length} bind:this={list}>
     {#each places as found, i (i)}
       <!-- The keyboard works in the input, which owns this list. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->
@@ -152,14 +182,15 @@
       </li>
     {/each}
   </ul>
-  <p id="{id}-help" class="meta-small" role="status">
-    {problem || (canTap ? "Or tap the map." : "")}
+  <p id="{id}-help" class={["meta-small", { hint: !problem }]} role="status">
+    {problem || (canTap && !map.isApart ? "Or tap the map." : "")}
   </p>
 </div>
 
 <style>
   .field {
     position: relative;
+    scroll-margin-top: var(--space-2);
   }
 
   .row {
@@ -227,7 +258,11 @@
     color: var(--ink-muted);
   }
 
-  p:empty {
+  /* Beside the name of the field. */
+  .hint {
+    position: absolute;
+    top: 0;
+    right: 0;
     margin: 0;
   }
 </style>

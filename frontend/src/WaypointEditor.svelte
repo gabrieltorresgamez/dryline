@@ -17,7 +17,7 @@
     problem: string;
     onchange: (waypoints: Waypoint[]) => void;
     /** Who gets the next place that the rider taps on the map. */
-    listen: (listener: ((place: Start) => void) | null) => void;
+    listen: (listener: ((place: Start) => string | void) | null) => void;
   } = $props();
 
   let said = $state("");
@@ -29,15 +29,16 @@
   const labelOf = (i: number) =>
     `waypoint ${i + 1}${own.waypoints[i]!.name && `, ${own.waypoints[i]!.name}`}`;
 
-  function add(place: Start) {
+  function add(place: Start): string {
     if (own.waypoints.length >= MAX_STOPS) {
       said = `A ride can have ${MAX_STOPS} waypoints. Remove one first.`;
-      return;
+      return said;
     }
     const added = { ...place, isPublic: false };
     const waypoints = insert(own, start, added);
     said = `Added as waypoint ${waypoints.indexOf(added) + 1}.`;
     onchange(waypoints);
+    return said;
   }
 
   $effect(() => {

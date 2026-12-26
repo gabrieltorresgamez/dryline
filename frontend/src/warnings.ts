@@ -8,11 +8,38 @@ export interface Warning {
 }
 
 /** Only the names, to compare rides. Never a colour alone (QR6). */
+/** A card only has room for a few, so what can end a ride comes first. */
+const URGENT = [
+  "Closed",
+  "Closed road",
+  "Thunderstorm possible",
+  "Ice possible",
+  "Pass status unknown",
+  "Possible closure on the way",
+  "High road with unknown status",
+];
+const urgency = ({ title }: Warning) =>
+  URGENT.includes(title) ? URGENT.indexOf(title) : URGENT.length;
+
+const ABOUT_DATA = ["Old forecast", "Incomplete forecast"];
+
+/** The first few for a card, and always whether the forecast can be trusted (QR18). */
+export function onCard(loop: Loop, most: number): { shown: string[]; more: number } {
+  const all = brief(loop);
+  const data = all.filter((title) => ABOUT_DATA.includes(title));
+  const others = all.filter((title) => !ABOUT_DATA.includes(title));
+  return {
+    shown: [...others.slice(0, most), ...data],
+    more: Math.max(others.length - most, 0),
+  };
+}
+
 export function brief(loop: Loop): string[] {
   const passes = (status: string) =>
     loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
   const unknown = passes("unknown");
-  return warnings(loop).map(({ title }) => {
+  const all = warnings(loop).sort((a, b) => urgency(a) - urgency(b));
+  return all.map(({ title }) => {
     if (title === "Pass status unknown")
       return unknown.length > 1
         ? `${unknown.length} unknown passes`
