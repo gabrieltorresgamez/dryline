@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from "svelte";
   import { type RadarImage, radarNow } from "./api";
   import { clock } from "./weather";
 
@@ -38,7 +39,7 @@
 
   $effect(() => {
     if (!isOn) return;
-    void load();
+    untrack(() => void load()); // Otherwise each new image would start this again.
     const timer = setInterval(() => {
       dropOld(); // Also while nothing new arrives.
       if (Date.now() - asked >= REFRESH) void load();

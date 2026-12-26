@@ -90,7 +90,9 @@
     </div>
   {/each}
   <details open={!navigator.onLine}>
-    <summary>On this device ({rides.length})</summary>
+    <summary>
+      {rides.length ? `On this device (${rides.length})` : "Your settings on this device"}
+    </summary>
     <ul>
       {#each rides as ride (ride.id)}
         <li>
