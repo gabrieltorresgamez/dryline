@@ -20,6 +20,7 @@
     share = $bindable(null),
     waypoints = [],
     onpick,
+    onselect,
     onmove,
   }: {
     start: Start | null;
@@ -35,6 +36,8 @@
     waypoints?: Waypoint[];
     /** Gives back whether the place was needed. If not, the tap can show what is there. */
     onpick: (position: Position) => boolean;
+    /** The rider can choose one of the other loops here. The list does the same with buttons. */
+    onselect?: (loop: Loop) => void;
     onmove?: (index: number, position: Position) => void;
   } = $props();
 
@@ -57,6 +60,13 @@
   const REACH = 20; // Pixels, for gloves
   const line = $derived(selected?.line);
   const way = $derived(line && follow(line));
+  type Way = ReturnType<typeof follow>;
+  const others = $derived(
+    onselect
+      ? loops.filter((loop) => loop !== selected).map((loop) => [loop, follow(loop.line)] as const)
+      : [],
+  );
+  let hint: Popup | undefined;
 
   /** Without a network, there are no closer tiles than those of a saved ride. */
   function limitZoom() {
@@ -101,7 +111,11 @@
         );
         created.on("click", ({ lngLat, point }) => {
           if (onpick([lngLat.lng, lngLat.lat])) return;
-          tell(point);
+          const other = otherAt([lngLat.lng, lngLat.lat], point);
+          if (!tell(point) && other) {
+            offer(undefined);
+            return onselect!(other);
+          }
           look([lngLat.lng, lngLat.lat], point);
           isTapped = true;
         });
@@ -109,9 +123,12 @@
         let isTapped = false;
         created.on("mousemove", ({ lngLat, point }) => {
           isTapped = false;
-          look([lngLat.lng, lngLat.lat], point);
+          const place: Position = [lngLat.lng, lngLat.lat];
+          offer(otherAt(place, point), place);
+          look(place, point);
         });
         created.on("mouseout", () => {
+          offer(undefined);
           if (!isTapped) share = null;
         });
         let styled = false;
@@ -150,6 +167,8 @@
         paint: { "line-color": color, "line-width": width },
       });
     line("others", "others", OTHER, 3);
+    line("offered", "others", OUTLINE, 4.5);
+    target.setFilter("offered", ["==", ["get", "id"], ""]);
     line("route-outline", "route", OUTLINE, 8);
     line("route", "route", ROUTE, 4);
     target.addSource("places", { type: "geojson", data: empty });
@@ -188,17 +207,61 @@
     return draw.getImageData(0, 0, size, size);
   }
 
-  /** The chart shows the same place, if it is on the ride. */
-  function look(place: Position, { x, y }: { x: number; y: number }) {
-    if (!map || !way) return;
+  type Point = { x: number; y: number };
+
+  /** How far a point of the screen is from a ride, in pixels, and where on the ride. */
+  function near(way: Way, place: Position, { x, y }: Point): [number, number] {
     const closest = way.shareAt(place);
-    const on = map.project(way.placeAt(closest));
-    share = Math.hypot(on.x - x, on.y - y) <= REACH ? closest : null;
+    const on = map!.project(way.placeAt(closest));
+    return [Math.hypot(on.x - x, on.y - y), closest];
   }
 
+  /** The chart shows the same place, if it is on the ride. */
+  function look(place: Position, point: Point) {
+    if (!map || !way) return;
+    const [away, closest] = near(way, place, point);
+    share = away <= REACH ? closest : null;
+  }
+
+  /** The grey ride there. On a road that both use, the ride on the screen comes first. */
+  function otherAt(place: Position, point: Point): Loop | undefined {
+    if (!map || !others.length) return;
+    const reach = matchMedia("(pointer: coarse)").matches ? REACH : 9;
+    const chosen = way ? near(way, place, point)[0] - 4 : Infinity;
+    let least = Math.min(reach, chosen);
+    let found: Loop | undefined;
+    for (const [loop, way] of others) {
+      const [away] = near(way, place, point);
+      if (away < least) [least, found] = [away, loop];
+    }
+    return found;
+  }
+
+  /** Shows which ride a click would choose. */
+  function offer(loop: Loop | undefined, place?: Position) {
+    if (!map || !PopupClass) return;
+    map.setFilter("offered", ["==", ["get", "id"], loop?.id ?? ""]);
+    map.getCanvas().style.cursor = loop ? "pointer" : "";
+    if (!loop) {
+      hint?.remove();
+      hint = undefined;
+      return;
+    }
+    hint ??= new PopupClass({ closeButton: false, closeOnClick: false, offset: 12 });
+    hint
+      .setLngLat(place!)
+      .setText(`Click to select: ${loop.name} (${kilometres(loop.metres)})`)
+      .addTo(map);
+  }
+
+  $effect(() => {
+    void others; // Nothing on offer may stay from the list before.
+    offer(undefined);
+  });
+
   /** What the sign on the map stands for. The list beside it says the same. */
-  function tell(point: { x: number; y: number }) {
-    if (!map || !PopupClass || !selected) return;
+  function tell(point: Point): boolean {
+    if (!map || !PopupClass || !selected) return false;
     const [hit] = map.queryRenderedFeatures(
       [
         [point.x - REACH, point.y - REACH],
@@ -207,13 +270,14 @@
       { layers: ["places"] },
     );
     const place = hit && selected.places[hit.properties.index];
-    if (!place) return;
+    if (!place) return false;
     const kind = place.name === KINDS[place.kind] ? "" : KINDS[place.kind];
     const text = [place.name, kind, `After ${kilometres(place.metres)}`, hours(place)];
     new PopupClass({ closeButton: false, offset: 12 })
       .setLngLat([place.lon, place.lat])
       .setText(text.filter(Boolean).join(". "))
       .addTo(map);
+    return true;
   }
 
   $effect(() => {
@@ -261,7 +325,7 @@
     type: "FeatureCollection" as const,
     features: shown.map((loop) => ({
       type: "Feature" as const,
-      properties: {},
+      properties: { id: loop.id },
       geometry: { type: "LineString" as const, coordinates: loop.line },
     })),
   });
@@ -285,7 +349,7 @@
     fitted = true;
     map.fitBounds([southWest, northEast], {
       // The marker stands above its point, and below the switches.
-      padding: container.clientHeight < 220 ? 16 : { top: 88, right: 64, bottom: 48, left: 32 },
+      padding: container.clientHeight < 260 ? 16 : { top: 104, right: 68, bottom: 48, left: 32 },
       animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
   });
