@@ -38,7 +38,7 @@ from dryline.mappackage.build import (
     build_package,
     is_unpaved,
 )
-from dryline.mappackage.manifest import MapPackageError, verify_package
+from dryline.mappackage.manifest import REQUIRED_FILES, MapPackageError, verify_package
 from dryline.planner import HereGenerator
 
 
@@ -54,8 +54,8 @@ def built_package(tmp_path_factory: pytest.TempPathFactory) -> Path:
 
 def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) -> None:
     manifest = verify_package(built_package)
-    assert manifest.format == 3
-    assert set(manifest.files.keys()) == {"tiles.tar", "heights.bin", "places.json", "border.json"}
+    assert manifest.format == 4
+    assert set(manifest.files.keys()) == REQUIRED_FILES
     assert manifest.heights.columns == 5
     assert manifest.heights.rows == 5
     assert manifest.heights.nodata == -32768

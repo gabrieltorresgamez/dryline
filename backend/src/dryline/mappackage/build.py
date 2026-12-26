@@ -1,4 +1,4 @@
-"""Build a Dryline map package (tiles.tar, heights.bin, places.json, border.json, manifest.json)."""
+"""Build a Dryline map package: tiles, heights, tunnels, places, border, and manifest."""
 
 from __future__ import annotations
 
@@ -21,12 +21,14 @@ import urllib.request
 import zipfile
 from collections import defaultdict
 from collections.abc import Iterable, Mapping
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import osmium
 
+from dryline.adapters.heights import HeightReader
 from dryline.core.area import Area
 from dryline.core.content import distance_metres
 from dryline.core.near import Nearby
@@ -35,12 +37,14 @@ from dryline.mappackage.border import read_border
 from dryline.mappackage.manifest import (
     MANIFEST_FORMAT,
     MANIFEST_NAME,
+    REQUIRED_FILES,
     HeightGrid,
     MapPackageError,
     SourceInfo,
     sha256_file,
     verify_package,
 )
+from dryline.mappackage.tunnels import TUNNELS_NAME, build_tunnels
 
 OSM_URL = "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf"
 HEIGHTS_URL = "https://data.geo.admin.ch/ch.swisstopo.digitales-hoehenmodell_25/data.zip"
@@ -685,6 +689,8 @@ def build_package(
         resolved_heights, heights_source = _acquire_heights(heights_path, work_path)
 
         heights_grid = _build_heights(resolved_heights, staging_dir / "heights.bin")
+        with HeightReader(staging_dir / "heights.bin", **asdict(heights_grid)) as reader:
+            build_tunnels(resolved_osm, reader.height, staging_dir / TUNNELS_NAME)
         _build_places(resolved_osm, staging_dir / "places.json")
         border_path = staging_dir / "border.json"
         build_border(resolved_osm, border_path)
@@ -693,7 +699,7 @@ def build_package(
         _build_valhalla_tiles(filtered_osm, work_path, staging_dir / "tiles.tar", threads)
 
         files_meta: dict[str, dict[str, Any]] = {}
-        for filename in ("tiles.tar", "heights.bin", "places.json", "border.json"):
+        for filename in sorted(REQUIRED_FILES):
             size, digest = sha256_file(staging_dir / filename)
             files_meta[filename] = {"size": size, "sha256": digest}
 
