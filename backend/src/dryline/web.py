@@ -1073,7 +1073,8 @@ def create_app(
                 if privacy_url:
                     return RedirectResponse(privacy_url)
                 path = "privacy.html"
-            if start_page and path in (".", "index.html"):
+            is_read = scope["method"] in ("GET", "HEAD")
+            if start_page and is_read and path in (".", "index.html"):
                 return Response(start_page, media_type="text/html")
             return await super().get_response(path, scope)
 

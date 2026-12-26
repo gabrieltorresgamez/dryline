@@ -792,6 +792,9 @@ def test_c6_chat_apps_get_the_whole_address_of_the_preview_picture(tmp_path: Pat
     whole = "https://dryline.example/og-image.png"
     assert picture(public_url="https://dryline.example/") == whole
     assert picture("/index.html", public_url="https://dryline.example") == whole
+    app = TestClient(an_app(tmp_path, FakeRouter, public_url="https://dryline.example"))  # type: ignore[arg-type]
+    assert app.head("/").status_code == 200
+    assert app.post("/").status_code == 405
 
 
 DAY = {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}
