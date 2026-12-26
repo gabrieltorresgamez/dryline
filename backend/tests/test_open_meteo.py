@@ -141,6 +141,38 @@ def test_fr13_recorded_answer_shifts_hours_keeps_height_and_nulls() -> None:
     assert last_hour.thunderstorm is None
 
 
+@pytest.mark.parametrize(
+    ("seconds", "share"),
+    [
+        ([900, 0], 0.25),
+        ([3600, 0], 1.0),
+        ([None, 0], None),
+        ([-1, 0], None),
+        ([3601, 0], None),
+        ([900], None),
+        ("bad", None),
+        (None, None),
+    ],
+)
+def test_fr14_qr18_sunshine_is_a_share_of_the_hour_or_unknown(seconds: Any, share: Any) -> None:
+    two = [1798275600, 1798279200]
+    answer = _location_payload(
+        times=two, rain=[0, 0], prob=[1, 1], temp=[5, 6], gusts=[9, 9], code=[3, 3]
+    )
+    if seconds is not None:
+        answer["hourly"]["sunshine_duration"] = seconds
+    urls: list[str] = []
+
+    def fetch(url: str, _timeout: float) -> bytes:
+        urls.append(url)
+        return json.dumps(answer).encode()
+
+    hours = OpenMeteo(fetch=fetch).get([KLAUSEN])[KLAUSEN].hours
+    assert "sunshine_duration" in urls[0]
+    before = hours[datetime.fromtimestamp(two[0] - 3600, tz=UTC)]  # It is for the hour before.
+    assert (before.sunshine, before.rain) == (share, 0)
+
+
 def test_fr13_the_recorded_wind_is_the_stronger_end_of_each_hour() -> None:
     raw = (DATA_FILE.parent / "open_meteo_wind.json").read_bytes()
     column = json.loads(raw)["hourly"]

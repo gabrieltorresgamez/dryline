@@ -67,6 +67,9 @@ def main() -> None:
                 places=places,
                 show_drafts=settings.show_drafts,
                 generator=generator,
+                horizon=lambda asked: heights.horizon(
+                    [(point.lon, point.lat, direction) for point, direction in asked]
+                ),
             )
         except Exception:
             generator.close()  # The next try starts new ones.

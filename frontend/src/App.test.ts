@@ -5,7 +5,7 @@ import App from "./App.svelte";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
-import { aged, conditions, degrees, rainRange } from "./weather";
+import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
 const PART: Part = {
@@ -20,6 +20,7 @@ const PART: Part = {
   gusts: 20,
   wind: 12,
   wind_from: 225,
+  sun: "mixed",
   thunderstorm: false,
   ice: false,
   strong_gusts: false,
@@ -772,11 +773,11 @@ test("FR24, FR15, QR18: the chart tells what is known about each place on the ri
   expect(said()).toBe("None chosen");
   await fireEvent.input(place, { target: { value: "50" } });
   expect(said()).toBe(
-    "50 km, 793 m, 10:30–12:30, rain 0.0 mm/h (10%), down to 12 °C, wind up to 12 km/h from the south-west, gusts up to 20 km/h",
+    "50 km, 793 m, 10:30–12:30, rain 0.0 mm/h (10%), down to 12 °C, wind up to 12 km/h from the south-west, gusts up to 20 km/h, some sun",
   );
   await fireEvent.input(place, { target: { value: "150" } });
   expect(said()).toBe(
-    "150 km, 1563 m, 10:30–12:30, rain up to 0.4 mm/h (10%), temperature unknown, wind unknown, gusts unknown, gaps in the forecast",
+    "150 km, 1563 m, 10:30–12:30, rain up to 0.4 mm/h (10%), temperature unknown, wind unknown, gusts unknown, some sun, gaps in the forecast",
   );
   // Everybody can read it, not only a screen reader.
   expect(screen.getByText("temperature unknown")).toBeTruthy();
@@ -827,6 +828,7 @@ test("FR24, QR18: arrows show the strongest wind of each stretch, or that it is 
   ];
   const parts = winds.map((wind, i) => ({
     ...PART,
+    sun: null,
     ...wind,
     from_metres: places[i]!,
     to_metres: places[i + 1]!,
@@ -834,21 +836,55 @@ test("FR24, QR18: arrows show the strongest wind of each stretch, or that it is 
   withForecast({ parts });
   await findLoops();
   await screen.findByText(/Strongest wind in km\/h/);
-  const shown = [...document.querySelectorAll<HTMLElement>(".winds span")];
+  const shown = [...document.querySelectorAll<HTMLElement>(".stretches span")];
   expect(shown.map((one) => one.textContent.trim())).toEqual(["10", "30", "30", "?", "?", "?"]);
   // From the west, so the arrow points to the east.
   expect(shown[1]!.querySelector("svg")!.style.getPropertyValue("rotate")).toBe("450deg");
   expect(screen.getByRole("cell", { name: "0 km/h", hidden: true })).toBeTruthy();
 });
 
+test("FR24, QR18: the chart shows the sun of each stretch, or that it is unknown", async () => {
+  const looks = ["sunny", "part_shadow", "shadow", "cloudy", null, undefined] as const;
+  const parts = looks.map((sun, i) => ({
+    ...PART,
+    sun,
+    wind: null,
+    from_metres: (i * 200_000) / 6,
+    to_metres: ((i + 1) * 200_000) / 6,
+  }));
+  withForecast({ parts });
+  await findLoops();
+  await screen.findByText("Mountain shadow, without trees and buildings");
+  const shown = [...document.querySelectorAll(".stretches span")];
+  const drawn = shown.map((one) => one.querySelector("svg")?.classList[1] ?? one.textContent);
+  expect(drawn).toEqual(["sunny", "part_shadow", "shadow", "cloudy", "?", "?"]);
+  const place = screen.getByRole("slider", { name: "Place along the ride" });
+  await fireEvent.input(place, { target: { value: "90" } });
+  expect(place.getAttribute("aria-valuetext")).toContain("in mountain shadow");
+  await fireEvent.input(place, { target: { value: "190" } });
+  expect(place.getAttribute("aria-valuetext")).toContain("sun unknown");
+});
+
+test("FR14: a stretch shows what most of it is, and the less sunny of two", () => {
+  const along = (...looks: Part["sun"][]) =>
+    sunAlong(
+      looks.map((sun, i) => ({ ...PART, sun, from_metres: i, to_metres: i + 1 })),
+      looks.length,
+      1,
+    );
+  expect(along("sunny", "sunny", "shadow")).toEqual(["sunny"]);
+  expect(along("sunny", "shadow")).toEqual(["shadow"]);
+  expect(along("sunny", "sunny", null)).toEqual([null]);
+});
+
 test("QR18: without any wind, there are no arrows", async () => {
-  withForecast({ parts: [{ ...PART, wind: null, wind_from: null }] });
+  withForecast({ parts: [{ ...PART, wind: null, wind_from: null, sun: null }] });
   await findLoops();
   const place = await screen.findByRole("slider", { name: "Place along the ride" });
   await fireEvent.input(place, { target: { value: "50" } });
   expect(place.getAttribute("aria-valuetext")).toContain("wind unknown");
   expect(conditions({ ...PART, wind: 0 }, false)).toContain("wind 0 km/h");
-  expect(document.querySelector(".winds")).toBeNull();
+  expect(document.querySelector(".stretches")).toBeNull();
 });
 
 test.each([
