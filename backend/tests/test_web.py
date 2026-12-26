@@ -1,3 +1,4 @@
+import itertools
 import threading
 import time
 from base64 import b64decode
@@ -757,8 +758,10 @@ def test_c4_c9_the_notice_of_the_host_replaces_the_one_that_names_the_author(
         privacy_url="https://x.ch/privacy",
     )
     assert TestClient(app).get("/api/host").json() == {"legal_url": "https://x.ch/legal"}
-    for path in ("/privacy", "/privacy.html"):
-        answer = TestClient(app).get(path, follow_redirects=False)
+    everywhere = ("/privacy", "/privacy/", "/privacy.html", "//privacy.html", "/./privacy.html")
+    for method, path in itertools.product(("GET", "HEAD"), everywhere):
+        url = f"http://testserver{path}"
+        answer = TestClient(app).request(method, url, follow_redirects=False)
         assert (answer.status_code, answer.headers["location"]) == (307, "https://x.ch/privacy")
 
 
