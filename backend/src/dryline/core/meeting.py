@@ -3,7 +3,7 @@
 import math
 from collections.abc import Sequence
 from dataclasses import dataclass
-from itertools import groupby, pairwise, takewhile
+from itertools import dropwhile, groupby, pairwise
 
 from dryline.core.content import distance_metres
 from dryline.core.places import Station
@@ -67,11 +67,7 @@ def shared_stops(
     if any(distance_metres(p, seen) < STATION_METRES for p in private for seen in seen_ends):
         raise TooCloseError
     way = [point for leg in legs for point in leg.line]
-    home = max(PRIVATE_METRES, distance_metres(start, meeting))
-    # The group joins at the latest where the ride gets further away than the meeting point.
-    # Otherwise one on the way home would leave out the whole ride.
-    near_home = list(takewhile(lambda point: distance_metres(point, start) <= home, way))
-    until = min(_metres_until(way, meeting), _length(near_home))
+    until = _metres_until(way, meeting)
     # What comes after the public end leads to the private one.
     ends = math.inf if end is None else _length(way) - _metres_until(way[::-1], end)
     ridden = 0.0
@@ -85,9 +81,20 @@ def shared_stops(
         elif ridden <= ends:
             after.append(stop)
 
+    home = max(PRIVATE_METRES, distance_metres(start, meeting))
+
+    def is_near_home(stop: Stop) -> bool:
+        return not stop.is_public and distance_metres(stop.point, start) < home
+
     if end is None:
-        while after and not after[-1].is_public and distance_metres(after[-1].point, start) < home:
+        while after and is_near_home(after[-1]):
             after.pop()
+        if not after:
+            # The meeting point is on the way home, so the group rides the loop from the beginning.
+            after = list(dropwhile(is_near_home, before))
+            while after and is_near_home(after[-1]):
+                after.pop()
+            before = []
     # A published loop is ridden as a whole, wherever the group joins it.
     kept = after if end else [*after, *(stop for stop in before if stop.is_public)]
     seen = tuple(
