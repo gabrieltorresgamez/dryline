@@ -22,7 +22,7 @@ from pydantic import AfterValidator, BaseModel, Field
 
 from dryline.content import ContentError
 from dryline.core.closures import Closure, metres_until
-from dryline.core.judging import Assessment, Outlook, Weather
+from dryline.core.judging import Assessment, Outlook, Weather, unknown_heights
 from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
 from dryline.core.own import MAX_STOPS, OwnRide
 from dryline.core.planning import Ride, Suggestion
@@ -38,6 +38,8 @@ RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
 SWITZERLAND = ZoneInfo("Europe/Zurich")
+GENERATED_AT_ONCE = 2  # Leaves a thread for everything that must answer quickly (QR2).
+MOST_WAITING = 20  # More would wait longer than a rider does.
 WEATHER_STEPS = 24  # Along the route, for the screen
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
@@ -157,6 +159,13 @@ class PossibleClosureAnswer(BaseModel):
     is_part_time: bool
 
 
+class HighPlaceAnswer(BaseModel):
+    """A high road that isn't one of the known passes, so nobody knows if it is open."""
+
+    metres: float  # From the start of the ride
+    height: float
+
+
 class WeatherAnswer(BaseModel):
     """The worst known values of one part of the ride. null is missing, never zero."""
 
@@ -185,6 +194,7 @@ class ForecastAnswer(BaseModel):
     top_height: float | None
     top_temperature: float | None
     parts: list[WeatherAnswer]
+    rank: list[float]  # To sort loops from several answers. Lower is better (FR14).
 
 
 class WaypointAnswer(BaseModel):
@@ -202,6 +212,7 @@ class LoopAnswer(BaseModel):
     riding_seconds: float
     break_seconds: float
     passes: list[PassAnswer]
+    unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
     closed_road: PossibleClosureAnswer | None  # Only if the rider's own stops leave no way around.
     waypoints: list[WaypointAnswer]  # Without the start and the end
@@ -235,6 +246,7 @@ class SuggestionAnswer(BaseModel):
     shortest: ShortestAnswer | None
     closed: list[ClosedAnswer]
     unknown: list[UnknownAnswer]
+    avoids_unknown: bool  # There could be other loops with passes without a current status.
     available: int
     closures_checked: datetime | None  # None: never, or the traffic feed is off
 
@@ -280,6 +292,7 @@ def _forecast_answer(found: Assessment, taken: timedelta, end: datetime) -> Fore
         top_height=top.spot.height,
         top_temperature=top.temperature,
         parts=[_part(part) for part in parts],
+        rank=list(found.rank),
     )
 
 
@@ -317,6 +330,14 @@ def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> Loo
         riding_seconds=found.riding.total_seconds(),
         break_seconds=found.breaks.total_seconds(),
         passes=[_pass_answer(name, ranked) for name in found.passes],
+        unknown_heights=[
+            HighPlaceAnswer(metres=spot.metres, height=spot.height)
+            for spot in unknown_heights(
+                [one.spot for one in forecast.weather],
+                [ranked.passes[name].point for name in found.passes],
+            )
+            if spot.height is not None
+        ],
         possible_closures=sorted(
             (_closure_answer(one, points) for one in found.possible_closures),
             key=lambda one: one.metres,
@@ -363,6 +384,7 @@ def _suggestion_answer(ranked: Ranked) -> SuggestionAnswer:
             )
             for one in found.unknown
         ],
+        avoids_unknown=found.avoids_unknown,
         available=len(found.fitting) + len(found.too_long) + len(found.closed) + len(found.unknown),
         closures_checked=ranked.closures_checked,
     )
@@ -385,6 +407,8 @@ def create_app(
     stop = threading.Event()
     # Routes get their own three threads. On the 40 web threads, memory grew to 1.6 GB.
     pool = ThreadPoolExecutor(3, thread_name_prefix="route")
+    generating = asyncio.Semaphore(GENERATED_AT_ONCE)
+    waiting = 0  # For generated loops, with the ones being calculated
 
     def keep_fresh(planner: Planner) -> None:
         """Until the app stops. A failure keeps the loops and pass statuses from before (C8)."""
@@ -595,10 +619,8 @@ def create_app(
             seconds_to_meeting=there.total_seconds(),
         )
 
-    @app.post("/api/suggestions", response_model=SuggestionAnswer)
-    async def suggestions(request: SuggestionRequest) -> Response:
-        if planner is None:
-            raise HTTPException(503, STILL_LOADING)
+    def asked(request: SuggestionRequest) -> tuple[Ride, datetime, datetime, datetime]:
+        """The ride, when the rider can leave, has to be back, and now."""
         leave, back, now = times(request.date, request.leave, request.back)
         ride = Ride(
             start=Point(request.start.lon, request.start.lat),
@@ -610,11 +632,41 @@ def create_app(
             else timedelta(minutes=request.break_minutes),
             include_unknown=request.include_unknown,
         )
+        return ride, leave, back, now
+
+    @app.post("/api/suggestions", response_model=SuggestionAnswer)
+    async def suggestions(request: SuggestionRequest) -> Response:
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        ride, leave, back, now = asked(request)
         found = await in_pool(
             partial(planner.find, ride, leave),
             "No road leads from your start to a loop. Choose a place closer to a road.",
         )
         # Not in the pool: a slow weather service must not hold up the routes (QR9).
+        return await asyncio.to_thread(rank, planner, found, leave, back, now)
+
+    @app.post("/api/generated", response_model=SuggestionAnswer)
+    async def generated(request: SuggestionRequest, connection: Request) -> Response:
+        """Loops made for this ride. Separate, because the curated ones are ready sooner (QR2)."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        ride, leave, back, now = asked(request)
+        nonlocal waiting
+        if waiting >= MOST_WAITING:
+            raise HTTPException(503, "Many riders are searching right now. Try again in a minute.")
+        waiting += 1
+        try:
+            async with generating:
+                if await connection.is_disconnected():  # The rider has gone on while waiting.
+                    return Response(status_code=499)
+                found = await in_pool(
+                    partial(planner.generate, ride, leave, is_hurried=waiting > GENERATED_AT_ONCE)
+                )
+        finally:
+            waiting -= 1
+        if await connection.is_disconnected():  # Saves the forecast calls.
+            return Response(status_code=499)
         return await asyncio.to_thread(rank, planner, found, leave, back, now)
 
     @app.get("/api/host")

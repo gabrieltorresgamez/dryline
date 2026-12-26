@@ -1,0 +1,418 @@
+import random
+from collections.abc import Sequence
+from datetime import UTC, date, datetime, timedelta
+from itertools import pairwise
+from typing import Any
+
+import pytest
+
+from dryline.core.closures import Closure, on_the_way, statuses
+from dryline.core.content import (
+    Pass,
+    PassStatus,
+    Waypoint,
+    distance_metres,
+    distance_to_line_metres,
+    passes_on,
+)
+from dryline.core.generating import (
+    CALCULATED,
+    MOST_CALCULATED,
+    MOST_STOPS,
+    _Guess,
+    _in_order,
+    _Learned,
+    _name,
+    _Roads,
+    _steps,
+    _straightened,
+    generate,
+    most_riding,
+)
+from dryline.core.judging import Height
+from dryline.core.planning import Ride, Suggestion, Suggestions
+from dryline.core.routing import Leg, NoRouteError, Point
+
+DAY = date(2027, 7, 3)
+HOUR = timedelta(hours=1)
+START = Point(8.3, 47.0)
+OPEN = PassStatus("open", "https://example.org/", date(2027, 7, 1), date(2027, 7, 20))
+CLOSED = PassStatus("closed", "https://example.org/", date(2027, 7, 1), None)
+# A net of places about 8 km apart, 100 km wide
+STATIONS = tuple(
+    Point(START.lon + x * 0.105, START.lat + y * 0.072)
+    for x in range(-6, 7)
+    for y in range(-6, 7)
+    if x or y
+)
+
+
+def between(a: Point, b: Point) -> list[Point]:
+    count = max(1, round(distance_metres(a, b) / 200))
+    return [
+        Point(a.lon + (b.lon - a.lon) * i / count, a.lat + (b.lat - a.lat) * i / count)
+        for i in range(count + 1)
+    ]
+
+
+class StraightRoads:
+    """Straight roads at 50 km/h, with a second one beside each if the first is to be avoided."""
+
+    def __init__(self) -> None:
+        self.asked = 0
+        self.ways: list[tuple[Point, ...]] = []
+
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        self.asked += 1
+        self.ways.append((*stops, *avoid))
+        return tuple(self.leg(self.way(a, b, avoid)) for a, b in pairwise(stops))
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        line = between(a, b)
+        if any(distance_to_line_metres(point, line) < 100 for point in avoid):
+            middle = Point((a.lon + b.lon) / 2 + 0.02, (a.lat + b.lat) / 2 + 0.02)
+            line = [*between(a, middle), *between(middle, b)[1:]]
+        return line
+
+    def leg(self, line: list[Point]) -> Leg:
+        metres = sum(distance_metres(a, b) for a, b in pairwise(line))
+        return Leg(metres, metres / 50_000 * 3600, tuple(line))
+
+
+class RoadsOverTheStart(StraightRoads):
+    """Every way leads through the same place, like in a valley with side valleys."""
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        return [*between(a, START), *between(START, b)[1:]]
+
+
+def search(
+    hours: float = 5,
+    passes: Sequence[tuple[Point, PassStatus | None]] = (),
+    *,
+    window: float = 24,
+    breaks: float | None = 0,
+    include_unknown: bool = False,
+    closures: Sequence[Closure] = (),
+    router: StraightRoads | None = None,
+    height: Height = lambda _: 400.0,
+    is_hurried: bool = False,
+) -> Suggestions:
+    pause = None if breaks is None else breaks * HOUR
+    ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown)
+    known = {str(i): Pass(str(i), f"Pass {i}", at, status) for i, (at, status) in enumerate(passes)}
+    return generate(
+        ride,
+        known,
+        statuses(known, (), DAY),
+        closures,
+        STATIONS,
+        router or StraightRoads(),
+        height,
+        is_hurried=is_hurried,
+    )
+
+
+def make(*args: Any, **options: Any) -> tuple[Suggestion, ...]:
+    return search(*args, **options).fitting
+
+
+def line_of(found: Suggestion) -> list[Point]:
+    return [point for leg in found.legs for point in leg.line]
+
+
+def repeated(found: Suggestion) -> float:
+    """The share of places that the ride also passes more than 1 km before or after."""
+    line = line_of(found)
+    at = [0.0]
+    for a, b in pairwise(line):
+        at.append(at[-1] + distance_metres(a, b))
+    places = list(zip(line, at, strict=True))[::5]
+    twice = [
+        any(abs(m - n) > 1000 and distance_metres(one, other) < 120 for other, n in places)
+        for one, m in places
+    ]
+    return sum(twice) / len(twice)
+
+
+@pytest.mark.parametrize("hours", [3, 5, 7])
+def test_fr2_round_trips_fill_the_day_without_repeating_the_road(hours: int) -> None:
+    found = make(hours)
+    assert found
+    for one in found:
+        assert 0.85 * hours * HOUR <= one.riding <= hours * HOUR
+        assert one.legs[0].line[0] == one.legs[-1].line[-1] == START
+        assert repeated(one) <= 0.25
+        assert len(one.stops) >= 2
+
+
+def test_fr2_the_ride_with_its_breaks_fits_the_time_window() -> None:
+    for one in make(8, window=5, breaks=None):
+        assert one.riding + one.breaks <= 5 * HOUR
+    assert make(8, window=5, breaks=None)
+    assert all(one.riding <= 3 * HOUR for one in make(8, window=5, breaks=2))
+
+
+@pytest.mark.parametrize(
+    ("window", "maximum", "breaks", "expected"),
+    [(8, 6, 1, 6), (6, 6, 1, 5), (1, 6, 2, -1), (8, 6, None, 6), (6, 6, None, 5.25)],
+)
+def test_fr2_longest_riding_time(
+    window: float, maximum: float, breaks: float | None, expected: float
+) -> None:
+    pause = None if breaks is None else breaks * HOUR
+    assert most_riding(Ride(START, DAY, window * HOUR, maximum * HOUR, pause)) == expected * HOUR
+
+
+def test_fr2_no_time_and_no_roads_give_no_loop() -> None:
+    class NoRoads(StraightRoads):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            raise NoRouteError
+
+    assert make(1, window=1, breaks=2) == ()
+    assert make(5, router=NoRoads()) == ()
+
+
+def test_fr2_suggests_nothing_rather_than_the_same_road_back() -> None:
+    assert make(5, router=RoadsOverTheStart()) == ()
+
+
+def test_fr2_a_stop_at_a_dead_end_moves_to_where_its_road_begins() -> None:
+    junction, dead_end, other = Point(8.5, 47.0), Point(8.5, 47.05), Point(8.4, 47.2)
+    places = [Waypoint("", point) for point in (START, dead_end, other)]
+    flat = [(0.0, 0.0), (15.0, 5.6), (7.6, 22.0)]
+    roads = StraightRoads()
+    lines = [
+        [*between(START, junction), *between(junction, dead_end)[1:]],
+        [*between(dead_end, junction), *between(junction, other)[1:]],
+        between(other, START),
+    ]
+    legs = [roads.leg(line) for line in lines]
+    learned = _Learned(flat)
+    steps = [_steps(leg.line) for leg in legs]
+    guess = _Guess((0, 1, 2, 0), 1, 0.5)
+    better = _straightened(learned, places, guess, legs, steps, first_other=2)
+    assert better
+    assert better.order == (0, 3, 2, 0)
+    assert better.passes == 0  # The dead end was one.
+    assert distance_metres(places[3].point, junction) < 400
+    saved = 2 * distance_metres(junction, dead_end) / 50_000
+    before = sum(leg.seconds for leg in legs) / 3600
+    assert learned.ride_hours(better) == pytest.approx(before - saved, abs=0.03)
+
+    straight = [roads.leg(between(a, b)) for a, b in pairwise((START, junction, other, START))]
+    steps = [_steps(leg.line) for leg in straight]
+    assert not _straightened(learned, places, better, straight, steps, first_other=2)
+
+
+def test_fr2_rides_over_open_passes_and_names_them() -> None:
+    corners = [(Point(8.6, 47.1), OPEN), (Point(8.5, 47.25), OPEN), (Point(8.2, 47.2), OPEN)]
+    best = make(4, corners)[0]
+    assert len(best.passes) >= 2
+    assert all(f"Pass {name}" in best.loop.name for name in best.passes)
+    way = line_of(best)
+    at = [min(way, key=lambda p: distance_metres(p, corners[int(i)][0])) for i in best.passes]
+    assert [way.index(point) for point in at] == sorted(way.index(point) for point in at)
+
+
+def test_loops_without_passes_are_named_by_direction() -> None:
+    assert _name([], [(0, 0), (1, 9), (-1, 9)]) == "Round trip to the north"
+    assert _name([], [(0, 0), (-9, 1), (-9, -1)]) == "Round trip to the west"
+    assert _name([], [(0, 0), (5, -4), (4, -5)]) == "Round trip to the south-east"
+    assert _name(["A", "B", "C", "D"], []) == "Round trip over A, B, C and more"
+
+
+def test_qr2_calculates_only_a_few_loops() -> None:
+    easy, hard = StraightRoads(), RoadsOverTheStart()
+    make(5, router=easy)
+    make(5, router=hard)
+    assert easy.asked <= CALCULATED * (MOST_STOPS + 1)
+    assert hard.asked <= MOST_CALCULATED * (MOST_STOPS + 1)
+    hurried = StraightRoads()
+    (one,) = make(5, router=hurried, is_hurried=True)
+    assert 0.85 * 5 * HOUR <= one.riding <= 5 * HOUR
+    assert hurried.asked < easy.asked
+    for roads in (easy, hard):
+        assert len(set(roads.ways)) == roads.asked  # Never the same way twice
+
+
+def test_qr2_the_quick_search_finds_the_best_guess() -> None:
+    chance = random.Random(1)
+    flat = [(chance.uniform(-40, 40), chance.uniform(-40, 40)) for _ in range(30)]
+    learned = _Learned(flat, new=0.2, avoid=flat[20:])
+    guesses = [
+        _Guess((0, *chance.sample(range(1, 20), 3), 0), chance.randint(0, 5), chance.random())
+        for _ in range(300)
+    ]
+    for guess in guesses[:20]:
+        learned.hours |= dict.fromkeys(guess.ways, chance.uniform(0.2, 2))
+        learned.shared[guess.ways[0], guess.ways[1]] = chance.uniform(0, 1)
+        scores = [learned.score(one, 5) for one in guesses]
+        assert learned.score(learned.best(guesses, 5), 5) == max(scores)
+    assert any(learned.risky.values())
+
+
+def test_fr2_the_same_ride_gets_the_same_answer() -> None:
+    assert make() == make()
+
+
+def ring(status: PassStatus | None) -> list[tuple[Point, PassStatus | None]]:
+    """Passes in the middle of the straight roads between the stations."""
+    return [
+        (Point(START.lon + x * 0.105 + 0.0525, START.lat + y * 0.072), status)
+        for x in range(-4, 4)
+        for y in range(-4, 5)
+    ]
+
+
+@pytest.mark.parametrize("status", [CLOSED, None])
+def test_fr21_fr22_never_rides_over_a_closed_or_unknown_pass(status: PassStatus | None) -> None:
+    passes = ring(status)
+    found = make(5, passes)
+    assert found
+    for one in found:
+        assert not one.passes
+        assert all(distance_to_line_metres(at, line_of(one)) > 250 for at, _ in passes)
+
+
+def test_fr21_the_stops_of_a_loop_alone_lead_around_the_closed_pass() -> None:
+    closed = Point(8.3, 47.03)
+
+    class OverThePass(StraightRoads):
+        """The usual way from the start to any place far away."""
+
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            if a == START and not avoid and distance_metres(a, b) > 6_000:
+                return [*between(a, closed), *between(closed, b)[1:]]
+            return between(a, b)
+
+    found = make(5, [(closed, CLOSED)], router=OverThePass())
+    assert found
+    for one in found:
+        stops = [START, *(stop.point for stop in one.stops), START]
+        again = [point for leg in OverThePass().route(stops) for point in leg.line]
+        assert distance_to_line_metres(closed, again) > 250
+
+
+def test_fr21_the_stops_alone_lead_around_a_closed_pass() -> None:
+    """A shared or changed ride keeps only the stops, and could go its usual way again."""
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    closed = {"0": Pass("0", "Pass 0", Point(8.4, 47.0), CLOSED)}
+    roads = _Roads(StraightRoads(), places, closed, closed, (), None)
+    parts = roads.along((0, 1))
+    assert len(parts) == 2
+    stops = [START, *(leg.line[-1] for leg in parts)]
+    again = StraightRoads().route(stops)
+    assert not passes_on([point for leg in again for point in leg.line], closed)
+    assert stops[-1] == places[1].point
+
+
+def test_fr21_without_a_way_around_a_closed_pass_each_way_is_asked_once() -> None:
+    class OneRoad(StraightRoads):
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            return between(a, b)
+
+    router = OneRoad()
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    closed = {"0": Pass("0", "Pass 0", Point(8.4, 47.0), CLOSED)}
+    roads = _Roads(router, places, closed, closed, (), None)
+    assert [roads.along((0, 1)) for _ in range(3)] == [[], [], []]
+    assert router.ways == [
+        (START, places[1].point),
+        (START, places[1].point, closed["0"].point),
+    ]
+
+
+def test_fr22_high_roads_that_nobody_knows_only_if_the_rider_wants_them() -> None:
+    def highland(point: Point) -> float:
+        return 400.0 if distance_metres(point, START) < 15_000 else 2000.0
+
+    assert make(5, height=highland, include_unknown=True)
+    careful = search(5, height=highland)
+    assert careful.fitting == ()
+    assert careful.avoids_unknown
+    assert not search(5).avoids_unknown
+
+
+def test_fr22_a_lower_unknown_road_beside_a_known_pass_is_found() -> None:
+    """Narrow enough to lie between two places that are two minutes apart."""
+    way = [Point(8.3 + i / 1000, 47.0) for i in range(0, 700, 1)]
+    places = [Waypoint("", way[0]), Waypoint("", way[-1])]
+    known = {"0": Pass("0", "Pass 0", Point(8.5, 47.0), OPEN)}
+
+    def height(point: Point) -> float:
+        first = 2000 - 7600 * abs(point.lon - 8.5)
+        second = 1480 - 16000 * abs(point.lon - 8.893)
+        return max(400.0, first, second)
+
+    roads = _Roads(StraightRoads(), places, known, {}, (), height)
+    blocked = roads.blocked(StraightRoads().route([way[0], way[-1]]))
+    assert blocked
+    assert all(abs(point.lon - 8.893) < 0.01 for point in blocked)
+    assert roads.has_unknown_height
+
+
+def test_fr21_the_way_around_is_checked_from_the_place_itself() -> None:
+    """The engine moves a place to another road if the nearest one is to be avoided."""
+    closed = {"0": Pass("0", "Pass 0", Point(8.3, 46.998), CLOSED)}
+
+    class Moves(StraightRoads):
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            if a != START:
+                return between(a, b)
+            if avoid:
+                return between(Point(8.3, 47.005), b)
+            return [*between(closed["0"].point, Point(8.35, 46.99)), *between(START, b)]
+
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    assert _Roads(Moves(), places, closed, closed, (), None).along((0, 1)) == []
+
+
+def test_fr21_a_way_around_with_a_single_corner_near_its_start() -> None:
+    """The middle of the longest stretch is then on the last part of the line."""
+    corner = Point(8.33, 47.05)
+    closed = {"0": Pass("0", "Pass 0", Point(8.4, 47.0), CLOSED)}
+
+    class OneCorner(StraightRoads):
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            return [a, corner, b] if avoid else [a, b]
+
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    parts = _Roads(OneCorner(), places, closed, closed, (), None).along((0, 1))
+    assert [leg.line[-1] for leg in parts] == [corner, places[1].point]
+
+
+def test_places_on_the_same_spot_give_no_loop_and_no_error() -> None:
+    class NoTime(StraightRoads):
+        def leg(self, line: list[Point]) -> Leg:
+            return Leg(0.0, 0.0, tuple(line))
+
+    assert _in_order([(0.0, 0.0), (5.0, 0.0), (5.0, 0.0)], [1, 2], 1) is None
+    assert make(5, router=NoTime()) == ()
+
+
+def test_fr22_unknown_passes_only_if_the_rider_wants_them() -> None:
+    assert any(one.passes for one in make(5, ring(None), include_unknown=True))
+    assert not any(one.passes for one in make(5, ring(CLOSED), include_unknown=True))
+
+
+def test_fr21_goes_around_a_closed_road() -> None:
+    line = line_of(make(5)[0])
+    middle = len(line) // 2
+    road = tuple(line[middle - 5 : middle + 6])
+    closure = Closure(
+        road, datetime(2027, 7, 1, tzinfo=UTC), None, datetime(2027, 7, 2, tzinfo=UTC)
+    )
+    found = make(5, closures=[closure])
+    assert found
+    for one in found:
+        assert on_the_way(line_of(one), [closure])[0] is None
+
+
+def test_loops_are_different_from_each_other() -> None:
+    found = make(5)
+    assert len({one.loop.id for one in found}) == len(found)
+    for a, b in pairwise(found):
+        others = {(round(p.lon, 3), round(p.lat, 3)) for p in line_of(b)}
+        same = [p for p in line_of(a) if (round(p.lon, 3), round(p.lat, 3)) in others]
+        assert len(same) < 0.6 * len(line_of(a))

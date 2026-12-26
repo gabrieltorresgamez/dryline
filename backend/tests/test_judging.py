@@ -5,7 +5,17 @@ from zoneinfo import ZoneInfo
 
 import pytest
 
-from dryline.core.judging import Assessment, arrival, assess, best_departure, judge, spots
+from dryline.core.content import distance_metres
+from dryline.core.judging import (
+    Assessment,
+    _turns,
+    arrival,
+    assess,
+    best_departure,
+    judge,
+    spots,
+    unknown_heights,
+)
 from dryline.core.routing import Leg, Point
 from dryline.core.weather import Cell, Forecast, Hour, cell_of
 
@@ -181,7 +191,7 @@ def test_swiss_time_and_utc_give_the_same_weather() -> None:
 def test_fr18_the_highest_point_is_always_checked() -> None:
     line = tuple(Point(8.0 + i / 1000, 47.0) for i in range(11))  # Less than two minutes.
     found = spots((Leg(1000.0, 60.0, line),), lambda point: 900.0 if point == line[7] else 400.0)
-    assert [spot.point for spot in found] == [line[0], line[7], line[10]]
+    assert [spot.point for spot in found] == [line[0], line[6], line[7], line[10]]
 
 
 def test_fr24_a_slow_pass_road_does_not_move_the_kilometres() -> None:
@@ -236,3 +246,39 @@ def test_fr12_a_window_that_ends_on_the_hour_leaves_out_the_next_hour() -> None:
 def test_fr18_gusts_are_judged_as_shown() -> None:
     found = at_nine(weather_of({(TOP, 11): replace(FINE, gusts=59.6)}))
     assert (found.weather[1].gusts, found.weather[1].has_strong_gusts) == (60, True)
+
+
+def test_fr22_high_roads_away_from_the_known_passes_are_unknown() -> None:
+    line = tuple(Point(8.0 + i / 100, 47.0) for i in range(61))
+    first, second = Point(8.15, 47.0), Point(8.45, 47.0)
+
+    def two_mountains(point: Point) -> float:
+        nearest = min(abs(point.lon - top.lon) for top in (first, second))
+        return max(500.0, 2000.0 - nearest * 15_000)
+
+    places = spots([Leg(45_000.0, 3600.0, line)], two_mountains)
+    both = unknown_heights(places, [])
+    assert len(both) == 2
+    (one,) = unknown_heights(places, [first])
+    assert distance_metres(one.point, second) < 2500
+    assert unknown_heights(places, [first, second]) == ()
+    assert unknown_heights(spots([Leg(45_000.0, 3600.0, line)], lambda _: 1300.0), []) == ()
+    assert unknown_heights(spots([Leg(45_000.0, 3600.0, line)], lambda _: None), []) == ()
+
+
+@pytest.mark.parametrize(
+    ("heights", "tops"),
+    [
+        ([1820, 1826, 1400, 800], []),  # Out of a high valley
+        ([1750, 1900, 800], [1]),  # A pass close to a high start
+        ([800, 1900, 1750], [1]),  # The same at the end
+        ([1390, 1420, 1400], []),
+        ([1350, 1500, 1350], [1]),
+        ([400, 2000, 1850, 1950, 400, 1500, 500], [1, 5]),
+        ([None, 400, None, 1500, 400], [3]),
+        ([400, 1500, 1900], []),  # The end itself is the highest place.
+        ([], []),
+    ],
+)
+def test_fr22_the_tops_of_a_ride(heights: list[float | None], tops: list[int]) -> None:
+    assert _turns(heights)[0] == tops

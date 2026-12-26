@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 2 and 3 wait to be merged. Milestone 4 has passed its gate and waits too. Next item: 5.1.
+**Now:** milestones 2 and 3 wait to be merged. Milestones 4 and 5 have passed their gates and wait too. Next item: 6.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -70,9 +70,11 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 5. Generated round trips
 
-- [ ] 5.1 Choose passes and roads automatically (FR2)
+- [x] 5.1 Choose passes and roads automatically (FR2). Evidence: tests, the load test in the container, and the real app at 360 and 1280 px. Not checked: whether the loops are nice to ride. Nobody has ridden one yet.
 
 **Gate:** 18 test cases (6 towns, 3, 5, and 7 hours): at least 16 give a loop, none repeats more than 25% of its road, and 95% are ready within 10 seconds with 100 active users in the 2 GB container (QR2, QR3, QR26). The prototype reached 13 of 18, with up to 49% repeated.
+
+**Passed** on 26 December 2026, on GitHub's machine: 18 of 18 with unknown passes and 16 of 18 without, at most 23% repeated. With 2 searches per second, 95% were ready within 5.3 seconds, counted from the start of the search, and 0.8 seconds for loops picked by hand. A second run of the same code failed with 10.3 seconds on a slightly slower machine, so the search was made about 30% faster after that. No kill, with 294 MB of its own memory plus 761 MB for the map file. The two without a loop are 3 and 5 hours from Chur, where most ways out lead over a pass. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last fixes were tested, but not reviewed again.
 
 ## 6. Should
 
@@ -115,14 +117,19 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 - Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
 - Let low passes that rarely close have a longer expiry. This changes FR33, so it needs the author's OK.
 
-**Is GitHub's speed enough for generated loops?** (QR3, milestone 5)
-
-The gate reached 41 to 46 routes per second on GitHub's machine, against about 120 on the development machine. Two loops per second need about 100. Milestone 5 has to need fewer routes per loop, answer some from the cache, or name the hardware that QR3 is measured on.
-
 **Small limits of the forecast** (FR18, C11)
 
 - When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
+- Every new place on a ride needs a forecast call. One search with generated loops needs about 30 to 70 new ones, and all searches of an hour together about 1,000 to 1,500. If riders search all day long, the 9,000 calls a day run out after about 8 hours, and the app then says that the forecast is missing. Fine for a group of friends. Before the public launch, it needs a decision: longer use of each forecast, larger squares, or a paid plan.
 - The daily count of forecast calls starts again at zero after a restart. Many restarts in one day could pass Open-Meteo's limit.
+
+**Small limits of generated loops** (FR2)
+
+- Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
+- Some loops use short unpaved stretches. Avoiding them comes with the riding preferences (6.1).
+- The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
+- Above a tunnel, the height model gives the mountain. This causes needless warnings about unknown high roads, for example in the Gotschna tunnel between Davos and Klosters, and loops avoid that road unless the rider allows unknown ones. The weather also uses the wrong height there. To solve it, the map package has to say where tunnels are.
+- The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
 
 **Small limits of the closed roads** (FR21)
 
@@ -150,7 +157,7 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 | 2026-12-26 | Loops name only the passes in their title. Ricken and Hemberg are in the description or on the map | They are low links between the approved passes |
 | 2026-12-26 | Default breaks: 15 minutes for every full 1 h 30 min of riding | FR1 asks for a default. The app shows it, and the rider can change it |
 | 2026-12-26 | Until 3.1, loops over passes with an unknown status are shown with a warning | There are no statuses yet, so leaving them out (FR22) would hide every loop. 3.1 adds the rule together with real statuses |
-| 2026-12-26 | The way from the start joins a loop at whichever of the three nearest waypoints is quickest | Simple and fast. The whole loop is still ridden |
+| 2026-12-26 | The way from the start joins a loop at whichever of the three nearest waypoints is quickest | Simple and fast. The whole loop is still ridden. Changed with 5.1, see below |
 | 2026-12-26 | The start can't be a station name | swisstopo's search has none, and another search service would see rider data. Addresses, places, and passes work |
 | 2026-12-26 | Closed passes also count on the way to a loop and home, and passes there are named in the warning | A review found a ride over a closed Ibergeregg. Only passes in `content/` can be recognised, and the app says so |
 | 2026-12-26 | The Schwägalp point is the top of the road (1299 m), not the cable car station (1351 m) | The station is on a side road, so rides over the pass weren't recognised |
@@ -183,3 +190,15 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 | 2026-12-26 | The ride in a link is after the "#", with a version and a checksum | Browsers don't send that part, so it is in no log. Opening the link sends the shared stops to calculate the ride |
 | 2026-12-26 | To go around a closed pass, the engine leaves out the road that the ride uses there, up to 6 times in a row | An old road can run beside the main one, and one way around can lead to the next closed pass |
 | 2026-12-26 | The first and last point of an opened file are private like the own start | The file may have been recorded from home |
+| 2026-12-26 | Generated loops choose from the known passes and one fuel station in each square of 8 km | Passes alone gave 16 of 30 test rides a loop. Fuel stations are on real roads everywhere, and are already in the map package |
+| 2026-12-26 | The generator guesses 1,500 loops from straight lines, calculates only the best 10 to 30, and learns the pace and the shared roads from each. | Few calculations keep it fast enough for two searches per second |
+| 2026-12-26 | Repeated road counts from 1 km before or after | Otherwise the bends of a pass road would count as ridden twice |
+| 2026-12-26 | Generated loops have their own request and join the list later, sorted by weather together with the others | Loops picked by hand still appear within 3 seconds (QR2) |
+| 2026-12-26 | At most two loops are generated at once, and one thread stays free | Everything else keeps answering quickly |
+| 2026-12-26 | Generated loops aren't drafts, but say that nobody has checked their roads by hand. Their stops count as private when sharing | They depend on the rider's start, so nobody can approve them, and the stops could show where the rider lives |
+| 2026-12-26 | 23 more passes added, all above 1,000 m, by the same rules as before | Generated loops can go anywhere, and a pass that isn't in the list can't be recognised as closed. Left out: roads that only lead abroad (such as Splügen, Umbrail, Gr. St-Bernard), and those with bans, gravel, or a dead end (such as Pragel, Grosse Scheidegg, Sanetsch) |
+| 2026-12-26 | A high point of the road counts as unknown if it is above 1,400 m, at least 200 m above the lowest road before and after (50 m if the ride starts or ends high up), and more than 2 km from a known pass. Generated loops avoid it like an unknown pass, and every ride shows a warning that must be confirmed | A review found loops over high roads that aren't in the list. They can be closed or icy, and nobody would have said so |
+| 2026-12-26 | Around a closed or unknown pass, a generated loop gets extra stops | Only the stops are kept when a ride is shared or changed. Without them, the ride could go back over the pass |
+| 2026-12-26 | At most 20 searches for generated loops may wait. More get a message to try again, and abandoned ones are skipped | Otherwise everybody waits longer and longer, also for searches that nobody needs any more |
+| 2026-12-26 | While other riders wait, the generator takes the first good loop instead of the best few, and tries loops that lead around closed or unknown passes last | Both cost the most time. This way nobody waits long at busy times. Calculating only parts of a loop, a cache shared between searches, and a third search at once were tried and didn't help |
+| 2026-12-26 | The way from the start joins a loop at the nearest waypoint, and the next two are only tried if that way doesn't fit or isn't known to be open | Saves almost half the routes. In 60 random searches the same loops fit, and their rides got about 5 minutes longer on average |

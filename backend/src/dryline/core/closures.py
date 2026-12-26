@@ -4,7 +4,7 @@ A feed only ever adds closures. A pass that is missing from it is not open.
 """
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import pairwise
@@ -100,8 +100,9 @@ def on_the_way(
     a place nearby may not affect the ride, so the rider has to check it.
     """
     margin = 0.01  # Degrees, more than 700 m. Most closures are far away.
-    west, east = min(p.lon for p in line) - margin, max(p.lon for p in line) + margin
-    south, north = min(p.lat for p in line) - margin, max(p.lat for p in line) + margin
+    lons, lats = [p.lon for p in line], [p.lat for p in line]
+    west, east = min(lons) - margin, max(lons) + margin
+    south, north = min(lats) - margin, max(lats) + margin
 
     def metres_to(point: Point) -> float:
         if west <= point.lon <= east and south <= point.lat <= north:
@@ -121,6 +122,23 @@ def on_the_way(
         elif min(metres) <= NEARBY_METRES:
             possible.append(closure)
     return closed, tuple(possible)
+
+
+def ridden_places(
+    line: Sequence[Point], passes: Iterable[Point], road: Closure | None
+) -> tuple[Point, ...]:
+    """Where the ride crosses these passes and uses this closed road, so a better way avoids that.
+
+    Not the places of the passes and closures themselves: an old road can run beside the main one.
+    """
+    places = [*passes]
+    if road:
+        places += [one for one in road.line if distance_to_line_metres(one, line) <= ROUTE_METRES]
+    return tuple(
+        # Flat, because the exact distance is slow and doesn't matter here.
+        min(line, key=lambda one: math.hypot((one.lon - place.lon) * 0.68, one.lat - place.lat))
+        for place in places
+    )
 
 
 def _is_ridden(a: Point, b: Point, line: Sequence[Point]) -> bool:

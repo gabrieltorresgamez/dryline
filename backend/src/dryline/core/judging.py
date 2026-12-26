@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Literal
 
+from dryline.core.content import distance_metres
 from dryline.core.routing import Leg, Point
 from dryline.core.weather import Cell, Forecast, Hour, cell_of
 
@@ -19,6 +20,11 @@ ICE_CELSIUS = 3.0
 STRONG_GUSTS = 60.0  # km/h
 OLD_AFTER = timedelta(hours=3)
 HOUR = timedelta(hours=1)
+HIGH_METRES = 1400.0  # Many roads above this close in winter.
+CLIMB_METRES = 200.0  # Less up and down is still the same height.
+END_CLIMB_METRES = 50.0  # The same between a top and a start or end that is high itself.
+KNOWN_METRES = 2000.0  # From the point of a pass to the highest place of its road.
+HEIGHT_STEP_METRES = 100.0  # The height model has a value every 200 m.
 DEPARTURE_STEP = timedelta(minutes=30)
 NOTHING = Hour(None, None, None, None, None)
 
@@ -62,7 +68,7 @@ class Weather:
 
 
 def spots(legs: Sequence[Leg], height: Height) -> tuple[Spot, ...]:
-    """Places about two minutes apart, always with the start, the highest point, and the end."""
+    """Places about two minutes apart, always with the start, the end, and each top and bottom."""
     total = sum(leg.seconds for leg in legs)
     every: list[tuple[Point, float, float]] = []  # With the seconds and metres so far.
     done = metres = 0.0
@@ -77,20 +83,90 @@ def spots(legs: Sequence[Leg], height: Height) -> tuple[Spot, ...]:
         done += leg.seconds
         metres += leg.metres
 
-    heights = [height(point) for point, _, _ in every]
+    heights: list[float | None] = []
+    measured = -math.inf
+    for point, _, so_far in every:
+        if so_far - measured >= HEIGHT_STEP_METRES:
+            heights.append(height(point))
+            measured = so_far
+        else:
+            heights.append(heights[-1])
     highest = max(
         range(len(every)),
         key=lambda i: -math.inf if (value := heights[i]) is None else value,
         default=0,
     )
+    tops, bottoms = _turns(heights)
+    always = {highest, len(every) - 1, *tops, *bottoms}
     found: list[Spot] = []
     last = -math.inf
     for i, (point, seconds, so_far) in enumerate(every):
-        if seconds - last >= SPOT_SECONDS or i in (highest, len(every) - 1):
+        if seconds - last >= SPOT_SECONDS or i in always:
             share = seconds / total if total else 0.0
             found.append(Spot(point, cell_of(point), heights[i], share, so_far))
             last = seconds
     return tuple(found)
+
+
+def may_be_high(line: Sequence[Point], height: Height) -> bool:
+    """Quicker than looking for high places. No road climbs 200 m within the 450 m between two."""
+    moved = math.inf
+    last = line[0]
+    for point in line:
+        moved += abs(point.lon - last.lon) + abs(point.lat - last.lat)
+        last = point
+        if moved > 0.004:  # Degrees
+            moved = 0.0
+            if (height(point) or 0) > HIGH_METRES - 200:
+                return True
+    return False
+
+
+def unknown_heights(places: Sequence[Spot], passes: Sequence[Point]) -> tuple[Spot, ...]:
+    """High places of the ride that aren't one of these passes, so nobody knows if they are open.
+
+    The ends of the ride don't count.
+    """
+    tops, _ = _turns([one.height for one in places])
+    explained = [*passes, *(one.point for one in (places[0], places[-1]))] if places else []
+    return tuple(
+        places[i]
+        for i in tops
+        if (places[i].height or 0) >= HIGH_METRES
+        and all(distance_metres(places[i].point, point) > KNOWN_METRES for point in explained)
+    )
+
+
+def _turns(heights: Sequence[float | None]) -> tuple[list[int], list[int]]:
+    """The highest place of each climb, and the lowest between two climbs.
+
+    Close to a high start or end, there may be less up and down.
+    """
+    known = [(height, -i) for i, height in enumerate(heights) if height is not None]
+    if not known:
+        return [], []
+    tops: list[int] = []
+    bottoms: list[int] = []
+    first = last = known[0][0]
+    top = bottom = known[0]
+    is_up: bool | None = None  # None: not yet clear
+    for one in known:
+        last = one[0]
+        if is_up is not False:
+            top = max(top, one)
+        if is_up is not True:
+            bottom = min(bottom, one)
+        if is_up is not False and last < top[0] - CLIMB_METRES:
+            if is_up or top[0] - first >= END_CLIMB_METRES:
+                tops.append(-top[1])
+            is_up, bottom = False, one
+        elif is_up is not True and last > bottom[0] + CLIMB_METRES:
+            bottoms.append(-bottom[1])
+            is_up, top = True, one
+    is_over = top[0] - last >= END_CLIMB_METRES
+    if is_up or (is_up is None and top[0] - first >= END_CLIMB_METRES):
+        tops += [-top[1]] if is_over else []
+    return tops, bottoms
 
 
 def _flat_distance(a: Point, b: Point) -> float:
