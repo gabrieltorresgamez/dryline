@@ -2,22 +2,27 @@
   import { tick, type Snippet } from "svelte";
   import type { Loop } from "./api";
   import Warning from "./Warning.svelte";
-  import { warnings } from "./warnings";
+  import { type Warning as Notice, warnings } from "./warnings";
 
   let {
     loop,
     verb,
+    where = "",
+    notice = [],
     children,
   }: {
     loop: Loop | null;
     /** What happens to the ride, such as "save". */
     verb: string;
+    where?: string;
+    /** What to confirm in any case. */
+    notice?: Notice[];
     children: Snippet<[(action: () => void) => void]>;
   } = $props();
 
   let dialog = $state<HTMLDialogElement>();
   let asking = $state(false);
-  let toConfirm = $state<ReturnType<typeof warnings>>([]);
+  let toConfirm = $state<Notice[]>([]);
   let title = $state<HTMLElement>();
   let action: () => void;
 
@@ -25,7 +30,7 @@
   async function ask(wanted: () => void) {
     if (!loop) return;
     action = wanted;
-    toConfirm = warnings(loop);
+    toConfirm = [...notice, ...warnings(loop)];
     if (!toConfirm.length) return action();
     asking = true;
     await tick();
@@ -34,7 +39,7 @@
   }
 
   function confirm() {
-    const now = loop ? warnings(loop) : [];
+    const now = [...notice, ...(loop ? warnings(loop) : [])];
     const isNew = now.some(({ title }) => !toConfirm.some((one) => one.title === title));
     toConfirm = now; // The forecast can get old while the question is open.
     if (isNew) return title?.focus();
@@ -53,7 +58,7 @@
 >
   {#if asking}
     <div class="content">
-      <h2 id="{verb}-title" tabindex="-1" bind:this={title}>Before you {verb} this ride</h2>
+      <h2 id="{verb}-title" tabindex="-1" bind:this={title}>Before you {verb} this ride {where}</h2>
       <div id="{verb}-warnings" class="warnings">
         {#each toConfirm as warning (warning.title)}
           <Warning title={warning.title}>{warning.text}</Warning>

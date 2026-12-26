@@ -28,6 +28,10 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 - In a tunnel, the height is an even slope between its two ends, whose heights can be up to about 70 m off, like those of other roads. The elevation profile still shows the mountain above, because it comes from swisstopo. A stop placed inside a tunnel also gets the height of the mountain, which can cause a needless warning. This can happen with an opened GPX file. Galleries and other roofs over the road keep the height of the ground.
 - The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
 
+### Google Maps (FR50)
+
+- Google Maps takes at most nine places between the start and the end. In a test on nine rides with our own router in place of Google's, all passes stayed on the way, but only 53 to 76% of the roads. In a phone's browser without the app, Google only takes three places (from its documentation, not tried).
+
 ### The closed roads (FR21)
 
 - FEDRO names only some places along a closed road. A ride that uses the road between two of them, and comes near neither, isn't warned. Roadworks beside it aren't shown either.
@@ -145,3 +149,4 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-26 | Fuel prices and the chatbot's own maps and views were dropped (FR11, FR41, FR42). MCP stays an idea | Decided by the author. No open Swiss source for fuel prices was found |
 | 2026-12-26 | Open work lives only in issues, and PLAN.md became this file. An issue starts no work: the author says in the working session which one is built | Decided by the author. Two lists would soon disagree |
 | 2026-12-26 | The map package holds a height for each point inside a tunnel, and the app looks up exactly these points. An older package is refused | A road that crosses above has other points, so it keeps its own height and its warnings. The routing engine doesn't say which parts of a way are tunnels (#48) |
+| 2026-12-26 | Google Maps gets the passes of a ride first, then the places farthest off the way so far | Places chosen by shape alone lost up to three of five passes, and the loop's own waypoints kept fewer of the same roads (#49, FR50) |
