@@ -1,4 +1,4 @@
-import type { Loop, Position } from "./api";
+import { ApiError, type Loop, type Position } from "./api";
 import { toSwissGrid } from "./swisstopo";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -32,14 +32,17 @@ export function thin(line: Position[], metres = 3): Position[] {
   return line.filter((_, i) => keep.has(i));
 }
 
-/** A GPX 1.1 track with the whole ride, from the start and back (FR25, QR4). */
-export function gpx(loop: Loop, start: string): string {
+/** A GPX 1.1 track with the whole ride, for example "From Zürich and back" (FR25, QR4). */
+export function gpx(loop: Loop, way: string, isFromLoop: boolean): string {
+  const credit = isFromLoop
+    ? " Loop: Dryline contributors, CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/."
+    : "";
   const points = thin(loop.line).map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Dryline" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
 <metadata>
 <name>${xml(loop.name)}</name>
-<desc>${xml(`From ${start} and back. Road signs and actual conditions come first. Roads: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright. Loop: Dryline contributors, CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/.`)}</desc>
+<desc>${xml(`${way}. Road signs and actual conditions come first. Roads: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright.${credit}`)}</desc>
 </metadata>
 <trk>
 <name>${xml(loop.name)}</name>
@@ -63,4 +66,55 @@ export function save(name: string, content: string): void {
   link.click();
   // Safari reads the file only after the click.
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+}
+
+const MAX_FILE = 10_000_000; // Bytes. A day at one point per second has about 5 MB.
+
+export interface Imported {
+  name: string;
+  points: Position[];
+  /** Planned stops, which are far apart. A track has points along the whole way instead. */
+  isRoute: boolean;
+  /** How many more tracks or routes the file has. */
+  more: number;
+}
+
+/** Reads the first track of a GPX file, or its first route (FR25, QR14). */
+export async function readGpx(file: File): Promise<Imported> {
+  if (file.size > MAX_FILE) throw new ApiError("This file is too large. The limit is 10 MB.");
+  const text = await file.text();
+  // Nothing in GPX needs it, and it can blow up or point to other files.
+  if (/<!(DOCTYPE|ENTITY)/i.test(text)) throw new ApiError("This isn't a plain GPX file.");
+  const parsed = new DOMParser().parseFromString(text, "application/xml");
+  if (parsed.querySelector("parsererror") || parsed.documentElement.localName !== "gpx") {
+    throw new ApiError("This isn't a GPX file, or it is damaged.");
+  }
+  for (const [kind, point] of [
+    ["trk", "trkpt"],
+    ["rte", "rtept"],
+  ] as const) {
+    const all = [...parsed.getElementsByTagNameNS("*", kind)]
+      .map((one) => ({ one, points: positions(one.getElementsByTagNameNS("*", point)) }))
+      .filter(({ points }) => points.length > 1);
+    if (!all.length) continue;
+    const { one, points } = all[0]!;
+    const name = [...one.children].find((child) => child.localName === "name")?.textContent.trim();
+    return {
+      name: name?.slice(0, 80) || "Ride from your file",
+      points,
+      isRoute: kind === "rte",
+      more: all.length - 1,
+    };
+  }
+  throw new ApiError("This file has no track and no route, so there is nothing to ride.");
+}
+
+function positions(points: HTMLCollectionOf<Element>): Position[] {
+  return [...points].map((point) => {
+    const position = ["lon", "lat"].map((name) => parseFloat(point.getAttribute(name) ?? ""));
+    if (!position.every((value) => Math.abs(value) <= 180) || Math.abs(position[1]!) > 90) {
+      throw new ApiError("This GPX file is damaged: a place in it has no valid position.");
+    }
+    return position as Position;
+  });
 }

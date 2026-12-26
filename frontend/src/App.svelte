@@ -1,50 +1,220 @@
 <script lang="ts">
-  import { tick } from "svelte";
+  import { onMount, tick } from "svelte";
   import {
-    ApiError,
     findLoops,
     hostNotices,
     type Loop,
+    message,
+    type Position,
     type Ride,
+    rideOver,
     type Start,
     type Suggestions,
+    type Waypoint,
   } from "./api";
   import ElevationProfile from "./ElevationProfile.svelte";
-  import { dayName } from "./format";
+  import Export from "./Export.svelte";
+  import { dayName, duration } from "./format";
+  import { readGpx } from "./gpx";
+  import { fromLink, isRideLink, type Shared } from "./link";
+  import LoopDetails from "./LoopDetails.svelte";
+  import LoopFacts from "./LoopFacts.svelte";
   import LoopList from "./LoopList.svelte";
+  import { calculate, fromFile, type Own } from "./own";
   import RideForm from "./RideForm.svelte";
   import RideMap from "./RideMap.svelte";
+  import Share from "./Share.svelte";
+  import Sources from "./Sources.svelte";
   import ThemeSelect from "./ThemeSelect.svelte";
-  import { aged } from "./weather";
+  import WaypointEditor from "./WaypointEditor.svelte";
+  import { aged, clock } from "./weather";
   import WeatherAlong from "./WeatherAlong.svelte";
 
+  let view = $state<"form" | "loops" | "own" | "shared">("form");
   let start = $state<Start | null>(null);
-  let ride = $state<Ride | null>(null);
+  let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
-  let editing = $state(true);
+  /** The list to go back to from the rider's own ride. */
+  let suggestions = $state.raw<Suggestions | null>(null);
+  let own = $state.raw<Own | null>(null);
+  let shared = $state.raw<Shared | null>(null);
+  let sharing = $state(false);
   let busy = $state(false);
   let problem = $state("");
+  let listener = $state.raw<((place: Start) => void) | null>(null);
+  let run = 0;
 
-  async function find(asked: Ride) {
+  /** Shows the newest request only. Gives back whether it worked. */
+  async function show(request: () => Promise<Suggestions>, next: () => void): Promise<boolean> {
+    const current = ++run;
     busy = true;
     problem = "";
     try {
-      found = aged(await findLoops(asked), Date.now());
-      ride = asked;
-      selected = found.loops[0] ?? null;
-      editing = false;
-      await tick();
-      document.getElementById("loops-title")?.focus();
+      const answer = aged(await request(), Date.now());
+      if (current !== run) return true;
+      found = answer;
+      selected = answer.loops[0] ?? null;
+      sharing = false;
+      next();
+      return true;
     } catch (error) {
-      problem = error instanceof ApiError ? error.message : "Something went wrong. Try again.";
-      busy = false;
-      await tick();
-      document.getElementById(editing ? "find" : "show-unknown")?.focus(); // It lost the focus while it was disabled.
+      if (current !== run) return true;
+      problem = message(error);
+      return false;
     } finally {
-      busy = false;
+      if (current === run) busy = false;
     }
   }
+
+  async function focus(id: string) {
+    await tick();
+    document.getElementById(id)?.focus();
+  }
+
+  async function find(asked: Ride) {
+    const from = view;
+    const worked = await show(
+      () => findLoops(asked),
+      () => {
+        ride = asked;
+        suggestions = found;
+        view = "loops";
+      },
+    );
+    // The button lost the focus while it was disabled.
+    await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
+  }
+
+  async function update(asked: Ride) {
+    const current = own!;
+    const worked = await show(
+      () => calculate(current, asked),
+      () => {
+        ride = asked;
+        suggestions = null; // They are for the old start and times.
+        view = "own";
+      },
+    );
+    await focus(worked ? "own-title" : "find");
+  }
+
+  async function open(file: File, asked: Omit<Ride, "start">) {
+    let opened: Awaited<ReturnType<typeof fromFile>>;
+    const worked = await show(
+      async () => {
+        opened = await fromFile(await readGpx(file), start);
+        return calculate(opened.own, { ...asked, start: opened.start });
+      },
+      () => {
+        own = opened.own;
+        start = opened.start;
+        ride = { ...asked, start: opened.start };
+        suggestions = null;
+        view = "own";
+      },
+    );
+    await focus(worked ? "own-title" : "file");
+  }
+
+  function edit(loop: Loop) {
+    run++; // A late answer must not close the editor.
+    busy = false;
+    own = ownOf(loop);
+    found = { ...found!, loops: [loop], closed: [], unknown: [] };
+    sharing = false;
+    problem = "";
+    view = "own";
+    void focus("own-title");
+  }
+
+  const ownOf = (loop: Loop): Own => ({
+    name: loop.name,
+    publicName: loop.name,
+    waypoints: loop.waypoints.map(({ name, lon, lat }) => ({
+      name,
+      position: [lon, lat],
+      isPublic: true,
+    })),
+    end: null,
+    privatePlaces: [],
+    notes: [],
+  });
+
+  /** Shows the new order at once, and goes back to the last one that works if this one doesn't. */
+  let working: Own | null = null;
+  async function change(waypoints: Waypoint[]) {
+    if (!busy) working = own;
+    const before = own!;
+    const isLoop = before.waypoints.some((stop) => stop.isPublic);
+    const name =
+      isLoop && !before.name.endsWith(", changed") ? `${before.name}, changed` : before.name;
+    own = { ...before, name, publicName: isLoop ? name : before.publicName, waypoints, notes: [] };
+    const next = own;
+    if (
+      !(await show(
+        () => calculate(next, ride!),
+        () => (working = next),
+      ))
+    )
+      own = working;
+  }
+
+  function moveWaypoint(i: number, position: Position) {
+    void change(own!.waypoints.with(i, { name: "", position, isPublic: false }));
+  }
+
+  function backToLoops() {
+    run++; // Whatever is still being calculated belongs to the own ride.
+    busy = false;
+    problem = "";
+    own = null;
+    sharing = false;
+    if (!suggestions) return backToForm();
+    found = suggestions;
+    selected = found.loops[0] ?? null;
+    view = "loops";
+    age();
+    void focus("loops-title");
+  }
+
+  function backToForm() {
+    if (busy && view === "own") own = working; // The last change isn't checked yet.
+    run++;
+    busy = false;
+    problem = "";
+    view = "form";
+    found = null;
+    selected = null;
+    sharing = false;
+    void focus("ride");
+  }
+
+  async function openLink() {
+    if (!isRideLink(location.hash)) return;
+    shared = null;
+    found = null;
+    selected = null;
+    own = null;
+    view = "shared";
+    await show(
+      () => {
+        const read = (shared = fromLink(location.hash));
+        const { date, time, breakMinutes, stops, name } = read;
+        return rideOver(stops, { date, leave: time, breakMinutes }, name);
+      },
+      () => {},
+    );
+    await focus("shared-title");
+  }
+
+  function leaveLink() {
+    history.replaceState(null, "", location.pathname);
+    shared = null;
+    backToForm();
+  }
+
+  onMount(openLink);
 
   /** A forecast can get old while the page stays open. */
   function age() {
@@ -60,60 +230,204 @@
     return () => clearInterval(timer);
   });
 
-  async function change() {
-    editing = true;
-    found = null;
-    selected = null;
-    await tick();
-    document.getElementById("ride")?.focus();
+  function pick(position: Position) {
+    const place = { name: "Position on the map", position };
+    if (view === "form") {
+      if (!busy) start = place;
+    } else listener?.(place); // While loops are shown, a tap would throw them away by accident.
   }
 
-  function pick(position: [number, number]) {
-    // While loops are shown, a tap would throw them away by accident.
-    if (busy || !editing) return;
-    start = { name: "Position on the map", position };
-  }
+  const marked = $derived.by((): Start | null => {
+    if (view === "shared") return shared && { name: shared.meeting, position: shared.stops[0]! };
+    return view === "form" ? start : (ride?.start ?? null);
+  });
+
+  const isTooLong = $derived.by(() => {
+    if (view !== "own" || !selected || !ride) return false;
+    const { riding_seconds: riding, break_seconds: breaks, forecast } = selected;
+    const total = Date.parse(forecast.back) - Date.parse(forecast.departure);
+    return (
+      clock(forecast.back) > ride.back ||
+      total > 1000 * 60 * 60 * 24 ||
+      riding + breaks > minutes(ride.back) * 60 - minutes(ride.leave) * 60 ||
+      riding > ride.maxRidingMinutes * 60
+    );
+  });
+  const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 </script>
 
 <svelte:document onvisibilitychange={age} />
+<svelte:window onhashchange={openLink} />
 
 <header>
   <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
   <ThemeSelect />
 </header>
 
+{#snippet summary()}
+  {#if ride}
+    <div class="summary">
+      <p class="meta-small">
+        <strong>{ride.start.name}</strong><br />
+        {dayName(ride.date)}, {ride.leave} to {ride.back}
+      </p>
+      <button type="button" class="control" onclick={backToForm}>Change</button>
+    </div>
+  {/if}
+{/snippet}
+
+{#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
+  {#if ride}
+    <div class="actions">
+      <Export
+        {loop}
+        date={ride.date}
+        way={`From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`}
+        isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
+      />
+      {#if !sharing}
+        <button
+          id="share"
+          type="button"
+          class="control"
+          disabled={busy}
+          onclick={() => (sharing = true)}
+        >
+          Share
+        </button>
+        {#if canEdit}
+          <button type="button" class="control" onclick={() => edit(loop)}>Change waypoints</button>
+        {/if}
+      {/if}
+    </div>
+    {#if sharing}
+      <Share
+        {loop}
+        own={planned}
+        {ride}
+        listen={(next) => (listener = next)}
+        onclose={() => {
+          sharing = false;
+          void focus("share");
+        }}
+      />
+    {/if}
+  {/if}
+{/snippet}
+
 <main>
   <h1 class="hidden">Find a motorcycle loop that fits your day</h1>
   <div class="panel">
     <!-- Hidden instead of removed, so your entries stay. -->
-    <div hidden={!editing}>
-      <RideForm bind:start bind:problem {busy} onsubmit={find} />
+    <div hidden={view !== "form"}>
+      <RideForm
+        bind:start
+        bind:problem
+        {busy}
+        own={own?.name ?? null}
+        onsubmit={(asked) => (own ? update(asked) : find(asked))}
+        onfile={open}
+        onloops={() => {
+          own = null;
+          void focus("ride");
+        }}
+      />
     </div>
-    {#if !editing && ride && found}
-      <div class="summary">
-        <p class="meta-small">
-          <strong>{ride.start.name}</strong><br />
-          {dayName(ride.date)}, {ride.leave} to {ride.back}
-        </p>
-        <button type="button" class="control" onclick={change}>Change</button>
-      </div>
+    {#if view === "loops" && ride && found}
+      {@render summary()}
       <LoopList
-        {ride}
         {found}
         {busy}
         onunknown={() => ride && find({ ...ride, includeUnknown: true })}
-        bind:selected
-      />
+        bind:selected={
+          () => selected,
+          (loop) => {
+            selected = loop;
+            sharing = false;
+          }
+        }
+      >
+        {#snippet actions(loop)}
+          {@render rideActions(loop, ownOf(loop), true)}
+        {/snippet}
+      </LoopList>
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+    {:else if view === "own" && own && ride && found && selected}
+      {@render summary()}
+      <section class="ride" aria-labelledby="own-title" aria-busy={busy}>
+        <h2 id="own-title" tabindex="-1">{own.name}</h2>
+        {#each own.notes as note (note)}<p>{note}</p>{/each}
+        {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+        <div class={["facts", { busy }]}>
+          <LoopFacts loop={selected} isOneWay={own.end !== null} />
+        </div>
+        {#if isTooLong}
+          <p>
+            This is more than you planned. It takes
+            {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
+          </p>
+        {/if}
+        <LoopDetails loop={selected}>
+          {@render rideActions(selected, own, false)}
+        </LoopDetails>
+        {#if !sharing}
+          <WaypointEditor
+            {own}
+            start={ride.start}
+            {problem}
+            onchange={change}
+            listen={(next) => (listener = next)}
+          />
+        {/if}
+        <button type="button" class="control" onclick={backToLoops}>
+          {suggestions ? "Back to the loops" : "Find loops instead"}
+        </button>
+        <Sources {found} />
+      </section>
+    {:else if view === "shared"}
+      <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
+        <h2 id="shared-title" tabindex="-1">{shared?.name || "Shared ride"}</h2>
+        {#if shared}
+          <p>
+            <strong>Meet at {shared.meeting}</strong><br />
+            {dayName(shared.date)}, leaving at {shared.time}{shared.end
+              ? `. The ride ends at ${shared.end}`
+              : ""}.
+          </p>
+        {/if}
+        {#if busy}<p role="status">Loading the ride and its forecast…</p>{/if}
+        {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+        {#if shared && found && selected}
+          <div class="facts">
+            <LoopFacts loop={selected} isFixed isOneWay={shared.end !== null} />
+          </div>
+          <LoopDetails loop={selected}>
+            <div class="actions">
+              <Export
+                loop={selected}
+                date={shared.date}
+                way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
+                isFromLoop={shared.isFromLoop}
+              />
+            </div>
+          </LoopDetails>
+        {:else if shared && problem}
+          <button type="button" class="control" onclick={openLink}>Try again</button>
+        {/if}
+        <button type="button" class="control" onclick={leaveLink}>Plan your own ride</button>
+        {#if found}<Sources {found} />{/if}
+      </section>
     {/if}
   </div>
   <div class="view">
     <div class="map">
       <RideMap
-        start={ride && !editing ? ride.start : start}
+        start={marked}
         loops={found?.loops ?? []}
         {selected}
+        waypoints={view === "own" && own ? own.waypoints : []}
         onpick={pick}
+        onmove={view === "own" && !sharing ? moveWaypoint : undefined}
       />
     </div>
     {#if selected}
@@ -183,6 +497,40 @@
   .summary p {
     min-width: 0;
     overflow-wrap: anywhere;
+  }
+
+  .ride {
+    display: grid;
+    gap: var(--space-5);
+  }
+
+  .ride h2 {
+    font: var(--text-title);
+    overflow-wrap: anywhere;
+    outline: none;
+  }
+
+  .ride > p {
+    font: var(--text-meta);
+  }
+
+  .facts {
+    display: grid;
+    gap: var(--space-2);
+  }
+
+  .ride > button {
+    justify-self: start;
+  }
+
+  .busy {
+    opacity: 0.5;
+  }
+
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
   }
 
   .map {

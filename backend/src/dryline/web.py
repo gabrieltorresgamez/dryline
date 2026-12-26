@@ -8,6 +8,7 @@ from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo
@@ -20,11 +21,13 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field
 
 from dryline.content import ContentError
-from dryline.core.closures import metres_until
+from dryline.core.closures import Closure, metres_until
 from dryline.core.judging import Assessment, Outlook, Weather
+from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
+from dryline.core.own import MAX_STOPS, OwnRide
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import NoRouteError, Point, Router
-from dryline.limits import LimitRequests, Network, RateLimit
+from dryline.limits import TRACK_PATH, LimitRequests, Network, RateLimit
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked
 from dryline.settings import DEFAULT_SOURCE_URL
@@ -39,9 +42,13 @@ WEATHER_STEPS = 24  # Along the route, for the screen
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
 
+type Longitude = Annotated[float, Field(ge=-180, le=180)]
+type Latitude = Annotated[float, Field(ge=-90, le=90)]
+
+
 class Position(BaseModel):
-    lon: Annotated[float, Field(ge=-180, le=180)]
-    lat: Annotated[float, Field(ge=-90, le=90)]
+    lon: Longitude
+    lat: Latitude
 
 
 class RouteRequest(BaseModel):
@@ -65,16 +72,67 @@ def _without_time_zone(value: time) -> time:
 
 
 LocalTime = Annotated[time, AfterValidator(_without_time_zone)]
+# Python can't change the time zone at the very first and last day it knows.
+Day = Annotated[date, Field(ge=date(2000, 1, 1), le=date(2999, 12, 31))]
 
 
 class SuggestionRequest(BaseModel):
     start: Position
-    date: date
+    date: Day
     leave: LocalTime
     back: LocalTime
     max_riding_minutes: Annotated[int, Field(ge=1, le=1440)]
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
     include_unknown: bool = False
+
+
+class OwnRideRequest(BaseModel):
+    """The rider's own stops, with the start and the end."""
+
+    stops: Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]
+    date: Day
+    leave: LocalTime
+    back: LocalTime | None = None  # None: leave exactly then, such as from a meeting point.
+    break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+
+
+class TrackRequest(BaseModel):
+    points: Annotated[list[tuple[Longitude, Latitude]], Field(min_length=2, max_length=4000)]
+
+
+class TrackAnswer(BaseModel):
+    stops: list[tuple[float, float]]
+    missed_metres: float  # Of the track. The ride takes other roads there.
+
+
+class StopRequest(Position):
+    is_public: bool = False  # Only for the unchanged stops of a published loop.
+
+
+class SharedStopsRequest(BaseModel):
+    """The whole ride, from the rider's own start. The answer never contains that start."""
+
+    stops: Annotated[list[StopRequest], Field(min_length=2, max_length=MAX_STOPS + 2)]
+    private: Annotated[list[Position], Field(max_length=2)] = []  # Such as the ends of a file
+    date: Day  # The times say which roads are closed.
+    leave: LocalTime
+    back: LocalTime
+    meeting: Position | None = None
+    end: Position | None = None  # Only for rides that don't come back
+
+
+class MeetingPointAnswer(BaseModel):
+    name: str
+    lon: float
+    lat: float
+    metres_from_start: float
+    is_close: bool
+
+
+class SharedStopsAnswer(BaseModel):
+    proposed: list[MeetingPointAnswer]  # Without a meeting point in the request
+    stops: list[tuple[float, float]]  # With one
+    seconds_to_meeting: float | None
 
 
 class HostAnswer(BaseModel):
@@ -129,6 +187,12 @@ class ForecastAnswer(BaseModel):
     parts: list[WeatherAnswer]
 
 
+class WaypointAnswer(BaseModel):
+    name: str
+    lon: float
+    lat: float
+
+
 class LoopAnswer(BaseModel):
     id: str
     name: str
@@ -139,6 +203,8 @@ class LoopAnswer(BaseModel):
     break_seconds: float
     passes: list[PassAnswer]
     possible_closures: list[PossibleClosureAnswer]
+    closed_road: PossibleClosureAnswer | None  # Only if the rider's own stops leave no way around.
+    waypoints: list[WaypointAnswer]  # Without the start and the end
     forecast: ForecastAnswer
     line: list[tuple[float, float]]
 
@@ -224,6 +290,14 @@ def _pass_answer(name: str, ranked: Ranked) -> PassAnswer:
     )
 
 
+def _closure_answer(closure: Closure, line: Sequence[Point]) -> PossibleClosureAnswer:
+    return PossibleClosureAnswer(
+        metres=metres_until(line, closure),
+        updated=closure.updated,
+        is_part_time=closure.is_part_time,
+    )
+
+
 def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
@@ -244,16 +318,14 @@ def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> Loo
         break_seconds=found.breaks.total_seconds(),
         passes=[_pass_answer(name, ranked) for name in found.passes],
         possible_closures=sorted(
-            (
-                PossibleClosureAnswer(
-                    metres=metres_until(points, one),
-                    updated=one.updated,
-                    is_part_time=one.is_part_time,
-                )
-                for one in found.possible_closures
-            ),
+            (_closure_answer(one, points) for one in found.possible_closures),
             key=lambda one: one.metres,
         ),
+        closed_road=_closure_answer(found.closed_road, points) if found.closed_road else None,
+        waypoints=[
+            WaypointAnswer(name=one.name, lon=one.point.lon, lat=one.point.lat)
+            for one in found.stops
+        ],
         forecast=_forecast_answer(forecast, found.riding + found.breaks, ranked.end),
         line=line,
     )
@@ -404,17 +476,19 @@ def create_app(
             pool, calculate, planner.router, stops
         )
 
-    def find(planner: Planner, ride: Ride, leave: datetime) -> Found:
+    async def in_pool[Answer](
+        work: Callable[[], Answer],
+        no_road: str = "No road connects these places. Choose places closer to a road.",
+    ) -> Answer:
+        """Says what is wrong with the places of the rider."""
         try:
-            return planner.find(ride, leave)
+            return await asyncio.get_running_loop().run_in_executor(pool, work)
         except OutsideError:
             raise HTTPException(
-                422, "Your start is outside Switzerland. Dryline only covers Switzerland."
+                422, "Part of this is outside Switzerland. Dryline only covers Switzerland."
             ) from None
         except NoRouteError:
-            raise HTTPException(
-                422, "No road leads from your start to a loop. Choose a place closer to a road."
-            ) from None
+            raise HTTPException(422, no_road) from None
 
     def rank(
         planner: Planner, found: Found, leave: datetime, back: datetime, now: datetime
@@ -422,22 +496,110 @@ def create_app(
         answer = _suggestion_answer(planner.rank(found, leave, back, now))
         return Response(answer.model_dump_json(), media_type="application/json")
 
+    def in_utc(day: date, clock: time) -> datetime:
+        """Because the clock can change during a ride."""
+        return datetime.combine(day, clock, SWITZERLAND).astimezone(UTC)
+
+    def times(day: date, leave: time, back: time) -> tuple[datetime, datetime, datetime]:
+        """When the rider can leave, has to be back, and now."""
+        first, last = in_utc(day, leave), in_utc(day, back)
+        if last <= first:
+            raise HTTPException(422, "The time to be back must be after the time you leave.")
+        now = datetime.now(UTC)
+        if last <= now:
+            raise HTTPException(422, "The time to be back has already passed.")
+        # Nobody can leave in the past. Rounded up to five minutes.
+        soon = now + (datetime.min.replace(tzinfo=UTC) - now) % timedelta(minutes=5)
+        return max(first, soon), last, now
+
+    @app.post("/api/rides", response_model=SuggestionAnswer)
+    async def own_ride(request: OwnRideRequest) -> Response:
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        if request.back:
+            leave, back, now = times(request.date, request.leave, request.back)
+        else:
+            leave = back = in_utc(request.date, request.leave)
+            now = datetime.now(UTC)
+            if leave < now - timedelta(hours=1):  # A group can leave a little late.
+                raise HTTPException(422, "This departure time has already passed.")
+        ride = OwnRide(
+            stops=tuple(Point(stop.lon, stop.lat) for stop in request.stops),
+            day=request.date,
+            leave=leave,
+            back=back,
+            breaks=None
+            if request.break_minutes is None
+            else timedelta(minutes=request.break_minutes),
+        )
+        found = await in_pool(partial(planner.own, ride))
+        return await asyncio.to_thread(rank, planner, found, leave, back, now)
+
+    @app.post(TRACK_PATH)
+    async def follow(request: TrackRequest) -> TrackAnswer:
+        """The stops that lead along the track of a GPX file."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        track = [Point(*point) for point in request.points]
+        stops, missed = await in_pool(partial(planner.follow, track))
+        return TrackAnswer(stops=[(stop.lon, stop.lat) for stop in stops], missed_metres=missed)
+
+    @app.post("/api/shared-stops")
+    async def shared(request: SharedStopsRequest) -> SharedStopsAnswer:
+        """Meeting points for a ride, or what others see of it once one is chosen."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        stops = [Stop(Point(stop.lon, stop.lat), stop.is_public) for stop in request.stops]
+        ride = OwnRide(
+            stops=tuple(stop.point for stop in stops),
+            day=request.date,
+            leave=in_utc(request.date, request.leave),
+            back=in_utc(request.date, request.back),
+        )
+        if not request.meeting:
+            proposed = await in_pool(partial(planner.meeting_points, ride))
+            return SharedStopsAnswer(
+                proposed=[
+                    MeetingPointAnswer(
+                        name=one.station.name,
+                        lon=one.station.point.lon,
+                        lat=one.station.point.lat,
+                        metres_from_start=one.metres_from_start,
+                        is_close=one.is_close,
+                    )
+                    for one in proposed
+                ],
+                stops=[],
+                seconds_to_meeting=None,
+            )
+        meeting = Point(request.meeting.lon, request.meeting.lat)
+        end = Point(request.end.lon, request.end.lat) if request.end else None
+        private = [Point(place.lon, place.lat) for place in request.private]
+        try:
+            seen, there = await in_pool(partial(planner.shared, ride, stops, meeting, end, private))
+        except TooCloseError:
+            raise HTTPException(
+                422,
+                "This is where your own ride or your file starts or ends. "
+                "Choose another place, so that others don't see it.",
+            ) from None
+        except NothingLeftError:
+            raise HTTPException(
+                422,
+                "All stops of this ride are close to your start or come before the meeting point. "
+                "Choose a meeting point closer to the beginning of the ride.",
+            ) from None
+        return SharedStopsAnswer(
+            proposed=[],
+            stops=[(stop.lon, stop.lat) for stop in seen],
+            seconds_to_meeting=there.total_seconds(),
+        )
+
     @app.post("/api/suggestions", response_model=SuggestionAnswer)
     async def suggestions(request: SuggestionRequest) -> Response:
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
-        # In UTC, because the clock can change during a ride.
-        leave, back = (
-            datetime.combine(request.date, clock, SWITZERLAND).astimezone(UTC)
-            for clock in (request.leave, request.back)
-        )
-        if back <= leave:
-            raise HTTPException(422, "The time to be back must be after the time you leave.")
-        now = datetime.now(UTC)
-        if back <= now:
-            raise HTTPException(422, "The time to be back has already passed.")
-        # Nobody can leave in the past. Rounded up to five minutes.
-        leave = max(leave, now + (datetime.min.replace(tzinfo=UTC) - now) % timedelta(minutes=5))
+        leave, back, now = times(request.date, request.leave, request.back)
         ride = Ride(
             start=Point(request.start.lon, request.start.lat),
             day=request.date,
@@ -448,7 +610,10 @@ def create_app(
             else timedelta(minutes=request.break_minutes),
             include_unknown=request.include_unknown,
         )
-        found = await asyncio.get_running_loop().run_in_executor(pool, find, planner, ride, leave)
+        found = await in_pool(
+            partial(planner.find, ride, leave),
+            "No road leads from your start to a loop. Choose a place closer to a road.",
+        )
         # Not in the pool: a slow weather service must not hold up the routes (QR9).
         return await asyncio.to_thread(rank, planner, found, leave, back, now)
 

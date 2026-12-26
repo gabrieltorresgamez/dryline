@@ -64,9 +64,10 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 **Data protection.** Swiss law applies, and the GDPR may apply too. Publish a privacy notice and link to it. It has to say at least:
 
 - who you are and how to reach you
-- that your server receives the rider's IP address and the ride they enter, uses them only to answer, and doesn't store them. The address stays in memory for up to three minutes, to limit requests
+- that your server receives the rider's IP address, the ride they enter, and the points of a GPX file they open, uses them only to answer, and doesn't store them. The address stays in memory for up to three minutes, to limit requests
 - that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the addresses they type, and the routes whose elevation is shown
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
+- that a shared link contains the ride from the meeting point on. Your server doesn't keep it, but gets the ride whenever someone opens the link
 - that Dryline uses no cookies and no tracking. The chosen colours are stored in the browser
 
 If you later connect an assistant such as a chatbot to Dryline, its provider sees everything that its user types. Say so as well.

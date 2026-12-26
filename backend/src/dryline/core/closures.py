@@ -93,7 +93,7 @@ def statuses(
 def on_the_way(
     line: Sequence[Point], closures: Sequence[Closure]
 ) -> tuple[Closure | None, tuple[Closure, ...]]:
-    """A closed road that the ride uses, and the closures that are only possible on it.
+    """The first closed road that the ride uses, and all other closures on it or near it.
 
     A stretch is used if two neighbouring places of it are both on the way, shortly after each
     other. Otherwise the ride may reach the two ends on other roads. Any other closure with
@@ -108,6 +108,7 @@ def on_the_way(
             return distance_to_line_metres(point, line)
         return math.inf
 
+    closed = None
     possible = []
     for closure in closures:
         metres = [metres_to(point) for point in closure.line]
@@ -115,11 +116,11 @@ def on_the_way(
             max(metres[i : i + 2]) <= ROUTE_METRES and _is_ridden(a, b, line)
             for i, (a, b) in enumerate(pairwise(closure.line))
         )
-        if is_used and not closure.is_part_time:
-            return closure, ()
-        if min(metres) <= NEARBY_METRES:
+        if is_used and not closure.is_part_time and not closed:
+            closed = closure
+        elif min(metres) <= NEARBY_METRES:
             possible.append(closure)
-    return None, tuple(possible)
+    return closed, tuple(possible)
 
 
 def _is_ridden(a: Point, b: Point, line: Sequence[Point]) -> bool:
