@@ -80,7 +80,7 @@ def _build_url(cells: Sequence[Cell]) -> str:
 
 
 def _http_fetch(url: str, timeout: float, *, max_bytes: int = MAX_RESPONSE_BYTES) -> bytes:
-    # The timeout only covers each read, so a server that sends a byte now and then needs a limit too.
+    # The timeout only covers each read. A server that sends a byte now and then needs this too.
     deadline = time.monotonic() + MAX_DOWNLOAD_S
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
