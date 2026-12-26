@@ -202,7 +202,7 @@
     {#if !searched}
       <p role="status">Looking for fuel stations…</p>
     {:else if !proposed.length && !problem}
-      <p>There is no fuel station along this ride.</p>
+      <p>No fuel station was found.</p>
     {/if}
     {#each proposed as station, i (i)}
       <label class="choice">
