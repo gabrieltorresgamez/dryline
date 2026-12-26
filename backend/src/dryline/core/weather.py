@@ -1,6 +1,6 @@
 """What the planning core needs to know about the weather (FR13, QR18)."""
 
-from collections.abc import Collection, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -23,6 +23,12 @@ def centre_of(cell: Cell) -> Point:
 
 
 @dataclass(frozen=True, slots=True)
+class Wind:
+    speed: float  # km/h, the mean at 10 m. Gusts are stronger.
+    direction: float  # Where it blows from, in degrees clockwise from north
+
+
+@dataclass(frozen=True, slots=True)
 class Hour:
     """One forecast hour. None means that the value is missing, never zero."""
 
@@ -31,6 +37,16 @@ class Hour:
     temperature: float | None  # °C at the height of the forecast, not of the road
     gusts: float | None  # km/h
     thunderstorm: bool | None
+    wind: Wind | None = None
+
+
+def strongest(winds: Iterable[Wind | None]) -> Wind | None:
+    """Unknown if one is missing, because that could be the strongest."""
+    every = list(winds)
+    known = [wind for wind in every if wind is not None]
+    if not known or len(known) < len(every):
+        return None
+    return max(known, key=lambda wind: wind.speed)
 
 
 @dataclass(frozen=True, slots=True)

@@ -21,7 +21,7 @@ from dryline.core.judging import (
     wet_road,
 )
 from dryline.core.routing import Leg, Point
-from dryline.core.weather import Cell, Forecast, Hour, cell_of
+from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of
 
 NINE = datetime(2027, 7, 3, 9, tzinfo=UTC)
 H = timedelta(hours=1)
@@ -115,6 +115,22 @@ def test_fr15_the_least_rain_stands_beside_the_most() -> None:
 def test_qr18_a_missing_hour_leaves_the_least_rain_unknown(missing: Hour | None) -> None:
     top = at_nine(weather_of({(TOP, 10): missing, (TOP, 11): replace(FINE, rain=2.0)})).weather[1]
     assert (top.least_rain, top.rain) == (None, 2.0)
+
+
+def test_fr13_the_strongest_wind_in_the_window_counts_with_its_direction() -> None:
+    windy = {
+        (TOP, 9): replace(FINE, wind=Wind(90.0, 10.0)),  # Before the window
+        (TOP, 10): replace(FINE, wind=Wind(30.0, 270.0)),
+        (TOP, 11): replace(FINE, wind=Wind(12.0, 90.0)),
+    }
+    top = at_nine(weather_of(windy)).weather[1]
+    assert top.wind == Wind(30.0, 270.0)
+
+
+def test_qr18_a_missing_wind_is_unknown_and_changes_nothing_else() -> None:
+    found = at_nine(weather_of({(TOP, 10): replace(FINE, wind=Wind(30.0, 270.0))}))
+    assert found.weather[1].wind is None
+    assert (found.outlook, found.has_gaps) == ("dry", False)
 
 
 def test_qr18_known_rain_counts_even_if_another_hour_is_missing() -> None:

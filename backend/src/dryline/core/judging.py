@@ -8,7 +8,7 @@ from typing import Literal
 
 from dryline.core.content import distance_metres
 from dryline.core.routing import Leg, Point
-from dryline.core.weather import Cell, Forecast, Hour, cell_of
+from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of, strongest
 
 type Height = Callable[[Point], float | None]
 
@@ -64,6 +64,7 @@ class Weather:
     is_complete: bool
     # Only shown, never judged. None if an hour is missing, because it could be lower there.
     least_rain: float | None = None
+    wind: Wind | None = None  # The strongest. Only shown, because the gusts decide.
 
     @property
     def is_ice_possible(self) -> bool:
@@ -229,6 +230,7 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
         # The probability only stands beside the rain, so it may be missing.
         is_complete=all(len(known) == count for known in (rain, gusts, temperatures, storms)),
         least_rain=round(min(rain), 1) if len(rain) == count else None,
+        wind=strongest(hour.wind for hour in hours),
     )
 
 
