@@ -21,6 +21,7 @@ from typing import Any
 
 import pytest
 
+from dryline.adapters.answers import ResponseTooLargeError
 from dryline.adapters.open_meteo import OpenMeteo
 from dryline.core.routing import Point
 from dryline.core.weather import Cell, Forecasts, cell_of, centre_of
@@ -686,7 +687,7 @@ def test_qr11_qr18_http_fetch_sends_generic_user_agent_and_enforces_size_limit(
         assert om._http_fetch(url, timeout=2.0, max_bytes=4096) == payload
         assert seen_ua == ["Dryline"]
 
-        with pytest.raises(om._ResponseTooLargeError):
+        with pytest.raises(ResponseTooLargeError):
             om._http_fetch(url, timeout=2.0, max_bytes=1024)
 
         # Adapter catches oversized responses cleanly without crashing.

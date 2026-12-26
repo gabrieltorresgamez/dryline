@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** the gate of milestone 3. Milestone 2 waits to be merged.
+**Now:** milestones 2 and 3 wait to be merged. Next item: 4.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -55,6 +55,8 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [x] 3.5 Guide for hosts ([HOSTING.md](HOSTING.md)), and links to their legal and privacy notices (C4, C6, C9). Evidence: the "container" job runs the command from the guide. Not checked: the proxy settings, and whether the privacy notice is legally complete.
 
 **Gate:** with every source switched off, no pass is shown as open and nothing crashes. **This is the first usable version**, once real pass statuses exist.
+
+**Passed** on 26 December 2026, in `test_web.py` and in the real app with every source switched off. One Claude and one Gemini reviewer checked the milestone, and most of what they found was the same. Their confirmed findings are fixed, among them closures that disappeared when one part of a message was withdrawn, and rides along part of a closed road without a warning. The fixes were tested, but not reviewed again. The audit of the whole code before the first usable version found one duplicate, now merged. It didn't read the building of the map package again.
 
 ## 4. Editing and sharing
 
@@ -165,6 +167,8 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | Departure times that reach past the end of the forecast are only suggested if there is no other | Otherwise the app avoided known rain by leaving into hours that nobody knows (FR44) |
 | 2026-12-26 | From 3.1, loops over passes with an unknown status are left out until the rider asks for them (FR22) | Replaces the rule "Until 3.1" above. As long as there are no real statuses, this affects every loop |
 | 2026-12-26 | A closure within 700 m of the point of a pass closes the pass. A ride is blocked if two neighbouring places of a closure are within 150 m of it | A closure is given as places along a road, often some distance from the top. Two places in a row show that the ride uses that road and doesn't only cross it |
+| 2026-12-26 | Two neighbouring places only block a ride if it gets from one to the other without a long way around, at most five times the straight line plus 1 km | Otherwise a ride that touches both ends of a closed road on other roads was left out |
+| 2026-12-26 | Changes from FEDRO are merged part by part, and closures that aren't surely for other vehicles or single lanes count | A closure too many is safer than one too few. Everything is loaded again once a day |
 | 2026-12-26 | Any other closure with a place within 700 m of the ride is a warning, and so are closures at a single place or at certain times. On a pass, closures at certain times close it | The feed doesn't say clearly enough whether the ride is affected, and a pass has no way around |
 | 2026-12-26 | The table that turns FEDRO's place codes into positions is downloaded at start, not kept in the repository | FEDRO's terms forbid passing on its data |
 | 2026-12-26 | The GPX file is made in the browser, with points left out if they are less than 3 m off the line | The server never learns what is saved, and older devices stop at 10,000 points |

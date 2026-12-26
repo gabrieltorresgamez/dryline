@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import csv
 import email.utils
-import http.client
 import io
 import logging
 import math
@@ -24,6 +23,13 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
+from dryline.adapters.answers import (
+    InvalidResponseError,
+    ResponseTooLargeError,
+    error_kind,
+    parse_retry_after,
+    read_limited,
+)
 from dryline.core.closures import Closure
 from dryline.core.routing import Point
 
@@ -109,14 +115,6 @@ type FeedFetchFn = Callable[[str, dict[str, str], bytes, float], bytes]
 type _RecordKey = tuple[str, str]  # The ids of the message and of its part
 
 
-class _ResponseTooLargeError(Exception):
-    pass
-
-
-class _InvalidResponseError(Exception):
-    pass
-
-
 @dataclass(frozen=True, slots=True)
 class _LocationTable:
     points: dict[int, Point]
@@ -146,22 +144,11 @@ class _ParsedRecord:
     is_part_time: bool
 
 
-def _read_limited(resp: http.client.HTTPResponse, max_bytes: int, deadline: float) -> bytes:
-    buf = bytearray()
-    while chunk := resp.read1(_CHUNK_SIZE):
-        buf.extend(chunk)
-        if len(buf) > max_bytes:
-            raise _ResponseTooLargeError
-        if time.monotonic() > deadline:
-            raise TimeoutError
-    return bytes(buf)
-
-
 def _http_get_table(url: str, timeout: float) -> bytes:
     deadline = time.monotonic() + MAX_DOWNLOAD_S
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        return _read_limited(resp, MAX_TABLE_ZIP_BYTES, deadline)
+        return read_limited(resp, MAX_TABLE_ZIP_BYTES, deadline)
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -175,13 +162,13 @@ def _http_post_feed(url: str, headers: dict[str, str], body: bytes, timeout: flo
     deadline = time.monotonic() + MAX_DOWNLOAD_S
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
     with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as resp:
-        return _read_limited(resp, MAX_FEED_DOWNLOAD_BYTES, deadline)
+        return read_limited(resp, MAX_FEED_DOWNLOAD_BYTES, deadline)
 
 
 def _unpack_feed(raw: bytes, max_bytes: int) -> bytes:
     if not raw.startswith(b"\x1f\x8b"):
         if len(raw) > max_bytes:
-            raise _ResponseTooLargeError
+            raise ResponseTooLargeError
         return raw
 
     decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
@@ -190,29 +177,29 @@ def _unpack_feed(raw: bytes, max_bytes: int) -> bytes:
         for i in range(0, len(raw), _CHUNK_SIZE):
             remaining = max_bytes + 1 - len(out)
             if remaining <= 0:
-                raise _ResponseTooLargeError
+                raise ResponseTooLargeError
             out.extend(decomp.decompress(raw[i : i + _CHUNK_SIZE], remaining))
             if len(out) > max_bytes or decomp.unconsumed_tail:
-                raise _ResponseTooLargeError
+                raise ResponseTooLargeError
         out.extend(decomp.flush())
     except zlib.error as exc:
-        raise _InvalidResponseError from exc
+        raise InvalidResponseError from exc
     if len(out) > max_bytes:
-        raise _ResponseTooLargeError
+        raise ResponseTooLargeError
     if not decomp.eof:
-        raise _InvalidResponseError
+        raise InvalidResponseError
     return bytes(out)
 
 
 def _read_zip_member(zf: zipfile.ZipFile, info: zipfile.ZipInfo, max_bytes: int) -> bytes:
     if info.file_size > max_bytes:
-        raise _ResponseTooLargeError
+        raise ResponseTooLargeError
     buf = bytearray()
     with zf.open(info, "r") as stream:
         while chunk := stream.read(_CHUNK_SIZE):
             buf.extend(chunk)
             if len(buf) > max_bytes:
-                raise _ResponseTooLargeError
+                raise ResponseTooLargeError
     return bytes(buf)
 
 
@@ -230,11 +217,11 @@ def _parse_int(value: str | None) -> int | None:
 
 def _parse_table_zip(raw: bytes) -> _LocationTable:
     if len(raw) > MAX_TABLE_ZIP_BYTES:
-        raise _ResponseTooLargeError
+        raise ResponseTooLargeError
     try:
         zf = zipfile.ZipFile(io.BytesIO(raw))
     except (zipfile.BadZipFile, OSError) as exc:
-        raise _InvalidResponseError from exc
+        raise InvalidResponseError from exc
 
     with zf:
         folders: dict[str, dict[str, zipfile.ZipInfo]] = {}
@@ -256,7 +243,7 @@ def _parse_table_zip(raw: bytes) -> _LocationTable:
             None,
         )
         if pair is None:
-            raise _InvalidResponseError
+            raise InvalidResponseError
 
         pts_bytes = _read_zip_member(zf, pair["POINTS.DAT"], MAX_TABLE_MEMBER_BYTES)
         off_bytes = _read_zip_member(zf, pair["POFFSETS.DAT"], MAX_TABLE_MEMBER_BYTES)
@@ -265,7 +252,7 @@ def _parse_table_zip(raw: bytes) -> _LocationTable:
         pts_text = pts_bytes.decode("utf-8-sig")
         off_text = off_bytes.decode("utf-8-sig")
     except UnicodeDecodeError as exc:
-        raise _InvalidResponseError from exc
+        raise InvalidResponseError from exc
 
     points: dict[int, Point] = {}
     for row in csv.DictReader(io.StringIO(pts_text), delimiter=";"):
@@ -280,7 +267,7 @@ def _parse_table_zip(raw: bytes) -> _LocationTable:
             points[lcd] = Point(lon=lon, lat=lat)
 
     if not points:
-        raise _InvalidResponseError
+        raise InvalidResponseError
 
     neg: dict[int, int] = {}
     pos: dict[int, int] = {}
@@ -526,18 +513,18 @@ def _parse_feed_xml(raw: bytes, *, is_full: bool) -> dict[_RecordKey, _ParsedRec
     """None for everything that isn't a closure, or no longer. Raises if it isn't an answer."""
     lower_raw = raw.lower()
     if b"<!doctype" in lower_raw or b"<!entity" in lower_raw:
-        raise _InvalidResponseError
+        raise InvalidResponseError
     try:
         root = ET.fromstring(raw)
     except ET.ParseError as exc:
-        raise _InvalidResponseError from exc
+        raise InvalidResponseError from exc
 
     # Without changes, the answer is this element with nothing but the sender in it.
     if not any(_local(el.tag) == "d2LogicalModel" for el in root.iter()):
-        raise _InvalidResponseError
+        raise InvalidResponseError
     situations = [el for el in root.iter() if _local(el.tag) == "situation"]
     if is_full and not situations:
-        raise _InvalidResponseError
+        raise InvalidResponseError
 
     parsed: dict[_RecordKey, _ParsedRecord | None] = {}
     for sit in situations:
@@ -548,40 +535,6 @@ def _parse_feed_xml(raw: bytes, *, is_full: bool) -> dict[_RecordKey, _ParsedRec
             key = (sit_id, rec.attrib.get("id", "").strip())
             parsed[key] = None if _is_cancelled(rec) else _parse_record(rec)
     return parsed
-
-
-def _parse_retry_after(exc: urllib.error.HTTPError, now: Callable[[], datetime]) -> float | None:
-    header = exc.headers.get("Retry-After") if exc.headers is not None else None
-    if not header:
-        return None
-    text = header.strip()
-    try:
-        seconds = float(text)
-    except ValueError:
-        try:
-            when = email.utils.parsedate_to_datetime(text)
-        except (TypeError, ValueError):
-            return None
-        if when.tzinfo is None:
-            when = when.replace(tzinfo=UTC)
-        seconds = (when - now()).total_seconds()
-    return seconds if math.isfinite(seconds) else None
-
-
-def _error_kind(exc: Exception) -> str:
-    if isinstance(exc, urllib.error.HTTPError):
-        return f"HTTP {exc.code}"
-    if isinstance(exc, TimeoutError):
-        return "timeout"
-    if isinstance(exc, urllib.error.URLError):
-        return "timeout" if isinstance(exc.reason, TimeoutError) else "network error"
-    if isinstance(exc, _ResponseTooLargeError):
-        return "response too large"
-    if isinstance(exc, _InvalidResponseError):
-        return "invalid response"
-    if isinstance(exc, (OSError, http.client.HTTPException)):
-        return "network error"
-    return "unexpected error"
 
 
 class FedroClosures:
@@ -661,11 +614,11 @@ class FedroClosures:
                     self._record_feed_success_locked(started_utc, is_full=False)
                     self._rebuild_current_locked(self._now())
                     return
-                retry_after = _parse_retry_after(exc, self._now) if exc.code == 429 else None
+                retry_after = parse_retry_after(exc, self._now) if exc.code == 429 else None
                 self._record_feed_failure_locked(f"HTTP {exc.code}", retry_after)
                 return
             except Exception as exc:
-                self._record_feed_failure_locked(_error_kind(exc), None)
+                self._record_feed_failure_locked(error_kind(exc), None)
                 return
 
             self._apply_updates_locked(updates, is_full=is_full)
@@ -694,7 +647,7 @@ class FedroClosures:
             self._table_retry_mono = now_mono + TABLE_RETRY_S
             if not self._in_table_outage:
                 self._in_table_outage = True
-                logger.warning("FEDRO location table failed: %s", _error_kind(exc))
+                logger.warning("FEDRO location table failed: %s", error_kind(exc))
             return False
         self._in_table_outage = False
         return True

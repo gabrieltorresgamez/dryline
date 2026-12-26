@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import email.utils
-import http.client
 import json
 import logging
 import math
@@ -17,6 +15,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Any
 
+from dryline.adapters.answers import (
+    InvalidResponseError,
+    ResponseTooLargeError,
+    error_kind,
+    parse_retry_after,
+    read_limited,
+)
 from dryline.core.weather import Cell, Forecast, Hour, centre_of
 
 logger = logging.getLogger(__name__)
@@ -53,14 +58,6 @@ _THUNDERSTORM_CODES = frozenset({95, 96, 97, 99})
 type FetchFn = Callable[[str, float], bytes]
 
 
-class _ResponseTooLargeError(Exception):
-    pass
-
-
-class _InvalidResponseError(Exception):
-    pass
-
-
 @dataclass(frozen=True, slots=True)
 class _CacheEntry:
     forecast: Forecast
@@ -84,14 +81,7 @@ def _http_fetch(url: str, timeout: float, *, max_bytes: int = MAX_RESPONSE_BYTES
     deadline = time.monotonic() + MAX_DOWNLOAD_S
     req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
     with urllib.request.urlopen(req, timeout=timeout) as resp:
-        buf = bytearray()
-        while chunk := resp.read1(_CHUNK_SIZE):
-            buf.extend(chunk)
-            if len(buf) > max_bytes:
-                raise _ResponseTooLargeError
-            if time.monotonic() > deadline:
-                raise TimeoutError
-        return bytes(buf)
+        return read_limited(resp, max_bytes, deadline)
 
 
 def _finite_float(value: Any) -> float | None:
@@ -169,21 +159,21 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
 
 def _parse_response(raw: bytes, cells: Sequence[Cell], fetched: datetime) -> dict[Cell, Forecast]:
     if len(raw) > MAX_RESPONSE_BYTES:
-        raise _ResponseTooLargeError
+        raise ResponseTooLargeError
     try:
         data = json.loads(raw)
     except (ValueError, TypeError) as exc:
-        raise _InvalidResponseError from exc
+        raise InvalidResponseError from exc
 
     if isinstance(data, dict) and data.get("error") is True:
-        raise _InvalidResponseError
+        raise InvalidResponseError
 
     if len(cells) == 1 and isinstance(data, dict):
         items: list[Any] = [data]
     elif isinstance(data, list) and len(data) == len(cells):
         items = data
     else:
-        raise _InvalidResponseError
+        raise InvalidResponseError
 
     parsed: dict[Cell, Forecast] = {}
     for cell, item in zip(cells, items, strict=True):
@@ -191,26 +181,8 @@ def _parse_response(raw: bytes, cells: Sequence[Cell], fetched: datetime) -> dic
         if forecast is not None:
             parsed[cell] = forecast
     if not parsed:  # So that a changed format pauses the calls, too.
-        raise _InvalidResponseError
+        raise InvalidResponseError
     return parsed
-
-
-def _parse_retry_after(exc: urllib.error.HTTPError, now: Callable[[], datetime]) -> float | None:
-    header = exc.headers.get("Retry-After") if exc.headers is not None else None
-    if not header:
-        return None
-    text = header.strip()
-    try:
-        seconds = float(text)
-    except ValueError:
-        try:
-            when = email.utils.parsedate_to_datetime(text)
-        except (TypeError, ValueError):
-            return None
-        if when.tzinfo is None:
-            when = when.replace(tzinfo=UTC)
-        seconds = (when - now()).total_seconds()
-    return seconds if math.isfinite(seconds) else None
 
 
 class OpenMeteo:
@@ -385,21 +357,10 @@ class OpenMeteo:
             raw = self._fetch(_build_url(batch), self._http_timeout)
             parsed = _parse_response(raw, batch, self._now())
         except urllib.error.HTTPError as exc:
-            retry_after = _parse_retry_after(exc, self._now) if exc.code == 429 else None
+            retry_after = parse_retry_after(exc, self._now) if exc.code == 429 else None
             self._record_failure(f"HTTP {exc.code}", retry_after)
-        except TimeoutError:
-            self._record_failure("timeout", None)
-        except urllib.error.URLError as exc:
-            kind = "timeout" if isinstance(exc.reason, TimeoutError) else "network error"
-            self._record_failure(kind, None)
-        except _ResponseTooLargeError:
-            self._record_failure("response too large", None)
-        except _InvalidResponseError:
-            self._record_failure("invalid response", None)
-        except (OSError, http.client.HTTPException):
-            self._record_failure("network error", None)
-        except Exception:
-            self._record_failure("unexpected error", None)
+        except Exception as exc:
+            self._record_failure(error_kind(exc), None)
         else:
             fetched_mono = self._monotonic()
             with self._lock:
