@@ -242,7 +242,7 @@
         <p class="key label">
           {#if hasRange}<span><i></i>Rain that depends on place and time</span>{/if}
           {#if hasChances}
-            <span><b></b>0.0 mm/h, but a chance of {SOME_CHANCE}% or more</span>
+            <span><b></b>0.0 mm/h, but {SOME_CHANCE}% chance or more</span>
           {/if}
           {#if hasWind}<span>{@render arrow(270)}Strongest wind in km/h, north up</span>{/if}
         </p>
