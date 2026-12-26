@@ -49,9 +49,7 @@ def test_fr20_at_a_stop_the_recorded_weather_leads_to_a_drier_way() -> None:
 
     # As the app asks for it: as much riding as is left, and time to wait.
     most = ride.riding + timedelta(minutes=10)
-    ways = planner.generate(
-        Ride(GLARUS, NOW.date(), back - NOW, most, include_unknown=True, end=ZURICH), NOW
-    )
+    ways = planner.generate(Ride(GLARUS, NOW.date(), back - NOW, most, end=ZURICH), NOW)
     best, forecast = planner.rank(ways, NOW, back, NOW).fitting[0]
     assert forecast.outlook == "dry"
     assert forecast.rank < now.rank

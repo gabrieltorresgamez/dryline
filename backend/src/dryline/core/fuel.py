@@ -1,31 +1,30 @@
 """Fuel stations, rest stops, opening hours, and fuel stop planning (FR8, FR9, FR10)."""
 
+from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
+from itertools import accumulate, pairwise
 
+from dryline.core.content import distance_metres
 from dryline.core.judging import Spot, arrival
 from dryline.core.near import Nearby
 from dryline.core.places import Place
-from dryline.core.routing import Leg
+from dryline.core.routing import Leg, NoRouteError, Router
 
 DEFAULT_RESERVE = 0.2
 NEAR_METRES = 150.0  # Up to twice as far, because of the squares
 REPEAT_METRES = 2000.0
 MAX_REST_STOPS = 30
+AROUND_METRES = 1000.0  # Before and after a place, to see whether the way over it is longer.
+MOST_DETOUR_METRES = 3000.0
 _MARGIN_DEGREES = 0.01  # About 1 km; skips places far from the ride quickly.
 
 _DAYS = {"Mo": 0, "Tu": 1, "We": 2, "Th": 3, "Fr": 4, "Sa": 5, "Su": 6}
 _DAY_MINUTES = 24 * 60
-
-
-@dataclass(frozen=True, slots=True)
-class BikeFuel:
-    """The bike's full range, remaining range at the start, and reserve share."""
-
-    full_metres: float
-    remaining_metres: float
-    reserve: float = DEFAULT_RESERVE
+_HOLIDAYS = {(1, 1), (1, 2), (1, 6), (3, 1), (3, 19), (5, 1), (6, 23), (6, 29), (8, 1), (8, 15)}
+_HOLIDAYS |= {(9, 25), (11, 1), (12, 8), (12, 24), (12, 25), (12, 26), (12, 31)}
+_DAYS_FROM_EASTER = {-2, 0, 1, 39, 49, 50, 60}
 
 
 @dataclass(frozen=True, slots=True)
@@ -96,6 +95,28 @@ def places_along(legs: Sequence[Leg], places: Sequence[Place]) -> tuple[RoutePla
     return tuple(combined)
 
 
+def without_detour(
+    legs: Sequence[Leg], found: Sequence[RoutePlace], router: Router
+) -> tuple[RoutePlace, ...]:
+    """Without those that are close, but can't be reached from this road, such as a station on the
+    other side of the motorway, or on a road that crosses it.
+    """
+    line = [point for leg in legs for point in leg.line]
+    ridden = [0.0, *accumulate(distance_metres(a, b) for a, b in pairwise(line))]
+    kept = []
+    for one in found:
+        before = max(bisect_right(ridden, one.metres - AROUND_METRES) - 1, 0)
+        after = min(bisect_left(ridden, one.metres + AROUND_METRES), len(line) - 1)
+        try:
+            there = router.route([line[before], one.place.point, line[after]])
+        except NoRouteError:
+            continue
+        extra = sum(leg.metres for leg in there) - (ridden[after] - ridden[before])
+        if extra <= MOST_DETOUR_METRES:
+            kept.append(one)
+    return tuple(kept)
+
+
 def _spread_rests(rests: list[RoutePlace], total_metres: float, limit: int) -> list[RoutePlace]:
     if len(rests) <= limit:
         return rests
@@ -124,11 +145,9 @@ def arrival_at(
     departure: datetime,
     riding: timedelta,
     breaks: timedelta,
-) -> datetime:
-    """Middle of the arrival window at this distance along the ride."""
-    share = _share_at(metres, spots)
-    earliest, latest = arrival(departure, share, riding, breaks)
-    return earliest + (latest - earliest) / 2
+) -> tuple[datetime, datetime]:
+    """The arrival window at this distance along the ride."""
+    return arrival(departure, _share_at(metres, spots), riding, breaks)
 
 
 def _share_at(metres: float, spots: Sequence[Spot]) -> float:
@@ -158,57 +177,51 @@ def plan(
     remaining_metres: float,
     reserve: float = DEFAULT_RESERVE,
 ) -> FuelPlan:
-    """Greedy minimum fuel stops while keeping the reserve, including at the end."""
-    if total_metres <= 0:
-        return FuelPlan((), ())
-    stations = sorted(
-        (one for one in fuel_stops if 0.0 <= one.metres <= total_metres),
-        key=lambda one: one.metres,
-    )
+    """The fewest stops that keep the reserve, also at the end. Each time, the last in reach."""
+    stations = sorted(fuel_stops, key=lambda one: one.metres)
     reserve_metres = reserve * full_metres
-    full_step = (1.0 - reserve) * full_metres
-    pos = 0.0
-    reach = max(0.0, remaining_metres - reserve_metres)
-    filled = False
     chosen: list[int] = []
     gaps: list[FuelGap] = []
-    cursor = 0
-
+    pos = -1.0  # A station right at the start can be used too.
+    reach = max(0.0, remaining_metres - reserve_metres)
     while reach < total_metres:
-        if filled:
-            while cursor < len(stations) and stations[cursor].metres <= pos:
-                cursor += 1
-        best: FuelStop | None = None
-        scan = cursor
-        while scan < len(stations) and stations[scan].metres <= reach:
-            if not filled or stations[scan].metres > pos:
-                best = stations[scan]
-            scan += 1
-        if best is not None:
-            chosen.append(best.index)
-            pos = best.metres
-            filled = True
-            reach = pos + full_step
-            cursor = scan
-            continue
-        if cursor < len(stations):
-            nxt = stations[cursor]
-            gaps.append(FuelGap(pos, nxt.metres))
-            chosen.append(nxt.index)
-            pos = nxt.metres
-            filled = True
-            reach = pos + full_step
-            cursor += 1
-        else:
-            gaps.append(FuelGap(pos, total_metres))
+        later = [one for one in stations if pos < one.metres <= total_metres]
+        within = [one for one in later if one.metres <= reach]
+        if not later:
+            gaps.append(FuelGap(max(pos, 0.0), total_metres))
             break
-
+        best = within[-1] if within else later[0]
+        if not within:
+            gaps.append(FuelGap(max(pos, 0.0), best.metres))
+        chosen.append(best.index)
+        pos = best.metres
+        reach = pos + full_metres - reserve_metres
     return FuelPlan(tuple(chosen), tuple(gaps))
+
+
+def is_open_during(hours: str | None, first: datetime, last: datetime) -> bool | None:
+    """Whether it is open or closed for the whole arrival window. None: unknown."""
+    at_first = is_open(hours, first)
+    return at_first if at_first == is_open(hours, last) else None
+
+
+def _may_be_holiday(day: date) -> bool:
+    """In some canton. Which one the place is in isn't known, and few places give their hours."""
+    if (day.month, day.day) in _HOLIDAYS:
+        return True
+    # The date of Easter, from https://en.wikipedia.org/wiki/Date_of_Easter (1900 to 2099)
+    moon = (19 * (day.year % 19) + 24) % 30
+    moon -= moon == 29 or (moon == 28 and day.year % 19 > 10)
+    sunday = (2 * (day.year % 4) + 4 * (day.year % 7) + 6 * moon + 5) % 7
+    easter = date(day.year, 3, 22) + timedelta(days=moon + sunday)
+    return (day - easter).days in _DAYS_FROM_EASTER
 
 
 def is_open(hours: str | None, local_time: datetime) -> bool | None:
     """Whether a place is open at local_time (Swiss local time). None: unknown."""
     if not hours:
+        return None
+    if hours.strip() != "24/7" and _may_be_holiday(local_time.date()):
         return None
     text = hours.strip()
     if not text:

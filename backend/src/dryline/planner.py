@@ -8,6 +8,7 @@ from typing import Protocol
 from dryline.core.area import Area
 from dryline.core.closures import Closure, Closures, Disruption, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
+from dryline.core.fuel import RoutePlace, places_along, without_detour
 from dryline.core.generating import generate, riding_quality
 from dryline.core.judging import (
     DEFAULT_LIMITS,
@@ -164,9 +165,12 @@ class Planner:
         self._show_drafts = show_drafts
         self._shown = self._calculate()
 
-    def places(self, roads: Roads) -> Sequence[Place]:
+    def places_along(self, legs: Sequence[Leg], roads: Roads) -> tuple[RoutePlace, ...]:
         """Those that a ride on these roads can reach (FR8)."""
-        return [one for one in self._places if roads.motorways or not one.is_on_motorway]
+        if not roads.motorways:
+            return places_along(legs, [one for one in self._places if not one.is_on_motorway])
+        # Only checked here, because the detour is always short on other roads.
+        return without_detour(legs, places_along(legs, self._places), self._router(roads))
 
     def _calculate(self) -> _Shown:
         content = self._content.current

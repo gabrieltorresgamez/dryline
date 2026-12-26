@@ -14,9 +14,9 @@ from dryline.core.judging import (
     arrival,
     assess,
     best_departure,
+    daylight,
     judge,
     spots,
-    sunset,
     unknown_heights,
     wet_road,
 )
@@ -371,4 +371,9 @@ def test_fr43_qr18_missing_hours_are_unknown_and_not_dry() -> None:
 def test_fr43_sunset(point: Point, day: date, expected: str) -> None:
     hour, minute = map(int, expected.split(":"))
     right = datetime(day.year, day.month, day.day, hour, minute, tzinfo=UTC)
-    assert abs(sunset(point, day) - right) < timedelta(minutes=3)
+    assert abs(daylight(point, day)[1] - right) < timedelta(minutes=3)
+
+
+def test_fr43_sunrise() -> None:
+    rise, _ = daylight(Point(8.54, 47.37), date(2027, 12, 21))
+    assert abs(rise - datetime(2027, 12, 21, 7, 9, tzinfo=UTC)) < timedelta(minutes=3)

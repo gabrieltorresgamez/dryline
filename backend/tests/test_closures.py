@@ -93,7 +93,7 @@ def test_fr21_qr18_the_feed_closes_a_pass_but_never_opens_one() -> None:
     passes = {name: replace(one, status=opened) for name, one in PASSES.items()}
     assert statuses(passes, [CLOSED], day) == {
         "near": KnownStatus("closed", FEDRO, day),
-        "far": KnownStatus("open", "https://example.org", date(2027, 7, 1)),
+        "far": KnownStatus("open", "https://example.org", date(2027, 7, 1), date(2027, 7, 20)),
     }
     assert {one.state for one in statuses(PASSES, [], day).values()} == {"unknown"}
 

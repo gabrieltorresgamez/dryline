@@ -29,9 +29,11 @@
   import Radar from "./Radar.svelte";
   import RideMap from "./RideMap.svelte";
   import {
+    addHeights,
     drop,
     dropEverything,
     fuelOf,
+    isKept,
     keep,
     keepPreferences,
     loadPreferences,
@@ -42,6 +44,7 @@
   import SavedRides from "./SavedRides.svelte";
   import Share from "./Share.svelte";
   import Sources from "./Sources.svelte";
+  import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
   import WaypointEditor from "./WaypointEditor.svelte";
@@ -56,6 +59,7 @@
   let entries = $state(loadPreferences());
   /** The rides on this device. */
   let rides = $state.raw(loadRides());
+  let hasPreferences = $state(isKept());
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
   let radar = $state.raw<RadarImage | null>(null);
@@ -69,6 +73,8 @@
   let shared = $state.raw<Shared | null>(null);
   /** Goes back to the whole ride, while the rest of it is shown. */
   let leaveTrip = $state.raw<(() => void) | null>(null);
+  /** The rest of the rider's own plan, which knows what is private. */
+  let restOfPlan = $state.raw<Own | null>(null);
   let locating = $state(false);
   let sharing = $state(false);
   let busy = $state(false);
@@ -120,8 +126,32 @@
       plan,
       hash,
     });
-    if (now) rides = now;
-    return now !== null;
+    if (!now) return false;
+    rides = now;
+    kept = { id: now[0]!.id, line: loop.line };
+    if (heights?.line === loop.line) keepHeights(loop, heights.points);
+    return true;
+  }
+
+  /** The last ride that was kept, and the heights along the last one on the screen. */
+  let kept: { id: string; line: Position[] } | null = null;
+  let heights: { line: Position[]; points: Height[] } | null = null;
+
+  /** They arrive on their own, often after the ride was kept. */
+  function keepHeights({ line }: Loop, points: Height[]) {
+    heights = { line, points };
+    if (kept?.line === line) rides = addHeights(rides, kept.id, points);
+  }
+
+  /** The map along a ride that was opened, and not along those that are no longer kept (FR46). */
+  async function keepOpened(plan: Saved["plan"], loop: Loop) {
+    if (!keepRide(plan, loop, false)) return;
+    try {
+      await keepMap(linesOf(rides)[0]!); // As it is kept, with fewer points
+      await dropMaps(linesOf(rides));
+    } catch {
+      // It opens without the map then, and the map says so.
+    }
   }
 
   async function saveRide(plan: Saved["plan"], loop: Loop) {
@@ -173,7 +203,7 @@
       () => calculate(plan, next),
       () => (ride = next),
     );
-    if (worked && ride === next && selected) keepRide({ own: plan, ride: next }, selected, false);
+    if (worked && ride === next && selected) void keepOpened({ own: plan, ride: next }, selected);
   }
 
   function showSaved(saved: Saved) {
@@ -190,12 +220,12 @@
     void focus(rides.length ? "saved-title" : "ride");
   }
 
-  const linesOf = (all: Saved[]) =>
-    all.filter((one) => one.isFavourite).map((one) => one.found.loops[0]!.line);
+  const linesOf = (all: Saved[]) => all.map((one) => one.found.loops[0]!.line);
 
   function forgetEverything() {
     dropEverything();
     rides = [];
+    hasPreferences = false;
     entries = loadPreferences();
     window.applyTheme();
     void dropMaps([]);
@@ -231,6 +261,8 @@
       name: `${plan.name}, from where you are`,
       waypoints: ahead(loop, plan.waypoints, here, now),
       end: plan.end ?? ride?.start ?? { name: shared!.meeting, position: shared!.stops[0]! },
+      // Where the ride began can be the rider's home (FR35).
+      privatePlaces: [...plan.privatePlaces, ...(ride ? [ride.start.position] : [])],
     };
     const leave = clock(new Date(now).toISOString());
     const { limits } = entries;
@@ -257,7 +289,9 @@
         own = null;
         ride = asked;
         suggestions = found;
+        restOfPlan = left;
         view = "loops";
+        search.abort(); // It is for the whole ride.
         leaveTrip = () => {
           run++;
           search.abort();
@@ -266,6 +300,7 @@
           sharing = false;
           leaveTrip = null;
           ({ view, own, ride, found, selected, suggestions, loaded, making } = whole);
+          if (making.isBusy) void makeMore(ride!); // It was stopped by the update.
           age();
           void focus(view === "loops" ? "loops-title" : `${view}-title`);
         };
@@ -348,7 +383,7 @@
       },
     );
     if (worked && view === "own" && own && ride && selected)
-      keepRide({ own, ride }, selected, false);
+      void keepOpened({ own, ride }, selected);
     await focus(worked ? "own-title" : "file");
   }
 
@@ -364,7 +399,12 @@
     void focus("own-title");
   }
 
-  const ownOf = (loop: Loop): Own => ({
+  const ownOf = (loop: Loop): Own =>
+    leaveTrip && loop.id.startsWith("rest")
+      ? { ...restOfPlan!, name: loop.name }
+      : madeOf(loop, leaveTrip ? restOfPlan!.privatePlaces : []);
+
+  const madeOf = (loop: Loop, privatePlaces: Position[]): Own => ({
     name: loop.name,
     publicName: loop.name,
     waypoints: loop.waypoints.map(({ name, lon, lat }) => ({
@@ -373,7 +413,7 @@
       isPublic: !loop.isGenerated,
     })),
     end: ride?.end ?? null,
-    privatePlaces: [],
+    privatePlaces,
     notes: [],
   });
 
@@ -428,6 +468,7 @@
 
   function backToForm() {
     leaveTrip = null;
+    listener = null;
     if (busy && view === "own") own = working; // The last change isn't checked yet.
     run++;
     search.abort();
@@ -459,7 +500,7 @@
       () => {},
     );
     if (view !== "shared") return;
-    if (found && selected) keepRide(null, selected, false);
+    if (found && selected) void keepOpened(null, selected);
     else {
       const saved = rides.find((one) => one.hash === location.hash);
       if (saved && shared) showSaved(saved); // Without a network
@@ -632,7 +673,7 @@
   <div class="panel">
     <!-- Hidden instead of removed, so your entries stay. -->
     <div hidden={view !== "form"}>
-      {#if rides.length}
+      {#if rides.length || hasPreferences}
         <SavedRides
           {rides}
           limits={entries.limits}
@@ -653,7 +694,7 @@
         {busy}
         own={own?.name ?? null}
         onsubmit={(asked) => {
-          keepPreferences(entries);
+          if (keepPreferences(entries)) hasPreferences = true;
           void (own ? update(asked) : find(asked));
         }}
         onfile={open}
@@ -777,7 +818,7 @@
     </div>
     <Radar bind:image={radar} />
     {#if selected}
-      <ElevationProfile loop={selected} />
+      <ElevationProfile loop={selected} onheights={keepHeights} />
       <WeatherAlong loop={selected} />
     {/if}
   </div>

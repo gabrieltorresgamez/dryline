@@ -1,4 +1,5 @@
-import type { Loop, Part, Suggestions } from "./api";
+import type { Loop, Part, PassStatus, Suggestions } from "./api";
+import { isoDate } from "./format";
 
 export const OLD_AFTER = 3 * 60 * 60 * 1000; // The same as on the server (QR18).
 
@@ -27,8 +28,22 @@ export function dayAndClock(iso: string): string {
   return `${day}, ${clock(iso)}`;
 }
 
+/** A pass that was open may be closed by now if nobody has checked again (QR18). */
+function withoutExpired(found: Suggestions, today: string): Suggestions {
+  const isExpired = (pass: PassStatus) =>
+    pass.status === "open" && pass.expires !== null && today > pass.expires;
+  if (!found.loops.some((loop) => loop.passes.some(isExpired))) return found;
+  const none = { status: "unknown", source: null, date: null, expires: null } as const;
+  const loops = found.loops.map((loop) => ({
+    ...loop,
+    passes: loop.passes.map((pass) => (isExpired(pass) ? { ...pass, ...none } : pass)),
+  }));
+  return { ...found, loops };
+}
+
 /** The page can stay open for hours. Gives back the same object as long as nothing got old. */
-export function aged(found: Suggestions, now: number): Suggestions {
+export function aged(before: Suggestions, now: number): Suggestions {
+  const found = withoutExpired(before, isoDate(new Date(now)));
   const { closures_checked: checked } = found;
   const closures_old = checked !== null && now - Date.parse(checked) > OLD_AFTER;
   let changed = closures_old !== (found.closures_old ?? false);
