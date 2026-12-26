@@ -164,6 +164,7 @@ def main() -> None:
     parser.add_argument("url")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--per-second", type=float, default=2)
+    parser.add_argument("--tolerance", type=float, default=1, help="times the limits of QR2")
     args = parser.parse_args()
     host = urlsplit(args.url).netloc
 
@@ -172,7 +173,7 @@ def main() -> None:
     curated, generated = many(host, args.seconds, args.per_second)
     if min(good, careful) < ENOUGH or max(most, also) > MOST_REPEATED:
         raise SystemExit("too few good loops")
-    if curated > CURATED_SECONDS or generated > GENERATED_SECONDS:
+    if curated > CURATED_SECONDS * args.tolerance or generated > GENERATED_SECONDS * args.tolerance:
         raise SystemExit("too slow")
 
 
