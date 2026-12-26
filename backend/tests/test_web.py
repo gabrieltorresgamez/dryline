@@ -1,7 +1,7 @@
 import threading
 import time
-from collections.abc import Callable, Sequence
-from datetime import date
+from collections.abc import Callable, Collection, Sequence
+from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
 from pathlib import Path
 
@@ -14,6 +14,7 @@ from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint
 from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
+from dryline.core.weather import Cell, Forecast, Hour
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import Planner
@@ -70,17 +71,40 @@ class FakeContent:
         return True
 
 
+class FakeForecasts:
+    """The same weather everywhere, or none."""
+
+    def __init__(self, hour: Hour | None = None) -> None:
+        self.hour = hour
+
+    def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+        if not self.hour:
+            return {}
+        today = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
+        hours = {today + timedelta(hours=i): self.hour for i in range(-24, 120)}
+        return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), hours))
+
+
+def a_planner(
+    router: Router, store: FakeContent, hour: Hour | None = None, *, show_drafts: bool = False
+) -> Planner:
+    return Planner(
+        router, AREA, store, FakeForecasts(hour), lambda _: 400.0, show_drafts=show_drafts
+    )
+
+
 def an_app(
     web_dir: Path,
     load_router: Callable[[], Router],
     first: Content | None = None,
     *later: Content | Exception,
     show_drafts: bool = False,
+    hour: Hour | None = None,
     **options: float,
 ) -> FastAPI:
     def load() -> Planner:
-        return Planner(
-            load_router(), AREA, FakeContent(first or content(), *later), show_drafts=show_drafts
+        return a_planner(
+            load_router(), FakeContent(first or content(), *later), hour, show_drafts=show_drafts
         )
 
     return create_app(web_dir, load, **options)  # type: ignore[arg-type]
@@ -303,9 +327,37 @@ def test_c8_new_content_that_could_not_be_calculated_is_tried_again() -> None:
             return super().route(stops)
 
     router = FailsOnce()
-    planner = Planner(router, AREA, FakeContent(content(draft=True), content()), show_drafts=True)
+    planner = a_planner(router, FakeContent(content(draft=True), content()), show_drafts=True)
     router.fail = True
     with pytest.raises(RoutingError):
         planner.refresh()
     assert planner.refresh() is True
     assert planner.refresh() is False
+
+
+TOMORROW = (date.today() + timedelta(days=1)).isoformat()
+DRY = Hour(0.0, 5.0, 15.0, 20.0, False)
+
+
+def test_fr14_each_loop_comes_with_its_weather(tmp_path: Path) -> None:
+    answer = ask(an_app(tmp_path, FakeRouter, hour=DRY), date=TOMORROW).json()
+    forecast = answer["loops"][0]["forecast"]
+    assert (forecast["outlook"], forecast["departure"]) == ("dry", "09:00")
+    assert (forecast["top_height"], forecast["top_temperature"]) == (400, 15)
+    assert forecast["parts"][0]["from_metres"] == 0
+    assert forecast["parts"][-1]["to_metres"] == answer["loops"][0]["metres"]
+    assert forecast["parts"][0]["rain_probability"] == 5
+    assert answer["is_beyond_forecast"] is False
+
+
+def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path: Path) -> None:
+    (loop,) = ask(an_app(tmp_path, FakeRouter), date=TOMORROW).json()["loops"]
+    assert loop["forecast"]["outlook"] == "unknown"
+    assert loop["forecast"]["parts"][0]["rain"] is None
+
+
+def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:
+    later = (date.today() + timedelta(days=30)).isoformat()
+    answer = ask(an_app(tmp_path, FakeRouter, hour=DRY), date=later).json()
+    assert answer["is_beyond_forecast"] is True
+    assert answer["loops"][0]["forecast"]["outlook"] == "unknown"
