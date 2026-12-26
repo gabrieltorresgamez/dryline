@@ -73,6 +73,8 @@ def test_fr35_a_published_loop_is_shared_as_a_whole() -> None:
     seen = shared(a_ride(*LOOP), on_the_loop)
     assert seen[0] == seen[-1] == on_the_loop
     assert seen[1:-1] == (km(30), km(20, -5), km(10), km(20, 5))
+    late = km(20, -5)
+    assert shared(a_ride(*LOOP), late) == (late, km(10), km(20, 5), km(30), late)
 
 
 def test_fr35_own_stops_before_the_meeting_point_and_near_home_are_left_out() -> None:
@@ -135,6 +137,13 @@ def test_fr28_fr35_no_stop_is_lost_if_the_meeting_point_is_on_the_way_home() -> 
     )
     seen = shared_stops(way, a_ride(*far), station, None)
     assert seen == (station, *(stop.point for stop in far), station)
+
+
+def test_fr35_own_stops_on_the_way_to_a_late_meeting_point_stay_hidden() -> None:
+    lane, corner, station, after = km(10), km(2.5), km(0, 6), km(-9, 9)
+    ride = a_ride(Stop(lane, False), Stop(corner, False), Stop(after, False))
+    way = (*legs(HOME, lane, corner), Leg(1.0, 1.0, (corner, station, after)), *legs(after, HOME))
+    assert shared_stops(way, ride, station, None) == (station, after, station)
 
 
 def test_fr35_says_when_nothing_is_left() -> None:
