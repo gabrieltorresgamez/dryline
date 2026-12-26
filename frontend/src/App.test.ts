@@ -800,7 +800,7 @@ test("FR15, FR24: the chart shows the range of the rain, and a chance of rain fr
   expect(bars.map((bar) => bar?.tagName)).toEqual([undefined, "B", "I"]);
   expect((bars[2] as HTMLElement).style.getPropertyValue("--certain")).toMatch(/^33\.3/);
   expect(screen.getByText("Rain that depends on place and time")).toBeTruthy();
-  expect(screen.getByText("0.0 mm/h, but a chance of 30% or more")).toBeTruthy();
+  expect(screen.getByText("0.0 mm/h, but 30% chance or more")).toBeTruthy();
   // The numbers and the reason for the order still name the most.
   expect(screen.getByRole("cell", { name: "0.4–1.2 mm/h", hidden: true })).toBeTruthy();
   expect(screen.getAllByText(/up to 1\.2 mm\/h/).length).toBeGreaterThan(0);
@@ -875,6 +875,16 @@ test("FR14: a stretch shows what most of it is, and the less sunny of two", () =
   expect(along("sunny", "sunny", "shadow")).toEqual(["sunny"]);
   expect(along("sunny", "shadow")).toEqual(["shadow"]);
   expect(along("sunny", "sunny", null)).toEqual([null]);
+  expect(along()).toEqual([null]);
+});
+
+test("QR18: a calm stretch says 0, without an arrow", async () => {
+  withForecast({ parts: [{ ...PART, to_metres: 200_000, wind: 0, wind_from: 0, sun: null }] });
+  await findLoops();
+  await screen.findByText(/Strongest wind in km\/h/);
+  const shown = [...document.querySelectorAll(".stretches span")];
+  expect(shown.map((one) => one.textContent.trim())).toEqual(Array(6).fill("0"));
+  expect(document.querySelector(".stretches svg.arrow")).toBeNull();
 });
 
 test("QR18: without any wind, there are no arrows", async () => {

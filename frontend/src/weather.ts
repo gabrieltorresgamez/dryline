@@ -117,7 +117,7 @@ export const sunOf = (part: Part) => (part.sun ? SUN[part.sun] : "sun unknown");
 export function sunAlong(parts: Part[], metres: number, count: number): (Part["sun"] | null)[] {
   const looks = ["dark", "shadow", "cloudy", "part_shadow", "mixed", "sunny"] as const;
   return stretches(parts, metres, count).map((there) => {
-    if (there.some((part) => !part.sun)) return null;
+    if (!there.length || there.some((part) => !part.sun)) return null;
     const often = (look: Part["sun"]) => there.filter((part) => part.sun === look).length;
     return looks.toSorted((a, b) => often(b) - often(a))[0]!;
   });
