@@ -127,6 +127,8 @@ let asked: { url: string; body: string }[];
 beforeEach(() => {
   localStorage.clear();
   window.applyTheme = () => {};
+  // jsdom doesn't know the size of the screen.
+  window.matchMedia = () => Object.assign(new EventTarget(), { matches: true }) as MediaQueryList;
   // jsdom has no dialogs.
   HTMLDialogElement.prototype.showModal = function () {
     this.open = true;
@@ -1116,6 +1118,7 @@ test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't
 });
 
 async function chooseDestination() {
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
   const field = screen.getByRole("combobox", { name: /Destination/ });
   await fireEvent.input(field, { target: { value: "Chur" } });
   await fireEvent.click(await screen.findByRole("option", { name: "Chur (GR)" }));
@@ -1149,6 +1152,24 @@ test("FR5: a destination gives rides that end there, not loops", async () => {
   await fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
   expect(sent("/api/rides")[0].stops.at(-1)).toEqual({ lon: 9.53, lat: 46.85 });
+});
+
+test("FR5: the destination only shows for rides from A to B, and is needed there", async () => {
+  render(App);
+  await chooseZurich();
+  expect(screen.queryByLabelText("Destination")).toBeNull();
+  await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  expect(screen.getByRole("alert").textContent).toContain("Choose a destination");
+  expect(document.activeElement).toBe(screen.getByLabelText("Destination"));
+  expect(asked.some(({ url }) => url.startsWith("/api/"))).toBe(false);
+  // The place is forgotten with the way back to round trips.
+  withChur();
+  await chooseDestination();
+  await fireEvent.click(screen.getByRole("radio", { name: "Round trip" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(sent("/api/generated")[0].end ?? null).toBeNull();
 });
 
 test("FR5: says how long the direct way takes if it doesn't fit", async () => {
@@ -1359,12 +1380,42 @@ test("FR8, FR9, FR10: with the range of the bike, the ride says where to fill up
   const all = text(screen.getByRole("region", { name: "Fuel stations and rest stops" }));
   expect(all).toContain("20 km: Agip Fuel station. Open when you get there (24/7)");
   expect(all).toContain("60 km: Picnic site");
+  // On the map too, without asking for them.
+  expect(
+    screen.getByRole("button", { name: /^Fuel and rest \(\d\)$/, pressed: true }),
+  ).toBeTruthy();
 
   cleanup();
   render(App);
   // The bike stays the same, but not what is in its tank.
   expect(screen.getByLabelText<HTMLInputElement>("With a full tank, km").value).toBe("200");
   expect(screen.getByLabelText<HTMLInputElement>("At the start, km").value).toBe("");
+});
+
+test("FR8: without a range, the map shows fuel stations and rest stops only on request", async () => {
+  const { loops } = await withFuel({ stops: [2], gaps: [] }).json();
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...loops[0], fuel: null }] });
+  await findLoops();
+  const places = await screen.findByRole("button", { name: /^Fuel and rest/, pressed: false });
+  await fireEvent.click(places);
+  expect(places.getAttribute("aria-pressed")).toBe("true");
+});
+
+test("QR6, QR21: on a phone, buttons change how much room the map has", async () => {
+  render(App);
+  const [bigger, smaller] = ["bigger", "smaller"].map((name) =>
+    screen.getByRole<HTMLButtonElement>("button", { name: `Make the map ${name}` }),
+  );
+  await fireEvent.click(smaller!);
+  expect(smaller!.disabled).toBe(true);
+  // A ride needs room on the map.
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(smaller!.disabled).toBe(false);
+  await fireEvent.click(bigger!);
+  expect(bigger!.disabled).toBe(true);
 });
 
 test("FR10: warns where no station is in reach", async () => {
@@ -1411,32 +1462,32 @@ test("FR19, QR18: the radar says when it was measured, and when that is old", as
   answers["/api/radar"] = radarFrom(5);
   render(App);
   expect(asked.some(({ url }) => url === "/api/radar")).toBe(false); // Only on request.
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText(/^Measured \d\d:\d\d\.$/);
   expect(document.body.textContent).toMatch(/0\.1.*10.*No data/);
   await new Promise((done) => setTimeout(done, 50));
   expect(asked.filter(({ url }) => url === "/api/radar")).toHaveLength(1);
-  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   expect(document.body.textContent).not.toContain("Measured");
 
   answers["/api/radar"] = radarFrom(21);
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText(/^Old radar image, measured/);
-  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
 
   answers["/api/radar"] = radarFrom(5, true); // The clock of the phone is behind.
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText(/^Old radar image, measured/);
 });
 
 test("QR9, QR18: without a current radar image, the app says so", async () => {
   answers["/api/radar"] = () => new Response(null, { status: 503 });
   render(App);
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText("The rain radar isn't available right now.");
-  await fireEvent.click(screen.getByRole("button", { name: "Hide rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   answers["/api/radar"] = radarFrom(61);
-  await fireEvent.click(screen.getByRole("button", { name: "Show rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
   await screen.findByText("The rain radar isn't available right now.");
 });
 

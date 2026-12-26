@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount, tick } from "svelte";
+  import { MediaQuery } from "svelte/reactivity";
   import {
     findLoops,
     legalNotice,
@@ -44,6 +45,7 @@
   } from "./saved";
   import SavedRides from "./SavedRides.svelte";
   import Share from "./Share.svelte";
+  import SheetBar, { type Size } from "./SheetBar.svelte";
   import Sources from "./Sources.svelte";
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
@@ -55,6 +57,7 @@
   let view = $state<"form" | "loops" | "own" | "shared">("form");
   let start = $state<Start | null>(null);
   let end = $state<Start | null>(null);
+  let isOneWay = $state(false);
   let aim = $state<"start" | "end">("start");
   let date = $state(nextSaturday(new Date()));
   let entries = $state(loadPreferences());
@@ -64,6 +67,12 @@
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
   let radar = $state.raw<RadarImage | null>(null);
+  /** What the rider chose. Otherwise they only show if the range of the bike is known (FR8). */
+  let wantsPlaces = $state<boolean | null>(null);
+  /** Only on phones, where the panel lies over the map. */
+  let sheet = $state<Size>("half");
+  // There is room for the heights and the weather below the map.
+  const isWide = new MediaQuery("(min-width: 60rem) and (min-height: 30rem)");
   let told = $state("");
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
@@ -82,6 +91,11 @@
   let problem = $state("");
   let listener = $state.raw<((place: Start) => void) | null>(null);
   let run = 0;
+
+  function setEnd(place: Start | null) {
+    end = place;
+    isOneWay = place !== null;
+  }
   /** What became of the loops that Dryline makes for this ride. */
   let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
   let search = new AbortController();
@@ -99,6 +113,7 @@
       found = answer;
       selected = answer.loops[0] ?? null;
       sharing = false;
+      if (sheet === "full") sheet = "half"; // Otherwise the map has no room for the ride.
       next();
       return true;
     } catch (error) {
@@ -186,7 +201,7 @@
     stopSearch();
     own = plan;
     start = asked.start;
-    end = plan.end;
+    setEnd(plan.end);
     ride = asked;
     date = day ?? asked.date;
     const { leave, back, roads } = asked;
@@ -383,7 +398,7 @@
       () => {
         own = opened.own;
         start = opened.start;
-        end = opened.own.end;
+        setEnd(opened.own.end);
         ride = { ...asked, start, end };
         suggestions = null;
         stopSearch();
@@ -464,7 +479,7 @@
     own = null;
     sharing = false;
     if (!suggestions) {
-      end = null; // It can belong to an opened file.
+      setEnd(null); // It can belong to an opened file.
       return backToForm();
     }
     found = suggestions;
@@ -554,6 +569,8 @@
     return true;
   }
 
+  const hasPlaces = $derived(wantsPlaces ?? !!selected?.fuel);
+
   const marked = $derived.by((): Start | null => {
     if (view === "shared") return shared && { name: shared.meeting, position: shared.stops[0]! };
     return view === "form" ? start : (ride?.start ?? null);
@@ -580,280 +597,313 @@
 <svelte:document onvisibilitychange={age} />
 <svelte:window onhashchange={openLink} />
 
-<header>
-  <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
-  <ThemeSelect />
-</header>
-
-{#snippet summary()}
-  {#if ride}
-    <div class="summary">
-      <p class="meta-small">
-        <strong>{ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}</strong><br />
-        {dayName(ride.date)}, {ride.leave} to {ride.back}
-      </p>
-      {#if leaveTrip}
-        <button type="button" class="control" onclick={leaveTrip}>Whole ride</button>
-      {:else}
-        <button type="button" class="control" onclick={backToForm}>Change</button>
-      {/if}
-    </div>
-  {/if}
+{#snippet charts(loop: Loop)}
+  <div class="charts">
+    <ElevationProfile {loop} onheights={keepHeights} />
+    <WeatherAlong {loop} />
+  </div>
 {/snippet}
 
-{#snippet saving(plan: Saved["plan"], loop: Loop)}
-  <button
-    type="button"
-    class="control"
-    disabled={busy ||
-      loaded !== null ||
-      isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)}
-    onclick={() => saveRide(plan, loop)}
-  >
-    {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash) ? "Saved" : "Save on this device"}
-  </button>
-{/snippet}
+<div class="app">
+  <header>
+    <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
+    <ThemeSelect />
+  </header>
 
-{#snippet updating(plan: Own, loop: Loop, day: string)}
-  {#if !leaveTrip && day === swissDate()}
+  {#snippet summary()}
+    {#if ride}
+      <div class="summary">
+        <p class="meta-small">
+          <strong>{ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}</strong><br />
+          {dayName(ride.date)}, {ride.leave} to {ride.back}
+        </p>
+        {#if leaveTrip}
+          <button type="button" class="control" onclick={leaveTrip}>Whole ride</button>
+        {:else}
+          <button type="button" class="control" onclick={backToForm}>Change</button>
+        {/if}
+      </div>
+    {/if}
+  {/snippet}
+
+  {#snippet saving(plan: Saved["plan"], loop: Loop)}
     <button
       type="button"
       class="control"
-      disabled={busy || locating}
-      onclick={() => updateHere(plan, loop)}
+      disabled={busy ||
+        loaded !== null ||
+        isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)}
+      onclick={() => saveRide(plan, loop)}
     >
-      {locating ? "Finding out where you are…" : "On the way? Update from here"}
+      {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)
+        ? "Saved"
+        : "Save on this device"}
     </button>
-  {/if}
-{/snippet}
+  {/snippet}
 
-{#snippet lastSeen()}
-  {#if loaded && !busy}
-    <p>
-      This is how the ride was on {dayAndClock(loaded)}. The weather and the roads can have changed.
-    </p>
-  {/if}
-{/snippet}
-
-{#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
-  {#if ride}
-    <div class="actions">
-      <Export
-        {loop}
-        date={ride.date}
-        way={`From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`}
-        isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
-      />
-      {@render saving({ own: planned, ride }, loop)}
-      {@render updating(planned, loop, ride.date)}
-      {#if !sharing}
-        <button
-          id="share"
-          type="button"
-          class="control"
-          disabled={busy}
-          onclick={() => (sharing = true)}
-        >
-          Share
-        </button>
-        <GoogleMaps {loop} roads={ride.roads} />
-        {#if canEdit}
-          <button type="button" class="control" onclick={() => edit(loop)}>Change waypoints</button>
-        {/if}
-      {/if}
-    </div>
-    <p role="status" class={{ hidden: !told }}>{told}</p>
-    {#if sharing}
-      <Share
-        {loop}
-        own={planned}
-        {ride}
-        listen={(next) => (listener = next)}
-        onclose={() => {
-          sharing = false;
-          void focus("share");
-        }}
-      />
+  {#snippet updating(plan: Own, loop: Loop, day: string)}
+    {#if !leaveTrip && day === swissDate()}
+      <button
+        type="button"
+        class="control"
+        disabled={busy || locating}
+        onclick={() => updateHere(plan, loop)}
+      >
+        {locating ? "Finding out where you are…" : "On the way? Update from here"}
+      </button>
     {/if}
-  {/if}
-{/snippet}
+  {/snippet}
 
-<main>
-  <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
-  <div class="panel">
-    <!-- Hidden instead of removed, so your entries stay. -->
-    <div hidden={view !== "form"}>
-      {#if rides.length || hasPreferences}
-        <SavedRides
-          {rides}
-          limits={entries.limits}
-          onopen={openSaved}
-          ondelete={forget}
-          ondeleteall={forgetEverything}
+  {#snippet lastSeen()}
+    {#if loaded && !busy}
+      <p>
+        This is how the ride was on {dayAndClock(loaded)}. The weather and the roads can have
+        changed.
+      </p>
+    {/if}
+  {/snippet}
+
+  {#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
+    {#if ride}
+      <div class="actions">
+        <Export
+          {loop}
+          date={ride.date}
+          way={`From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`}
+          isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
+        />
+        {@render saving({ own: planned, ride }, loop)}
+        {@render updating(planned, loop, ride.date)}
+        {#if !sharing}
+          <button
+            id="share"
+            type="button"
+            class="control"
+            disabled={busy}
+            onclick={() => (sharing = true)}
+          >
+            Share
+          </button>
+          <GoogleMaps {loop} roads={ride.roads} />
+          {#if canEdit}
+            <button type="button" class="control" onclick={() => edit(loop)}>
+              Change waypoints
+            </button>
+          {/if}
+        {/if}
+      </div>
+      <p role="status" class={{ hidden: !told }}>{told}</p>
+      {#if sharing}
+        <Share
+          {loop}
+          own={planned}
+          {ride}
+          listen={(next) => (listener = next)}
+          onclose={() => {
+            sharing = false;
+            void focus("share");
+          }}
         />
       {/if}
-    </div>
-    <div hidden={view !== "form"}>
-      <RideForm
-        bind:start
-        bind:end
-        bind:aim
-        bind:date
-        bind:entries
-        bind:problem
-        {busy}
-        own={own?.name ?? null}
-        onsubmit={(asked) => {
-          if (keepPreferences(entries)) hasPreferences = true;
-          void (own ? update(asked) : find(asked));
-        }}
-        onfile={open}
-        onloops={() => {
-          own = null;
-          end = null; // It can belong to an opened file.
-          void focus("ride");
-        }}
-      />
-    </div>
-    {#if view === "loops" && ride && found}
-      {@render summary()}
-      <LoopList
-        {found}
-        {busy}
-        {making}
-        isOneWay={ride.end !== null}
-        isRest={leaveTrip !== null}
-        onunknown={() => {
-          const next = { ...ride!, includeUnknown: true };
-          if (leaveTrip) void makeMore((ride = next));
-          else void find(next);
-        }}
-        bind:selected={
-          () => selected,
-          (loop) => {
-            selected = loop;
-            sharing = false;
-          }
-        }
-      >
-        {#snippet actions(loop)}
-          {@render rideActions(loop, ownOf(loop), true)}
-        {/snippet}
-      </LoopList>
-      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-    {:else if view === "own" && own && ride && found && selected}
-      {@render summary()}
-      <section class="ride" aria-labelledby="own-title" aria-busy={busy}>
-        <h2 id="own-title" tabindex="-1">{own.name}</h2>
-        {@render lastSeen()}
-        {#each own.notes as note (note)}<p>{note}</p>{/each}
-        {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-        <div class={["facts", { busy }]}>
-          <LoopFacts loop={selected} isOneWay={own.end !== null} />
-        </div>
-        {#if isTooLong}
-          <p>
-            This is more than you planned. It takes
-            {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
-          </p>
-        {/if}
-        <LoopDetails loop={selected}>
-          {@render rideActions(selected, own, false)}
-        </LoopDetails>
-        {#if !sharing}
-          <WaypointEditor
-            {own}
-            start={ride.start}
-            {problem}
-            onchange={change}
-            listen={(next) => (listener = next)}
-          />
-        {/if}
-        <button type="button" class="control" onclick={backToLoops}>
-          {suggestions ? `Back to the ${ride.end ? "rides" : "loops"}` : "Find loops instead"}
-        </button>
-        <Sources {found} />
-      </section>
-    {:else if view === "shared"}
-      <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
-        <h2 id="shared-title" tabindex="-1">{shared?.name || "Shared ride"}</h2>
-        {#if shared}
-          <p>
-            <strong>Meet at {shared.meeting}</strong><br />
-            {dayName(shared.date)}, leaving at {shared.time}{shared.end
-              ? `. The ride ends at ${shared.end}`
-              : ""}.
-          </p>
-        {/if}
-        {#if busy}<p role="status">Loading the ride and its forecast…</p>{/if}
-        {@render lastSeen()}
-        {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-        {#if shared && found && selected}
-          <div class="facts">
-            <LoopFacts loop={selected} isFixed isOneWay={shared.end !== null} />
-          </div>
-          <LoopDetails loop={selected}>
-            <div class="actions">
-              <Export
-                loop={selected}
-                date={shared.date}
-                way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
-                isFromLoop={shared.isFromLoop}
-              />
-              <GoogleMaps loop={selected} roads={shared.roads} meeting={shared.meeting} />
-              {@render saving(null, selected)}
-              {@render updating(ownOfShared(shared), selected, shared.date)}
-            </div>
-            <p role="status" class={{ hidden: !told }}>{told}</p>
-          </LoopDetails>
-        {:else if shared && problem}
-          <button type="button" class="control" onclick={openLink}>Try again</button>
-        {/if}
-        <button type="button" class="control" onclick={leaveLink}>Plan your own ride</button>
-        {#if found}<Sources {found} />{/if}
-      </section>
     {/if}
-  </div>
-  <div class="view">
-    <div class="map">
-      <RideMap
-        start={marked}
-        end={markedEnd}
-        loops={found?.loops ?? []}
-        {selected}
-        {radar}
-        waypoints={view === "own" && own ? own.waypoints : []}
-        onpick={pick}
-        onmove={view === "own" && !sharing ? moveWaypoint : undefined}
-      />
-    </div>
-    <Radar bind:image={radar} />
-    {#if selected}
-      <ElevationProfile loop={selected} onheights={keepHeights} />
-      <WeatherAlong loop={selected} />
-    {/if}
-  </div>
-</main>
+  {/snippet}
 
-<footer class="meta-small">
-  <p>
-    Dryline is a planning aid. Road signs and actual conditions come first. Don't use it while
-    riding.
-  </p>
-  <p>
-    Map, addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>. Your
-    browser loads them from there. Roads:
-    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. Loops picked
-    by hand: Dryline contributors,
-    <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-  </p>
-  <p>
-    <a href="/api/source">Source code</a> (AGPL-3.0) · <a href="/privacy">Privacy</a>
-    {#await legalNotice() then url}
-      {#if url}· <a href={url}>Legal notice</a>{/if}
-    {/await}
-  </p>
-</footer>
+  <main>
+    <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
+    <div class={["side", sheet]}>
+      <div class="grip"><SheetBar bind:size={sheet} /></div>
+      <div class="scroll">
+        <div class="panel">
+          <!-- Hidden instead of removed, so your entries stay. -->
+          <div hidden={view !== "form" || !(rides.length || hasPreferences)}>
+            {#if rides.length || hasPreferences}
+              <SavedRides
+                {rides}
+                limits={entries.limits}
+                onopen={openSaved}
+                ondelete={forget}
+                ondeleteall={forgetEverything}
+              />
+            {/if}
+          </div>
+          <div hidden={view !== "form"}>
+            <RideForm
+              bind:start
+              bind:end
+              bind:isOneWay
+              bind:aim
+              bind:date
+              bind:entries
+              bind:problem
+              {busy}
+              own={own?.name ?? null}
+              onsubmit={(asked) => {
+                if (keepPreferences(entries)) hasPreferences = true;
+                void (own ? update(asked) : find(asked));
+              }}
+              onfile={open}
+              onloops={() => {
+                own = null;
+                setEnd(null); // It can belong to an opened file.
+                void focus("ride");
+              }}
+            />
+          </div>
+          {#if view === "loops" && ride && found}
+            {@render summary()}
+            <LoopList
+              {found}
+              {busy}
+              {making}
+              isOneWay={ride.end !== null}
+              isRest={leaveTrip !== null}
+              onunknown={() => {
+                const next = { ...ride!, includeUnknown: true };
+                if (leaveTrip) void makeMore((ride = next));
+                else void find(next);
+              }}
+              bind:selected={
+                () => selected,
+                (loop) => {
+                  selected = loop;
+                  sharing = false;
+                }
+              }
+            >
+              {#snippet actions(loop)}
+                {@render rideActions(loop, ownOf(loop), true)}
+              {/snippet}
+            </LoopList>
+            {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+          {:else if view === "own" && own && ride && found && selected}
+            {@render summary()}
+            <section class="ride" aria-labelledby="own-title" aria-busy={busy}>
+              <h2 id="own-title" tabindex="-1">{own.name}</h2>
+              {@render lastSeen()}
+              {#each own.notes as note (note)}<p>{note}</p>{/each}
+              {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+              <div class={["facts", { busy }]}>
+                <LoopFacts loop={selected} isOneWay={own.end !== null} />
+              </div>
+              {#if isTooLong}
+                <p>
+                  This is more than you planned. It takes
+                  {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
+                </p>
+              {/if}
+              <LoopDetails loop={selected}>
+                {@render rideActions(selected, own, false)}
+              </LoopDetails>
+              {#if !sharing}
+                <WaypointEditor
+                  {own}
+                  start={ride.start}
+                  {problem}
+                  onchange={change}
+                  listen={(next) => (listener = next)}
+                />
+              {/if}
+              <button type="button" class="control" onclick={backToLoops}>
+                {suggestions ? `Back to the ${ride.end ? "rides" : "loops"}` : "Find loops instead"}
+              </button>
+              <Sources {found} />
+            </section>
+          {:else if view === "shared"}
+            <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
+              <h2 id="shared-title" tabindex="-1">{shared?.name || "Shared ride"}</h2>
+              {#if shared}
+                <p>
+                  <strong>Meet at {shared.meeting}</strong><br />
+                  {dayName(shared.date)}, leaving at {shared.time}{shared.end
+                    ? `. The ride ends at ${shared.end}`
+                    : ""}.
+                </p>
+              {/if}
+              {#if busy}<p role="status">Loading the ride and its forecast…</p>{/if}
+              {@render lastSeen()}
+              {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+              {#if shared && found && selected}
+                <div class="facts">
+                  <LoopFacts loop={selected} isFixed isOneWay={shared.end !== null} />
+                </div>
+                <LoopDetails loop={selected}>
+                  <div class="actions">
+                    <Export
+                      loop={selected}
+                      date={shared.date}
+                      way={`From ${shared.meeting} ${shared.end ? `to ${shared.end}` : "and back"}`}
+                      isFromLoop={shared.isFromLoop}
+                    />
+                    <GoogleMaps loop={selected} roads={shared.roads} meeting={shared.meeting} />
+                    {@render saving(null, selected)}
+                    {@render updating(ownOfShared(shared), selected, shared.date)}
+                  </div>
+                  <p role="status" class={{ hidden: !told }}>{told}</p>
+                </LoopDetails>
+              {:else if shared && problem}
+                <button type="button" class="control" onclick={openLink}>Try again</button>
+              {/if}
+              <button type="button" class="control" onclick={leaveLink}>Plan your own ride</button>
+              {#if found}<Sources {found} />{/if}
+            </section>
+          {/if}
+        </div>
+        {#if selected && !isWide.current}{@render charts(selected)}{/if}
+        <footer class="meta-small">
+          <p>
+            Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
+            while riding.
+          </p>
+          <details>
+            <summary>Sources and privacy</summary>
+            <p>
+              Map, addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>.
+              Your browser loads them from there. Roads:
+              <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.
+              Loops picked by hand: Dryline contributors,
+              <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+            </p>
+            <p>
+              <a href="/api/source">Source code</a> (AGPL-3.0) · <a href="/privacy">Privacy</a>
+              {#await legalNotice() then url}
+                {#if url}· <a href={url}>Legal notice</a>{/if}
+              {/await}
+            </p>
+          </details>
+        </footer>
+      </div>
+    </div>
+    <div class="view">
+      <div class="map">
+        <RideMap
+          start={marked}
+          end={markedEnd}
+          loops={found?.loops ?? []}
+          {selected}
+          {radar}
+          {hasPlaces}
+          waypoints={view === "own" && own ? own.waypoints : []}
+          onpick={pick}
+          onmove={view === "own" && !sharing ? moveWaypoint : undefined}
+        />
+        <div class="layers">
+          <Radar bind:image={radar} />
+          {#if selected?.places.length}
+            <button
+              type="button"
+              class="control"
+              aria-pressed={hasPlaces}
+              onclick={() => (wantsPlaces = !hasPlaces)}
+            >
+              Fuel and rest ({selected.places.length})
+            </button>
+          {/if}
+        </div>
+      </div>
+      {#if selected && isWide.current}{@render charts(selected)}{/if}
+    </div>
+  </main>
+</div>
 
 <style>
   .panel {
@@ -861,7 +911,16 @@
     grid-template-columns: minmax(0, 1fr);
     align-content: start;
     gap: var(--space-6);
-    padding: var(--space-6) var(--gutter);
+    padding: var(--space-6) var(--gutter) 0;
+  }
+
+  /* Space at the end. As padding, it would keep the button of the form away from the edge. */
+  .panel::after {
+    content: "";
+  }
+
+  .scroll {
+    position: relative; /* For hidden texts, which would make the page longer. */
   }
 
   .summary {
@@ -911,41 +970,190 @@
   }
 
   .map {
+    position: relative;
     height: 60svh;
-    min-height: 18rem;
+    min-height: 6rem;
+  }
+
+  .layers {
+    position: absolute;
+    top: 0.625rem; /* In line with the buttons for the zoom. */
+    right: calc(var(--control-height) + var(--space-6));
+    left: 0.625rem;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    pointer-events: none; /* The map between them stays usable. */
+  }
+
+  .layers > :global(*) {
+    pointer-events: auto;
+  }
+
+  .charts {
+    border-top: 1px solid var(--hairline);
+  }
+
+  .grip {
+    display: none;
   }
 
   footer {
-    display: grid;
-    gap: var(--space-2);
-    padding: var(--space-5) var(--gutter);
+    padding: var(--space-3) var(--gutter) 0;
     border-top: 1px solid var(--hairline);
     color: var(--ink-muted);
   }
 
-  @media (min-width: 60rem) {
-    main {
-      display: grid;
-      grid-template-columns: 26rem minmax(0, 1fr);
+  footer p {
+    margin-bottom: var(--space-2);
+  }
+
+  summary {
+    display: list-item;
+    min-height: var(--control-height);
+    padding: var(--space-3) 0;
+    cursor: pointer;
+  }
+
+  /* Without one of the layouts below, the page scrolls as a whole: very small, or zoomed in a lot. */
+  .view {
+    order: -1;
+  }
+
+  main {
+    display: flex;
+    flex-direction: column;
+  }
+
+  /* Phones: the panel is a sheet, and the map has the rest. */
+  @media (max-width: 59.99rem) and (min-height: 30.01rem) {
+    .app {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
     }
 
-    .panel {
-      padding-inline: var(--space-8);
+    main {
+      flex: 1;
+      min-height: 0;
     }
 
     .view {
-      position: sticky;
-      top: 0;
+      flex: 1 1 0;
+      min-height: 6rem;
+    }
+
+    .map {
+      height: 100%;
+    }
+
+    .side {
       display: flex;
+      flex: 0 1 auto;
       flex-direction: column;
-      height: calc(100svh - 4.5rem);
+      min-height: 7rem;
+      border-top: 1px solid var(--border);
+      background: var(--canvas);
+    }
+
+    .side.low {
+      height: 22%;
+    }
+
+    .side.half {
+      height: 58%;
+    }
+
+    .side.full {
+      height: 100%;
+    }
+
+    .grip {
+      display: contents;
+    }
+
+    .scroll {
+      flex: 1;
+      min-height: 0;
+      overflow: auto;
+      overscroll-behavior: contain;
+      scroll-padding-block: var(--space-4) 6rem;
+    }
+
+    .panel {
+      padding-top: var(--space-4);
+    }
+  }
+
+  /* Desktop, and phones held sideways. */
+  @media (min-width: 60rem) and (min-height: 18rem),
+    (min-width: 40rem) and (min-height: 18rem) and (max-height: 30rem) {
+    .app {
+      display: grid;
+      grid-template: auto minmax(0, 1fr) / minmax(20rem, 26rem) minmax(0, 1fr);
+      height: 100dvh;
+    }
+
+    header {
+      z-index: 1; /* `main` lies over it, to reach both columns. */
+      grid-area: 1 / 1;
+    }
+
+    main {
+      display: grid;
+      grid-area: 1 / 1 / -1 / -1;
+      grid-template: subgrid / subgrid;
+    }
+
+    .side {
+      grid-area: 2 / 1;
+      min-height: 0;
+    }
+
+    .scroll {
+      height: 100%;
+      overflow: auto;
+      scroll-padding-block: var(--space-4) 6rem;
+    }
+
+    .view {
+      display: flex;
+      grid-area: 1 / 2 / -1 / 2;
+      flex-direction: column;
+      min-width: 0;
+      min-height: 0;
       border-left: 1px solid var(--hairline);
     }
 
     .map {
       flex: 1;
-      height: auto;
+      min-height: 50%;
+    }
+
+    .charts {
+      overflow: auto;
+    }
+  }
+
+  /* With enough height, the notice stays in sight. */
+  @media (min-width: 60rem) and (min-height: 30.01rem) {
+    .scroll {
+      display: flex;
+      flex-direction: column;
+      overflow: hidden;
+    }
+
+    .panel {
+      position: relative;
+      flex: 1;
       min-height: 0;
+      overflow: auto;
+      scroll-padding-block: var(--space-4) 6rem;
+    }
+
+    footer {
+      max-height: 40%;
+      overflow: auto;
     }
   }
 </style>

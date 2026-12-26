@@ -15,6 +15,7 @@
     loops,
     selected,
     radar = null,
+    hasPlaces = true,
     waypoints = [],
     onpick,
     onmove,
@@ -24,6 +25,8 @@
     loops: Loop[];
     selected: Loop | null;
     radar?: RadarImage | null;
+    /** Whether fuel stations and rest stops are shown. */
+    hasPlaces?: boolean;
     /** Numbered, and the rider can drag them. */
     waypoints?: Waypoint[];
     /** Gives back whether the place was needed. If not, the tap can show what is there. */
@@ -71,7 +74,10 @@
           attributionControl: false,
           dragRotate: false,
           pitchWithRotate: false,
-          cooperativeGestures: matchMedia("(pointer: coarse)").matches,
+          // Only where the page scrolls, see App.svelte. Otherwise one finger moves the map.
+          cooperativeGestures: matchMedia(
+            "(pointer: coarse) and (max-width: 39.99rem) and (max-height: 30rem)",
+          ).matches,
         });
         created.touchZoomRotate.disableRotation();
         created.addControl(new maplibre.NavigationControl({ showCompass: false }));
@@ -206,7 +212,7 @@
     const fill = selected?.fuel?.stops ?? [];
     map.getSource<GeoJSONSource>("places")!.setData({
       type: "FeatureCollection",
-      features: (selected?.places ?? []).map(({ kind, lon, lat }, index) => {
+      features: (hasPlaces ? (selected?.places ?? []) : []).map(({ kind, lon, lat }, index) => {
         const sign = fill.includes(index) ? "fill" : kind === "fuel" ? "fuel" : "rest";
         return {
           type: "Feature",
@@ -248,8 +254,8 @@
     if (onmove && fitted && shown.contains(southWest) && shown.contains(northEast)) return;
     fitted = true;
     map.fitBounds([southWest, northEast], {
-      // The marker stands above its point.
-      padding: { top: 56, right: 32, bottom: 32, left: 32 },
+      // The marker stands above its point, and below the switches.
+      padding: { top: 88, right: 64, bottom: 48, left: 32 },
       animate: !matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
   });
@@ -316,8 +322,7 @@
 
   p {
     position: absolute;
-    top: var(--space-3);
-    right: calc(var(--control-height) + var(--space-6));
+    bottom: var(--space-12);
     left: var(--space-3);
     max-width: 24rem;
     padding: var(--space-3);
