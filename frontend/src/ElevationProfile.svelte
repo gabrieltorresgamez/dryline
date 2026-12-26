@@ -83,7 +83,7 @@
 
   .chart {
     display: grid;
-    grid-template-columns: auto 1fr;
+    grid-template-columns: var(--chart-axis) 1fr;
     gap: var(--space-2);
   }
 
