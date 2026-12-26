@@ -380,6 +380,7 @@
   }
 
   .key :is(i, b) {
+    flex: none;
     width: 1rem;
   }
 
