@@ -173,6 +173,44 @@ test("FR26: the search says when it isn't available", async () => {
   expect(await screen.findByText(/address search isn't available/)).toBeTruthy();
 });
 
+test("FR38: a late location doesn't replace the start you chose", async () => {
+  let arrive: PositionCallback = () => {};
+  vi.stubGlobal("navigator", {
+    geolocation: { getCurrentPosition: (done: PositionCallback) => (arrive = done) },
+  });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Use your location" }));
+  await chooseZurich();
+  arrive({ coords: { longitude: 8.31, latitude: 47.05 } } as GeolocationPosition);
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  const { body } = asked.find(({ url }) => url === "/api/suggestions")!;
+  expect(JSON.parse(body).start).toEqual({ lon: 8.54, lat: 47.38 });
+});
+
+test("FR26: leaving the field stops the search, and coming back repeats it", async () => {
+  render(App);
+  const start = screen.getByRole("combobox", { name: "Start" });
+  await fireEvent.input(start, { target: { value: "Zürich" } });
+  await fireEvent.blur(start);
+  await new Promise((done) => setTimeout(done, 300));
+  expect(asked).toEqual([]);
+  await fireEvent.focus(start);
+  expect(await screen.findByRole("option", { name: "Zürich (ZH)" })).toBeTruthy();
+});
+
+test("QR6: the focus stays in place after Change and after an error", async () => {
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("ride"));
+  answers["/api/suggestions"] = () => Response.json({ detail: "No." }, { status: 422 });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("alert");
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("find"));
+  await chooseZurich(); // A new start removes the old message.
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
 test("without a map, the rest still works", async () => {
   render(App); // The test browser has no WebGL.
   expect(await screen.findByText(/map can't be loaded/)).toBeTruthy();

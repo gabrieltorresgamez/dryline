@@ -63,13 +63,17 @@
           }),
         );
         created.on("click", ({ lngLat }) => onpick([lngLat.lng, lngLat.lat]));
-        // One missing tile is no problem, but without the style there is no map.
-        created.on("error", () => (missing = !created?.isStyleLoaded() && !ready));
+        let styled = false;
+        created.on("style.load", () => (styled = true));
+        // One missing tile is no problem, but a missing style or layer is.
+        created.on("error", (event) => {
+          const { sourceId, tile } = event as { sourceId?: string; tile?: unknown };
+          if (sourceId ? !tile : !styled) missing = true;
+        });
         created.on("load", () => {
           addLayers(created!);
           map = created;
           ready = true;
-          missing = false;
         });
       } catch {
         missing = true; // For example without WebGL.
@@ -148,7 +152,8 @@
   ></div>
   {#if missing}
     <p role="status">
-      The map can't be loaded. Everything else still works. Type a place to set your start.
+      The map can't be loaded completely. Everything else still works, and you can type a place to
+      set your start.
     </p>
   {/if}
 </div>
@@ -167,13 +172,15 @@
 
   p {
     position: absolute;
-    inset: 0;
-    display: grid;
-    place-content: center;
+    top: var(--space-3);
+    right: calc(var(--control-height) + var(--space-6));
+    left: var(--space-3);
     max-width: 24rem;
-    margin: auto;
-    padding: var(--space-5);
-    text-align: center;
+    padding: var(--space-3);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    background: var(--canvas);
+    font: var(--text-meta);
   }
 
   /* Gloves need larger controls than MapLibre's 29 px. */

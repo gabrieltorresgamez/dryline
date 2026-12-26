@@ -63,6 +63,9 @@
       </li>
     {/each}
   </ul>
+  {#if found.loops.length}
+    <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
+  {/if}
 </section>
 
 <style>

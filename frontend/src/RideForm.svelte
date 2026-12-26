@@ -6,9 +6,15 @@
 
   let {
     start = $bindable(),
+    problem = $bindable(),
     busy,
     onsubmit,
-  }: { start: Start | null; busy: boolean; onsubmit: (ride: Ride) => void } = $props();
+  }: {
+    start: Start | null;
+    problem: string;
+    busy: boolean;
+    onsubmit: (ride: Ride) => void;
+  } = $props();
 
   const today = new Date();
   let date = $state(nextSaturday(today));
@@ -16,7 +22,11 @@
   let back = $state("17:00");
   let riding = $state(360);
   let breaks = $state("auto");
-  let problem = $state("");
+
+  // A new start can solve the problem.
+  $effect(() => {
+    if (start) problem = "";
+  });
 
   function submit(event: SubmitEvent) {
     event.preventDefault();
@@ -46,55 +56,68 @@
   }
 </script>
 
-<form onsubmit={submit} novalidate>
-  <StartField bind:start />
-  <div>
-    <label for="date">Date</label>
-    <input id="date" class="control" type="date" required min={isoDate(today)} bind:value={date} />
-  </div>
-  <div class="pair">
+<form id="ride" tabindex="-1" aria-label="Your ride" onsubmit={submit} novalidate>
+  <fieldset disabled={busy}>
+    <StartField bind:start />
     <div>
-      <label for="leave">Leave at</label>
-      <input id="leave" class="control" type="time" required bind:value={leave} />
+      <label for="date">Date</label>
+      <input
+        id="date"
+        class="control"
+        type="date"
+        required
+        min={isoDate(today)}
+        bind:value={date}
+      />
     </div>
-    <div>
-      <label for="back">Back by</label>
-      <input id="back" class="control" type="time" required bind:value={back} />
+    <div class="pair">
+      <div>
+        <label for="leave">Leave at</label>
+        <input id="leave" class="control" type="time" required bind:value={leave} />
+      </div>
+      <div>
+        <label for="back">Back by</label>
+        <input id="back" class="control" type="time" required bind:value={back} />
+      </div>
     </div>
-  </div>
-  <div class="pair">
-    <div>
-      <label for="riding">Ride at most</label>
-      <Select id="riding" bind:value={riding}>
-        {#each Array.from({ length: 21 }, (_, i) => 120 + i * 30) as minutes (minutes)}
-          <option value={minutes}>{duration(minutes * 60)}</option>
-        {/each}
-      </Select>
+    <div class="pair">
+      <div>
+        <label for="riding">Ride at most</label>
+        <Select id="riding" bind:value={riding}>
+          {#each Array.from({ length: 21 }, (_, i) => 120 + i * 30) as minutes (minutes)}
+            <option value={minutes}>{duration(minutes * 60)}</option>
+          {/each}
+        </Select>
+      </div>
+      <div>
+        <label for="breaks">Breaks</label>
+        <Select id="breaks" bind:value={breaks}>
+          <option value="auto">Automatic</option>
+          <option value="0">None</option>
+          {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
+            <option value={String(minutes)}>{duration(minutes * 60)}</option>
+          {/each}
+        </Select>
+      </div>
     </div>
-    <div>
-      <label for="breaks">Breaks</label>
-      <Select id="breaks" bind:value={breaks}>
-        <option value="auto">Automatic</option>
-        <option value="0">None</option>
-        {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
-          <option value={String(minutes)}>{duration(minutes * 60)}</option>
-        {/each}
-      </Select>
-    </div>
-  </div>
-  {#if breaks === "auto"}
-    <p class="meta-small">Automatic adds 15 min for every 1 h 30 min of riding.</p>
-  {/if}
-  {#if problem}
-    <p class="problem" role="alert">{problem}</p>
-  {/if}
-  <button class="primary" disabled={busy}>{busy ? "Looking for loops…" : "Find loops"}</button>
+    {#if breaks === "auto"}
+      <p class="meta-small">Automatic adds 15 min for every 1 h 30 min of riding.</p>
+    {/if}
+    {#if problem}
+      <p class="problem" role="alert">{problem}</p>
+    {/if}
+    <button id="find" class="primary">{busy ? "Looking for loops…" : "Find loops"}</button>
+  </fieldset>
 </form>
 
 <style>
-  form {
+  fieldset {
     display: grid;
     gap: var(--space-5);
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
   }
 
   .pair {
