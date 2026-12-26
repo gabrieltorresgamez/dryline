@@ -10,6 +10,7 @@
   let {
     start = $bindable(),
     end = $bindable(),
+    isOneWay = $bindable(),
     aim = $bindable(),
     date = $bindable(),
     entries = $bindable(),
@@ -21,8 +22,9 @@
     onloops,
   }: {
     start: Start | null;
-    /** null: back to the start. */
+    /** null: back to the start, or not chosen yet. */
     end: Start | null;
+    isOneWay: boolean;
     /** Which of them gets a place that is tapped on the map: the one used last. */
     aim: "start" | "end";
     date: string;
@@ -53,7 +55,7 @@
       problem = "Choose today or a later date.";
       document.getElementById("date")?.focus();
     } else if (back <= leave) {
-      problem = `The time to be ${end ? "there" : "back"} must be after the time you leave.`;
+      problem = `The time to be ${isOneWay ? "there" : "back"} must be after the time you leave.`;
       document.getElementById("back")?.focus();
     } else if (bike.full !== null && (bike.full < 50 || bike.full > 1000)) {
       complain("full", "Enter a range from 50 to 1,000 km, or leave it empty.");
@@ -89,8 +91,19 @@
       document.getElementById("start")?.focus();
       return;
     }
+    if (isOneWay && !end) {
+      problem = "Choose a destination from the list, or tap the map.";
+      document.getElementById("destination")?.focus();
+      return;
+    }
     const ride = times();
     if (ride) onsubmit({ start, end, ...ride });
+  }
+
+  function comeBack() {
+    end = null;
+    aim = "start";
+    problem = "";
   }
 
   function open({ currentTarget: field }: { currentTarget: HTMLInputElement }) {
@@ -105,12 +118,24 @@
 <form id="ride" tabindex="-1" aria-label="Your ride" onsubmit={submit} novalidate>
   <fieldset disabled={busy}>
     {#if own}<p class="own">For your ride “{own}”.</p>{/if}
+    <div class="kind" role="radiogroup" aria-label="Kind of ride">
+      <label>
+        <input type="radio" name="kind" value={false} bind:group={isOneWay} onchange={comeBack} />
+        <span>Round trip</span>
+      </label>
+      <label>
+        <input type="radio" name="kind" value={true} bind:group={isOneWay} />
+        <span>A to B</span>
+      </label>
+    </div>
     <div onfocusin={() => (aim = "start")}>
-      <PlaceField id="start" label="Start" bind:place={start} canLocate />
+      <PlaceField id="start" label="Start" bind:place={start} canLocate canTap={aim === "start"} />
     </div>
-    <div onfocusin={() => (aim = "end")}>
-      <PlaceField id="destination" label="Destination, if you don't come back" bind:place={end} />
-    </div>
+    {#if isOneWay}
+      <div onfocusin={() => (aim = "end")}>
+        <PlaceField id="destination" label="Destination" bind:place={end} canTap={aim === "end"} />
+      </div>
+    {/if}
     <div>
       <label for="date">Date</label>
       <input id="date" class="control" type="date" required min={swissDate()} bind:value={date} />
@@ -121,7 +146,7 @@
         <input id="leave" class="control" type="time" required bind:value={entries.leave} />
       </div>
       <div>
-        <label for="back">{end ? "There by" : "Back by"}</label>
+        <label for="back">{isOneWay ? "There by" : "Back by"}</label>
         <input id="back" class="control" type="time" required bind:value={entries.back} />
       </div>
     </div>
@@ -150,17 +175,24 @@
     {/if}
     <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
     <Fuel bind:bike={entries.bike} />
-    {#if problem}
-      <p class="problem" role="alert">{problem}</p>
+    {#if !own}
+      <p id="file-help" class="meta-small help">
+        You already have a route? Open it as a GPX file. With a start above, Dryline adds the way
+        there and back.
+      </p>
     {/if}
-    {#if own}
-      <button id="find" class="primary">{busy ? "Calculating…" : "Update your ride"}</button>
-      <button type="button" class="control" onclick={onloops}>Find loops instead</button>
-    {:else}
-      <button id="find" class="primary">
-        {busy ? "Working…" : end ? "Find rides" : "Find loops"}
-      </button>
-      <div class="file">
+    <!-- Always in sight, also while the fields above are scrolled. -->
+    <div class="go">
+      {#if problem}
+        <p class="problem" role="alert">{problem}</p>
+      {/if}
+      {#if own}
+        <button id="find" class="primary">{busy ? "Calculating…" : "Update your ride"}</button>
+        <button type="button" class="control" onclick={onloops}>Find loops instead</button>
+      {:else}
+        <button id="find" class="primary">
+          {busy ? "Working…" : isOneWay ? "Find rides" : "Find loops"}
+        </button>
         <input
           id="file"
           class="hidden"
@@ -170,18 +202,15 @@
           onchange={open}
         />
         <label for="file" class="control">Open a GPX file</label>
-        <p id="file-help" class="meta-small">
-          To ride a route you already have. With a start above, Dryline adds the way there and back.
-        </p>
-      </div>
-    {/if}
+      {/if}
+    </div>
   </fieldset>
 </form>
 
 <style>
   fieldset {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--space-4);
     min-width: 0;
     margin: 0;
     padding: 0;
@@ -197,26 +226,83 @@
     font: var(--text-meta);
   }
 
-  .file {
-    position: relative;
-    display: grid;
-    gap: var(--space-2);
-    padding-top: var(--space-5);
-    border-top: 1px solid var(--hairline);
+  .help {
+    margin-top: 0;
   }
 
-  .file label {
+  .kind {
     display: grid;
-    place-items: center;
+    grid-template-columns: 1fr 1fr;
+    height: var(--control-height);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+  }
+
+  .kind label {
+    position: relative;
     margin: 0;
     cursor: pointer;
   }
 
-  .file p {
+  .kind input {
+    position: absolute;
+    inset: 0;
     margin: 0;
+    opacity: 0;
+    cursor: pointer;
   }
 
-  .file input:focus-visible + label {
+  .kind span {
+    display: grid;
+    place-items: center;
+    height: 100%;
+    font: var(--text-meta);
+  }
+
+  .kind input:checked + span {
+    background: var(--ink);
+    color: var(--canvas);
+    font-weight: 600;
+  }
+
+  .kind input:focus-visible + span {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+    border-radius: var(--radius-sm);
+  }
+
+  .go {
+    position: sticky;
+    z-index: 1;
+    bottom: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3);
+    margin-inline: calc(-1 * var(--gutter));
+    padding: var(--space-3) var(--gutter);
+    border-top: 1px solid var(--hairline);
+    background: var(--canvas);
+  }
+
+  .go .problem {
+    flex-basis: 100%;
+  }
+
+  .go .primary {
+    flex: 1;
+    white-space: nowrap;
+  }
+
+  .go label {
+    display: grid;
+    place-items: center;
+    width: auto;
+    margin: 0;
+    cursor: pointer;
+  }
+
+  .go input:focus-visible + label {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }

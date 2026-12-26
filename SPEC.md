@@ -48,7 +48,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 
 | ID | Priority | Requirement |
 |---|---|---|
-| FR8 | Should | The map shows fuel stations and rest stops along the route, with opening hours where known. |
+| FR8 | Should | The map shows fuel stations and rest stops along the route, with opening hours where known, when the user turns them on or has entered the range of the bike. |
 | FR9 | Should | The user can enter the bike's full range and its remaining range at the start. |
 | FR10 | Should | If the range is known, the system recommends fuel stops that keep a reserve (20% by default), and warns about stretches without a reachable station. |
 
