@@ -50,6 +50,8 @@ export interface Forecast {
   top_height: number | null;
   top_temperature: number | null;
   parts: Part[];
+  /** To sort loops from several answers. Lower is better, and the first difference decides. */
+  rank: number[];
 }
 
 export interface Loop {
@@ -69,6 +71,8 @@ export interface Loop {
   waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
   line: Position[];
+  /** Made for this ride, not picked by hand. Its stops can show where the rider lives. */
+  isGenerated?: boolean;
 }
 
 export interface Closure {
@@ -132,16 +136,39 @@ export const message = (error: unknown) =>
 
 const place = ([lon, lat]: Position) => ({ lon, lat });
 
+const details = (ride: Ride) => ({
+  start: place(ride.start.position),
+  date: ride.date,
+  leave: ride.leave,
+  back: ride.back,
+  max_riding_minutes: ride.maxRidingMinutes,
+  break_minutes: ride.breakMinutes,
+  include_unknown: ride.includeUnknown ?? false,
+});
+
+/** Loops picked by hand. */
 export function findLoops(ride: Ride): Promise<Suggestions> {
-  return post("/api/suggestions", {
-    start: place(ride.start.position),
-    date: ride.date,
-    leave: ride.leave,
-    back: ride.back,
-    max_riding_minutes: ride.maxRidingMinutes,
-    break_minutes: ride.breakMinutes,
-    include_unknown: ride.includeUnknown ?? false,
-  });
+  return post("/api/suggestions", details(ride));
+}
+
+/** Loops made for this ride, which takes some seconds. */
+export async function makeLoops(ride: Ride): Promise<Suggestions> {
+  const found = await post<Suggestions>("/api/generated", details(ride));
+  return { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
+}
+
+/** Both in one list, the best weather first (FR14). */
+export function together(picked: Suggestions, made: Suggestions): Suggestions {
+  const checked = [picked.closures_checked, made.closures_checked];
+  return {
+    ...picked,
+    loops: [...picked.loops, ...made.loops].sort((a, b) => {
+      const i = a.forecast.rank.findIndex((value, i) => value !== b.forecast.rank[i]);
+      return i < 0 ? 0 : a.forecast.rank[i]! - b.forecast.rank[i]!;
+    }),
+    available: picked.available + made.available,
+    closures_checked: checked.includes(null) ? null : checked.sort()[0]!,
+  };
 }
 
 /** One ride over these stops. Without a time to be back, it leaves exactly at the given time. */

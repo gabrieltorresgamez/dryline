@@ -4,12 +4,14 @@
     findLoops,
     hostNotices,
     type Loop,
+    makeLoops,
     message,
     type Position,
     type Ride,
     rideOver,
     type Start,
     type Suggestions,
+    together,
     type Waypoint,
   } from "./api";
   import ElevationProfile from "./ElevationProfile.svelte";
@@ -19,7 +21,7 @@
   import { fromLink, isRideLink, type Shared } from "./link";
   import LoopDetails from "./LoopDetails.svelte";
   import LoopFacts from "./LoopFacts.svelte";
-  import LoopList from "./LoopList.svelte";
+  import LoopList, { type Making } from "./LoopList.svelte";
   import { calculate, fromFile, type Own } from "./own";
   import RideForm from "./RideForm.svelte";
   import RideMap from "./RideMap.svelte";
@@ -44,6 +46,9 @@
   let problem = $state("");
   let listener = $state.raw<((place: Start) => void) | null>(null);
   let run = 0;
+  /** What became of the loops that Dryline makes for this ride. */
+  let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
+  let search = 0;
 
   /** Shows the newest request only. Gives back whether it worked. */
   async function show(request: () => Promise<Suggestions>, next: () => void): Promise<boolean> {
@@ -80,10 +85,30 @@
         ride = asked;
         suggestions = found;
         view = "loops";
+        void makeMore(asked);
       },
     );
     // The button lost the focus while it was disabled.
     await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
+  }
+
+  /** Adds them to the list once they are ready, also while the rider looks at something else. */
+  async function makeMore(asked: Ride) {
+    const current = ++search;
+    making = { isBusy: true, count: 0, problem: "" };
+    try {
+      const made = await makeLoops(asked);
+      if (current !== search) return;
+      making = { isBusy: false, count: made.loops.length, problem: "" };
+      if (!suggestions) return;
+      suggestions = together(suggestions, made);
+      if (view !== "loops") return;
+      found = suggestions;
+      selected ??= found.loops[0] ?? null;
+      age();
+    } catch (error) {
+      if (current === search) making = { isBusy: false, count: 0, problem: message(error) };
+    }
   }
 
   async function update(asked: Ride) {
@@ -134,7 +159,7 @@
     waypoints: loop.waypoints.map(({ name, lon, lat }) => ({
       name,
       position: [lon, lat],
-      isPublic: true,
+      isPublic: !loop.isGenerated,
     })),
     end: null,
     privatePlaces: [],
@@ -146,7 +171,7 @@
   async function change(waypoints: Waypoint[]) {
     if (!busy) working = own;
     const before = own!;
-    const isLoop = before.waypoints.some((stop) => stop.isPublic);
+    const isLoop = before.name === before.publicName; // Not from a file
     const name =
       isLoop && !before.name.endsWith(", changed") ? `${before.name}, changed` : before.name;
     own = { ...before, name, publicName: isLoop ? name : before.publicName, waypoints, notes: [] };
@@ -338,6 +363,7 @@
       <LoopList
         {found}
         {busy}
+        {making}
         onunknown={() => ride && find({ ...ride, includeUnknown: true })}
         bind:selected={
           () => selected,
@@ -445,8 +471,8 @@
   <p>
     Map, addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>. Your
     browser loads them from there. Roads:
-    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. Loops:
-    Dryline contributors,
+    <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. Loops picked
+    by hand: Dryline contributors,
     <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
   </p>
   <p>

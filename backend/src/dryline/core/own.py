@@ -5,14 +5,13 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 
-from dryline.core.closures import ROUTE_METRES, Closure, during, on_the_way, statuses
+from dryline.core.closures import Closure, during, on_the_way, ridden_places, statuses
 from dryline.core.content import (
     KnownStatus,
     Loop,
     Pass,
     Waypoint,
     distance_metres,
-    distance_to_line_metres,
     passes_on,
 )
 from dryline.core.near import Nearby
@@ -48,7 +47,7 @@ def own_ride(
     first = found = _described(ride, router.route(ride.stops), passes, closures)
     avoid: list[Point] = []
     for _ in range(WAYS_AROUND):
-        closed = _closed_places(*found, passes, closures)
+        closed = _closed_places(*found, passes)
         if not closed:
             return found
         avoid += closed
@@ -56,7 +55,7 @@ def own_ride(
             found = _described(ride, router.route(ride.stops, avoid), passes, closures)
         except NoRouteError:
             return first
-    return first if _closed_places(*found, passes, closures) else found
+    return first if _closed_places(*found, passes) else found
 
 
 def _described(
@@ -81,18 +80,10 @@ def _closed_places(
     found: Suggestion,
     known: Mapping[str, KnownStatus],
     passes: Mapping[str, Pass],
-    closures: Sequence[Closure],
 ) -> tuple[Point, ...]:
-    """Where the ride is on closed roads, which a better way avoids. Empty if there are none.
-
-    Not the places of the closures themselves: an old road can run beside the main one.
-    """
-    way = _line(found.legs)
-    places = [passes[name].point for name in found.passes if known[name].state == "closed"]
-    if found.closed_road:
-        line = found.closed_road.line
-        places += [one for one in line if distance_to_line_metres(one, way) <= ROUTE_METRES]
-    return tuple(min(way, key=lambda point: distance_metres(point, place)) for place in places)
+    """Where the ride is on closed roads. Empty if there are none."""
+    closed = [passes[name].point for name in found.passes if known[name].state == "closed"]
+    return ridden_places(_line(found.legs), closed, found.closed_road)
 
 
 def _line(legs: Sequence[Leg]) -> list[Point]:

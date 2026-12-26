@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from dryline.core.area import Area
-from dryline.core.places import Station
+from dryline.core.places import Station, spread
 from dryline.core.routing import Point
 from dryline.mappackage.manifest import MapPackageError
 from dryline.mappackage.places import MAX_STATION_NAME_LENGTH, read_stations
@@ -89,3 +89,9 @@ def test_fr28_read_stations_rejects_broken_files(
 def test_fr28_read_stations_rejects_missing_file(tmp_path: Path, sample_area: Area) -> None:
     with pytest.raises(MapPackageError, match=r"places\.json"):
         read_stations(tmp_path, sample_area)
+
+
+def test_fr2_spread_takes_one_station_of_each_square() -> None:
+    close = [Station(str(i), Point(8.501 + i / 1000, 47.001)) for i in range(5)]
+    far = Station("far", Point(9.0, 47.5))
+    assert spread([*close, far], 8) == (close[0].point, far.point)
