@@ -8,6 +8,6 @@ It is a planning aid: road signs and actual conditions always come first.
 
 - **Run it yourself:** [HOSTING.md](HOSTING.md)
 - **What it does and why:** [SPEC.md](SPEC.md) and [TECHNOLOGIES.md](TECHNOLOGIES.md)
-- **What works so far:** [PLAN.md](PLAN.md)
+- **What is still open, and why things are as they are:** [PLAN.md](PLAN.md)
 
 The code is under the [AGPL-3.0](LICENSE), and the loops under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).

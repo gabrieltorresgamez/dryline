@@ -1,131 +1,56 @@
 # Dryline: build plan
 
-The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md). How to work is in [AGENTS.md](AGENTS.md).
+What is still open, and why things are as they are. Priorities stay as in [SPEC.md](SPEC.md). How to work is in [AGENTS.md](AGENTS.md).
 
-**Start given:** yes, by the author in the working session on 26 December 2026.
+**Start given:** yes, by the author in the working session on 26 December 2026, for milestones 0 to 7.
 
-**Now:** milestones 0 to 6 are merged. Milestone 7 is ready for the beta, without what comes after it.
+**Now:** milestones 0 to 7 are built and merged, apart from what comes after the beta. All Must and Should features exist. The author puts the beta online.
 
-Milestones 0 to 3 make the first version that friends can use.
+Numbers such as 3.1 mean items of finished milestones. Their text and evidence are in the Git history of this file (last complete version: `git show a5d3c7e23ee7:PLAN.md`) and in the pull requests.
 
-C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an item names only a part of a requirement, that part is in brackets.
+C1, C2, and C12 (free, cheap to run, English only) apply to every item.
 
-## 0. Foundation
+## 7. After the beta is out
 
-- [x] 0.1 Project skeleton for backend and frontend, `make check`, and automatic checks on every push (QR16). Evidence: `make check` and the "Check" run on GitHub. Tests fail if the core imports anything outside itself, or if a test reaches the network.
-- [x] 0.2 One container with settings from the environment, health endpoint, and logs without private data (C5, C6, QR11, QR24). Evidence: the "container" job on GitHub, and a test that sends failing and broken requests to the real server and searches its output. Settings so far: `PORT`, `DATA_DIR`, `WEB_DIR`, `MAP_PACKAGE_URL`. Not checked: starting it on a host's own server.
-- [x] 0.3 Map package with routing data, road heights, fuel stations, and rest stops: build, checksum, and download at start from a configured address (C13, QR20). The automatic checks build and cache their own package and download it from a local server. The author decides later where it is published. Evidence: a real build from live downloads (2.5 GB of memory, about 80 s here), the 4 GB limit and the download in the "container" job, and tests for changed, broken off, oversized, and unreadable files. Three known heights were within 22 m.
-- [x] 0.4 Routing in the app, with the 1.3 factor and at most three calculations at once (QR15). Evidence: tests with the real engine on a tiny made-up map, and load tests on the Swiss map. Not checked: whether the routes are good to ride.
-- [x] 0.5 TORRES. tokens, font, and four themes (QR6, QR17). Evidence: theme tests, screenshots at 360 and 1280 px in all four themes, and no findings from axe. Only Chromium was checked, not Safari, Firefox, or a real phone.
+- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. The author does both, and what is wrong gets corrected (#45)
+- [ ] 7.3 A dependable source for pass status, by the end of March 2027 (FR33, #1)
+- [ ] 7.5 Measure how reliably the author's instance runs (QR8)
 
-**Gate:** in the automatic checks on GitHub, the container starts with one command and stays within a hard limit of 2 GB (`--memory=2g --memory-swap=2g`) while it calculates normal routes nonstop, three at a time (QR26). Record the routes per second: two generated loops per second (QR3) will need about 100. If memory runs out, solve it before anything else. Milestone 5 repeats this test with generated loops.
+**Gate:** QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured. Until then, Dryline is called a beta.
 
-**Passed** on 26 December 2026: 41 routes per second with three clients and 46 with 100, no kill, 184 MB of its own memory plus 744 MB for the map file. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed.
+## 8. Ideas
 
-## 1. Curated loops on the map
+The author chooses which one is built, and when. The first two are small and recommended.
 
-- [x] 1.1 Formats, checks, and loading for loops and pass statuses, in a `content/` folder of this repository, from a configurable branch (FR31, FR32, FR33, QR13, C8, C10). Statuses here are test data only. Real ones come with 3.1. Evidence: tests with made-up files and Git repositories, and one real load from this repository on GitHub. `make check` checks the files, and the "container" job calculates every track. Not checked: that only a maintainer can publish. The author has to protect `main` on GitHub for that (QR13).
-- [x] 1.2 Three loops, approved by the author on 26 December 2026, so not drafts: Sattelegg and Schwägalp; Albis, Ibergeregg and Schwägalp; Albis, Klausen and Sattelegg. Evidence: all three calculated on the real map: 151, 251, and 211 km without the way there. The first two also cross the small Ricken and Hemberg passes, because no other road connects their named passes sensibly. Not checked: riding them.
-- [x] 1.3 Ride details, address search, and position on the map (FR1, FR26, FR38, FR49 [start location]). Evidence: interface tests, and the real app at 360 and 1280 px: address, tap on the map, and location button. The border was checked with 12 real places, including Büsingen and Campione. swisstopo's search knows no station names.
-- [x] 1.4 Loops that fit the time window, including the ride there and back (FR3). Evidence: tests with fixed times. On the real map, 0.15 s from Zürich and 0.6 s from Geneva.
-- [x] 1.5 Map, elevation profile, notices, credits, and source code link (FR24 [map and elevation], FR47, C3 [app], C10). Evidence: screenshots and axe in all four themes, and interface tests for a missing map, search, and profile. Only Chromium was checked, not Safari, Firefox, or a real phone.
-
-**Gate:** a suitable loop appears from Zürich within 3 seconds, at phone and desktop size (QR2 [curated], FR37 [planning]). A draft loop stays hidden by default. With no approved loop, the app says that there are none yet.
-
-**Passed** on 26 December 2026: two loops from Zürich main station within a second at 360 and 1280 px, drafts hidden, and a clear message without approved loops. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed, among them a ride to a loop that crossed a closed pass.
-
-## 2. Weather and ranking
-
-- [x] 2.1 Forecast adapter with cache and limits (FR13, QR9, QR12, C7, C11). Evidence: tests with one recorded answer, broken answers, a hanging server, and the call limits, and real forecasts for three loops: 0.35 s at first, 0.17 s from the cache.
-- [x] 2.2 Arrival windows (FR12). Evidence: tests with fixed times. Not checked: against recorded rides (QR1).
-- [x] 2.3 Dry default, ranking, reasons, and weather along the route (FR14, FR15, FR24 [weather]). Evidence: tests, and the real app at 360 and 1280 px on a dry day, a wet day, and with a failed source (faked answer). axe found nothing.
-- [x] 2.4 Best departure time (FR16), in steps of 30 minutes. Evidence: tests with fixed times.
-- [x] 2.5 Warnings, and dates beyond the forecast (FR18, FR44, QR7, QR18). Evidence: tests, and the real app with ice in the real forecast and a date in February. Storms, strong gusts, and an old forecast were only seen with faked answers.
-
-**Gate:** recorded weather with rain, ice, storms, and missing data gives the right ranking and warnings. One case has a pass road much higher than its forecast point, and still warns of ice.
-
-**Passed** on 26 December 2026, in `test_weather_gate.py`. The recording has rain, ice, and missing hours. The storm is added, because it has none. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed, among them missing weather shown as "No rain", and an ice warning missed on a warming morning. The fixes were tested, but not reviewed again.
-
-## 3. Pass status and export
-
-- [x] 3.1 Status from Git and FEDRO, never "open" when unclear (FR21, FR22, QR18). Evidence: tests with made-up messages, and the live feed: 55 closures, of which one was on a pass we know (Glaubenberg). Not checked: a feed with a reopened or withdrawn closure in real life, only made-up ones.
-- [x] 3.2 Warnings that must be confirmed before export (QR19 [export]). Evidence: tests, and the real app by keyboard and mouse at 360 and 1280 px.
-- [x] 3.3 GPX export with credits (FR25 [export], FR37 [export], QR4, C3 [GPX]). Evidence: tests, and a real file saved from the app. **Not checked: opening it in three navigation apps, as QR4 asks.** Someone has to do that on a phone.
-- [x] 3.4 Rate limits and input checks (QR14 [all but GPX]). Evidence: tests. Not checked: behind a real proxy.
-- [x] 3.5 Guide for hosts ([HOSTING.md](HOSTING.md)), and links to their legal and privacy notices (C4, C6, C9). Evidence: the "container" job runs the command from the guide. Not checked: the proxy settings, and whether the privacy notice is legally complete.
-
-**Gate:** with every source switched off, no pass is shown as open and nothing crashes. **This is the first usable version**, once real pass statuses exist.
-
-**Passed** on 26 December 2026, in `test_web.py` and in the real app with every source switched off. One Claude and one Gemini reviewer checked the milestone, and most of what they found was the same. Their confirmed findings are fixed, among them closures that disappeared when one part of a message was withdrawn, and rides along part of a closed road without a warning. The fixes were tested, but not reviewed again. The audit of the whole code before the first usable version found one duplicate, now merged. It didn't read the building of the map package again.
-
-## 4. Editing and sharing
-
-- [x] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes, and routes that leave Switzerland], QR14 [GPX]). Evidence: tests, and the real app at 360 and 1280 px. On the real map, five recorded rides are followed within 0.5 km of their length, and a ferry or a walk in a track is reported as missed. With each known pass closed in turn, 201 of 207 rides go around it. The other 6 cross the Bernina, which has no way around. Not checked: files from real devices.
-- [x] 4.2 Meeting point from fuel stations (FR28, FR35). Evidence: tests, and real stations in the app.
-- [x] 4.3 Share links, with warnings confirmed first (FR27, FR37 [sharing], FR45, QR19 [sharing]). Evidence: tests, and links and files opened again in the app. Not checked: the share menu of a phone, Safari, Firefox, and a screen reader.
-
-**Gate:** a test proves that no shared link or file contains the start location.
-
-**Passed** on 26 December 2026, in `test_meeting.py` (2,000 random rides, also from A to B) and `App.test.ts` (the finished link and file). One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed. The worst was that a ride from A to B could be shared with the rider's own start as its public end. The fixes were tested, but not reviewed again.
-
-## 5. Generated round trips
-
-- [x] 5.1 Choose passes and roads automatically (FR2). Evidence: tests, the load test in the container, and the real app at 360 and 1280 px. Not checked: whether the loops are nice to ride. Nobody has ridden one yet.
-
-**Gate:** 18 test cases (6 towns, 3, 5, and 7 hours): at least 16 give a loop, none repeats more than 25% of its road, and 95% are ready within 10 seconds with 100 active users in the 2 GB container (QR2, QR3, QR26). The prototype reached 13 of 18, with up to 49% repeated.
-
-**Passed** on 26 December 2026, on GitHub's machine: 18 of 18 with unknown passes and 16 of 18 without, at most 23% repeated. With 2 searches per second, 95% were ready within 3.9 and 3.8 seconds in two runs, counted from the start of the search, and at most 1.0 seconds for loops picked by hand. Before that, one version passed with 5.3 seconds and then failed with 10.3 on a slightly slower machine, so the search was made about 30% faster. No kill, with 298 MB of its own memory plus 761 MB for the map file. The two without a loop are 3 and 5 hours from Chur, where most ways out lead over a pass. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last fixes, also those for speed, were tested, but not reviewed again.
-
-## 6. Should
-
-- [x] 6.1 A to B, and riding preferences (FR5, FR6, FR17). Evidence: tests with the real engine on a small made-up map, tests of the limits and the order, and the real app at 360 and 1280 px with live weather. On the Swiss map, only 4 of 400 trips between petrol stations and rest stops use unpaved roads away from their ends, because no other road leads there. Needs a new map package (`make map`). Not checked: whether the ways are nice to ride.
-- [x] 6.2 Saving on the device, highlights, and offline use (FR29, FR30, FR46). Evidence: tests, and a real browser with the network off and the server stopped, which showed the ride with its route, map, forecast, age, and warnings. Tests cover the heights and the map of rides that were only opened. Offline use needs HTTPS. Not checked: Safari, Firefox, and a real phone.
-- [x] 6.3 Fuel and rest stops (FR8, FR9, FR10). Evidence: tests of the plan with 300 random rides, of opening hours, and of the screens, and the real app at 360 and 1280 px with real stations. Needs the new map package (`make map`). Not checked: whether the stations really exist and are open.
-- [x] 6.4 Updates at a stop (FR20, FR37 [trip updates], QR21). Evidence: the gate test with recorded weather, tests of which stops are left, and the real app at 360 and 1280 px with a set location, today's roads, and the live forecast. Not checked: a real phone on a real ride.
-- [x] 6.5 Sunset, wet roads, roadworks, and departure from home (FR23, FR36 [done with 4.2], FR43). Evidence: tests with made-up messages and weather, three known sunset times, and the real app at 360 and 1280 px with the live feed and forecast. Not checked: whether a road that is called wet really is, and FEDRO's messages about jams and hazards on a ride.
-- [x] 6.6 Rain radar (FR19, QR18 [radar]). Evidence: tests with made-up radar files, known places on the right pixel, and the real app at 360 and 1280 px, with live data on a dry day and with made-up rain. Not checked: real rain on the map.
-
-**Gate:** a saved ride opens without a network. An update at a stop gives a drier alternative with recorded weather. Fuel stops keep the reserve in tests.
-
-**Passed** on 26 December 2026. A saved ride opened in a real browser with the network off, with its map, heights, forecast, age, and warnings, also right after the first visit. A test with recorded weather gives a drier way at a stop. In 300 random rides, the plan keeps the reserve or warns. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
-
-## 7. Public beta
-
-- [x] 7.1 Several instances, recovery, and availability (QR8, QR10, QR22, QR23). Evidence: on GitHub, two instances run behind a proxy. After one is stopped without warning, all 25 following routes succeed on the other, and the same the other way round. A search that runs on the stopped instance fails and must be repeated. QR8 can only be measured after the launch. Recovery (QR10): on 26 December 2026, a fresh copy from GitHub was ready to plan after 3.5 minutes, with a map package built from new downloads. It ran without a container, and Python and Node packages were already on the machine. The image itself is built from nothing on GitHub at every push
-- [ ] 7.2 Accuracy from 20 recorded rides, and tests with 5 new users (QR1, QR5). The script `backend/scripts/check_arrivals.py` compares recorded rides with the predicted window, on the machine where the rides are. The author does both after the beta is out, and corrects what is wrong (#45)
-- [ ] 7.3 A dependable source for pass status. The beta can start without it (#1)
-- [x] 7.4 A privacy notice inside the app, so that the author's own instance needs no `PRIVACY_NOTICE_URL` or `LEGAL_NOTICE_URL` (QR11, QR12, C6, C9). The author confirmed the text on 26 December 2026 (#44)
-  - A page at `/privacy`, linked at the bottom. Structure and tone follow the author's notices at [fuet.ch](https://fuet.ch/privacy) and [arc.fuet.ch](https://arc.fuet.ch/privacy/): who is responsible, server logs, no cookies or tracking, data stored in the browser, who receives data, links, rights, changes, and the date of the last update.
-  - The content is Dryline's own: everything listed under "Data protection" in [HOSTING.md](HOSTING.md), and what 6.2 saves on the device. "No third parties" from those notices would be wrong here, because the browser loads the map, address search, and heights from swisstopo.
-  - The log section says the same as the other notices, because the author's proxy (Pangolin) logs all apps alike: IP address, time, page or file with the response code, browser, and referrer, deleted after 7 days. Dryline itself logs none of this (QR11), and the notice keeps the two apart. C9 advises hosts to keep IP addresses out of proxy logs. The author's instance differs from that on purpose, and the advice stays.
-  - It also has the country check from the fuet.ch notice: the proxy looks up the country of the IP address on the server itself. It only lets requests from Switzerland through (#44).
-  - `PRIVACY_NOTICE_URL` stays as an option that replaces the built-in notice. Other hosts must set it, because the built-in one names the author as responsible. HOSTING.md says so.
-  - No legal notice for the author's instance: probably not required. [Art. 3 para. 1 lit. s UWG](https://www.fedlex.admin.ch/eli/cc/1988/223_223_223/de) covers offers in electronic commerce, and its other duties are about orders and contracts. Dryline is free and private, without ads, sales, or contracts. The law has no explicit exception for free offers, but the privacy notice already gives a name and an email address. Check again before taking money, donations, or ads. `LEGAL_NOTICE_URL` stays as an option for other hosts.
-  - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast.
-
-**Gate for the beta:** a second instance takes over when the first stops, and a test restore takes under 4 hours. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish.
-
-**Passed** on 26 December 2026, on GitHub and in the real app. A Claude reviewer checked the whole code before the launch, and Gemini the milestone and the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
-
-**After the beta is out** (author, 26 December 2026): QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured. Until then, Dryline is called a beta.
-
-## 8. Could and later
-
-FR7, FR11, FR34, FR39, FR40, FR41, FR42, FR48, FR50, QR25. For the MCP endpoint, also C3 and C10.
+- [ ] 8.1 The right height in tunnels, see "Small limits of generated loops" (FR13, FR18)
+- [ ] 8.2 Open a ride in Google Maps (FR50)
+- [ ] 8.3 A guide for people who want to propose loops (FR34)
+- [ ] 8.4 Use through a chatbot, by MCP (FR39, FR40, QR25, C3, C10)
+- [ ] 8.5 Multi-day tours (FR7). Wait until riders ask
+- [ ] 8.6 Routes up to 50 km abroad (FR48). Wait until riders ask
 
 ## What only the author can provide
 
 - Approval of any further loops, after riding or checking them
-- A FEDRO token in `FEDRO_TOKEN`, for testing the live feed in 3.1
-- Recorded rides for the riding times
-- Permission from a source for pass statuses
+- Recorded rides and test users (7.2)
+- Permission from a source for pass statuses (7.3)
+- Protection of `main` on GitHub, so that only maintainers can publish loops and pass statuses (QR13)
 - Hosting, domain, and the decision to publish, also for the map package and the container image
+
+## Never checked
+
+- A real phone, Safari, Firefox, and a screen reader
+- A saved GPX file in three navigation apps (QR4), and files from real devices
+- Whether the loops and other ways are nice to ride, and whether the fuel stations exist and are open
+- The author's own proxy
+- FEDRO messages about reopened or withdrawn closures, jams, and hazards on a real ride. Only made-up ones were tested
+- Real rain on the radar map, and whether a road that is called wet really is
 
 ## Open problems
 
 **Who renews the pass statuses?** (FR33, by the end of March 2027, [issue 1](https://github.com/gabrieltorresgamez/dryline/issues/1))
 
-By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Since rides also cross low passes such as Ricken and Hirzel, those need a current status too, or their loops are left out. Building can start without it. Ideas, none of them decided:
+By hand, this means checking every open pass weekly in spring and autumn, and monthly in summer. Until it is solved, passes without a current status are left out, also those that stay open in winter, such as Sattelegg. Since rides also cross low passes such as Ricken and Hirzel, those need a current status too, or their loops are left out. Ideas, none of them decided:
 
 - Get permission from IG Alpenpässe or the cantons to use their status. This solves it best.
 - Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
@@ -251,3 +176,5 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | Browsers keep only files whose name changes with their content, and each rider stays on one instance. A new version of the app takes over once all its pages are closed | After an update, an old page looked for files that no longer exist, and stayed blank |
 | 2026-12-26 | The author's instance only answers requests from Switzerland, and the privacy notice says so | Decided by the author (#44) |
 | 2026-12-26 | The public launch starts as a beta. Recorded rides, test users, and the source for pass statuses come after it | Decided by the author (#1, #45). Until then, passes without a current status are shown as unknown, never as open |
+| 2026-12-26 | Fuel prices and the chatbot's own maps and views were dropped (FR11, FR41, FR42). MCP stays an idea | Decided by the author. No open Swiss source for fuel prices was found |
+| 2026-12-26 | Finished milestones are removed from this file | Git and the pull requests keep them, and the open work is easier to see |
