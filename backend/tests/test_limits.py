@@ -1,0 +1,80 @@
+from ipaddress import ip_network
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+from test_web import RIDE, FakeRouter, an_app, until_ready
+
+from dryline import limits
+from dryline.limits import RateLimit, client_address
+from dryline.web import create_app
+
+PROXY = [ip_network("10.0.0.0/8")]
+
+
+def test_qr14_an_address_gets_its_requests_back_steadily() -> None:
+    now = 100.0
+    limit = RateLimit(6, lambda: now)
+    assert [limit.wait_seconds("a") for _ in range(6)] == [0] * 6
+    assert limit.wait_seconds("a") == pytest.approx(10)
+    assert limit.wait_seconds("b") == 0
+    now += 10.1
+    assert limit.wait_seconds("a") == 0
+    assert limit.wait_seconds("a") > 0
+
+
+def test_qr11_addresses_are_forgotten(monkeypatch: pytest.MonkeyPatch) -> None:
+    now = 100.0
+    limit = RateLimit(6, lambda: now)
+    limit.wait_seconds("a")
+    now += 60
+    limit.wait_seconds("b")
+    assert list(limit._full_at) == ["b"]
+    monkeypatch.setattr(limits, "MAX_ADDRESSES", 3)
+    for i in range(10):
+        limit.wait_seconds(str(i))
+    assert len(limit._full_at) <= 4
+
+
+def test_c6_zero_turns_the_limit_off() -> None:
+    limit = RateLimit(0)
+    assert {limit.wait_seconds("a") for _ in range(1000)} == {0}
+
+
+@pytest.mark.parametrize(
+    ("peer", "forwarded", "expected"),
+    [
+        ("203.0.113.5", "198.51.100.1", "203.0.113.5"),  # Not a proxy, so it may lie.
+        ("10.0.0.1", "198.51.100.1", "198.51.100.1"),
+        ("10.0.0.1", "1.1.1.1, 198.51.100.1", "198.51.100.1"),  # The first is made up.
+        ("10.0.0.1", "198.51.100.1, 10.0.0.2", "198.51.100.1"),
+        ("10.0.0.1", None, "10.0.0.1"),
+        ("10.0.0.1", "nonsense", "10.0.0.1"),
+        ("::ffff:10.0.0.1", "198.51.100.1", "198.51.100.1"),
+        ("2001:db8:1:2:3::4", None, "2001:db8:1:2::/64"),
+    ],
+)
+def test_qr14_only_a_trusted_proxy_names_the_address(
+    peer: str, forwarded: str | None, expected: str
+) -> None:
+    assert client_address(peer, forwarded, PROXY) == expected
+
+
+def test_qr14_too_many_requests_get_a_clear_message(tmp_path: Path) -> None:
+    with TestClient(an_app(tmp_path, FakeRouter, requests_per_minute=2)) as client:
+        until_ready(client)
+        answers = [client.post("/api/suggestions", json=RIDE) for _ in range(3)]
+        assert [answer.status_code for answer in answers] == [200, 200, 429]
+        assert "Too many requests" in answers[2].json()["detail"]
+        assert int(answers[2].headers["Retry-After"]) in range(1, 31)
+        assert client.get("/api/health").status_code == 200
+
+
+def test_qr14_a_large_request_is_refused(tmp_path: Path) -> None:
+    def never() -> None:
+        raise AssertionError
+
+    with TestClient(create_app(tmp_path, never)) as client:  # type: ignore[arg-type]
+        whole = client.post("/api/suggestions", content=b"x" * 20_001)
+        parts = client.post("/api/suggestions", content=(b"x" * 5_000 for _ in range(5)))
+        assert [whole.status_code, parts.status_code] == [413, 413]

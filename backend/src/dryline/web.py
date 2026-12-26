@@ -23,6 +23,7 @@ from dryline.content import ContentError
 from dryline.core.judging import Assessment, Outlook, Weather
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import NoRouteError, Point, Router
+from dryline.limits import LimitRequests, Network, RateLimit
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked
 from dryline.settings import DEFAULT_SOURCE_URL
@@ -73,6 +74,13 @@ class SuggestionRequest(BaseModel):
     max_riding_minutes: Annotated[int, Field(ge=1, le=1440)]
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
     include_unknown: bool = False
+
+
+class HostAnswer(BaseModel):
+    """The notices of whoever runs this instance (C4)."""
+
+    legal_url: str | None
+    privacy_url: str | None
 
 
 class PassAnswer(BaseModel):
@@ -269,6 +277,10 @@ def create_app(
     load_planner: Callable[[], Planner],
     *,
     source_url: str = DEFAULT_SOURCE_URL,
+    legal_url: str | None = None,
+    privacy_url: str | None = None,
+    requests_per_minute: int = 0,
+    trusted_proxies: Sequence[Network] = (),
     retry_seconds: float = RETRY_SECONDS,
     refresh_seconds: float = REFRESH_SECONDS,
 ) -> FastAPI:
@@ -323,6 +335,7 @@ def create_app(
         openapi_url="/api/openapi.json",
     )
     app.add_middleware(GZipMiddleware)
+    app.add_middleware(LimitRequests, limit=RateLimit(requests_per_minute), trusted=trusted_proxies)
 
     @app.exception_handler(RequestValidationError)
     async def invalid(_: Request, error: RequestValidationError) -> JSONResponse:
@@ -414,6 +427,10 @@ def create_app(
         found = await asyncio.get_running_loop().run_in_executor(pool, find, planner, ride, leave)
         # Not in the pool: a slow weather service must not hold up the routes (QR9).
         return await asyncio.to_thread(rank, planner, found, leave, back, now)
+
+    @app.get("/api/host")
+    async def host() -> HostAnswer:
+        return HostAnswer(legal_url=legal_url, privacy_url=privacy_url)
 
     @app.get("/api/source")
     async def source() -> RedirectResponse:

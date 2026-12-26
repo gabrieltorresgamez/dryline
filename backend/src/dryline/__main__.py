@@ -55,7 +55,15 @@ def main() -> None:
         )
 
     uvicorn.run(
-        create_app(settings.web_dir, load_planner, source_url=settings.source_url),
+        create_app(
+            settings.web_dir,
+            load_planner,
+            source_url=settings.source_url,
+            legal_url=settings.legal_url,
+            privacy_url=settings.privacy_url,
+            requests_per_minute=settings.requests_per_minute,
+            trusted_proxies=settings.trusted_proxies,
+        ),
         host="0.0.0.0",
         port=settings.port,
         log_config=None,

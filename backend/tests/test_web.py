@@ -505,3 +505,8 @@ NOW = datetime(2027, 7, 1, tzinfo=UTC)
 
 
 UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None}
+
+
+def test_c4_the_notices_of_the_host_are_linked(tmp_path: Path) -> None:
+    app = create_app(tmp_path, lambda: a_planner(FakeRouter(), FakeContent(content())))
+    assert TestClient(app).get("/api/host").json() == {"legal_url": None, "privacy_url": None}

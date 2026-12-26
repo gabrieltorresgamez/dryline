@@ -86,9 +86,10 @@ beforeEach(() => {
     SearchServer: () => Response.json(PLACES),
     "/api/suggestions": () => Response.json(FOUND),
     "profile.json": () => Response.json(PROFILE),
+    "/api/host": () => Response.json({ legal_url: null, privacy_url: null }),
   };
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
-    asked.push({ url, body: String(options?.body) });
+    if (url !== "/api/host") asked.push({ url, body: String(options?.body) }); // Asked at the start.
     const name = Object.keys(answers).find((part) => url.includes(part))!;
     return answers[name]!(String(options?.body));
   });
@@ -498,4 +499,13 @@ test("QR9: says when closed roads aren't checked, and names the source when they
   await fireEvent.click(screen.getByRole("button", { name: "Change" }));
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   expect(await screen.findByText(/list of closed roads isn't available/)).toBeTruthy();
+});
+
+test("C4: links to the notices of the host if they are set", async () => {
+  answers["/api/host"] = () =>
+    Response.json({ legal_url: "https://example.org/l", privacy_url: null });
+  render(App);
+  const link = await screen.findByRole("link", { name: "Legal notice" });
+  expect(link.getAttribute("href")).toBe("https://example.org/l");
+  expect(screen.queryByRole("link", { name: "Privacy" })).toBeNull();
 });

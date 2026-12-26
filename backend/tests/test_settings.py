@@ -11,6 +11,8 @@ def test_c6_defaults_work_without_any_variable() -> None:
     assert settings.map_package_url is None
     assert settings.show_drafts is False
     assert settings.weather_calls_per_day == 9000
+    assert settings.requests_per_minute == 60
+    assert settings.trusted_proxies == ()
 
 
 def test_c6_settings_come_from_the_environment() -> None:
@@ -20,12 +22,17 @@ def test_c6_settings_come_from_the_environment() -> None:
             "DATA_DIR": "/data",
             "MAP_PACKAGE_URL": "https://example.org/manifest.json",
             "WEATHER_CALLS_PER_DAY": "0",
+            "TRUSTED_PROXIES": "10.0.0.1, 172.16.0.0/12",
+            "FEDRO_TOKEN": "secret",
         }
     )
     assert settings.port == 9000
     assert settings.data_dir == Path("/data")
     assert settings.map_package_url == "https://example.org/manifest.json"
     assert settings.weather_calls_per_day == 0
+    assert [str(one) for one in settings.trusted_proxies] == ["10.0.0.1/32", "172.16.0.0/12"]
+    assert settings.fedro_token == "secret"
+    assert "secret" not in repr(settings)
 
 
 @pytest.mark.parametrize(
@@ -43,6 +50,10 @@ def test_c6_settings_come_from_the_environment() -> None:
         {"WEATHER_CALLS_PER_DAY": "-1"},
         {"WEATHER_CALLS_PER_DAY": "10001"},
         {"WEATHER_CALLS_PER_DAY": "many"},
+        {"REQUESTS_PER_MINUTE": "-1"},
+        {"TRUSTED_PROXIES": "proxy"},
+        {"LEGAL_NOTICE_URL": "javascript:x"},
+        {"PRIVACY_NOTICE_URL": "javascript:x"},
     ],
 )
 def test_c6_wrong_settings_name_the_variable(env: dict[str, str]) -> None:

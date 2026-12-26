@@ -1,0 +1,82 @@
+# Run your own Dryline
+
+This guide is for people who want to run Dryline for themselves or for others.
+
+## What you need
+
+- A machine with Docker, 2 GB of memory, and about 2 GB of disk space.
+- For building the map package: 4 GB of memory, 5 GB of free disk space, and [uv](https://docs.astral.sh/uv/). This can be another machine.
+- If others can reach it: a domain, and a proxy that handles HTTPS, such as Caddy or nginx.
+
+## Start it
+
+There is no ready image yet, so build it yourself:
+
+```sh
+git clone https://github.com/gabrieltorresgamez/dryline && cd dryline
+make map
+docker build --tag dryline .
+docker run --detach --name dryline --restart unless-stopped --memory=2g --memory-swap=2g \
+  --user "$(id -u):$(id -g)" --publish 127.0.0.1:8000:8000 --volume "$PWD/data:/data" dryline
+```
+
+Run this as a normal user, not as root. Dryline then writes to the folder `data` as that user.
+
+Open http://localhost:8000. If something is missing, `docker logs dryline` tells you why. For monitoring, `/api/health` says that Dryline runs, and `/api/ready` that it can plan rides.
+
+The folder `data` holds nothing that you need to back up. It can all be downloaded or built again.
+
+**New map data:** run `make map` again every few months, then restart the container. If you use `MAP_PACKAGE_URL`, delete the folder `map` in the data folder first.
+
+**New version:** run `git pull`, build the image again, and start a new container with the same data folder. Loops and pass statuses update on their own.
+
+## Settings
+
+All settings are environment variables, for example `--env PORT=9000`. Every one is optional.
+
+| Variable | Default | What it does |
+|---|---|---|
+| `PORT` | `8000` | The port inside the container |
+| `LEGAL_NOTICE_URL` | none | Link to your legal notice, shown at the bottom |
+| `PRIVACY_NOTICE_URL` | none | Link to your privacy notice, shown at the bottom |
+| `TRUSTED_PROXIES` | none | Addresses or networks of your proxy, with commas, such as `172.17.0.1` |
+| `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. `0` means no limit |
+| `WEATHER_CALLS_PER_DAY` | `9000` | Your share of the 10,000 free calls a day to Open-Meteo. `0` turns the forecast off |
+| `FEDRO_TOKEN` | none | Token for the list of closed roads. Without it, closed roads aren't checked |
+| `CONTENT_REPOSITORY` | this project | Git repository with the loops and pass statuses. Empty: only those in the image |
+| `CONTENT_BRANCH` | `main` | Branch of that repository |
+| `MAP_PACKAGE_URL` | none | Address of a `manifest.json`, if the map package should be downloaded |
+| `SOURCE_URL` | this project | Link to the source code. If you change the code, the licence (AGPL-3.0) requires a link to your version |
+| `SHOW_DRAFTS` | `false` | Also shows loops that aren't approved yet, labelled "Draft" |
+
+`DATA_DIR`, `WEB_DIR`, and `CONTENT_DIR` are already right in the container.
+
+**Closed roads:** you get a free token for "Traffic situations" at [opentransportdata.swiss](https://opentransportdata.swiss). It ends after six months unless you extend it. Put it into a file that only you can read, and use `--env-file`, so that it isn't in your command history.
+
+## What you are responsible for
+
+**HTTPS.** Dryline itself only speaks HTTP. Put a proxy in front of it. Without HTTPS, browsers also refuse to share the rider's position.
+
+**The proxy.** Set `TRUSTED_PROXIES` to its address. Otherwise all riders count as one, and share one limit. Only name proxies that you control: Dryline believes the rider's address that they pass on. The proxy must add the address to `X-Forwarded-For`, as Caddy does on its own. In nginx, use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+
+**Proxy logs.** Dryline writes no IP addresses, positions, or routes to its log. Your proxy usually logs IP addresses. Turn its access log off, or remove the addresses. In nginx: `access_log off;`. In Caddy, access logs are off unless you turn them on.
+
+**Data protection.** Swiss law applies, and the GDPR may apply too. Publish a privacy notice and link to it. It has to say at least:
+
+- who you are and how to reach you
+- that your server receives the rider's IP address and the ride they enter, uses them only to answer, and doesn't store them. The address stays in memory for about a minute, to limit requests
+- that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the addresses they type, and the routes whose elevation is shown
+- that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
+- that Dryline uses no cookies and no tracking. The chosen colours are stored in the browser
+
+If you later connect an assistant such as a chatbot to Dryline, its provider sees everything that its user types. Say so as well.
+
+**Limits of the data providers.**
+
+- **Open-Meteo** is free only for non-commercial use, with 10,000 calls a day. If you run several instances, the limit is for all of them together, so divide it with `WEATHER_CALLS_PER_DAY`. The count starts again after a restart. Commercial hosts need a paid plan, which Dryline doesn't support yet.
+- **swisstopo** is free with fair use.
+- **FEDRO** allows no one to pass on its raw data. Don't publish it.
+
+**Credits.** The app names its sources. Leave these credits in place.
+
+**Safety.** Dryline is a planning aid. Don't remove its warnings.

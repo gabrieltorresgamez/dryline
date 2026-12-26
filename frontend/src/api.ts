@@ -112,3 +112,13 @@ export async function findLoops(ride: Ride): Promise<Suggestions> {
     typeof detail === "string" ? detail : "Something went wrong. Check your entries and try again.",
   );
 }
+
+/** The notices of whoever runs this instance. Without an answer, there are no links. */
+export async function hostNotices(): Promise<{ legal_url?: string; privacy_url?: string }> {
+  try {
+    const answer = await fetch("/api/host");
+    return answer.ok ? await answer.json() : {};
+  } catch {
+    return {};
+  }
+}
