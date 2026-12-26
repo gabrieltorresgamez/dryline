@@ -1,5 +1,5 @@
 <script lang="ts">
-  import type { GeoJSONSource, Map, Marker, Popup } from "maplibre-gl";
+  import type { CanvasSource, GeoJSONSource, Map, Marker, Popup } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount, untrack } from "svelte";
@@ -7,6 +7,7 @@
   import type { Loop, Position, RadarImage, Start, Waypoint } from "./api";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
+  import type { Shadows } from "./Shadows.svelte";
   import { hours, KINDS } from "./Stops.svelte";
   import { MAP_STYLE } from "./swisstopo";
 
@@ -16,6 +17,7 @@
     loops,
     selected,
     radar = null,
+    shadows = null,
     hasPlaces = true,
     onlyFill = false,
     share = $bindable(null),
@@ -30,6 +32,7 @@
     loops: Loop[];
     selected: Loop | null;
     radar?: RadarImage | null;
+    shadows?: Shadows | null;
     /** Whether fuel stations and rest stops are shown. */
     hasPlaces?: boolean;
     /** Only those where the rider has to fill up. */
@@ -308,6 +311,30 @@
       target.removeLayer("radar");
       target.removeSource("radar");
     };
+  });
+
+  const canvas = $derived(shadows?.canvas);
+  $effect(() => {
+    if (!map || !ready || !canvas) return;
+    const target = map;
+    const coordinates = untrack(() => shadows!.corners);
+    target.addSource("shadows", { type: "canvas", canvas, coordinates, animate: false });
+    target.addLayer(
+      { id: "shadows", source: "shadows", type: "raster", paint: { "raster-fade-duration": 0 } },
+      // Below the names of the places, which stay easy to read.
+      target.getStyle().layers.find(({ type }) => type === "symbol")?.id,
+    );
+    return () => {
+      if (!target.getSource("shadows")) return; // The map is gone.
+      target.removeLayer("shadows");
+      target.removeSource("shadows");
+    };
+  });
+  $effect(() => {
+    if (!map || !ready || !shadows) return;
+    const source = map.getSource<CanvasSource>("shadows");
+    source?.play(); // Takes the new picture from the canvas once.
+    source?.pause();
   });
 
   $effect(() => {

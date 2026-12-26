@@ -70,6 +70,7 @@ def main() -> None:
                 horizon=lambda asked: heights.horizon(
                     [(point.lon, point.lat, direction) for point, direction in asked]
                 ),
+                grid=heights.packed(),
             )
         except Exception:
             generator.close()  # The next try starts new ones.

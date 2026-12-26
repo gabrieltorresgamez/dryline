@@ -421,6 +421,13 @@ export async function radarNow(): Promise<RadarImage> {
   return answer.json();
 }
 
+/** All heights of Switzerland, about 2 MB, as the server packs them. */
+export async function heightGrid(): Promise<ArrayBuffer> {
+  const answer = await fetch("/api/heights");
+  if (!answer.ok) throw new ApiError("The heights aren't available.", answer.status);
+  return answer.arrayBuffer();
+}
+
 /** That of whoever runs this instance. Without an answer, there is no link. */
 export async function legalNotice(): Promise<string | null> {
   try {

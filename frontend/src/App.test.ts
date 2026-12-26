@@ -2485,3 +2485,54 @@ test("FR52: after deleting everything, a tap on the map means the start again", 
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
   expect(screen.getByText("Or tap the map.").id).toBe("start-help");
 });
+
+test("FR53: the shadows are for the arrival at the place that the rider points at, otherwise for now", async () => {
+  const asked: number[] = [];
+  let answer = () => {};
+  vi.stubGlobal(
+    "Worker",
+    class {
+      onmessage?: (event: unknown) => void;
+      postMessage(data: unknown) {
+        if (typeof data !== "number") return;
+        asked.push(data);
+        answer = () => this.onmessage?.({ data: null }); // Night, because jsdom has no canvas.
+      }
+      terminate() {}
+    },
+  );
+  HTMLCanvasElement.prototype.getContext = (() => null) as never;
+  answers["/api/heights"] = () => new Response(new ArrayBuffer(8));
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Mountain shadows" }));
+  await vi.waitFor(() => expect(asked).toHaveLength(1));
+  expect(Math.abs(asked[0]! - Date.now())).toBeLessThan(5 * 60_000);
+  answer();
+  expect(await screen.findByText(/^Now, \d\d:\d\d\.$/)).toBeTruthy();
+  const place = screen.getByRole("slider", { name: "Place along the ride" });
+  await fireEvent.input(place, { target: { value: "50" } });
+  await vi.waitFor(() => expect(asked).toHaveLength(2));
+  expect(new Date(asked[1]!).toISOString()).toBe("2027-07-03T09:30:00.000Z"); // 10:30 to 12:30
+  // The rider is gone before the picture is ready. Its label still says what it shows.
+  await fireEvent.blur(place);
+  answer();
+  expect(await screen.findByText("When you get there, around 11:30, Sat 3 Jul.")).toBeTruthy();
+  await vi.waitFor(() => expect(asked).toHaveLength(3));
+  // Nothing of it stays in the simple view.
+  await fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);
+  expect(screen.queryByRole("button", { name: "Mountain shadows" })).toBeNull();
+});
+
+test("FR53, QR9: without the heights, the app says so and everything else works", async () => {
+  vi.stubGlobal(
+    "Worker",
+    class {
+      terminate() {}
+    },
+  );
+  HTMLCanvasElement.prototype.getContext = (() => null) as never;
+  answers["/api/heights"] = () => new Response("", { status: 503 });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Mountain shadows" }));
+  expect(await screen.findByText("The mountain shadows aren't available right now.")).toBeTruthy();
+});

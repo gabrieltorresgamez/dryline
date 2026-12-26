@@ -1,3 +1,4 @@
+import gzip
 import itertools
 import re
 import threading
@@ -1182,6 +1183,17 @@ def test_qr18_radar_marks_old_after_20_min_and_503_after_60_min_or_missing(tmp_p
             res = client.get("/api/radar")
             assert res.status_code == 503
             assert res.json()["detail"] == "The rain radar isn't available right now."
+
+
+def test_fr53_qr12_the_browser_gets_all_heights_at_once(tmp_path: Path) -> None:
+    """So that it never has to say where the rider looks."""
+    planner = a_planner(FakeRouter(), FakeContent(content()))
+    with TestClient(create_app(tmp_path, lambda: planner)) as client:
+        assert client.get("/api/heights").status_code == 503
+        planner.grid = gzip.compress(b"grid" * 1000)
+        answer = client.get("/api/heights")
+        assert answer.content == b"grid" * 1000
+        assert "max-age" in answer.headers["cache-control"]
 
 
 def test_qr26_all_routes_are_calculated_in_the_three_threads(tmp_path: Path) -> None:
