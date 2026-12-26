@@ -1,0 +1,74 @@
+name = "Albis and Buchenegg"
+description = "From Zürich Affoltern (OIL! Fronwaldstrasse 15) over Weiningen, Schlieren, and the Reppischtal to the Albis (791 m), down to Langnau am Albis, and back over the Buchenegg (786 m) through Stallikon, Schlieren, and Weiningen."
+draft = false
+passes = ["albis", "buchenegg"]
+
+[[waypoints]]
+name = "OIL! Zürich Affoltern"
+lon = 8.51829
+lat = 47.41515
+
+[[waypoints]]
+name = "Weiningen"
+lon = 8.43987
+lat = 47.42617
+
+[[waypoints]]
+name = "Schlieren"
+lon = 8.44824
+lat = 47.3923
+
+[[waypoints]]
+name = "Uitikon Waldegg"
+lon = 8.46519
+lat = 47.35959
+
+[[waypoints]]
+name = "Stallikon"
+lon = 8.48992
+lat = 47.31749
+
+[[waypoints]]
+name = "Aeugstertal"
+lon = 8.50287
+lat = 47.27644
+
+[[waypoints]]
+name = "Albis"
+lon = 8.5212
+lat = 47.276
+
+[[waypoints]]
+name = "Langnau am Albis"
+lon = 8.52679
+lat = 47.29267
+
+[[waypoints]]
+name = "Buchenegg"
+lon = 8.5078
+lat = 47.2961
+
+[[waypoints]]
+name = "Tägerst"
+lon = 8.48808
+lat = 47.29891
+
+[[waypoints]]
+name = "Stallikon"
+lon = 8.48992
+lat = 47.31749
+
+[[waypoints]]
+name = "Uitikon Waldegg"
+lon = 8.46519
+lat = 47.35959
+
+[[waypoints]]
+name = "Schlieren"
+lon = 8.44824
+lat = 47.3923
+
+[[waypoints]]
+name = "Weiningen"
+lon = 8.43987
+lat = 47.42617
