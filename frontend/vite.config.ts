@@ -21,9 +21,13 @@ function serviceWorker(): Plugin {
           .map((name) => `/${name}`),
       ].sort();
       const code = readFileSync(new URL("src/sw.js", import.meta.url), "utf8");
-      const theme = readFileSync(new URL("public/theme.js", import.meta.url), "utf8");
+      const page = bundle["index.html"];
+      const others = ["theme.js", "favicon.svg"].map((name) =>
+        readFileSync(new URL(`public/${name}`, import.meta.url), "utf8"),
+      );
+      if (page?.type !== "asset") this.error("the page is missing");
       const version = createHash("sha256")
-        .update(code + theme + files.join())
+        .update([code, page.source, ...others, ...files].join())
         .digest("hex");
       const values = `const FILES = ${JSON.stringify(files)};\nconst VERSION = "${version.slice(0, 12)}";\n`;
       this.emitFile({ type: "asset", fileName: "sw.js", source: values + code });

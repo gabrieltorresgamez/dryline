@@ -5,7 +5,7 @@ const TILES = "map-tiles"; // Filled by the page, when a ride is saved.
 const PATIENCE = 4000; // With bad reception, a saved answer now is better than a new one later.
 
 addEventListener("install", (event) => {
-  skipWaiting();
+  // No skipWaiting: an open page still needs the files of its own version.
   // Past the cache of the browser, or an old page could end up beside new files.
   const files = ["/", ...FILES].map((file) => new Request(file, { cache: "reload" }));
   event.waitUntil(caches.open(APP).then((cache) => cache.addAll(files)));

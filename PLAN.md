@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 0 to 6 are merged. Milestone 7 is being built.
+**Now:** milestones 0 to 6 are merged. Milestone 7 is ready for the beta, without what comes after it.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -104,6 +104,8 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
   - Evidence: tests that the page is served, and that a host's own notice replaces it. The page in the app at 360 and 1280 px, also in dark and high contrast.
 
 **Gate for the beta:** a second instance takes over when the first stops, and a test restore takes under 4 hours. Without any settings, the app links to its own privacy notice, and the author has confirmed that its text is true. The author decides whether to publish.
+
+**Passed** on 26 December 2026, on GitHub and in the real app. A Claude reviewer checked the whole code before the launch, and Gemini the milestone and the fixes. Their confirmed findings are fixed. The last five fixes were tested, but not reviewed again.
 
 **After the beta is out** (author, 26 December 2026): QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured. Until then, Dryline is called a beta.
 
@@ -246,6 +248,6 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 | 2026-12-26 | Several instances share the map package, but each has its own data folder. The guide shows Caddy, which the automatic check also uses | QR22, C7, C13. Any proxy with health checks works |
 | 2026-12-26 | Four requests of one address run at once, and more wait instead of being refused | The audit before the launch found that one address could keep all threads busy. Many riders on mobile networks share an address, so refusing would hit the wrong ones |
 | 2026-12-26 | A forecast is used for two hours instead of one, and one hour gets a sixth of the daily calls | The models change every 3 to 6 hours, and a forecast only counts as old after 3 (QR18). A limit per address over hours would need the address in memory for longer than the privacy notice says (QR11) |
-| 2026-12-26 | Browsers keep only files whose name changes with their content, and each rider stays on one instance | After an update, an old page looked for files that no longer exist, and stayed blank |
+| 2026-12-26 | Browsers keep only files whose name changes with their content, and each rider stays on one instance. A new version of the app takes over once all its pages are closed | After an update, an old page looked for files that no longer exist, and stayed blank |
 | 2026-12-26 | The author's instance only answers requests from Switzerland, and the privacy notice says so | Decided by the author (#44) |
 | 2026-12-26 | The public launch starts as a beta. Recorded rides, test users, and the source for pass statuses come after it | Decided by the author (#1, #45). Until then, passes without a current status are shown as unknown, never as open |

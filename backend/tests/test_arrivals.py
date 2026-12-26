@@ -33,6 +33,9 @@ def a_ride(folder: Path, kmh: float) -> Path:
     for i, point in enumerate(points[1:]):
         hours = distance_metres(points[0], points[1]) * i / 1000 / kmh
         lines.append((point, NINE + timedelta(hours=hours)))
+    # The recording also goes on for an hour after the ride.
+    arrived = lines[-1][1]
+    lines += [(Point(9.0 - i / 1000, 47.0), arrived + timedelta(hours=1)) for i in (1, 0)]
     path = folder / "ride.gpx"
     path.write_text(
         '<gpx xmlns="http://www.topografix.com/GPX/1/1"><trk><trkseg>'
