@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestones 2 and 3 wait to be merged. Milestone 4 has passed its gate and waits too. Next item: 5.1.
+**Now:** milestones 2 and 3 wait to be merged. Milestones 4 and 5 have passed their gates and wait too. Next item: 6.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -70,9 +70,11 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 5. Generated round trips
 
-- [ ] 5.1 Choose passes and roads automatically (FR2)
+- [x] 5.1 Choose passes and roads automatically (FR2). Evidence: tests, the load test in the container, and the real app at 360 and 1280 px. Not checked: whether the loops are nice to ride. Nobody has ridden one yet.
 
 **Gate:** 18 test cases (6 towns, 3, 5, and 7 hours): at least 16 give a loop, none repeats more than 25% of its road, and 95% are ready within 10 seconds with 100 active users in the 2 GB container (QR2, QR3, QR26). The prototype reached 13 of 18, with up to 49% repeated.
+
+**Passed** on 26 December 2026, on GitHub's machine: 18 of 18 with unknown passes and 16 of 18 without, at most 23% repeated. With 2 searches per second, 95% were ready within 5.3 seconds, counted from the start of the search, and 0.8 seconds for loops picked by hand. No kill, with 294 MB of its own memory plus 761 MB for the map file. The two without a loop are 3 and 5 hours from Chur, where most ways out lead over a pass. One Claude and one Gemini reviewer checked the milestone, and Gemini also checked the fixes. Their confirmed findings are fixed. The last fixes were tested, but not reviewed again.
 
 ## 6. Should
 
@@ -115,10 +117,6 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 - Prepare one pull request a week that lists the statuses about to expire, with links to the official pages, so the author only checks and approves.
 - Let low passes that rarely close have a longer expiry. This changes FR33, so it needs the author's OK.
 
-**Is GitHub's speed enough for generated loops?** (QR3, milestone 5)
-
-The gate reached 41 to 46 routes per second on GitHub's machine, against about 120 on the development machine. Two loops per second need about 100. Milestone 5 has to need fewer routes per loop, answer some from the cache, or name the hardware that QR3 is measured on.
-
 **Small limits of the forecast** (FR18, C11)
 
 - When cold air lies in a valley, it can be colder there than the usual change with height suggests. An ice warning in the valley could then be missed.
@@ -130,7 +128,7 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 - Some starts in the mountains get no loop, such as Zermatt or Samnaun, because there is only one road out.
 - Some loops use short unpaved stretches. Avoiding them comes with the riding preferences (6.1).
 - The road surface and driving bans at weekends or for noise aren't known. A loop can use the Pragel, which has a weekend ban, but only if the rider allows unknown roads, and with a warning.
-- Above a tunnel, the height model gives the mountain. A long tunnel can cause a needless warning about an unknown high road.
+- Above a tunnel, the height model gives the mountain. This causes needless warnings about unknown high roads, for example in the Gotschna tunnel between Davos and Klosters, and loops avoid that road unless the rider allows unknown ones. The weather also uses the wrong height there. To solve it, the map package has to say where tunnels are.
 - The load test uses a day beyond the forecast and no closed roads, so the calls to other services aren't part of it.
 
 **Small limits of the closed roads** (FR21)
