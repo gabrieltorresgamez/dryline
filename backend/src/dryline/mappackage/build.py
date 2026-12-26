@@ -1,4 +1,4 @@
-"""Build a Dryline map package (tiles.tar, heights.bin, places.json, manifest.json)."""
+"""Build a Dryline map package (tiles.tar, heights.bin, places.json, border.json, manifest.json)."""
 
 from __future__ import annotations
 
@@ -24,6 +24,7 @@ from typing import Any
 
 import osmium
 
+from dryline.core.area import Area
 from dryline.mappackage.manifest import (
     MANIFEST_FORMAT,
     MANIFEST_NAME,
@@ -39,6 +40,7 @@ HEIGHTS_URL = "https://data.geo.admin.ch/ch.swisstopo.digitales-hoehenmodell_25/
 HEIGHTS_ZIP_SHA256 = "9d283f198f829202e09859954d54553001f7ff1a79e3614ad47ac9cd98641887"
 HEIGHTS_DATE = "2010-03-15"  # Of DHM200.asc inside the archive, fixed by the checksum.
 HEIGHTS_NODATA = -32768
+SWITZERLAND_RELATION_ID = 51701
 RETRY_PAUSES = (10, 30, 60)
 _CHUNK_SIZE = 256 * 1024
 _PLACE_OPTIONAL_TAGS = ("name", "brand", "opening_hours")
@@ -324,6 +326,60 @@ def _build_places(osm_path: Path, out_path: Path) -> None:
     )
 
 
+def _extract_ring(ring: osmium.osm.NodeRefList, relation_id: int) -> list[list[float]]:
+    points: list[list[float]] = []
+    for node in ring:
+        if not node.location.valid():
+            raise MapPackageError(
+                f"border relation {relation_id} has a node with an invalid location"
+            )
+        points.append([round(node.location.lon, 5), round(node.location.lat, 5)])
+    if len(points) < 4 or points[0] != points[-1]:
+        raise MapPackageError(f"border relation {relation_id} has an incomplete ring")
+    return points
+
+
+def build_border(osm_path: Path, out_path: Path) -> None:
+    """Extract the country border multipolygon into border.json."""
+    relation_id = SWITZERLAND_RELATION_ID
+    id_filter = osmium.filter.IdFilter([relation_id])
+    tag_filter = osmium.filter.TagFilter(("ISO3166-1", "CH"))
+    processor = (
+        osmium.FileProcessor(osm_path)
+        .with_areas(id_filter)
+        .with_filter(osmium.filter.EntityFilter(osmium.osm.AREA))
+        .with_filter(tag_filter)
+    )
+
+    rings: list[list[list[float]]] = []
+    found = False
+    for obj in processor:
+        if not isinstance(obj, osmium.osm.Area):
+            continue
+        if obj.from_way() or obj.orig_id() != relation_id:
+            continue
+        found = True
+        for outer in obj.outer_rings():
+            rings.append(_extract_ring(outer, relation_id))
+            for inner in obj.inner_rings(outer):
+                rings.append(_extract_ring(inner, relation_id))
+        break
+
+    if not found or not rings:
+        raise MapPackageError(
+            f"border relation {relation_id} (ISO3166-1=CH) is missing or incomplete"
+        )
+
+    try:
+        Area.from_rings([[(p[0], p[1]) for p in ring] for ring in rings])
+    except ValueError as exc:
+        raise MapPackageError(
+            f"border relation {relation_id} produced invalid geometry: {exc}"
+        ) from exc
+
+    out_path.write_text(json.dumps(rings, separators=(",", ":")), encoding="utf-8")
+
+
 def _run_valhalla_tool(tool: str, args: list[str]) -> None:
     bin_dir = Path(sys.executable).parent
     exe = bin_dir / tool
@@ -430,10 +486,11 @@ def build_package(
 
         heights_grid = _build_heights(resolved_heights, staging_dir / "heights.bin")
         _build_places(resolved_osm, staging_dir / "places.json")
+        build_border(resolved_osm, staging_dir / "border.json")
         _build_valhalla_tiles(resolved_osm, work_path, staging_dir / "tiles.tar", threads)
 
         files_meta: dict[str, dict[str, Any]] = {}
-        for filename in ("tiles.tar", "heights.bin", "places.json"):
+        for filename in ("tiles.tar", "heights.bin", "places.json", "border.json"):
             size, digest = sha256_file(staging_dir / filename)
             files_meta[filename] = {"size": size, "sha256": digest}
 

@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** milestone 1. Next item: 1.1.
+**Now:** milestone 2. Next item: 2.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -24,13 +24,15 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 1. Curated loops on the map
 
-- [ ] 1.1 Formats, checks, and loading for loops and pass statuses, in a `content/` folder of this repository, from a configurable branch (FR31, FR32, FR33, QR13, C8, C10). Statuses here are test data only. Real ones come with 3.1.
-- [ ] 1.2 Three loops, approved by the author on 26 December 2026, so not drafts: Sattelegg and Schwägalp; Albis, Ibergeregg and Schwägalp; Albis, Klausen and Sattelegg
-- [ ] 1.3 Ride details, address search, and position on the map (FR1, FR26, FR38, FR49 [start location])
-- [ ] 1.4 Loops that fit the time window, including the ride there and back (FR3)
-- [ ] 1.5 Map, elevation profile, notices, credits, and source code link (FR24 [map and elevation], FR47, C3 [app], C10)
+- [x] 1.1 Formats, checks, and loading for loops and pass statuses, in a `content/` folder of this repository, from a configurable branch (FR31, FR32, FR33, QR13, C8, C10). Statuses here are test data only. Real ones come with 3.1. Evidence: tests with made-up files and Git repositories, and one real load from this repository on GitHub. `make check` checks the files, and the "container" job calculates every track. Not checked: that only a maintainer can publish. The author has to protect `main` on GitHub for that (QR13).
+- [x] 1.2 Three loops, approved by the author on 26 December 2026, so not drafts: Sattelegg and Schwägalp; Albis, Ibergeregg and Schwägalp; Albis, Klausen and Sattelegg. Evidence: all three calculated on the real map: 151, 251, and 211 km without the way there. The first two also cross the small Ricken and Hemberg passes, because no other road connects their named passes sensibly. Not checked: riding them.
+- [x] 1.3 Ride details, address search, and position on the map (FR1, FR26, FR38, FR49 [start location]). Evidence: interface tests, and the real app at 360 and 1280 px: address, tap on the map, and location button. The border was checked with 12 real places, including Büsingen and Campione. swisstopo's search knows no station names.
+- [x] 1.4 Loops that fit the time window, including the ride there and back (FR3). Evidence: tests with fixed times. On the real map, 0.15 s from Zürich and 0.6 s from Geneva.
+- [x] 1.5 Map, elevation profile, notices, credits, and source code link (FR24 [map and elevation], FR47, C3 [app], C10). Evidence: screenshots and axe in all four themes, and interface tests for a missing map, search, and profile. Only Chromium was checked, not Safari, Firefox, or a real phone.
 
 **Gate:** a suitable loop appears from Zürich within 3 seconds, at phone and desktop size (QR2 [curated], FR37 [planning]). A draft loop stays hidden by default. With no approved loop, the app says that there are none yet.
+
+**Passed** on 26 December 2026: two loops from Zürich main station within a second at 360 and 1280 px, drafts hidden, and a clear message without approved loops. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed, among them a ride to a loop that crossed a closed pass.
 
 ## 2. Weather and ranking
 
@@ -54,7 +56,7 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 4. Editing and sharing
 
-- [ ] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes], QR14 [GPX])
+- [ ] 4.1 Waypoints and GPX import (FR4, FR25 [import], FR49 [imported routes, and routes that leave Switzerland], QR14 [GPX])
 - [ ] 4.2 Meeting point from fuel stations (FR28, FR35)
 - [ ] 4.3 Share links, with warnings confirmed first (FR27, FR37 [sharing], FR45, QR19 [sharing])
 
@@ -111,6 +113,10 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 
 The gate reached 41 to 46 routes per second on GitHub's machine, against about 120 on the development machine. Two loops per second need about 100. Milestone 5 has to need fewer routes per loop, answer some from the cache, or name the hardware that QR3 is measured on.
 
+**Routes can leave Switzerland on their way** (FR49, items 4.1 and 5)
+
+The map reaches a little beyond the border, and the engine uses roads there. Of 17 starts near the border, one was affected: from Boncourt, the way to the loops runs 23 km through France. It takes over 13 hours, more than the form allows, so nobody sees it yet. Free waypoints and generated loops need a solution, for example leaving out roads abroad when the map package is built.
+
 ## Decision log
 
 | Date | Decision | Why |
@@ -127,3 +133,13 @@ The gate reached 41 to 46 routes per second on GitHub's machine, against about 1
 | 2026-12-26 | A newer map package isn't loaded by itself: delete `map` in the data folder and restart | C13 asks for regular builds, not for automatic updates. The guide for hosts (3.5) will explain it |
 | 2026-12-26 | Logs hide the text of errors and of messages from unchecked libraries | Such texts can contain locations (QR11). Error types and code lines stay |
 | 2026-12-26 | TypeScript 6 instead of 7 | The Svelte checker supports 7 only as an experiment |
+| 2026-12-26 | Loops and passes are TOML files. A "closed" status has no expiry date | Easy to read and edit by hand. FR33 says that "closed" stays until it is changed |
+| 2026-12-26 | The 30 days for "open" apply only if the whole time is within June to September | The stricter reading of FR33, because snow can come in October |
+| 2026-12-26 | Loops name only the passes in their title. Ricken and Hemberg are in the description or on the map | They are low links between the approved passes |
+| 2026-12-26 | Default breaks: 15 minutes for every full 1 h 30 min of riding | FR1 asks for a default. The app shows it, and the rider can change it |
+| 2026-12-26 | Until 3.1, loops over passes with an unknown status are shown with a warning | There are no statuses yet, so leaving them out (FR22) would hide every loop. 3.1 adds the rule together with real statuses |
+| 2026-12-26 | The way from the start joins a loop at whichever of the three nearest waypoints is quickest | Simple and fast. The whole loop is still ridden |
+| 2026-12-26 | The start can't be a station name | swisstopo's search has none, and another search service would see rider data. Addresses, places, and passes work |
+| 2026-12-26 | Closed passes also count on the way to a loop and home, and passes there are named in the warning | A review found a ride over a closed Ibergeregg. Only passes in `content/` can be recognised, and the app says so |
+| 2026-12-26 | The Schwägalp point is the top of the road (1299 m), not the cable car station (1351 m) | The station is on a side road, so rides over the pass weren't recognised |
+| 2026-12-26 | The map sets the start only while the entries are open | Otherwise one accidental tap throws the loops away |

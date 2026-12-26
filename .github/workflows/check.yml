@@ -89,12 +89,19 @@ jobs:
         with:
           path: data/map
           key: ${{ steps.map.outputs.cache-primary-key }}
+      - name: Calculate the track of every loop (FR32)
+        run: |
+          cd backend && uv sync --locked
+          uv run --locked python -m dryline.content ../content --tiles ../data/map/tiles.tar
       - run: docker build --tag dryline .
       - name: Start with one command, and download the map package (QR20, QR24)
+        env:
+          CONTENT_REPOSITORY: https://github.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          CONTENT_BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
           python3 -m http.server 8001 --directory data/map > /dev/null 2>&1 &
           echo $! > server.pid
-          docker run --detach --name dryline --memory=2g --memory-swap=2g --publish 8000:8000 \
+          docker run --detach --name dryline --env CONTENT_REPOSITORY --env CONTENT_BRANCH --memory=2g --memory-swap=2g --publish 8000:8000 \
             --add-host=host.docker.internal:host-gateway \
             --env MAP_PACKAGE_URL=http://host.docker.internal:8001/manifest.json dryline
           timeout 30 sh -c 'until curl -fs localhost:8000/api/health; do sleep 0.5; done'
@@ -110,6 +117,14 @@ jobs:
           sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
           docker start dryline
           timeout 60 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
+      - name: Suggest a loop from Zürich within 3 seconds (QR2, FR3)
+        run: |
+          curl -fs --max-time 3 localhost:8000/api/suggestions -H 'Content-Type: application/json' -d '{
+            "start": {"lon": 8.5402, "lat": 47.3782}, "date": "2027-07-03",
+            "leave": "09:00", "back": "17:00", "max_riding_minutes": 360}' > suggestions.json
+          jq --exit-status '.loops | length > 0' suggestions.json
+          # The loops also come from the repository, so Git has to work in the container (C8).
+          timeout 30 sh -c 'until docker exec dryline cat /data/content/state.json; do sleep 1; done'
       - name: Calculate routes nonstop within 2 GB (QR26)
         run: |
           python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 60 --at-once 3 | tee result.txt

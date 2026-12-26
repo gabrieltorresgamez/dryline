@@ -18,9 +18,13 @@ SERVER = """
 
     class Failing:
         def route(self, stops):
+            if stops[0] == stops[-1]:  # The loops themselves, at the start.
+                return ()
             raise ValueError(f"no idea about {stops}")
 
     with mock.patch.object(app, "ensure_package"), \\
+         mock.patch.object(app, "read_border"), \\
+         mock.patch.object(app, "check_tracks"), \\
          mock.patch.object(app, "ValhallaRouter", lambda _: Failing()):
         app.main()
 """
@@ -46,9 +50,15 @@ def test_qr11_a_failing_request_leaves_no_trace_of_the_rider(tmp_path: Path) -> 
             except OSError:
                 time.sleep(0.02)
         stops = [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]
-        for body in ({"stops": stops}, {"stops": [*stops, {"lon": 8.5402, "lat": 4737.0}]}):
+        ride = {"date": "2027-07-03", "leave": "09:00", "back": "17:00", "max_riding_minutes": 360}
+        for path, body in (
+            ("route", {"stops": stops}),
+            ("route", {"stops": [*stops, {"lon": 8.5402, "lat": 4737.0}]}),
+            ("suggestions", {"start": stops[0], **ride}),
+            ("suggestions", {"start": {"lon": 8.5402, "lat": 4737.0}, **ride}),
+        ):
             request = urllib.request.Request(
-                f"{url}/api/route",
+                f"{url}/api/{path}",
                 json.dumps(body).encode(),
                 {"Content-Type": "application/json", "X-Forwarded-For": "203.0.113.7"},
             )

@@ -9,10 +9,10 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
-MANIFEST_FORMAT = 1
+MANIFEST_FORMAT = 2
 MANIFEST_NAME = "manifest.json"
 MAX_MANIFEST_BYTES = 1_048_576
-REQUIRED_FILES = frozenset({"tiles.tar", "heights.bin", "places.json"})
+REQUIRED_FILES = frozenset({"tiles.tar", "heights.bin", "places.json", "border.json"})
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
 _CHUNK_SIZE = 256 * 1024
 

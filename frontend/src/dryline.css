@@ -46,3 +46,97 @@ p {
   outline-offset: 3px;
   border-radius: var(--radius-sm);
 }
+
+[hidden] {
+  display: none !important;
+}
+
+.hidden {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+a {
+  color: var(--link);
+  text-underline-offset: 0.18em;
+}
+
+label {
+  display: block;
+  margin-bottom: var(--space-2);
+  font: var(--text-meta-small);
+  font-weight: 500;
+}
+
+.control {
+  width: 100%;
+  height: var(--control-height);
+  padding: 0 var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--canvas);
+  color: var(--ink);
+  font: var(--text-meta);
+}
+
+.control::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+
+button.control {
+  flex: none;
+  width: auto;
+  cursor: pointer;
+}
+
+.primary {
+  min-height: var(--control-height);
+  padding: 0 var(--space-5);
+  border: 0;
+  border-radius: var(--radius);
+  background: var(--accent);
+  color: var(--on-accent);
+  font: var(--text-heading-sm);
+  cursor: pointer;
+  transition:
+    background-color 160ms ease,
+    scale 140ms cubic-bezier(0.23, 1, 0.32, 1);
+}
+
+.primary:active {
+  scale: 0.97;
+}
+
+.primary:disabled {
+  background: var(--canvas-soft);
+  color: var(--ink-muted);
+  cursor: progress;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .primary:hover:enabled {
+    background: var(--ink);
+    color: var(--canvas);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .primary {
+    transition: none;
+  }
+
+  .primary:active {
+    scale: none;
+  }
+}
+
+.problem {
+  padding: var(--space-3);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font: var(--text-meta);
+}

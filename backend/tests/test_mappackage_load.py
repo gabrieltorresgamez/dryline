@@ -25,16 +25,18 @@ def _make_package_files() -> dict[str, bytes]:
     tiles = b"fake-valhalla-tiles-tar-content" * 8
     heights = b"\x00\x02" * 25  # 5x5 int16
     places = b'[{"kind":"fuel","lon":8.54,"lat":47.37}]'
+    border = b"[[[8.52,47.37],[8.55,47.37],[8.55,47.39],[8.52,47.39],[8.52,47.37]]]"
     files_meta = {
         name: {"size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
         for name, data in [
             ("tiles.tar", tiles),
             ("heights.bin", heights),
             ("places.json", places),
+            ("border.json", border),
         ]
     }
     manifest = {
-        "format": 1,
+        "format": 2,
         "built": "2026-12-26T00:00:00Z",
         "sources": [
             {
@@ -60,6 +62,7 @@ def _make_package_files() -> dict[str, bytes]:
         "tiles.tar": tiles,
         "heights.bin": heights,
         "places.json": places,
+        "border.json": border,
     }
 
 
@@ -155,13 +158,26 @@ def test_qr20_oversize_file_is_refused(tmp_path: Path) -> None:
 def test_qr20_wrong_format_number_is_refused(tmp_path: Path) -> None:
     payload = _make_package_files()
     manifest = json.loads(payload["manifest.json"])
-    manifest["format"] = 2
+    manifest["format"] = 3
     payload["manifest.json"] = json.dumps(manifest).encode("utf-8")
     with (
         _serve(_static_handler(payload)) as base,
         pytest.raises(MapPackageError, match="format"),
     ):
         ensure_package(tmp_path, f"{base}/pkg/manifest.json", retry_delays=(0.0, 0.0))
+
+
+def test_qr20_format_1_package_is_refused(tmp_path: Path) -> None:
+    payload = _make_package_files()
+    manifest = json.loads(payload["manifest.json"])
+    manifest["format"] = 1
+    manifest["files"].pop("border.json")
+    old_payload = {k: v for k, v in payload.items() if k != "border.json"}
+    old_payload["manifest.json"] = json.dumps(manifest).encode("utf-8")
+    _write_package(tmp_path / "map", old_payload)
+
+    with pytest.raises(MapPackageError, match=r"format 1.*expected 2"):
+        ensure_package(tmp_path, None)
 
 
 def test_qr20_path_tricks_in_manifest_are_refused(tmp_path: Path) -> None:
