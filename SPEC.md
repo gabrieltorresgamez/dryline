@@ -43,6 +43,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR47 | Must | The app states that it is a planning aid, that road signs and actual conditions take precedence, and that it must not be operated while riding. |
 | FR49 | Must | Routes stay within Switzerland. If a start location or imported route lies outside the covered area, the app says so. |
 | FR48 | Could | In a later version, routes can go up to about 50 km beyond the Swiss border. |
+| FR52 | Should | The user can switch between a simple and a full view, and the choice is kept on the device. The simple view shows only the start, date, times, longest riding time, round trips, the suggested rides with their reason, the map, the weather along the ride, and sharing, saving, and GPX export. New users start with it, and people who already have saved rides or settings with the full view. Both views give the same rides for the same entries, open shared and saved rides completely, and show the same warnings, confirmations, data age, and safety notice. The simple view names settings that aren't at their default and offers to reset them. Switching keeps what was entered. |
 
 ### Fuel and breaks
 
@@ -67,6 +68,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR20 | Should | At a stop during a trip, the user can update the forecast from their current position, and gets a drier alternative or shortcut if needed. |
 | FR43 | Should | The system warns if part of the ride is after sunset, or if roads may still be wet from recent rain or snow. |
 | FR51 | Should | Between routes with equally good weather, the system prefers the sunnier one. It shows where a route is sunny, cloudy, or in the shadow of mountains, without trees and buildings. Sunshine never outweighs rain, missing data, or warnings. |
+| FR53 | Could | In the full view (FR52), the user can turn on mountain shadows on the map. While the user points at a place on a ride, the map shows the shadows at the estimated arrival there, otherwise those of the current time. It always says which time it shows, that trees and buildings aren't included, and where the shadows are unknown. |
 | FR44 | Must | For dates or parts of a ride beyond the forecast, the system suggests routes without weather ranking and says that no forecast is available yet. |
 
 ### Road status
