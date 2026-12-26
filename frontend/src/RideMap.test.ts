@@ -40,6 +40,9 @@ vi.mock("maplibre-gl", () => {
     remove() {}
     fitBounds() {}
     getBounds() {}
+    queryRenderedFeatures() {
+      return [];
+    }
   }
   class Other {}
   class Marker {
@@ -47,7 +50,9 @@ vi.mock("maplibre-gl", () => {
       placed.push(place);
       return this;
     }
-    addTo() {}
+    addTo() {
+      return this;
+    }
     remove() {
       placed.push(null);
     }
