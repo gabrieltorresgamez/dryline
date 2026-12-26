@@ -23,12 +23,13 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 from starlette.types import ASGIApp
 
 from dryline.core.judging import OLD_AFTER
 from dryline.core.own import MAX_STOPS
 from dryline.core.routing import Point
+from dryline.limits import INSIDE
 from dryline.planner import Planner
 from dryline.web import (
     STILL_LOADING,
@@ -51,6 +52,7 @@ from dryline.wording import (
     duration,
     kilometres,
     long_date,
+    opening_hours,
     outlook,
     warnings,
 )
@@ -103,7 +105,7 @@ class TotalLimit:
         return True
 
 
-type Name = Annotated[str, Field(min_length=1, max_length=80)]
+type Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
 
 
 class PublicPlace(Position):
@@ -188,6 +190,10 @@ def _pass(one: PassAnswer) -> dict[str, Any]:
     return found
 
 
+def _fetched(loop: LoopAnswer) -> str | None:
+    return day_and_clock(loop.forecast.fetched) if loop.forecast.fetched else None
+
+
 def _ride(
     loop: LoopAnswer, first: Position, last: Position, *, is_one_way: bool, is_fixed: bool
 ) -> dict[str, Any]:
@@ -202,7 +208,7 @@ def _ride(
         f"{leave} {clock(forecast.departure)}, {'there' if is_one_way else 'back'} around "
         f"{clock(forecast.back)}. {outlook(loop)}",
         "warnings": [one._asdict() for one in warnings(loop)],
-        "forecast_fetched": day_and_clock(forecast.fetched) if forecast.fetched else None,
+        "forecast_fetched": _fetched(loop),
         "passes": [_pass(one) for one in loop.passes],
         "stops": [
             first.model_dump(),
@@ -230,8 +236,8 @@ def _ride(
         )
     if loop.fuel and loop.fuel.stops:
         found["fuel_stops"] = [
-            f"{loop.places[i].name}, {kilometres(loop.places[i].metres)} from the start"
-            for i in loop.fuel.stops
+            f"{place.name}, {kilometres(place.metres)} from the start. {opening_hours(place)}"
+            for place in (loop.places[i] for i in loop.fuel.stops)
         ]
     return found
 
@@ -332,8 +338,7 @@ class Chatbot:
         self, path: str, body: dict[str, Any], answer: type[Answer]
     ) -> Answer:
         async with AsyncClient(
-            # Counted on its own. With the address of the outer request, both could wait forever.
-            transport=ASGITransport(self._app, client=("chatbot", 0)),
+            transport=ASGITransport(self._app, client=(INSIDE, 0)),
             base_url="http://dryline",
             headers={"Accept-Encoding": "identity"},
             timeout=Timeout(None),  # The app has its own limits.
@@ -531,7 +536,7 @@ class Chatbot:
         planner = self._loaded()
         points = [Point(stop.lon, stop.lat) for stop in ride.stops]
         published, passes = planner.published_stops()
-        is_from_loop = any(point in published for point in points)
+        is_from_loop = any(point in published for point in points[1:-1])
         flags = [point in published or (is_from_loop and point in passes) for point in points]
         body = ride.model_dump(
             mode="json", include={"date", "leave", "back", "roads", "meeting", "end"}
@@ -568,6 +573,7 @@ class Chatbot:
             f"Leave the meeting point at {leave:%H:%M}. {outlook(loop)}",
             "leave_own_start_by": clock(in_utc(ride.date, leave) - there),
             "warnings": [one._asdict() for one in dangers],
+            "forecast_fetched": _fetched(loop),
         }
         if any(one.title not in ride.confirmed_warnings for one in dangers):
             notes.insert(0, "No link yet: the rider has to confirm all warnings first.")
@@ -579,8 +585,8 @@ class Chatbot:
 
 
 def _next_five_minutes(moment: datetime) -> clock_time:
-    local = moment.astimezone(SWITZERLAND)
-    return (local + (datetime.min - local.replace(tzinfo=None)) % timedelta(minutes=5)).time()
+    """Rounded before it becomes a clock time, because 02:00 doesn't exist on one night a year."""
+    return datetime.fromtimestamp(math.ceil(moment.timestamp() / 300) * 300, SWITZERLAND).time()
 
 
 def session_manager(

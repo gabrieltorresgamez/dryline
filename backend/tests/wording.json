@@ -1087,5 +1087,67 @@
       ]
     }
   ],
-  "link": "https://dryline.example/#ride=2.WyLDnGJlciBkZW4gUGFzcyDwn4-NIFwieFwiIiwiU2hlbGwiLCJCZXJuIiwiMjAyNy0wNy0wMyIsIjEwOjE1IiwwLHRydWUsWzEsMSwwLDFdLFs4NzUwMDAsNDcxMzAwMCw4ODUxMjMsNDY4NzAwMCw3NDQwMDAsNDY5NTAwMF1d.nwtjlc"
+  "link": "https://dryline.example/#ride=2.WyLDnGJlciBkZW4gUGFzcyDwn4-NIFwieFwiIiwiU2hlbGwiLCJCZXJuIiwiMjAyNy0wNy0wMyIsIjEwOjE1IiwwLHRydWUsWzEsMSwwLDFdLFs4NzUwMDAsNDcxMzAwMCw4ODUxMjMsNDY4NzAwMCw3NDQwMDAsNDY5NTAwMF1d.nwtjlc",
+  "hours": [
+    {
+      "place": {
+        "kind": "fuel",
+        "name": "Shell",
+        "lon": 8.8,
+        "lat": 47.0,
+        "metres": 1000,
+        "opening_hours": null,
+        "is_open": null
+      },
+      "text": "Opening hours unknown"
+    },
+    {
+      "place": {
+        "kind": "rest_area",
+        "name": "Shell",
+        "lon": 8.8,
+        "lat": 47.0,
+        "metres": 1000,
+        "opening_hours": null,
+        "is_open": null
+      },
+      "text": ""
+    },
+    {
+      "place": {
+        "kind": "fuel",
+        "name": "Shell",
+        "lon": 8.8,
+        "lat": 47.0,
+        "metres": 1000,
+        "opening_hours": "Mo-Fr 07:00-19:00",
+        "is_open": null
+      },
+      "text": "Hours: Mo-Fr 07:00-19:00"
+    },
+    {
+      "place": {
+        "kind": "fuel",
+        "name": "Shell",
+        "lon": 8.8,
+        "lat": 47.0,
+        "metres": 1000,
+        "opening_hours": "24/7",
+        "is_open": true
+      },
+      "text": "Open when you get there (24/7)"
+    },
+    {
+      "place": {
+        "kind": "fuel",
+        "name": "Shell",
+        "lon": 8.8,
+        "lat": 47.0,
+        "metres": 1000,
+        "opening_hours": "Mo-Fr 07:00-19:00",
+        "is_open": false
+      },
+      "text": "Closed when you get there (Mo-Fr 07:00-19:00)"
+    }
+  ]
 }

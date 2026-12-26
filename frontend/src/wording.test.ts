@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
 import { expect, test, vi } from "vitest";
-import type { Loop } from "./api";
+import type { Loop, Place } from "./api";
 import { toLink } from "./link";
+import { hours } from "./Stops.svelte";
 import { warnings, type Warning } from "./warnings";
 import { outlook } from "./weather";
 
 const SHARED: {
   cases: { name: string; loop: Loop; outlook: string; warnings: Warning[] }[];
+  hours: { place: Place; text: string }[];
   link: string;
 } = JSON.parse(readFileSync("../backend/tests/wording.json", "utf8"));
 
@@ -16,6 +18,10 @@ test("FR40: the app and the chatbot use the same words for weather and dangers",
     expect({ ...one, outlook: outlook(one.loop), warnings: warnings(one.loop) }).toEqual(one);
   }
   vi.useRealTimers();
+});
+
+test("FR40: the app and the chatbot name opening hours in the same way", () => {
+  for (const { place, text } of SHARED.hours) expect(hours(place)).toBe(text);
 });
 
 test("FR39: the app and the chatbot make the same link", () => {

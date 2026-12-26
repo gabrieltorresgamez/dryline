@@ -25,6 +25,9 @@ MOST_AT_ONCE = 4  # Per address. More wait, because many riders can share one.
 TRACK_PATH = "/api/tracks"
 TOO_MANY = "Too many requests. Wait a minute and try again."
 TOO_LARGE = "The request is too large."
+# As the client of the requests that the entrance for chatbots makes inside the app. The question
+# itself was already limited. Real clients are always IP addresses.
+INSIDE = "chatbot"
 
 
 class RateLimit:
@@ -134,9 +137,12 @@ class LimitRequests:
         if scope["type"] != "http" or scope["method"] != "POST":
             await self._app(scope, receive, send)
             return
+        peer = scope["client"][0] if scope.get("client") else ""
+        if peer == INSIDE:
+            await self._app(scope, receive, send)
+            return
         headers = Headers(scope=scope)
         forwarded = ",".join(headers.getlist("x-forwarded-for"))
-        peer = scope["client"][0] if scope.get("client") else ""
         address = client_address(peer, forwarded, self._trusted)
         wait = self._limit.wait_seconds(address)
         self._clean_later()

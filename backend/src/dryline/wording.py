@@ -1,7 +1,8 @@
 """The same words about weather and dangers as in the web app, for the chatbot (FR40).
 
-`frontend/src/warnings.ts` and `outlook` in `frontend/src/weather.ts` say the same. The cases in
-`tests/wording.json` are checked against both.
+`frontend/src/warnings.ts`, `outlook` in `frontend/src/weather.ts`, and `hours` in
+`frontend/src/Stops.svelte` say the same. The cases in `tests/wording.json` are checked
+against both.
 """
 
 import math
@@ -11,7 +12,7 @@ from decimal import ROUND_HALF_UP, Decimal
 from typing import NamedTuple
 from zoneinfo import ZoneInfo
 
-from dryline.web import LoopAnswer, WeatherAnswer
+from dryline.web import LoopAnswer, PlaceAnswer, WeatherAnswer
 
 SWITZERLAND = ZoneInfo("Europe/Zurich")
 
@@ -60,6 +61,16 @@ def degrees(value: float) -> str:
     """3.4 would round to 3, where possible ice starts, and look like a missing warning."""
     text = _tenths(value) if 3 < value < 3.5 else str(_round(value))
     return f"{text} °C".replace("-", "−")  # noqa: RUF001
+
+
+def opening_hours(place: PlaceAnswer) -> str:
+    """Never guesses, because most stations have no hours."""
+    text = place.opening_hours
+    if not text:
+        return "Opening hours unknown" if place.kind == "fuel" else ""
+    if place.is_open is None:
+        return f"Hours: {text}"
+    return f"{'Open' if place.is_open else 'Closed'} when you get there ({text})"
 
 
 def _worst(

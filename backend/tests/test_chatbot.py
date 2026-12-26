@@ -20,15 +20,15 @@ from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 from test_web import RIDE, FakeContent, FakeRouter, a_planner, an_app, content, until_ready
 
-from dryline.chatbot import Chatbot, LinkRequest, TotalLimit, to_link
+from dryline.chatbot import Chatbot, LinkRequest, TotalLimit, _next_five_minutes, _ride, to_link
 from dryline.core.closures import Closure, Disruption
 from dryline.core.content import PassStatus
 from dryline.core.planning import Ride
 from dryline.core.weather import Hour
 from dryline.logs import set_up_logs
 from dryline.planner import Found, Planner
-from dryline.web import LoopAnswer, OwnRideRequest
-from dryline.wording import outlook, warnings
+from dryline.web import LoopAnswer, OwnRideRequest, PlaceAnswer, Position
+from dryline.wording import opening_hours, outlook, warnings
 
 PAGE = "https://dryline.example/"
 SHARED = json.loads((Path(__file__).parent / "wording.json").read_text(encoding="utf-8"))
@@ -93,6 +93,19 @@ def test_fr40_the_chatbot_uses_the_words_of_the_app(case: dict[str, Any]) -> Non
     loop = LoopAnswer.model_validate(case["loop"])
     assert outlook(loop) == case["outlook"]
     assert [one._asdict() for one in warnings(loop)] == case["warnings"]
+
+
+def test_fr40_the_chatbot_names_opening_hours_like_the_app() -> None:
+    for case in SHARED["hours"]:
+        assert opening_hours(PlaceAnswer.model_validate(case["place"])) == case["text"]
+
+
+def test_fr40_fuel_stops_say_whether_they_are_open() -> None:
+    fuel = {"places": [SHARED["hours"][0]["place"]], "fuel": {"stops": [0], "gaps": []}}
+    loop = LoopAnswer.model_validate(SHARED["cases"][0]["loop"] | fuel)
+    home = Position.model_validate(HOME)
+    ride = _ride(loop, home, home, is_one_way=False, is_fixed=True)
+    assert ride["fuel_stops"] == ["Shell, 1 km from the start. Opening hours unknown"]
 
 
 def test_fr39_the_chatbot_makes_the_links_of_the_app() -> None:
@@ -166,6 +179,7 @@ def test_qr25_all_chatbots_together_have_their_own_limit(tmp_path: Path) -> None
         ("check_ride", {"leave": "09:00+02:00"}),
         ("find_meeting_points", {"stops": [HOME]}),
         ("create_link", {"name": "x" * 81}),
+        ("create_link", {"name": "  "}),
         ("create_link", {"end": None, "stops": STOPS[:-1]}),
     ],
 )
@@ -236,6 +250,22 @@ def test_qr25_no_connection_stays_open(tmp_path: Path) -> None:
     headers = {"MCP-Protocol-Version": "2026-07-28", "Mcp-Method": "subscriptions/listen"}
     with a_chatbot(tmp_path) as client:
         assert "not found" in client.post("/mcp", json=body, headers=headers).text
+
+
+def test_qr25_chatbots_do_not_use_up_a_limit_for_each_other(tmp_path: Path) -> None:
+    """Two requests inside the app for each question. Only the questions count."""
+    with a_chatbot(tmp_path, requests_per_minute=5) as client:
+        for _ in range(5):
+            notes = call(client, "suggest_rides", {"ride": RIDE})["notes"]
+            assert not any("Some rides are missing" in note for note in notes)
+        body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list"}
+        assert client.post("/mcp", json=body).status_code == 429
+
+
+def test_fr39_a_meeting_time_exists_when_the_clocks_change() -> None:
+    before = datetime(2027, 3, 28, 0, 58, tzinfo=UTC)
+    assert _next_five_minutes(before) == time(3, 0)
+    assert _next_five_minutes(before - timedelta(minutes=3)) == time(1, 55)
 
 
 def test_fr39_a_meeting_after_midnight_is_refused(tmp_path: Path) -> None:
@@ -337,6 +367,7 @@ def test_fr39_a_link_starts_at_the_meeting_point_and_needs_the_warnings_confirme
         answer = call(client, "create_link", {"ride": {**ride, "confirmed_warnings": titles}})
         home = fails(client, "create_link", {"ride": {**ride, "meeting": {"name": "x", **HOME}}})
     assert answer["link"].startswith(f"{PAGE}#ride=2.")
+    assert answer["forecast_fetched"] is None
     assert answer["leave_own_start_by"] == "09:04"  # A minute away, and everyone leaves at 09:05.
     assert "others don't see it" in home
 
@@ -352,6 +383,17 @@ def test_fr35_a_link_never_contains_the_start(tmp_path: Path) -> None:
     assert shared[6] is True  # Its stops come from a published loop, which has to be credited.
     assert shared[8][:2] == [880000, 4700000]
     assert not {854020, 4737820} & set(shared[8])
+
+
+def test_c3_a_start_on_a_published_loop_does_not_make_it_that_loop(tmp_path: Path) -> None:
+    corner, other = STOPS[1], {"lon": 8.85, "lat": 47.05}
+    ride = {**WHOLE, "stops": [corner, other, STOPS[0], corner], "name": "x"}
+    ride |= {"meeting": {"name": "Station", **other}}
+    ride["confirmed_warnings"] = ["Incomplete forecast", "Pass status unknown"]
+    with a_chatbot(tmp_path) as client:
+        link = call(client, "create_link", {"ride": ride})["link"]
+    text = link.split(".")[-2]
+    assert json.loads(urlsafe_b64decode(text + "=" * (-len(text) % 4)))[6] is False
 
 
 def test_c3_a_ride_over_a_pass_does_not_count_as_a_published_loop() -> None:
