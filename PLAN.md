@@ -155,3 +155,4 @@ The map reaches a little beyond the border, and the engine uses roads there. Of 
 | 2026-12-26 | 30 passes added, found by calculating the ways to our loops from 42 places | Each is a "Strassenpass" or "Pass" at swisstopo and lies within 5 m of a road that the engine uses for motorcycles. Hemberg isn't added, because swisstopo lists it only as a village. Bans for certain days or noise weren't checked |
 | 2026-12-26 | Each hour gets the colder of the temperatures at its start and its end | Open-Meteo gives temperatures for the full hour. A review showed a missed ice warning on a warming morning |
 | 2026-12-26 | If the time to leave has passed, the ride starts now | Otherwise the app suggested a departure in the past |
+| 2026-12-26 | Departure times that reach past the end of the forecast are only suggested if there is no other | Otherwise the app avoided known rain by leaving into hours that nobody knows (FR44) |

@@ -4,6 +4,7 @@ from collections.abc import Callable, Collection, Sequence
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from itertools import pairwise
 from pathlib import Path
+from zoneinfo import ZoneInfo
 
 import pytest
 from fastapi import FastAPI
@@ -342,12 +343,15 @@ DRY = Hour(0.0, 5.0, 15.0, 20.0, False)
 def test_fr14_each_loop_comes_with_its_weather(tmp_path: Path) -> None:
     answer = ask(an_app(tmp_path, FakeRouter, hour=DRY), date=TOMORROW).json()
     forecast = answer["loops"][0]["forecast"]
-    assert (forecast["outlook"], forecast["departure"]) == ("dry", "09:00")
+    leave = datetime.fromisoformat(f"{TOMORROW}T09:00").replace(tzinfo=ZoneInfo("Europe/Zurich"))
+    assert forecast["outlook"] == "dry"
+    assert datetime.fromisoformat(forecast["departure"]) == leave
+    assert datetime.fromisoformat(forecast["back"]) == leave + timedelta(minutes=5)
     assert (forecast["top_height"], forecast["top_temperature"]) == (400, 15)
     assert forecast["parts"][0]["from_metres"] == 0
     assert forecast["parts"][-1]["to_metres"] == answer["loops"][0]["metres"]
     assert forecast["parts"][0]["rain_probability"] == 5
-    assert answer["is_beyond_forecast"] is False
+    assert forecast["is_beyond"] is False
 
 
 def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path: Path) -> None:
@@ -359,7 +363,7 @@ def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path:
 def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:
     later = (date.today() + timedelta(days=30)).isoformat()
     answer = ask(an_app(tmp_path, FakeRouter, hour=DRY), date=later).json()
-    assert answer["is_beyond_forecast"] is True
+    assert answer["loops"][0]["forecast"]["is_beyond"] is True
     assert answer["loops"][0]["forecast"]["outlook"] == "unknown"
 
 
@@ -375,8 +379,9 @@ def test_fr44_the_forecast_ends_where_its_values_end(tmp_path: Path) -> None:
         return Planner(FakeRouter(), AREA, FakeContent(content()), ShortForecasts(), lambda _: 1.0)
 
     in_four_days = (date.today() + timedelta(days=4)).isoformat()
-    assert ask(create_app(tmp_path, load), date=in_four_days).json()["is_beyond_forecast"] is True
-    assert ask(create_app(tmp_path, load), date=TOMORROW).json()["is_beyond_forecast"] is False
+    for day, beyond in ((in_four_days, True), (TOMORROW, False)):
+        (loop,) = ask(create_app(tmp_path, load), date=day).json()["loops"]
+        assert loop["forecast"]["is_beyond"] is beyond
 
 
 def test_fr16_a_time_that_has_passed_is_refused(tmp_path: Path) -> None:
@@ -396,7 +401,7 @@ def test_fr16_leaving_starts_now_if_the_time_has_passed(
 
     monkeypatch.setattr("dryline.web.datetime", AtTwo)
     (loop,) = ask(an_app(tmp_path, FakeRouter)).json()["loops"]
-    assert loop["forecast"]["departure"] == "14:05"
+    assert loop["forecast"]["departure"] == "2027-07-03T12:05:00Z"
     none = ask(an_app(tmp_path, FakeRouter), back="14:06").json()
     assert none["loops"] == []
 

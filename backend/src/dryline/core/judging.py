@@ -47,7 +47,7 @@ class Weather:
     rain: float | None  # mm/h, rounded to 0.1
     rain_probability: float | None
     temperature: float | None  # The lowest, at the height of the road, rounded to 0.1
-    gusts: float | None
+    gusts: float | None  # km/h, rounded to 1
     thunderstorm: bool | None
     fetched: datetime | None
     is_complete: bool
@@ -125,7 +125,7 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
     if forecast is None:
         return Weather(spot, earliest, latest, None, None, None, None, None, None, False)
     first = earliest.replace(minute=0, second=0, microsecond=0)
-    count = math.floor((latest - first) / HOUR) + 1
+    count = max(math.ceil((latest - first) / HOUR), 1)
     hours = [forecast.hours.get(first + i * HOUR, NOTHING) for i in range(count)]
     rain = _known(hour.rain for hour in hours)
     probability = _known(hour.rain_probability for hour in hours)
@@ -140,7 +140,7 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
         rain=round(max(rain), 1) if rain else None,
         rain_probability=max(probability, default=None),
         temperature=round(min(temperatures) - correction, 1) if temperatures else None,
-        gusts=max(gusts, default=None),
+        gusts=round(max(gusts)) if gusts else None,
         thunderstorm=any(storms) if storms else None,
         fetched=forecast.fetched,
         # The probability only stands beside the rain, so it may be missing.
@@ -178,15 +178,16 @@ class Assessment:
         )
 
     @property
-    def rank(self) -> tuple[int, int, int, float]:
+    def rank(self) -> tuple[int, float, int, float]:
         """Lower is better. Between equal ones, the riding decides.
 
         Gaps come before hazards and rain, so that missing data never looks like better weather.
         """
-        gaps = sum(not one.is_complete for one in self.weather)
+        count = max(len(self.weather), 1)
+        gaps = sum(not one.is_complete for one in self.weather) / count
         rain = _known(one.rain for one in self.weather)
         average = sum(rain) / max(len(rain), 1)
-        return _ORDER[self.outlook], gaps, self.hazards, round(average, 2)
+        return _ORDER[self.outlook], round(gaps, 2), self.hazards, round(average, 2)
 
 
 def assess(weather: tuple[Weather, ...], departure: datetime, now: datetime) -> Assessment:
@@ -205,15 +206,20 @@ def best_departure(
     breaks: timedelta,
     forecasts: Mapping[Cell, Forecast],
     now: datetime,
+    end: datetime,
 ) -> Assessment:
     """The best time to leave so that the ride still ends in the window (FR16).
 
     Between equal times, the earliest wins, because that is when the rider wanted to leave.
+    Times that reach past the end of the forecast don't compete, because what isn't known there
+    would look better than the known rain or ice before it (FR44).
     """
     room = max(back - leave - riding - breaks, timedelta())
     times = [leave + i * DEPARTURE_STEP for i in range(room // DEPARTURE_STEP + 1)]
+    times = [time for time in times if time >= now] or times[:1]
+    covered = [time for time in times if arrival(time, 1, riding, breaks)[1] <= end]
     options = [
         assess(judge(places, time, riding, breaks, forecasts), time, now)
-        for time in [time for time in times if time >= now] or times[:1]
+        for time in covered or times[:1]
     ]
     return min(options, key=lambda option: option.rank)

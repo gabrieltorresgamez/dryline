@@ -98,10 +98,12 @@ class WeatherAnswer(BaseModel):
 
 
 class ForecastAnswer(BaseModel):
-    departure: str
+    departure: datetime
+    back: datetime
     outlook: Outlook
     is_old: bool
     has_gaps: bool
+    is_beyond: bool  # At least the end of the ride is too far ahead (FR44)
     fetched: datetime | None  # The oldest part
     top_height: float | None
     top_temperature: float | None
@@ -132,7 +134,6 @@ class SuggestionAnswer(BaseModel):
     shortest: ShortestAnswer | None
     closed: list[str]
     available: int
-    is_beyond_forecast: bool
 
 
 def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None:
@@ -159,17 +160,19 @@ def _part(weather: Sequence[Weather]) -> WeatherAnswer:
     )
 
 
-def _forecast_answer(found: Assessment) -> ForecastAnswer:
+def _forecast_answer(found: Assessment, taken: timedelta, end: datetime) -> ForecastAnswer:
     weather = found.weather
     size = max(1, math.ceil((len(weather) - 1) / WEATHER_STEPS))
     # Each part also has the first spot of the next one, so that no stretch is left out.
     parts = [weather[i : i + size + 1] for i in range(0, max(len(weather) - 1, 1), size)]
     top = max(weather, key=lambda one: one.spot.height or -math.inf)
     return ForecastAnswer(
-        departure=found.departure.astimezone(SWITZERLAND).strftime("%H:%M"),
+        departure=found.departure,
+        back=found.departure + taken,
         outlook=found.outlook,
         is_old=found.is_old,
         has_gaps=found.has_gaps,
+        is_beyond=weather[-1].latest > end,
         fetched=min((one.fetched for one in weather if one.fetched), default=None),
         top_height=top.spot.height,
         top_temperature=top.temperature,
@@ -178,7 +181,7 @@ def _forecast_answer(found: Assessment) -> ForecastAnswer:
 
 
 def _loop_answer(
-    found: Suggestion, forecast: Assessment, passes: dict[str, Pass], day: date
+    found: Suggestion, forecast: Assessment, passes: dict[str, Pass], day: date, end: datetime
 ) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
@@ -200,7 +203,7 @@ def _loop_answer(
             PassAnswer(name=passes[name].name, status=status_on(passes[name], day))
             for name in found.passes
         ],
-        forecast=_forecast_answer(forecast),
+        forecast=_forecast_answer(forecast, found.riding + found.breaks, end),
         line=line,
     )
 
@@ -216,11 +219,13 @@ def _suggestion_answer(ranked: Ranked, day: date) -> SuggestionAnswer:
             break_seconds=first.breaks.total_seconds(),
         )
     return SuggestionAnswer(
-        loops=[_loop_answer(one, forecast, ranked.passes, day) for one, forecast in ranked.fitting],
+        loops=[
+            _loop_answer(one, forecast, ranked.passes, day, ranked.end)
+            for one, forecast in ranked.fitting
+        ],
         shortest=shortest,
         closed=[loop.name for loop in found.closed],
         available=len(found.fitting) + len(found.too_long) + len(found.closed),
-        is_beyond_forecast=ranked.is_beyond_forecast,
     )
 
 

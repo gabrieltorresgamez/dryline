@@ -190,6 +190,8 @@ def _parse_response(raw: bytes, cells: Sequence[Cell], fetched: datetime) -> dic
         forecast = _parse_location(item, fetched)
         if forecast is not None:
             parsed[cell] = forecast
+    if not parsed:  # So that a changed format pauses the calls, too.
+        raise _InvalidResponseError
     return parsed
 
 

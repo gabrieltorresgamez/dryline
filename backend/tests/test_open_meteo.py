@@ -718,3 +718,17 @@ def test_qr9_without_a_free_thread_the_next_request_tries_again(
         assert adapter.get([KLAUSEN]) == {}
     clock.advance(3600)
     assert set(adapter.get([KLAUSEN])) == {KLAUSEN}
+
+
+def test_c11_an_answer_in_an_unknown_format_pauses_the_calls() -> None:
+    clock = FakeClock()
+    calls = 0
+
+    def fetch(_url: str, _timeout: float) -> bytes:
+        nonlocal calls
+        calls += 1
+        return b'{"elevation": 400, "hourly": {}}'
+
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
+    assert adapter.get([KLAUSEN]) == adapter.get([KLAUSEN]) == {}
+    assert calls == 1
