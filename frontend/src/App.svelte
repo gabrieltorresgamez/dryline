@@ -411,6 +411,17 @@
     void focus("loop-title");
   }
 
+  /** Chosen on the map, from the list or while another one is open. */
+  async function selectLoop(loop: Loop) {
+    if (isOpen) {
+      void closeLoop();
+      return openLoop(loop);
+    }
+    selected = loop;
+    await tick();
+    document.getElementById(`open-${loop.id}`)?.scrollIntoView({ block: "nearest" });
+  }
+
   async function closeLoop(next = selected ? `open-${selected.id}` : "loops-title") {
     if (locating || run !== opened) {
       run++; // An update from here belongs to this ride. A search from the list goes on.
@@ -984,6 +995,7 @@
           }
           waypoints={view === "own" && own ? own.waypoints : []}
           onpick={pick}
+          onselect={view === "loops" && !sharing && !listener ? selectLoop : undefined}
           onmove={view === "own" && !sharing ? moveWaypoint : undefined}
         />
         <div class="layers">
