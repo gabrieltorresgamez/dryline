@@ -267,6 +267,8 @@ class PassAnswer(BaseModel):
     source: str | None
     expires: date | None  # Only if it is open
     date: date | None
+    lon: float
+    lat: float
 
 
 class PossibleClosureAnswer(BaseModel):
@@ -478,13 +480,15 @@ def _forecast_answer(
 
 
 def _pass_answer(name: str, ranked: Ranked) -> PassAnswer:
-    status = ranked.statuses[name]
+    status, one = ranked.statuses[name], ranked.passes[name]
     return PassAnswer(
-        name=ranked.passes[name].name,
+        name=one.name,
         status=status.state,
         source=status.source,
         date=status.date,
         expires=status.expires,
+        lon=one.point.lon,
+        lat=one.point.lat,
     )
 
 

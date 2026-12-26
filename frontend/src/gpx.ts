@@ -4,6 +4,13 @@ import { toSwissGrid } from "./swisstopo";
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
 const xml = (text: string) => text.replace(/[&<>"]/g, (char) => ESCAPES[char]!);
 
+/** How far a place is from the straight line between two others, on the Swiss grid. */
+export function distance([x, y]: Position, [ax, ay]: Position, [bx, by]: Position): number {
+  const [px, py, dx, dy] = [x - ax, y - ay, bx - ax, by - ay];
+  const along = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
+  return Math.hypot(px - along * dx, py - along * dy);
+}
+
 /** Leaves out points that are less than a few metres off the line between their neighbours, because
  * older devices stop at 10,000 points (Douglas-Peucker, without recursion). */
 export function thin(line: Position[], metres = 3): Position[] {
@@ -12,16 +19,10 @@ export function thin(line: Position[], metres = 3): Position[] {
   const open: [number, number][] = [[0, line.length - 1]];
   for (let part = open.pop(); part; part = open.pop()) {
     const [first, last] = part;
-    const [x, y] = flat[first]!;
-    const dx = flat[last]![0] - x;
-    const dy = flat[last]![1] - y;
     let farthest = 0;
     let most = metres;
     for (let i = first + 1; i < last; i++) {
-      const px = flat[i]![0] - x;
-      const py = flat[i]![1] - y;
-      const along = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy || 1)));
-      const off = Math.hypot(px - along * dx, py - along * dy);
+      const off = distance(flat[i]!, flat[first]!, flat[last]!);
       if (off > most) [farthest, most] = [i, off];
     }
     if (farthest) {

@@ -430,7 +430,7 @@ def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None
     closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
     answer = ask(an_app(tmp_path, FakeRouter, content(status=closed))).json()
     source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01", "expires": None}
-    left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source}]}
+    left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source, **KLAUSEN_PLACE}]}
     assert (answer["loops"], answer["closed"]) == ([], [{**left_out, "road_updated": None}])
 
 
@@ -655,9 +655,7 @@ def test_fr22_a_loop_over_an_unknown_pass_is_left_out_unless_included(tmp_path: 
     assert answer["unknown"] == [{"name": "Test loop", "passes": ["Klausen"]}]
     assert answer["available"] == 1
     (loop,) = ask(an_app(tmp_path, FakeRouter), include_unknown=True).json()["loops"]
-    assert loop["passes"] == [
-        {"name": "Klausen", "status": "unknown", "source": None, "date": None, "expires": None}
-    ]
+    assert loop["passes"] == [UNKNOWN]
 
 
 def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
@@ -671,6 +669,7 @@ def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
             "source": "https://example.org/",
             "date": "2027-07-01",
             "expires": "2027-07-20",
+            **KLAUSEN_PLACE,
         }
     ]
 
@@ -691,6 +690,7 @@ def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
         "source": FEDRO,
         "date": "2027-07-01",
         "expires": None,
+        **KLAUSEN_PLACE,
     }
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
     assert ask(an_app(tmp_path, FakeRouter)).json()["closures_checked"] is None
@@ -740,7 +740,15 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
     ]
 
 
-UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None, "expires": None}
+KLAUSEN_PLACE = {"lon": 8.9, "lat": 47.0}
+UNKNOWN = {
+    "name": "Klausen",
+    "status": "unknown",
+    "source": None,
+    "date": None,
+    "expires": None,
+    **KLAUSEN_PLACE,
+}
 
 
 def test_c4_c9_the_notice_of_the_host_replaces_the_one_that_names_the_author(

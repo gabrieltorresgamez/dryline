@@ -13,6 +13,7 @@
   } from "./api";
   import Confirm from "./Confirm.svelte";
   import { duration, kilometres, minutesLater } from "./format";
+  import GoogleMaps from "./GoogleMaps.svelte";
   import { fileName, gpx, save } from "./gpx";
   import { MAX_LINK, toLink } from "./link";
   import { allStops, type Own } from "./own";
@@ -284,6 +285,7 @@
         <button type="button" class="control" disabled={!ready} onclick={() => ask(saveFile)}>
           Save shared GPX
         </button>
+        <GoogleMaps loop={ready?.loop ?? null} roads={ride.roads} meeting={meeting?.name} />
         <button type="button" class="control" onclick={onclose}>Close</button>
       </div>
     {/snippet}
@@ -377,11 +379,5 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
-  }
-
-  .actions button:disabled {
-    border-color: var(--hairline);
-    color: var(--ink-muted);
-    cursor: default;
   }
 </style>
