@@ -20,7 +20,7 @@ import zipfile
 import zlib
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import PurePosixPath
 
@@ -72,6 +72,30 @@ _CHUNK_SIZE = 64 * 1024
 
 _CLOSURE_TYPES = frozenset({"roadClosed", "closedPermanentlyForTheWinter", "carriagewayClosures"})
 _ACTIVE_VALIDITY = frozenset({"active", "definedByValidityTimeSpec"})
+# Anything else, also an unknown type, counts as closed for motorcycles.
+_OTHER_VEHICLES = frozenset(
+    {
+        "agriculturalVehicle",
+        "articulatedVehicle",
+        "bicycle",
+        "bus",
+        "car",
+        "carOrLightVehicle",
+        "carWithCaravan",
+        "carWithTrailer",
+        "constructionOrMaintenanceVehicle",
+        "fourWheelDrive",
+        "highSidedVehicle",
+        "lorry",
+        "tanker",
+        "threeWheeledVehicle",
+        "trailer",
+        "tram",
+        "van",
+        "vehicleWithCaravan",
+        "vehicleWithTrailer",
+    }
+)
 _PART_TIME_STATUSES = frozenset({"duringTheNight", "duringTheDayTime"})
 _PRIMARY_LOC_TAGS = frozenset(
     {"alertCMethod4PrimaryPointLocation", "alertCMethod2PrimaryPointLocation"}
@@ -82,6 +106,7 @@ _SECONDARY_LOC_TAGS = frozenset(
 
 type TableFetchFn = Callable[[str, float], bytes]
 type FeedFetchFn = Callable[[str, dict[str, str], bytes, float], bytes]
+type _RecordKey = tuple[str, str]  # The ids of the message and of its part
 
 
 class _ResponseTooLargeError(Exception):
@@ -139,10 +164,17 @@ def _http_get_table(url: str, timeout: float) -> bytes:
         return _read_limited(resp, MAX_TABLE_ZIP_BYTES, deadline)
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Otherwise the token would go to the other address too."""
+
+    def redirect_request(self, *_: object) -> None:
+        return None
+
+
 def _http_post_feed(url: str, headers: dict[str, str], body: bytes, timeout: float) -> bytes:
     deadline = time.monotonic() + MAX_DOWNLOAD_S
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
-    with urllib.request.urlopen(req, timeout=timeout) as resp:
+    with urllib.request.build_opener(_NoRedirect).open(req, timeout=timeout) as resp:
         return _read_limited(resp, MAX_FEED_DOWNLOAD_BYTES, deadline)
 
 
@@ -315,9 +347,9 @@ def _parse_iso(value: str) -> datetime | None:
         return None
     try:
         dt = datetime.fromisoformat(value)
-    except ValueError:
+        return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+    except (ValueError, OverflowError):  # The year 1 can't be moved to another time zone.
         return None
-    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
 def _parse_point_coords(el: ET.Element | None) -> Point | None:
@@ -356,21 +388,23 @@ def _is_cancelled(record: ET.Element) -> bool:
 
 
 def _is_excluded_vehicle(record: ET.Element) -> bool:
-    vehicle_specs = _children(record, "forVehiclesWithCharacteristicsOf")
-    if not vehicle_specs:
-        return False
-    for spec in vehicle_specs:
-        for vtype in _children(spec, "vehicleType"):
-            if "motorcycle" in _text(vtype).lower():
-                return False
-    return True
+    """Closed only for vehicles that surely aren't motorcycles, such as lorries."""
+    specs = _children(record, "forVehiclesWithCharacteristicsOf")
+
+    def is_other(spec: ET.Element) -> bool:
+        types = {_text(one) for one in _children(spec, "vehicleType")}
+        # Without a type, it names a weight or a size, which a motorcycle doesn't reach.
+        return types <= _OTHER_VEHICLES if types else len(spec) > 0
+
+    return bool(specs) and all(is_other(spec) for spec in specs)
 
 
 def _is_excluded_carriageway(group: ET.Element) -> bool:
     for el in group.iter():
         if _local(el.tag) != "affectedCarriagewayAndLanes":
             continue
-        if _children(el, "lane"):
+        lanes = {_text(lane) for lane in _children(el, "lane")}
+        if lanes and "allLanesCompleteCarriageway" not in lanes:
             return True
         for cw in _children(el, "carriageway"):
             if "sliproad" in _text(cw).lower():
@@ -420,12 +454,15 @@ def _extract_locations(group: ET.Element) -> tuple[_ParsedLoc, ...]:
 def _parse_validity(
     validity: ET.Element,
 ) -> tuple[tuple[tuple[datetime, datetime | None], ...], bool] | None:
-    if _text(_child(validity, "validityStatus")) not in _ACTIVE_VALIDITY:
+    status = _text(_child(validity, "validityStatus"))
+    if status not in _ACTIVE_VALIDITY:
         return None
     spec = _child(validity, "validityTimeSpecification")
     if spec is None:
-        return None
+        spec = ET.Element("validityTimeSpecification")
     overall_start = _parse_iso(_text(_child(spec, "overallStartTime")))
+    if overall_start is None and status == "active":
+        overall_start = datetime.min.replace(tzinfo=UTC)  # It has started, but nobody says when.
     overall_end = _parse_iso(_text(_child(spec, "overallEndTime")))
 
     periods: list[tuple[datetime, datetime | None]] = []
@@ -484,7 +521,8 @@ def _parse_record(record: ET.Element) -> _ParsedRecord | None:
     )
 
 
-def _parse_feed_xml(raw: bytes, *, is_full: bool) -> dict[str, tuple[_ParsedRecord, ...] | None]:
+def _parse_feed_xml(raw: bytes, *, is_full: bool) -> dict[_RecordKey, _ParsedRecord | None]:
+    """None for everything that isn't a closure, or no longer. Raises if it isn't an answer."""
     lower_raw = raw.lower()
     if b"<!doctype" in lower_raw or b"<!entity" in lower_raw:
         raise _InvalidResponseError
@@ -493,21 +531,21 @@ def _parse_feed_xml(raw: bytes, *, is_full: bool) -> dict[str, tuple[_ParsedReco
     except ET.ParseError as exc:
         raise _InvalidResponseError from exc
 
+    # Without changes, the answer is this element with nothing but the sender in it.
+    if not any(_local(el.tag) == "d2LogicalModel" for el in root.iter()):
+        raise _InvalidResponseError
     situations = [el for el in root.iter() if _local(el.tag) == "situation"]
     if is_full and not situations:
         raise _InvalidResponseError
 
-    parsed: dict[str, tuple[_ParsedRecord, ...] | None] = {}
+    parsed: dict[_RecordKey, _ParsedRecord | None] = {}
     for sit in situations:
         sit_id = sit.attrib.get("id", "").strip()
         if not sit_id:
             continue
-        records = _children(sit, "situationRecord")
-        if any(_is_cancelled(rec) for rec in records):
-            parsed[sit_id] = None
-            continue
-        closures = tuple(item for rec in records if (item := _parse_record(rec)) is not None)
-        parsed[sit_id] = closures
+        for rec in _children(sit, "situationRecord"):
+            key = (sit_id, rec.attrib.get("id", "").strip())
+            parsed[key] = None if _is_cancelled(rec) else _parse_record(rec)
     return parsed
 
 
@@ -573,7 +611,9 @@ class FedroClosures:
         self._table_retry_mono = -math.inf
         self._in_table_outage = False
 
-        self._situations: dict[str, tuple[_ParsedRecord, ...]] = {}
+        self._records: dict[_RecordKey, _ParsedRecord] = {}
+        self._checked: datetime | None = None
+        self._failures = 0
         self._calls: deque[float] = deque()
         self._paused_until = -math.inf
         self._in_feed_outage = False
@@ -588,8 +628,8 @@ class FedroClosures:
 
     @property
     def checked(self) -> datetime | None:
-        # Without the table, most closures have no place, so nothing was really checked.
-        return self._last_success_utc if self._table else None
+        """Read it before `current`, so that it is never newer than the closures."""
+        return self._checked
 
     def refresh(self) -> None:
         """Run one update round. Never raises to the caller."""
@@ -598,7 +638,7 @@ class FedroClosures:
         with self._lock:
             now_mono = self._monotonic()
             table_loaded = self._ensure_table_locked(now_mono)
-            if table_loaded and self._situations:
+            if table_loaded:
                 self._rebuild_current_locked(self._now())
 
             now_mono = self._monotonic()
@@ -689,16 +729,11 @@ class FedroClosures:
         return headers
 
     def _apply_updates_locked(
-        self, updates: dict[str, tuple[_ParsedRecord, ...] | None], *, is_full: bool
+        self, updates: dict[_RecordKey, _ParsedRecord | None], *, is_full: bool
     ) -> None:
-        if is_full:
-            self._situations = {sit_id: recs for sit_id, recs in updates.items() if recs}
-            return
-        for sit_id, recs in updates.items():
-            if recs:
-                self._situations[sit_id] = recs
-            else:
-                self._situations.pop(sit_id, None)
+        # Record by record, so that a change of one part never drops the other closures.
+        merged = updates if is_full else {**self._records, **updates}
+        self._records = {key: record for key, record in merged.items() if record}
 
     def _record_feed_success_locked(self, started_utc: datetime, *, is_full: bool) -> None:
         now_mono = self._monotonic()
@@ -707,11 +742,14 @@ class FedroClosures:
         if is_full:
             self._last_full_mono = now_mono
         self._in_feed_outage = False
+        self._failures = 0
 
     def _record_feed_failure_locked(self, kind: str, retry_after: float | None) -> None:
-        delay = FAILURE_PAUSE_S
+        # Longer each time, because a failed full load counts at the provider too (C11).
+        delay = min(MAX_PAUSE_S, FAILURE_PAUSE_S * 2 ** min(self._failures, 10))
+        self._failures += 1
         if retry_after is not None:
-            delay = min(MAX_PAUSE_S, max(FAILURE_PAUSE_S, retry_after))
+            delay = min(MAX_PAUSE_S, max(delay, retry_after))
         now_mono = self._monotonic()
         self._paused_until = max(self._paused_until, now_mono + delay)
         if not self._in_feed_outage:
@@ -720,43 +758,28 @@ class FedroClosures:
             logger.warning("FEDRO feed failed: %s", kind)
 
     def _rebuild_current_locked(self, now_utc: datetime) -> None:
-        pruned_situations: dict[str, tuple[_ParsedRecord, ...]] = {}
+        kept: dict[_RecordKey, _ParsedRecord] = {}
         closures: list[Closure] = []
         unknown_codes = 0
 
-        for sit_id, records in self._situations.items():
-            active_records: list[_ParsedRecord] = []
-            for rec in records:
-                active_periods = tuple((s, e) for s, e in rec.periods if e is None or e >= now_utc)
-                if not active_periods:
-                    continue
-                active_records.append(
-                    _ParsedRecord(
-                        locations=rec.locations,
-                        periods=active_periods,
-                        updated=rec.updated,
-                        is_part_time=rec.is_part_time,
-                    )
+        for key, rec in self._records.items():
+            periods = tuple((s, e) for s, e in rec.periods if e is None or e >= now_utc)
+            if not periods:
+                continue
+            kept[key] = replace(rec, periods=periods)
+            for loc in rec.locations:
+                lines, missing = self._resolve_location_locked(loc)
+                unknown_codes += missing
+                closures.extend(
+                    Closure(line, start, end, rec.updated, rec.is_part_time)
+                    for line in lines
+                    for start, end in periods
                 )
-                for loc in rec.locations:
-                    lines, missing = self._resolve_location_locked(loc)
-                    unknown_codes += missing
-                    for line in lines:
-                        for start, end in active_periods:
-                            closures.append(
-                                Closure(
-                                    line=line,
-                                    starts=start,
-                                    ends=end,
-                                    updated=rec.updated,
-                                    is_part_time=rec.is_part_time,
-                                )
-                            )
-            if active_records:
-                pruned_situations[sit_id] = tuple(active_records)
 
-        self._situations = pruned_situations
+        self._records = kept
         self._current = tuple(dict.fromkeys(closures))
+        # Without the table, most closures have no place, so nothing was really checked.
+        self._checked = self._last_success_utc if self._table else None
         if unknown_codes > 0:
             logger.info("FEDRO: skipped %d unknown location codes", unknown_codes)
 

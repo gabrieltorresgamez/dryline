@@ -20,6 +20,7 @@
     selected: Loop | null;
   } = $props();
 
+  const isLink = (source: string | null) => /^https?:/.test(source ?? "");
   const open = (loop: Loop) => loop.passes.filter((pass) => pass.status === "open" && pass.source);
 
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
@@ -45,9 +46,22 @@
         : ""}. Leave earlier, ride longer, or start closer to it.
     </p>
   {/if}
-  {#if found.closed.length}
-    <p>Left out because a pass or road is closed: {found.closed.join("; ")}.</p>
-  {/if}
+  {#each found.closed as loop (loop.name)}
+    <p>
+      Left out: {loop.name}.
+      {#each loop.passes as pass (pass.name)}
+        {pass.name} is closed, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a
+            href={pass.source}
+          >
+            source
+          </a>{:else}reported by the Federal Roads Office{/if}.
+      {/each}
+      {#if loop.road_updated && !loop.passes.length}
+        A road on the way is closed, as of {longDate(loop.road_updated)}, reported by the Federal
+        Roads Office.
+      {/if}
+    </p>
+  {/each}
   {#if found.unknown.length}
     <div class="unknown">
       <Warning title="Pass status unknown">
@@ -123,6 +137,11 @@
     <p>Dryline only knows the passes named here. Check any others on your way yourself.</p>
   {/if}
   {#if found.closures_checked}
+    {#if found.closures_old}
+      <Warning title="Old list of closed roads">
+        A road on your way can have been closed since then.
+      </Warning>
+    {/if}
     <p>
       Closed roads checked on {dayAndClock(found.closures_checked)}. The list is incomplete. Data
       source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP).

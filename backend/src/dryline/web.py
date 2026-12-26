@@ -20,6 +20,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, BaseModel, Field
 
 from dryline.content import ContentError
+from dryline.core.closures import metres_until
 from dryline.core.judging import Assessment, Outlook, Weather
 from dryline.core.planning import Ride, Suggestion
 from dryline.core.routing import NoRouteError, Point, Router
@@ -91,8 +92,9 @@ class PassAnswer(BaseModel):
 
 
 class PossibleClosureAnswer(BaseModel):
-    """At one place, or only at certain hours, so it may not affect the ride."""
+    """Only nearby, at one place, or at certain hours, so it may not affect the ride."""
 
+    metres: float  # From the start of the ride
     updated: datetime
     is_part_time: bool
 
@@ -154,13 +156,21 @@ class UnknownAnswer(BaseModel):
     passes: list[str]
 
 
+class ClosedAnswer(BaseModel):
+    """A loop that was left out, its closed passes, and when a closed road on it was reported."""
+
+    name: str
+    passes: list[PassAnswer]
+    road_updated: datetime | None
+
+
 class SuggestionAnswer(BaseModel):
     loops: list[LoopAnswer]
     shortest: ShortestAnswer | None
-    closed: list[str]
+    closed: list[ClosedAnswer]
     unknown: list[UnknownAnswer]
     available: int
-    closures_checked: datetime | None  # None: the traffic feed is off or failing
+    closures_checked: datetime | None  # None: never, or the traffic feed is off
 
 
 def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None:
@@ -207,6 +217,13 @@ def _forecast_answer(found: Assessment, taken: timedelta, end: datetime) -> Fore
     )
 
 
+def _pass_answer(name: str, ranked: Ranked) -> PassAnswer:
+    status = ranked.statuses[name]
+    return PassAnswer(
+        name=ranked.passes[name].name, status=status.state, source=status.source, date=status.date
+    )
+
+
 def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> LoopAnswer:
     line: list[tuple[float, float]] = []
     for leg in found.legs:
@@ -215,6 +232,7 @@ def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> Loo
             if not line or line[-1] != position:
                 line.append(position)
     loop = found.loop
+    points = [point for leg in found.legs for point in leg.line]
     metres = sum(leg.metres for leg in found.legs)
     return LoopAnswer(
         id=loop.id,
@@ -224,19 +242,18 @@ def _loop_answer(found: Suggestion, forecast: Assessment, ranked: Ranked) -> Loo
         metres=metres,
         riding_seconds=found.riding.total_seconds(),
         break_seconds=found.breaks.total_seconds(),
-        passes=[
-            PassAnswer(
-                name=ranked.passes[name].name,
-                status=ranked.statuses[name].state,
-                source=ranked.statuses[name].source,
-                date=ranked.statuses[name].date,
-            )
-            for name in found.passes
-        ],
-        possible_closures=[
-            PossibleClosureAnswer(updated=one.updated, is_part_time=one.is_part_time)
-            for one in found.possible_closures
-        ],
+        passes=[_pass_answer(name, ranked) for name in found.passes],
+        possible_closures=sorted(
+            (
+                PossibleClosureAnswer(
+                    metres=metres_until(points, one),
+                    updated=one.updated,
+                    is_part_time=one.is_part_time,
+                )
+                for one in found.possible_closures
+            ),
+            key=lambda one: one.metres,
+        ),
         forecast=_forecast_answer(forecast, found.riding + found.breaks, ranked.end),
         line=line,
     )
@@ -255,7 +272,14 @@ def _suggestion_answer(ranked: Ranked) -> SuggestionAnswer:
     return SuggestionAnswer(
         loops=[_loop_answer(one, forecast, ranked) for one, forecast in ranked.fitting],
         shortest=shortest,
-        closed=[loop.name for loop in found.closed],
+        closed=[
+            ClosedAnswer(
+                name=one.loop.name,
+                passes=[_pass_answer(name, ranked) for name in one.passes],
+                road_updated=one.road.updated if one.road else None,
+            )
+            for one in found.closed
+        ],
         unknown=[
             UnknownAnswer(
                 name=one.loop.name,

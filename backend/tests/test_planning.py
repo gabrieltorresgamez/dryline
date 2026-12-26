@@ -114,7 +114,7 @@ def test_fr21_a_loop_over_a_closed_pass_is_left_out() -> None:
     closed = PassStatus("closed", "https://example.org/", date(2027, 7, 1), None)
     found = plan(ride(20, 20), TRACKS, a_pass(closed), ROUTER)
     assert not found.fitting and not found.too_long
-    assert [entry.id for entry in found.closed] == ["test"]
+    assert [entry.loop.id for entry in found.closed] == ["test"]
 
 
 def test_fr3_longest_fitting_loop_first_and_shortest_too_long_first() -> None:
@@ -166,7 +166,9 @@ CLOSED_ROAD = Closure((CORNERS[2], CORNERS[3]), SINCE, None, SINCE)
 
 def test_fr21_a_loop_over_a_closed_road_is_left_out() -> None:
     found = plan(ride(40, 40), TRACKS, a_pass(), ROUTER, [CLOSED_ROAD])
-    assert not found.fitting and [one.id for one in found.closed] == ["test"]
+    assert not found.fitting and [(one.loop.id, one.road) for one in found.closed] == [
+        ("test", CLOSED_ROAD)
+    ]
 
 
 def test_fr21_the_way_avoids_a_closed_road() -> None:

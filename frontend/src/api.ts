@@ -55,29 +55,35 @@ export interface Loop {
   metres: number;
   riding_seconds: number;
   break_seconds: number;
-  passes: {
-    name: string;
-    status: "open" | "closed" | "unknown";
-    source: string | null;
-    date: string | null;
-  }[];
-  /** At one place, or only at certain hours, so they may not affect the ride. */
-  possible_closures: { updated: string; is_part_time: boolean }[];
+  passes: PassStatus[];
+  /** Only nearby, at one place, or at certain hours, so they may not affect the ride. */
+  possible_closures: { metres: number; updated: string; is_part_time: boolean }[];
   forecast: Forecast;
   line: Position[];
+}
+
+export interface PassStatus {
+  name: string;
+  status: "open" | "closed" | "unknown";
+  /** A link, or the name of the traffic feed. */
+  source: string | null;
+  date: string | null;
 }
 
 export interface Suggestions {
   loops: Loop[];
   /** The shortest loop that takes too long, if none fits. */
   shortest: { name: string; riding_seconds: number; break_seconds: number } | null;
-  closed: string[];
+  /** Left out, with the closed passes, and when a closed road on it was reported. */
+  closed: { name: string; passes: PassStatus[]; road_updated: string | null }[];
   /** Left out, because the status of these passes is unknown. */
   unknown: { name: string; passes: string[] }[];
   /** How many loops exist at all. */
   available: number;
-  /** When the traffic feed last answered. null: closures aren't checked. */
+  /** When the traffic feed last answered. null: never, or it is off. */
   closures_checked: string | null;
+  /** Set by the page itself, which can stay open for hours. */
+  closures_old?: boolean;
 }
 
 export class ApiError extends Error {}

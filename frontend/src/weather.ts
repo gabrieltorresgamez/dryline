@@ -16,10 +16,12 @@ export function clock(iso: string): string {
   });
 }
 
-/** With the day, because an old forecast can be from yesterday. */
+/** With the date, because old data can be from last week. */
 export function dayAndClock(iso: string): string {
   const day = new Date(iso).toLocaleDateString("en-GB", {
     weekday: "long",
+    day: "numeric",
+    month: "long",
     timeZone: "Europe/Zurich",
   });
   return `${day}, ${clock(iso)}`;
@@ -27,7 +29,9 @@ export function dayAndClock(iso: string): string {
 
 /** The page can stay open for hours. Gives back the same object as long as nothing got old. */
 export function aged(found: Suggestions, now: number): Suggestions {
-  let changed = false;
+  const { closures_checked: checked } = found;
+  const closures_old = checked !== null && now - Date.parse(checked) > OLD_AFTER;
+  let changed = closures_old !== (found.closures_old ?? false);
   const loops = found.loops.map((loop) => {
     const { is_old, fetched, outlook } = loop.forecast;
     if (is_old || !fetched || now - Date.parse(fetched) <= OLD_AFTER) return loop;
@@ -39,7 +43,7 @@ export function aged(found: Suggestions, now: number): Suggestions {
     };
     return { ...loop, forecast };
   });
-  return changed ? { ...found, loops } : found;
+  return changed ? { ...found, loops, closures_old } : found;
 }
 
 /** The part with the highest value. */

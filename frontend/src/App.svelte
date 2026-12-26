@@ -30,7 +30,7 @@
     busy = true;
     problem = "";
     try {
-      found = await findLoops(asked);
+      found = aged(await findLoops(asked), Date.now());
       ride = asked;
       selected = found.loops[0] ?? null;
       editing = false;

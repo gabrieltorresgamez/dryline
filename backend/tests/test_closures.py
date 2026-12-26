@@ -1,7 +1,17 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 
-from dryline.core.closures import FEDRO, Closure, closed_passes, during, on_the_way, statuses
+import pytest
+
+from dryline.core.closures import (
+    FEDRO,
+    Closure,
+    closed_passes,
+    during,
+    metres_until,
+    on_the_way,
+    statuses,
+)
 from dryline.core.content import KnownStatus, Pass, PassStatus
 from dryline.core.routing import Point
 
@@ -36,8 +46,22 @@ def test_fr21_a_closure_closes_the_pass_it_crosses() -> None:
 def test_fr21_a_ride_uses_a_closed_stretch_only_if_two_places_are_on_the_way() -> None:
     along = (Point(7.9, 47.0), Point(8.15, 47.0))
     across = (Point(8.1, 46.9), Point(8.1, 47.1))
-    assert on_the_way(along, [CLOSED]) == (True, ())
-    assert on_the_way(across, [CLOSED]) == (False, ())
+    assert on_the_way(along, [CLOSED]) == (CLOSED, ())
+    assert on_the_way(across, [CLOSED]) == (None, (CLOSED,))
+
+
+def test_qr19_a_ride_that_joins_or_passes_near_a_closed_road_is_warned() -> None:
+    halfway = (Point(8.1, 47.2), Point(8.15, 47.01), Point(8.2, 47.0), Point(8.3, 47.0))
+    assert on_the_way(halfway, [CLOSED]) == (None, (CLOSED,))
+    beside = (Point(7.9, 47.002), Point(8.3, 47.002))  # 222 m
+    assert on_the_way(beside, [CLOSED]) == (None, (CLOSED,))
+    far = (Point(7.9, 47.01), Point(8.3, 47.01))  # 1.1 km
+    assert on_the_way(far, [CLOSED]) == (None, ())
+
+
+def test_qr19_the_place_of_a_closure_on_the_ride() -> None:
+    line = (Point(7.9, 47.0), Point(8.0, 47.0), TOP, Point(8.3, 47.0))
+    assert metres_until(line, replace(CLOSED, line=(TOP,))) == pytest.approx(15_167, rel=0.01)
 
 
 def test_fr21_closures_at_one_place_or_certain_hours_are_only_possible() -> None:
@@ -46,7 +70,7 @@ def test_fr21_closures_at_one_place_or_certain_hours_are_only_possible() -> None
     one_place = replace(CLOSED, line=(TOP,))
     elsewhere = replace(CLOSED, line=(Point(8.1, 47.01),))
     found = on_the_way(along, [at_night, one_place, elsewhere])
-    assert found == (False, (at_night, one_place))
+    assert found == (None, (at_night, one_place))
 
 
 def test_fr21_qr18_the_feed_closes_a_pass_but_never_opens_one() -> None:

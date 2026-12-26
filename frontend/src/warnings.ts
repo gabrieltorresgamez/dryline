@@ -1,5 +1,5 @@
 import type { Loop } from "./api";
-import { longDate } from "./format";
+import { kilometres, longDate } from "./format";
 import { clock, dayAndClock, degrees, worst } from "./weather";
 
 export interface Warning {
@@ -54,6 +54,7 @@ export function warnings(loop: Loop): Warning[] {
   }
   const closures = loop.possible_closures;
   if (closures.length) {
+    const places = [...new Set(closures.map((closure) => kilometres(closure.metres)))];
     const updated = closures
       .map((closure) => closure.updated)
       .sort()
@@ -62,7 +63,7 @@ export function warnings(loop: Loop): Warning[] {
       title: "Possible closure on the way",
       text: `The Federal Roads Office reports ${
         closures.length === 1 ? "a road" : `${closures.length} roads`
-      } closed at one place or at certain hours. Last change: ${longDate(updated)}.`,
+      } closed on or near your way, around ${places.join(", ")} from the start. Check before you leave. Last change: ${longDate(updated)}.`,
     });
   }
   return found;

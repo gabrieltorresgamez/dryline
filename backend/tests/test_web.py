@@ -13,7 +13,7 @@ from httpx2 import Response
 
 from dryline.content import ContentError
 from dryline.core.area import Area
-from dryline.core.closures import Closure, Closures, NoClosures
+from dryline.core.closures import FEDRO, Closure, Closures, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint
 from dryline.core.routing import Leg, NoRouteError, Point, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour
@@ -266,7 +266,9 @@ def test_qr18_a_pass_without_a_current_status_is_unknown(
 def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None:
     closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
     answer = ask(an_app(tmp_path, FakeRouter, content(status=closed))).json()
-    assert (answer["loops"], answer["closed"]) == ([], ["Test loop"])
+    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01"}
+    left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source}]}
+    assert (answer["loops"], answer["closed"]) == ([], [{**left_out, "road_updated": None}])
 
 
 def test_the_shortest_loop_is_named_when_none_fits(tmp_path: Path) -> None:
@@ -496,12 +498,59 @@ def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
         checked = NOW
 
     answer = ask(an_app(tmp_path, FakeRouter, closures=Feed())).json()
-    assert (answer["loops"], answer["closed"]) == ([], ["Test loop"])
+    (left_out,) = answer["closed"]
+    assert (answer["loops"], left_out["name"]) == ([], "Test loop")
+    (klausen,) = left_out["passes"]
+    assert klausen == {
+        "name": "Klausen",
+        "status": "closed",
+        "source": FEDRO,
+        "date": "2027-07-01",
+    }
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
     assert ask(an_app(tmp_path, FakeRouter)).json()["closures_checked"] is None
 
 
 NOW = datetime(2027, 7, 1, tzinfo=UTC)
+
+
+def test_qr18_a_check_during_the_search_is_not_claimed(tmp_path: Path) -> None:
+    """The ride was planned with the list from before, so the answer names that time."""
+
+    class Feed:
+        checked = NOW
+
+        @property
+        def current(self) -> tuple[Closure, ...]:
+            self.checked = NOW + timedelta(hours=1)
+            return ()
+
+    answer = ask(an_app(tmp_path, FakeRouter, closures=Feed())).json()
+    assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
+
+
+def test_qr9_qr18_the_gate_with_every_source_off(tmp_path: Path) -> None:
+    """No forecast, no traffic feed, and no pass status: nothing looks open or dry."""
+    answer = ask(an_app(tmp_path, FakeRouter), include_unknown=True).json()
+    (loop,) = answer["loops"]
+    assert {one["status"] for one in loop["passes"]} == {"unknown"}
+    assert (loop["forecast"]["outlook"], loop["forecast"]["has_gaps"]) == ("unknown", True)
+    assert answer["closures_checked"] is None
+
+
+def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
+    start = Point(8.5402, 47.3782)
+
+    class Feed:
+        current = (Closure((start,), NOW - timedelta(days=9), None, NOW),)
+        checked = NOW
+
+    (loop,) = ask(an_app(tmp_path, FakeRouter, closures=Feed()), include_unknown=True).json()[
+        "loops"
+    ]
+    assert loop["possible_closures"] == [
+        {"metres": 0.0, "updated": "2027-07-01T00:00:00Z", "is_part_time": False}
+    ]
 
 
 UNKNOWN = {"name": "Klausen", "status": "unknown", "source": None, "date": None}
