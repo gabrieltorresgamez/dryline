@@ -57,7 +57,7 @@ class Settings:
         ):
             if address and not address.startswith(("https://", "http://")):
                 raise SettingsError(f"{name} must start with https:// or http://")
-        if public_url and not re.fullmatch(r"https?://[^/?#@\s]+/?", public_url):
+        if public_url and not re.fullmatch(r"https?://[^/?#@\s\"'<>&\\]+/?", public_url):
             raise SettingsError(
                 "PUBLIC_URL must be without a path, such as https://dryline.example"
             )
