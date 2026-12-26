@@ -101,7 +101,13 @@
   }
 </script>
 
-<div class="field">
+<!-- Firefox on a phone moves the focus to the tapped place, and the list must still be there. -->
+<div
+  class="field"
+  onfocusout={({ currentTarget, relatedTarget }) => {
+    if (!currentTarget.contains(relatedTarget as Node | null)) stop();
+  }}
+>
   <label for={id}>{label}</label>
   <div class="row">
     <input
@@ -120,7 +126,6 @@
       oninput={type}
       onkeydown={key}
       onfocus={() => !place && type()}
-      onblur={stop}
     />
     {#if canLocate}
       <button type="button" class="control icon" aria-label="Use your location" onclick={locate}>
@@ -138,8 +143,9 @@
       <li
         id="{id}-{i}"
         role="option"
+        tabindex="-1"
         aria-selected={i === active}
-        onpointerdown={(event) => event.preventDefault()}
+        onmousedown={(event) => event.preventDefault()}
         onclick={() => choose(found)}
       >
         {found.name}
