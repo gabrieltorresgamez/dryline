@@ -179,6 +179,11 @@ h2[tabindex="-1"] {
   cursor: pointer;
 }
 
+/* Safari would add its own arrow. */
+.fold > summary::-webkit-details-marker {
+  display: none;
+}
+
 .fold > summary::after {
   position: absolute;
   top: calc(50% - 0.4rem);
