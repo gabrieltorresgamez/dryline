@@ -104,6 +104,19 @@ def test_qr18_a_missing_hour_or_place_is_never_dry() -> None:
     assert at_nine({}).outlook == "unknown"
 
 
+def test_fr15_the_least_rain_stands_beside_the_most() -> None:
+    drizzle = {(TOP, 10): replace(FINE, rain=1.24), (TOP, 11): replace(FINE, rain=0.21)}
+    found = at_nine(weather_of(drizzle))
+    assert (found.weather[1].least_rain, found.weather[1].rain) == (0.2, 1.2)
+    assert found.outlook == "over"
+
+
+@pytest.mark.parametrize("missing", [None, replace(FINE, rain=None)])
+def test_qr18_a_missing_hour_leaves_the_least_rain_unknown(missing: Hour | None) -> None:
+    top = at_nine(weather_of({(TOP, 10): missing, (TOP, 11): replace(FINE, rain=2.0)})).weather[1]
+    assert (top.least_rain, top.rain) == (None, 2.0)
+
+
 def test_qr18_known_rain_counts_even_if_another_hour_is_missing() -> None:
     found = at_nine(weather_of({(TOP, 10): None, (TOP, 11): replace(FINE, rain=2.0)}))
     assert (found.outlook, found.has_gaps) == ("over", True)

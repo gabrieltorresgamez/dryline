@@ -1,8 +1,8 @@
 <script lang="ts">
-  import type { Loop } from "./api";
+  import type { Loop, Part } from "./api";
   import { kilometres } from "./format";
   import { heightProfile, type Height } from "./swisstopo";
-  import { clock, conditions, isKnown, mostRain } from "./weather";
+  import { clock, conditions, hasOnlyAChance, isKnown, mostRain, SOME_CHANCE } from "./weather";
   import WeatherNumbers from "./WeatherNumbers.svelte";
 
   let {
@@ -41,9 +41,16 @@
   const SCALE = 2;
   const wetness = (value: number) => Math.max(8, Math.min(value / SCALE, 1) * 100);
   const wettest = $derived(Math.max(0, ...parts.map((part) => part.rain ?? 0)));
+  /** How much of a bar is certain to be reached, in %. Without a lowest value, no lighter part. */
+  const certain = ({ rain, least_rain: least }: Part) =>
+    least ? (wetness(least) / wetness(rain!)) * 100 : least === 0 ? 0 : 100;
+  const hasRange = $derived(parts.some((part) => part.rain && certain(part) < 100));
+  const chances = $derived(parts.filter(hasOnlyAChance).map((part) => part.rain_probability!));
   // An empty strip would say nothing that the text doesn't.
   const hasStrip = $derived(
-    wettest > 0 || (isKnown(parts) && parts.some((part) => !part.is_complete)),
+    wettest > 0 ||
+      chances.length > 0 ||
+      (isKnown(parts) && parts.some((part) => !part.is_complete)),
   );
 
   const WIDTH = 1000;
@@ -119,7 +126,7 @@
       {#each said as one (one)}<span>{one}</span>{/each}
     {:else if wettest}Rain along the way, {mostRain(parts)}
     {:else if isKnown(parts) && !loop.forecast.has_gaps && !loop.forecast.is_old}No rain along the
-      way
+      way{#if chances.length}, but up to {Math.max(...chances)}% chance{/if}
     {:else if isKnown(parts) && loop.forecast.is_old}No rain along the way in the old forecast
     {:else}Rain along the way, {isKnown(parts) ? "not fully known" : "unknown"}{/if}
   </p>
@@ -168,7 +175,9 @@
                 style:flex-grow={part.to_metres - part.from_metres || 1}
                 class={{ missing: !part.is_complete }}
               >
-                {#if part.rain}<i style:height="{wetness(part.rain)}%"></i>{/if}
+                {#if part.rain}
+                  <i style:height="{wetness(part.rain)}%" style:--certain="{certain(part)}%"></i>
+                {:else if hasOnlyAChance(part)}<b></b>{/if}
               </span>
             {/each}
           </div>
@@ -198,6 +207,14 @@
           {kilometres(loop.metres)}{#if parts.length}, {clock(parts.at(-1)!.latest)}{/if}
         </span>
       </div>
+      {#if hasRange || chances.length}
+        <p class="key label">
+          {#if hasRange}<span><i></i>Rain that depends on place and time</span>{/if}
+          {#if chances.length}
+            <span><b></b>No rain, but a chance of {SOME_CHANCE}% or more</span>
+          {/if}
+        </p>
+      {/if}
     </div>
     <WeatherNumbers {loop} />
   {/if}
@@ -297,9 +314,45 @@
     align-items: end;
   }
 
-  .bars i {
+  .bars i,
+  .bars b {
     width: 100%;
-    background: var(--chart-blue);
+  }
+
+  .bars i,
+  .key i {
+    border-top: 2px solid var(--chart-blue);
+    background: linear-gradient(
+      to top,
+      var(--chart-blue) var(--certain, 0%),
+      color-mix(in srgb, var(--chart-blue) 30%, transparent) 0
+    );
+  }
+
+  .bars b,
+  .key b {
+    border-bottom: 3px dotted var(--chart-blue);
+  }
+
+  .key {
+    display: flex;
+    flex-wrap: wrap;
+    grid-column: 2;
+    gap: 0 var(--space-3);
+  }
+
+  .key span {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+  }
+
+  .key :is(i, b) {
+    width: 1rem;
+  }
+
+  .key i {
+    height: 0.75rem;
   }
 
   /* Never looks like a dry stretch. */

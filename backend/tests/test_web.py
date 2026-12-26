@@ -535,6 +535,7 @@ def test_fr14_each_loop_comes_with_its_weather(tmp_path: Path) -> None:
     assert forecast["parts"][0]["from_metres"] == 0
     assert forecast["parts"][-1]["to_metres"] == answer["loops"][0]["metres"]
     assert forecast["parts"][0]["rain_probability"] == 5
+    assert forecast["parts"][0]["least_rain"] == 0
     assert forecast["is_beyond"] is False
 
 
@@ -542,6 +543,7 @@ def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path:
     (loop,) = ask(an_app(tmp_path, FakeRouter), date=TOMORROW).json()["loops"]
     assert loop["forecast"]["outlook"] == "unknown"
     assert loop["forecast"]["parts"][0]["rain"] is None
+    assert loop["forecast"]["parts"][0]["least_rain"] is None
 
 
 def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:

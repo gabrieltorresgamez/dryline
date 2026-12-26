@@ -62,6 +62,8 @@ class Weather:
     thunderstorm: bool | None
     fetched: datetime | None
     is_complete: bool
+    # Only shown, never judged. None if an hour is missing, because it could be lower there.
+    least_rain: float | None = None
 
     @property
     def is_ice_possible(self) -> bool:
@@ -226,6 +228,7 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
         fetched=forecast.fetched,
         # The probability only stands beside the rain, so it may be missing.
         is_complete=all(len(known) == count for known in (rain, gusts, temperatures, storms)),
+        least_rain=round(min(rain), 1) if len(rain) == count else None,
     )
 
 
