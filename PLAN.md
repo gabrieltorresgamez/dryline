@@ -12,11 +12,11 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 
 ## 0. Foundation
 
-- [ ] 0.1 Project skeleton for backend and frontend, `make check`, and automatic checks on every push (QR16)
+- [x] 0.1 Project skeleton for backend and frontend, `make check`, and automatic checks on every push (QR16). Evidence: `make check` and the "Check" run on GitHub. Tests fail if the core imports anything outside itself, or if a test reaches the network.
 - [ ] 0.2 One container with settings from the environment, health endpoint, and logs without private data (C5, C6, QR11, QR24)
 - [ ] 0.3 Map package with routing data, road heights, fuel stations, and rest stops: build, checksum, and download at start from a configured address (C13, QR20). The automatic checks build and cache their own package and download it from a local server. The author decides later where it is published.
 - [ ] 0.4 Routing in the app, with the 1.3 factor and at most three calculations at once (QR15)
-- [ ] 0.5 TORRES. tokens, font, and four themes (QR6, QR17)
+- [x] 0.5 TORRES. tokens, font, and four themes (QR6, QR17). Evidence: theme tests, screenshots at 360 and 1280 px in all four themes, and no findings from axe. Only Chromium was checked, not Safari, Firefox, or a real phone.
 
 **Gate:** in the automatic checks on GitHub, the container starts with one command and stays within a hard limit of 2 GB (`--memory=2g --memory-swap=2g`) while it calculates normal routes nonstop, three at a time (QR26). Record the routes per second: two generated loops per second (QR3) will need about 100. If memory runs out, solve it before anything else. Milestone 5 repeats this test with generated loops.
 
