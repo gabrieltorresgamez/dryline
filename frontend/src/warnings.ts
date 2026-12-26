@@ -9,7 +9,7 @@ export interface Warning {
 
 /** Everything the rider has to know, and has to confirm before the export (FR18, FR22, QR19). */
 export function warnings(loop: Loop): Warning[] {
-  const { parts, is_old, has_gaps, fetched } = loop.forecast;
+  const { parts, is_old, has_gaps, fetched, wet, sunset } = loop.forecast;
   const found: Warning[] = [];
   const storm = parts.find((part) => part.thunderstorm);
   if (storm) {
@@ -33,6 +33,18 @@ export function warnings(loop: Loop): Warning[] {
       text: `Up to ${Math.round(windy.gusts!)} km/h, around ${clock(windy.earliest)}.`,
     });
   }
+  if (wet && wet.metres !== null) {
+    found.push({
+      title: "Wet roads possible",
+      text: `From rain or snow before you get there, first ${wet.metres < 1000 ? "right at the start" : `around ${kilometres(wet.metres)} from the start`}, at ${clock(wet.earliest!)}.`,
+    });
+  }
+  if (sunset) {
+    found.push({
+      title: "After sunset",
+      text: `The sun sets at ${clock(sunset)}. You may be on the road until ${clock(parts.at(-1)!.latest)}.`,
+    });
+  }
   // The page marks old forecasts only once a minute.
   if (fetched && (is_old || Date.now() - Date.parse(fetched) > OLD_AFTER)) {
     found.push({
@@ -40,10 +52,10 @@ export function warnings(loop: Loop): Warning[] {
       text: `It is from ${dayAndClock(fetched)}. Search again to check for a newer one.`,
     });
   }
-  if (has_gaps) {
+  if (has_gaps || wet?.metres === null) {
     found.push({
       title: "Incomplete forecast",
-      text: "There can be rain, ice, storms, or strong wind that isn't shown here.",
+      text: "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here.",
     });
   }
   if (loop.fuel?.gaps.length) {

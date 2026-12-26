@@ -18,7 +18,7 @@ from starlette.types import Message, Receive, Scope, Send
 from dryline.adapters.radar import CORNERS, RADAR_STEPS, RadarImage
 from dryline.content import ContentError
 from dryline.core.area import Area
-from dryline.core.closures import FEDRO, Closure, Closures, NoClosures
+from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
 from dryline.core.places import Place, Station
 from dryline.core.planning import Ride
@@ -299,6 +299,7 @@ GRID = [Station("", Point(8.1 + x / 10, 46.7 + y / 12)) for x in range(13) for y
 
 def test_fr21_fr22_generated_loops_avoid_unknown_passes_and_say_so(tmp_path: Path) -> None:
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((Point(8.5402, 47.3782),), NOW, None, NOW),)
         checked = NOW
 
@@ -655,6 +656,7 @@ def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
 
 def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((Point(8.9, 47.0),), datetime(2027, 7, 1, tzinfo=UTC), None, NOW),)
         checked = NOW
 
@@ -679,6 +681,7 @@ def test_qr18_a_check_during_the_search_is_not_claimed(tmp_path: Path) -> None:
     """The ride was planned with the list from before, so the answer names that time."""
 
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         checked = NOW
 
         @property
@@ -703,6 +706,7 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
     start = Point(8.5402, 47.3782)
 
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((start,), NOW - timedelta(days=9), None, NOW),)
         checked = NOW
 
@@ -740,6 +744,7 @@ def places(*points: list[float], **more: object) -> list[dict[str, object]]:
 
 def test_fr4_an_own_ride_has_the_same_warnings_as_a_suggested_one(tmp_path: Path) -> None:
     class Feed:
+        disruptions: tuple[Disruption, ...] = ()
         current = (Closure((Point(8.8, 47.0),), NOW - timedelta(days=9), None, NOW),)
         checked = NOW
 
@@ -756,6 +761,23 @@ def test_fr4_an_own_ride_has_the_same_warnings_as_a_suggested_one(tmp_path: Path
     assert len(ride["possible_closures"]) == 1
     assert ride["forecast"]["outlook"] == "unknown"
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
+
+
+def test_fr23_roadworks_on_the_ride_are_named(tmp_path: Path) -> None:
+    class Feed:
+        current = ()
+        disruptions = (
+            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), None, NOW, False, "works"),
+            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), NOW, NOW, False, "jam"),
+        )
+        checked = NOW
+
+    (loop,) = ask(an_app(tmp_path, FakeRouter, closures=Feed()), include_unknown=True).json()[
+        "loops"
+    ]
+    (works,) = loop["disruptions"]
+    assert works["kind"] == "works" and works["metres"] > 0
+    assert (loop["possible_closures"], loop["closed_road"]) == ([], None)
 
 
 def test_fr27_a_shared_ride_leaves_exactly_at_its_time(tmp_path: Path) -> None:

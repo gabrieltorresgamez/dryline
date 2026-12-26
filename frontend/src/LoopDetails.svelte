@@ -2,6 +2,7 @@
   import type { Snippet } from "svelte";
   import type { Loop } from "./api";
   import { isLink, longDate } from "./format";
+  import Disruptions from "./Disruptions.svelte";
   import Stops from "./Stops.svelte";
   import Warning from "./Warning.svelte";
   import { warnings } from "./warnings";
@@ -31,6 +32,7 @@
         </a>{:else}reported by the Federal Roads Office{/if}.
     </p>
   {/each}
+  <Disruptions {loop} />
   <Stops {loop} />
   {@render children()}
 {/if}

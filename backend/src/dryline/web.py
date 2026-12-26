@@ -29,7 +29,13 @@ from dryline.adapters.radar import (
     is_radar_old,
 )
 from dryline.content import ContentError
-from dryline.core.closures import Closure, metres_until
+from dryline.core.closures import (
+    Closure,
+    DisruptionKind,
+    disruptions_on,
+    during,
+    metres_until,
+)
 from dryline.core.fuel import (
     DEFAULT_RESERVE,
     BikeFuel,
@@ -39,7 +45,15 @@ from dryline.core.fuel import (
     places_along,
     plan,
 )
-from dryline.core.judging import Assessment, Excess, Limits, Outlook, Weather, unknown_heights
+from dryline.core.judging import (
+    Assessment,
+    Excess,
+    Limits,
+    Outlook,
+    Weather,
+    sunset,
+    unknown_heights,
+)
 from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
 from dryline.core.own import MAX_STOPS, OwnRide
 from dryline.core.places import Place, PlaceKind
@@ -59,6 +73,7 @@ SWITZERLAND = ZoneInfo("Europe/Zurich")
 GENERATED_AT_ONCE = 2  # Leaves a thread for everything that must answer quickly (QR2).
 MOST_WAITING = 20  # More would wait longer than a rider does.
 WEATHER_STEPS = 24  # Along the route, for the screen
+type DayWarning = Literal["ice", "storm", "gusts", "wet", "dark", "unknown", "closure"]
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
 
@@ -186,7 +201,7 @@ class DayAnswer(BaseModel):
     outlook: Outlook
     departure: datetime
     is_closed: bool
-    warnings: list[Literal["ice", "storm", "gusts", "unknown", "closure"]]
+    warnings: list[DayWarning]
 
 
 class TrackRequest(BaseModel):
@@ -265,6 +280,15 @@ class PossibleClosureAnswer(BaseModel):
     is_part_time: bool
 
 
+class DisruptionAnswer(BaseModel):
+    """Roadworks and the like on the ride (FR23)."""
+
+    kind: DisruptionKind
+    metres: float  # From the start of the ride
+    updated: datetime
+    is_part_time: bool
+
+
 class HighPlaceAnswer(BaseModel):
     """A high road that isn't one of the known passes, so nobody knows if it is open."""
 
@@ -289,6 +313,13 @@ class WeatherAnswer(BaseModel):
     is_complete: bool
 
 
+class WetAnswer(BaseModel):
+    """Where the road may first be wet from earlier rain or snow. Nulls: that isn't known."""
+
+    metres: float | None
+    earliest: datetime | None
+
+
 class ForecastAnswer(BaseModel):
     departure: datetime
     back: datetime
@@ -301,6 +332,8 @@ class ForecastAnswer(BaseModel):
     top_height: float | None
     top_temperature: float | None
     parts: list[WeatherAnswer]
+    wet: WetAnswer | None  # FR43
+    sunset: datetime | None  # Only if part of the ride is after it
     rank: list[float]  # To sort loops from several answers. Lower is better (FR14).
 
 
@@ -347,6 +380,7 @@ class LoopAnswer(BaseModel):
     passes: list[PassAnswer]
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
+    disruptions: list[DisruptionAnswer]
     closed_road: PossibleClosureAnswer | None  # Only if the rider's own stops leave no way around.
     waypoints: list[WaypointAnswer]  # Without the start and the end
     forecast: ForecastAnswer
@@ -418,6 +452,12 @@ def _forecast_answer(
     # Each part also has the first spot of the next one, so that no stretch is left out.
     parts = [weather[i : i + size + 1] for i in range(0, max(len(weather) - 1, 1), size)]
     top = max(weather, key=lambda one: one.spot.height or -math.inf)
+    evening = sunset(weather[-1].spot.point, found.departure.astimezone(SWITZERLAND).date())
+    wet = found.wet
+    if wet == "unknown":
+        wet_answer = WetAnswer(metres=None, earliest=None)
+    elif wet:
+        wet_answer = WetAnswer(metres=wet.spot.metres, earliest=wet.earliest)
     return ForecastAnswer(
         departure=found.departure,
         back=found.departure + taken,
@@ -430,6 +470,8 @@ def _forecast_answer(
         top_height=top.spot.height,
         top_temperature=top.temperature,
         parts=[_part(part) for part in parts],
+        wet=wet_answer if wet else None,
+        sunset=evening if weather[-1].latest > evening else None,
         rank=list(rank),
     )
 
@@ -526,6 +568,19 @@ def _loop_answer(
             (_closure_answer(one, points) for one in found.possible_closures),
             key=lambda one: one.metres,
         ),
+        disruptions=[
+            DisruptionAnswer(
+                kind=one.kind, metres=at, updated=one.updated, is_part_time=one.is_part_time
+            )
+            for one, at in disruptions_on(
+                points,
+                during(
+                    ranked.disruptions,
+                    forecast.departure,
+                    forecast.departure + found.riding + found.breaks,
+                ),
+            )
+        ],
         closed_road=_closure_answer(found.closed_road, points) if found.closed_road else None,
         waypoints=[
             WaypointAnswer(name=one.name, lon=one.point.lon, lat=one.point.lat)
@@ -591,10 +646,12 @@ def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
     loop = _loop_answer(ride, forecast, ranked, limits)
     states = [one.status for one in loop.passes]
     weather = forecast.weather
-    warnings: dict[Literal["ice", "storm", "gusts", "unknown", "closure"], bool] = {
+    warnings: dict[DayWarning, bool] = {
         "ice": any(one.is_ice_possible for one in weather),
         "storm": any(one.thunderstorm for one in weather),
         "gusts": any(one.has_strong_gusts for one in weather),
+        "wet": loop.forecast.wet is not None and loop.forecast.wet.metres is not None,
+        "dark": loop.forecast.sunset is not None,
         "unknown": "unknown" in states or bool(loop.unknown_heights),
         "closure": bool(loop.possible_closures),
     }

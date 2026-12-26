@@ -4,11 +4,11 @@ A feed only ever adds closures. A pass that is missing from it is not open.
 """
 
 import math
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
 from itertools import pairwise
-from typing import Protocol
+from typing import Literal, Protocol
 
 from dryline.core.content import (
     KnownStatus,
@@ -24,6 +24,7 @@ PASS_METRES = 700.0
 ROUTE_METRES = 150.0
 MAX_DETOUR = 5  # Even a winding pass road is shorter than this many times the straight line.
 NEARBY_METRES = PASS_METRES  # Too far to be sure, but near enough to warn.
+SAME_METRES = 1000.0
 FEDRO = "Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP)"
 
 
@@ -38,7 +39,20 @@ class Closure:
     is_part_time: bool = False  # Only at night or by day, but the feed doesn't say when.
 
 
+type DisruptionKind = Literal["works", "jam", "hazard"]
+
+
+@dataclass(frozen=True, slots=True)
+class Disruption(Closure):
+    """In the same way as a closure, but the road stays open (FR23)."""
+
+    kind: DisruptionKind = "works"
+
+
 class Closures(Protocol):
+    @property
+    def disruptions(self) -> tuple[Disruption, ...]: ...
+
     @property
     def current(self) -> tuple[Closure, ...]:
         """Never waits, and never raises. Empty if the feed is off or was never loaded."""
@@ -54,10 +68,13 @@ class NoClosures:
     """Without a token for the feed."""
 
     current: tuple[Closure, ...] = ()
+    disruptions: tuple[Disruption, ...] = ()
     checked: datetime | None = None
 
 
-def during(closures: Sequence[Closure], leave: datetime, back: datetime) -> tuple[Closure, ...]:
+def during[Reported: Closure](
+    closures: Sequence[Reported], leave: datetime, back: datetime
+) -> tuple[Reported, ...]:
     return tuple(
         one for one in closures if one.starts <= back and (one.ends is None or one.ends >= leave)
     )
@@ -99,6 +116,41 @@ def on_the_way(
     other. Otherwise the ride may reach the two ends on other roads. Any other closure with
     a place nearby may not affect the ride, so the rider has to check it.
     """
+    closed = None
+    possible = []
+    for closure, metres in _with_metres(line, closures):
+        is_used = _is_used(line, closure, metres)
+        if is_used and not closure.is_part_time and not closed:
+            closed = closure
+        else:
+            possible.append(closure)
+    return closed, tuple(possible)
+
+
+def disruptions_on(
+    line: Sequence[Point], disruptions: Sequence[Disruption]
+) -> tuple[tuple[Disruption, float], ...]:
+    """Those on the ride, in riding order, with the metres from the start.
+
+    Only a place that is reported alone may be on a road that the ride just crosses.
+    """
+    found = [
+        (one, metres_until(line, one))
+        for one, metres in _with_metres(line, disruptions)
+        if _is_used(line, one, metres) or (len(metres) == 1 and metres[0] <= ROUTE_METRES)
+    ]
+    kept: list[tuple[Disruption, float]] = []
+    # The feed often describes the same roadworks in several parts.
+    for one, at in sorted(found, key=lambda pair: (pair[0].kind, pair[1], pair[0].is_part_time)):
+        if not kept or kept[-1][0].kind != one.kind or at - kept[-1][1] > SAME_METRES:
+            kept.append((one, at))
+    return tuple(sorted(kept, key=lambda pair: pair[1]))
+
+
+def _with_metres[Reported: Closure](
+    line: Sequence[Point], closures: Iterable[Reported]
+) -> Iterator[tuple[Reported, list[float]]]:
+    """How far each of their places is from the ride. Only closures with a place near it."""
     margin = 0.01  # Degrees, more than 700 m. Most closures are far away.
     lons, lats = [p.lon for p in line], [p.lat for p in line]
     west, east = min(lons) - margin, max(lons) + margin
@@ -109,19 +161,17 @@ def on_the_way(
             return distance_to_line_metres(point, line)
         return math.inf
 
-    closed = None
-    possible = []
     for closure in closures:
         metres = [metres_to(point) for point in closure.line]
-        is_used = any(
-            max(metres[i : i + 2]) <= ROUTE_METRES and _is_ridden(a, b, line)
-            for i, (a, b) in enumerate(pairwise(closure.line))
-        )
-        if is_used and not closure.is_part_time and not closed:
-            closed = closure
-        elif min(metres) <= NEARBY_METRES:
-            possible.append(closure)
-    return closed, tuple(possible)
+        if min(metres) <= NEARBY_METRES:
+            yield closure, metres
+
+
+def _is_used(line: Sequence[Point], closure: Closure, metres: Sequence[float]) -> bool:
+    return any(
+        max(metres[i : i + 2]) <= ROUTE_METRES and _is_ridden(a, b, line)
+        for i, (a, b) in enumerate(pairwise(closure.line))
+    )
 
 
 def ridden_places(

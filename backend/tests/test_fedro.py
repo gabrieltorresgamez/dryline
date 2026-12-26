@@ -378,6 +378,46 @@ def test_fr21_excludes_hard_shoulder_slip_road_lorries_and_non_closure_types() -
     assert [c.line for c in adapter.current] == [(P104,)]
 
 
+def test_fr23_roadworks_jams_and_hazards_are_no_closures() -> None:
+    lane = (
+        "<supplementaryPositionalDescription><affectedCarriagewayAndLanes>"
+        "<lane>lane1</lane></affectedCarriagewayAndLanes></supplementaryPositionalDescription>"
+    )
+    jam = _record(location_xml=_alertc_point(201), rec_type="AbnormalTraffic", overall_end=None)
+    kinds = "<abnormalTrafficType>{}</abnormalTrafficType></situationRecord>"
+    xml = _soap_envelope(
+        _sit(
+            "S-WORKS",
+            _record(
+                location_xml=_alertc_point(101),
+                rec_type="MaintenanceWorks",
+                overall_end=None,
+                supp_xml=lane,
+            ),
+        )
+        + _sit("S-NARROW", _record(location_xml=_alertc_point(102), mgmt_type="narrowLanes"))
+        + _sit("S-JAM", jam.replace("</situationRecord>", kinds.format("stationaryTraffic")))
+        + _sit("S-OTHER", jam.replace("</situationRecord>", kinds.format("other")))
+        + _sit("S-TREE", _record(location_xml=_alertc_point(301), rec_type="GeneralObstruction"))
+        + _sit("S-GONE", _record(rec_type="MaintenanceWorks", cancel=True))
+        + _sit("S-WIDE", _record(location_xml=_alertc_point(103), mgmt_type="other"))
+        + _sit("S-CLOSED", _record(location_xml=_alertc_point(104)))
+    )
+    adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t: xml)
+    adapter.refresh()
+
+    assert [one.line for one in adapter.current] == [(P104,)]
+    assert [(one.kind, one.line) for one in adapter.disruptions] == [
+        ("works", (P101,)),
+        ("works", (P102,)),
+        ("jam", (P201,)),
+        ("hazard", (P301,)),
+    ]
+    ends = [one.ends for one in adapter.disruptions]
+    assert ends[0] is None  # Until further notice, but nobody waits in a jam for days.
+    assert ends[2] == datetime(2026, 12, 27, 7, 50, tzinfo=UTC)
+
+
 def test_fr21_periods_open_end_daytime_and_future_closures() -> None:
     clock = FakeClock(datetime(2026, 12, 26, 8, 0, tzinfo=UTC))
     xml = _soap_envelope(

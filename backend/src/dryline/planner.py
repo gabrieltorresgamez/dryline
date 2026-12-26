@@ -6,7 +6,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 
 from dryline.core.area import Area
-from dryline.core.closures import Closure, Closures, during, statuses
+from dryline.core.closures import Closure, Closures, Disruption, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
 from dryline.core.generating import generate, riding_quality
 from dryline.core.judging import (
@@ -17,6 +17,7 @@ from dryline.core.judging import (
     Spot,
     best_departure,
     spots,
+    wet_road,
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, follow, own_ride
@@ -71,6 +72,7 @@ class Ranked:
     statuses: dict[str, KnownStatus]
     end: datetime  # Of the forecast (FR44)
     closures_checked: datetime | None
+    disruptions: tuple[Disruption, ...]  # Everywhere, and at any time
 
 
 def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[float, ...]:
@@ -300,15 +302,12 @@ class Planner:
             ),
             default=now + FORECAST_REACH,
         )
-        assessed = [
-            (
-                one,
-                best_departure(
-                    its, leave, back, one.riding, one.breaks, forecasts, now, end, limits
-                ),
+        assessed = []
+        for one, its in zip(fitting, found.places, strict=True):
+            best = best_departure(
+                its, leave, back, one.riding, one.breaks, forecasts, now, end, limits
             )
-            for one, its in zip(fitting, found.places, strict=True)
-        ]
+            assessed.append((one, replace(best, wet=wet_road(best.weather, forecasts))))
         # Equal weather keeps their order: the longest or the best first.
         assessed.sort(key=lambda pair: rank_of(pair[0], pair[1], limits))
         return Ranked(
@@ -318,4 +317,5 @@ class Planner:
             found.statuses,
             end,
             found.closures_checked,
+            self._closures.disruptions,
         )

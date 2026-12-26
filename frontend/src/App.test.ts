@@ -34,6 +34,8 @@ const FORECAST: Forecast = {
   top_temperature: 11.2,
   parts: [PART, { ...PART, from_metres: 100_000, to_metres: 200_000 }],
   rank: [0, 0, 0, 0],
+  wet: null,
+  sunset: null,
 };
 const LOOP: Loop = {
   id: "klausen",
@@ -46,6 +48,7 @@ const LOOP: Loop = {
   passes: [{ name: "Klausen", status: "unknown", source: null, date: null }],
   unknown_heights: [],
   possible_closures: [],
+  disruptions: [],
   closed_road: null,
   waypoints: [
     { name: "Einsiedeln", lon: 8.75, lat: 47.13 },
@@ -549,6 +552,49 @@ test("FR18: warns about ice, gusts, and thunderstorms", async () => {
   expect(await warning("Ice possible.")).toContain("−6 °C");
   expect(await warning("Strong gusts.")).toContain("72 km/h");
   expect(await warning("Thunderstorm possible.")).toContain("10:30");
+});
+
+test("FR43: warns about wet roads and the time after sunset", async () => {
+  withForecast({
+    wet: { metres: 45_000, earliest: "2027-07-03T09:10:00Z" },
+    sunset: "2027-07-03T10:15:00Z",
+  });
+  await findLoops();
+  const wet = text((await screen.findByText("Wet roads possible.")).closest("p")!);
+  expect(wet).toContain("around 45 km from the start, at 11:10");
+  const dark = text(screen.getByText("After sunset.").closest("p")!);
+  expect(dark).toContain("sets at 12:15. You may be on the road until 12:30");
+});
+
+test("FR43, QR18: says if nobody knows whether the roads are wet", async () => {
+  withForecast({ wet: { metres: null, earliest: null } });
+  await findLoops();
+  expect(text((await screen.findByText("Incomplete forecast.")).closest("p")!)).toContain(
+    "wet roads",
+  );
+});
+
+test("FR23: names roadworks and disruptions on the way", async () => {
+  const works = { kind: "works", metres: 12_000, updated: "2027-06-30T00:00:00Z" } as const;
+  answers["/api/suggestions"] = () =>
+    Response.json({
+      ...FOUND,
+      loops: [
+        {
+          ...LOOP,
+          disruptions: [
+            { ...works, is_part_time: true },
+            { ...works, kind: "hazard", metres: 30_000, is_part_time: false },
+            { ...works, metres: 40_000, updated: "2027-07-01T00:00:00Z", is_part_time: false },
+          ],
+        },
+      ],
+    });
+  await findLoops();
+  const roadworks = text((await screen.findByText("Roadworks")).closest("p")!);
+  expect(roadworks).toContain("around 12 km (only at certain hours), 40 km from the start");
+  expect(text(screen.getByText("Disruption").closest("p")!)).toContain("30 km");
+  expect(screen.getByText(/last change 1 July 2027/)).toBeTruthy();
 });
 
 test("QR7: names the source, the time, and an old forecast", async () => {
