@@ -45,7 +45,7 @@
       if (!found.length) problem = "No place found. Check the spelling, or tap the map.";
     } catch {
       if (current.signal.aborted) return;
-      problem = "The address search isn't available. Tap the map to set your start.";
+      problem = "The address search isn't available. Tap the map, or use your location.";
     }
   }
 
