@@ -4,7 +4,7 @@ The order of work and its current state. Priorities stay as in [SPEC.md](SPEC.md
 
 **Start given:** yes, by the author in the working session on 26 December 2026.
 
-**Now:** the gate of milestone 0. Next item: 1.1.
+**Now:** milestone 1. Next item: 1.1.
 
 Milestones 0 to 3 make the first version that friends can use.
 
@@ -19,6 +19,8 @@ C1, C2, and C12 (free, cheap to run, English only) apply to every item. If an it
 - [x] 0.5 TORRES. tokens, font, and four themes (QR6, QR17). Evidence: theme tests, screenshots at 360 and 1280 px in all four themes, and no findings from axe. Only Chromium was checked, not Safari, Firefox, or a real phone.
 
 **Gate:** in the automatic checks on GitHub, the container starts with one command and stays within a hard limit of 2 GB (`--memory=2g --memory-swap=2g`) while it calculates normal routes nonstop, three at a time (QR26). Record the routes per second: two generated loops per second (QR3) will need about 100. If memory runs out, solve it before anything else. Milestone 5 repeats this test with generated loops.
+
+**Passed** on 26 December 2026: 41 routes per second with three clients and 46 with 100, no kill, 184 MB of its own memory plus 744 MB for the map file. One Claude and one Gemini reviewer checked the milestone. Their confirmed findings are fixed.
 
 ## 1. Curated loops on the map
 
@@ -107,7 +109,7 @@ By hand, this means checking every open pass weekly in spring and autumn, and mo
 
 **Is GitHub's speed enough for generated loops?** (QR3, milestone 5)
 
-The first gate run reached 40 routes per second on GitHub's machine, against about 120 on the development machine. Two loops per second need about 100. Milestone 5 has to need fewer routes per loop, answer some from the cache, or name the hardware that QR3 is measured on.
+The gate reached 41 to 46 routes per second on GitHub's machine, against about 120 on the development machine. Two loops per second need about 100. Milestone 5 has to need fewer routes per loop, answer some from the cache, or name the hardware that QR3 is measured on.
 
 ## Decision log
 
