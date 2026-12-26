@@ -7,7 +7,11 @@
   import Warning from "./Warning.svelte";
   import { warnings } from "./warnings";
 
-  let { loop, children }: { loop: Loop; children: Snippet } = $props();
+  let {
+    loop,
+    children,
+    showsStops = $bindable(false),
+  }: { loop: Loop; children?: Snippet; showsStops?: boolean } = $props();
 
   const dangers = $derived(warnings(loop));
   const known = $derived(loop.passes.filter((pass) => pass.status !== "unknown" && pass.source));
@@ -23,7 +27,7 @@
     {/each}
   </div>
 {/if}
-{@render children()}
+{@render children?.()}
 {#each known as pass (pass.name)}
   <p class="meta-small">
     {pass.name}: {pass.status}, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a
@@ -34,7 +38,7 @@
   </p>
 {/each}
 <Disruptions {loop} />
-<Stops {loop} />
+<Stops {loop} bind:isOpen={showsStops} />
 
 <style>
   p {

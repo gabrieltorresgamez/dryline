@@ -34,7 +34,7 @@
     ride: Ride;
     onclose: () => void;
     /** Who gets the next place that the rider taps on the map. */
-    listen: (listener: ((place: Start) => void) | null) => void;
+    listen: (listener: ((place: Start) => string | void) | null) => void;
   } = $props();
 
   // Fixed while this is open. The rider can't change the ride meanwhile.
@@ -107,11 +107,13 @@
 
   $effect(() => {
     listen((place) => {
-      if (aim === "end") end = { ...place, name: "End of the ride" };
-      else {
-        choice = "other";
-        other = { ...place, name: "Meeting point on the map" };
+      if (aim === "end") {
+        end = { ...place, name: "End of the ride" };
+        return "The ride ends there";
       }
+      choice = "other";
+      other = { ...place, name: "Meeting point on the map" };
+      return "You meet there";
     });
     return () => listen(null);
   });

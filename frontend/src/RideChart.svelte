@@ -255,7 +255,7 @@
   >
     {#if dock}
       <i></i>
-      <h2 class="meta-small">Elevation and weather</h2>
+      <h2 class="meta-small wide">Elevation and weather</h2>
       <p class="brief meta-small">
         {#if size === "low"}
           {[
@@ -713,6 +713,18 @@
     order: 1; /* Below the two ends */
     width: 100%;
     gap: 0 var(--space-3);
+  }
+
+  /* On a phone, only a screen reader needs the title. */
+  @container (width < 32rem) {
+    .wide {
+      position: absolute;
+      clip-path: inset(50%);
+    }
+
+    .sizes {
+      margin-left: auto;
+    }
   }
 
   @container (width >= 32rem) {
