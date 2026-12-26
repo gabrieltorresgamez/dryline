@@ -1497,7 +1497,9 @@ test("QR18: an old forecast within the limits is no longer within them", () => {
 test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
   withForecast({ outlook: "over", over: ["cold"] }, { temperature: 2 });
   await findLoops();
-  expect(await screen.findByText("No rain along the way, with up to 10% chance of rain")).toBeTruthy();
+  expect(
+    await screen.findByText("No rain along the way, with up to 10% chance of rain"),
+  ).toBeTruthy();
 });
 
 const TODAY = new Date();
