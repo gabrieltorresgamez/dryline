@@ -64,6 +64,9 @@
     return "Dryline found no good round trip for your start and times. Try other times, or another start.";
   });
 
+  /** The label on each card says it too. */
+  const isObvious = $derived(!isRest && !making.isBusy && making.count > 0);
+  const MOST = 3; // Warnings on a card. The ride itself names all of them.
   const what = $derived(isOneWay ? "ride" : "loop");
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
 </script>
@@ -79,7 +82,7 @@
     {:else}No {what} fits your day{/if}
   </h2>
 
-  <p role="status" class={{ hidden: !said }}>{said}</p>
+  <p role="status" class={{ hidden: !said || isObvious }}>{said}</p>
   {#if making.problem}
     <p class="problem" role="alert">
       Dryline couldn't make {what}s for your start and times. {making.problem}
@@ -164,15 +167,22 @@
           aria-current={selected?.id === loop.id}
           onclick={() => onopen(loop)}
         >
-          <span class="heading-sm">{loop.name}</span>
-          <span class="row meta-small">
-            <Tag {loop} />
-            {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
+          <span class="title">
+            <span class="heading-sm">{loop.name}</span>
+            <svg viewBox="0 0 24 24" role="img" aria-label="Details">
+              <path d="M5 12h14m-6-6 6 6-6 6" />
+            </svg>
           </span>
-          <span class="meta-small">{outlook(loop)}</span>
+          <span class="row meta-small">
+            {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
+            <Tag {loop} />
+          </span>
+          <span class="meta-small">
+            {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(loop)}
+          </span>
           {#if brief(loop).length}
             <span class="dangers label">
-              {#each brief(loop) as danger (danger)}
+              {#each brief(loop).slice(0, MOST) as danger (danger)}
                 <span>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2v1" />
@@ -180,15 +190,11 @@
                   {danger}
                 </span>
               {/each}
+              {#if brief(loop).length > MOST}
+                <span class="rest">+{brief(loop).length - MOST} more</span>
+              {/if}
             </span>
           {/if}
-          <span class="row meta-small">
-            {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}
-            <span class="more">
-              Details
-              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14m-6-6 6 6-6 6" /></svg>
-            </span>
-          </span>
         </button>
       </li>
     {/each}
@@ -199,7 +205,7 @@
 <style>
   section {
     display: grid;
-    gap: var(--space-5);
+    gap: var(--space-3);
   }
 
   h2 {
@@ -207,12 +213,12 @@
   }
 
   p {
-    font: var(--text-meta);
+    font: var(--text-meta-small);
   }
 
   ul {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--space-3);
     margin: 0;
     padding: 0;
     list-style: none;
@@ -220,10 +226,10 @@
 
   .choice {
     display: grid;
-    gap: var(--space-2);
+    gap: 0.375rem;
     width: 100%;
     min-height: var(--control-height);
-    padding: var(--space-3) var(--space-4);
+    padding: var(--space-3);
     border: 1px solid var(--border);
     border-radius: var(--radius-sm);
     background: var(--canvas);
@@ -251,11 +257,10 @@
     overflow-wrap: anywhere;
   }
 
-  .more {
+  .title {
     display: flex;
-    gap: 0.25rem;
-    align-items: center;
-    margin-left: auto;
+    gap: var(--space-2);
+    justify-content: space-between;
   }
 
   svg {
@@ -271,7 +276,12 @@
   .dangers {
     display: flex;
     flex-wrap: wrap;
-    gap: var(--space-2);
+    gap: 0.375rem;
+  }
+
+  .dangers .rest {
+    padding-left: var(--space-2);
+    border-color: var(--border);
   }
 
   .dangers span {

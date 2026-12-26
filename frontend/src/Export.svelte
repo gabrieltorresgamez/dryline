@@ -27,7 +27,7 @@
       class={isMain ? "primary" : "control"}
       onclick={() => ask(() => save(fileName(loop, date), gpx(loop, way, isFromLoop)))}
     >
-      Save as GPX
+      {isMain ? "Save as GPX" : "Save GPX"}
     </button>
   {/snippet}
 </Confirm>
