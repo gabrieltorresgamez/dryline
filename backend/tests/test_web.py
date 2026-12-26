@@ -1082,3 +1082,32 @@ def test_qr18_radar_marks_old_after_20_min_and_503_after_60_min_or_missing(tmp_p
             res = client.get("/api/radar")
             assert res.status_code == 503
             assert res.json()["detail"] == "The rain radar isn't available right now."
+
+
+def test_qr26_all_routes_are_calculated_in_the_three_threads(tmp_path: Path) -> None:
+    """Also those that check whether a motorway station can be reached."""
+    threads: list[str] = []
+
+    class Watched(HourRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            threads.append(threading.current_thread().name)
+            return super().route(stops)
+
+    app = an_app(tmp_path, Watched, places=[Place("fuel", "Shell", Point(*KLAUSEN), None)])
+    body = {"stops": places(START, KLAUSEN), "date": "2027-07-03", "leave": "09:00"}
+    with TestClient(app) as client:
+        until_ready(client)
+        threads.clear()
+        post(client, "/api/rides", body | {"roads": {"motorways": True}})
+    assert len(threads) > 1
+    assert {name.split("_")[0] for name in threads} == {"route"}
+
+
+def test_fr35_a_ride_that_was_updated_often_can_still_be_shared(tmp_path: Path) -> None:
+    body: dict[str, object] = {
+        "stops": places(START, KLAUSEN, START),
+        "private": places(*[START] * 10),
+    }
+    body |= {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}
+    app = an_app(tmp_path, HourRouter, stations=GRID)
+    assert post(app, "/api/shared-stops", body).status_code == 200

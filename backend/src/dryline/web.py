@@ -218,7 +218,7 @@ class SharedStopsRequest(BaseModel):
     """The whole ride, from the rider's own start. The answer never contains that start."""
 
     stops: Annotated[list[StopRequest], Field(min_length=2, max_length=MAX_STOPS + 2)]
-    private: Annotated[list[Position], Field(max_length=3)] = []  # Such as the ends of a file
+    private: Annotated[list[Position], Field(max_length=10)] = []  # Such as the ends of a file
     date: Day  # The times say which roads are closed.
     leave: LocalTime
     back: LocalTime
@@ -803,7 +803,8 @@ def create_app(
         answer = _suggestion_answer(
             planner.rank(found, leave, back, now, limits),
             limits,
-            partial(planner.places_along, roads=request.roads.roads),
+            # It can ask for routes, so it belongs in the pool.
+            lambda legs: pool.submit(planner.places_along, legs, request.roads.roads).result(),
             request.fuel,
         )
         return Response(answer.model_dump_json(), media_type="application/json")

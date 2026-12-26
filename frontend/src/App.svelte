@@ -182,7 +182,7 @@
     const { own: plan, ride: asked } = saved.plan;
     leaveTrip = null;
     run++;
-    search.abort();
+    stopSearch();
     own = plan;
     start = asked.start;
     end = plan.end;
@@ -262,7 +262,7 @@
       waypoints: ahead(loop, plan.waypoints, here, now),
       end: plan.end ?? ride?.start ?? { name: shared!.meeting, position: shared!.stops[0]! },
       // Where the ride began can be the rider's home (FR35).
-      privatePlaces: [...plan.privatePlaces, ...(ride ? [ride.start.position] : [])],
+      privatePlaces: [...plan.privatePlaces, ...(ride ? [ride.start.position] : [])].slice(0, 10),
     };
     const leave = clock(new Date(now).toISOString());
     const { limits } = entries;
@@ -326,6 +326,11 @@
     await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
   }
 
+  function stopSearch() {
+    search.abort();
+    making = { isBusy: false, count: 0, problem: "" };
+  }
+
   /** Adds them to the list once they are ready, also while the rider looks at something else. */
   async function makeMore(asked: Ride) {
     search.abort(); // Otherwise the server would still calculate the loops before.
@@ -360,7 +365,7 @@
         own = current;
         ride = asked;
         suggestions = null; // They are for the old start and times.
-        search.abort();
+        stopSearch();
         view = "own";
       },
     );
@@ -380,7 +385,7 @@
         end = opened.own.end;
         ride = { ...asked, start, end };
         suggestions = null;
-        search.abort();
+        stopSearch();
         view = "own";
       },
     );
@@ -473,7 +478,7 @@
     listener = null;
     if (busy && view === "own") own = working; // The last change isn't checked yet.
     run++;
-    search.abort();
+    stopSearch();
     busy = false;
     problem = "";
     view = "form";
@@ -486,8 +491,9 @@
   async function openLink() {
     if (!isRideLink(location.hash)) return;
     leaveTrip = null;
-    search.abort();
+    stopSearch();
     shared = null;
+    ride = null; // The shared one has its own times and roads.
     found = null;
     selected = null;
     own = null;
