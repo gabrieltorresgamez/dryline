@@ -47,7 +47,7 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 
 ## Never checked
 
-- A real phone, Safari, Firefox, and a screen reader
+- A real phone, Safari, Firefox on a phone, and a screen reader. In Firefox on a computer, only choosing a place and the way to a ride on the map were tried
 - A saved GPX file in three navigation apps (QR4), and files from real devices
 - Whether the loops and other ways are nice to ride, and whether the fuel stations exist and are open
 - The author's own proxy
@@ -161,7 +161,11 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-26 | The entrance for chatbots asks the web API inside the same process | Planning, input checks, and messages can't differ from the app (FR40, QR25). Only the words for the weather and the warnings exist twice, and shared test cases keep them the same (#51) |
 | 2026-12-26 | Chatbots get a link instead of a GPX file. If the ride has warnings, there is no link until they are named as confirmed | A file would be too long for a chatbot, and the page behind the link can save it (FR39 asks for one of the two). The confirmation follows QR19 |
 | 2026-12-26 | One setting turns chatbots on and limits them for each hour, and one question is answered at a time | A search can need 70 forecast calls, so a limit per minute would still use up the daily share. One at a time leaves the other threads to the app (QR25) |
-| 2026-12-26 | On a phone, the panel is a sheet with three sizes below the map, instead of lying over it | The map keeps its credits and its whole ride in sight. Buttons do the same as dragging, for gloves and for people who can't drag (#60, QR6, QR21) |
+| 2026-12-26 | On a phone, the form, the list, and a ride fill the screen, and the map with the chart opens on top when the rider asks for it. The sheet with three sizes was dropped | Decided by the author. With the keyboard open, the map left no room for the fields (#82, QR17, QR21). The map is only loaded once it is opened, and the phone's own way back closes it |
+| 2026-12-26 | The notice that Dryline is a planning aid is one line at the end of the panel. Its full text and all sources open from there. A ride names the time of its forecast, with a link to Open-Meteo, and of its closures | Decided by the author, to leave more room for the rides (#82, FR47, C3). Open-Meteo asks for a link beside its data. Old or missing data still gets a warning (QR18) |
+| 2026-12-26 | A card in the list names three warnings, those that can end a ride first, and says how many more there are | The ride itself and the question before saving name all of them (#82, FR18, FR22, QR19) |
+| 2026-12-26 | Above the chart, the same cells show the whole ride or one place, and an unknown value says so. In the numbers, the row of that place has the orange line of the chosen ride | Nothing moves while the rider looks along the way (#81, FR24, QR18). The row stands for a place on the orange route |
+| 2026-12-26 | Where a grey ride shares a road with the chosen one, a tap means the chosen one | Otherwise riders couldn't read the weather there (#80, FR24) |
 | 2026-12-26 | Where a ride uses the same road twice, pointing at it on the map shows the first time | The text names the time, so it is clear which one is meant. The chart reaches both (#61, FR24) |
 | 2026-12-26 | Very small or strongly zoomed windows scroll as one page | A fixed layout would leave only a few lines there (QR6) |
 | 2026-12-26 | Dryline launches with the free forecasts of Open-Meteo, and we watch how often they run out | It should be enough for a day full of searches, and a missing forecast is never shown as dry. Fetching the data directly from MeteoSwiss is the next step if it isn't (#46) |

@@ -2,9 +2,8 @@
   import { onMount } from "svelte";
   import { ApiError, type DayOutlook, daysOf, type Limits, type Position } from "./api";
   import { isoDate, kilometres } from "./format";
-  import { save } from "./gpx";
   import { allStops } from "./own";
-  import { everything, type Saved } from "./saved";
+  import type { Saved } from "./saved";
   import { clock } from "./weather";
 
   let {
@@ -12,14 +11,12 @@
     limits,
     onopen,
     ondelete,
-    ondeleteall,
   }: {
     rides: Saved[];
     limits: Limits;
     /** Without a day, the ride opens as it was. */
     onopen: (ride: Saved, day?: string) => void;
     ondelete: (ride: Saved) => void;
-    ondeleteall: () => void;
   } = $props();
 
   const DAYS = 5;
@@ -36,7 +33,6 @@
   };
 
   let good = $state.raw<{ ride: Saved; day: DayOutlook }[]>([]);
-  let isSure = $state(false);
 
   /** Favourites that meet the rider's limits on one of the next days (FR30). */
   onMount(async () => {
@@ -90,9 +86,7 @@
     </div>
   {/each}
   <details open={!navigator.onLine}>
-    <summary>
-      {rides.length ? `On this device (${rides.length})` : "Your settings on this device"}
-    </summary>
+    <summary>On this device ({rides.length})</summary>
     <ul>
       {#each rides as ride (ride.id)}
         <li>
@@ -113,26 +107,6 @@
         </li>
       {/each}
     </ul>
-    <p class="meta-small">
-      Your rides and settings are only kept in this browser. Nobody else has a copy.
-    </p>
-    <div class="actions">
-      <button
-        type="button"
-        class="control"
-        onclick={() => save("dryline-my-data.json", everything(), "application/json")}
-      >
-        Save a copy
-      </button>
-      <button
-        type="button"
-        class="control"
-        onclick={() => (isSure ? ondeleteall() : (isSure = true))}
-        onblur={() => (isSure = false)}
-      >
-        {isSure ? "Yes, delete it all" : "Delete everything"}
-      </button>
-    </div>
   </details>
 </section>
 
@@ -173,7 +147,7 @@
   }
 
   ul {
-    margin: 0 0 var(--space-4);
+    margin: 0;
     padding: 0;
     list-style: none;
   }
@@ -197,12 +171,5 @@
   li > .control:last-child {
     align-self: stretch;
     height: auto;
-  }
-
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
-    gap: var(--space-3);
-    margin-top: var(--space-4);
   }
 </style>
