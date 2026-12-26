@@ -294,6 +294,7 @@ test("QR9: a problem with the loops picked by hand doesn't stop the others", asy
   expect(await screen.findByRole("button", { name: /Ricken/, pressed: true })).toBeTruthy();
   expect(screen.getByRole("alert").textContent).toContain("picked by hand can't be shown");
   expect(screen.queryByText(/none has been published/)).toBeNull();
+  expect(screen.queryByText(/closed roads isn't available/)).toBeNull();
 });
 
 test("QR9: without any answer, the page doesn't say that no loop fits", async () => {
@@ -315,6 +316,20 @@ test("QR3: a search that nobody waits for any more is stopped", async () => {
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
   expect(signals.map((signal) => signal.aborted)).toEqual([true]);
+});
+
+test("QR18: a forecast that gets old while more loops are made is shown as old", async () => {
+  const fetched = new Date(Date.now() - 3 * 60 * 60 * 1000 + 300).toISOString();
+  const loop = { ...LOOP, forecast: { ...FORECAST, fetched } };
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [loop] });
+  answers["/api/generated"] = async () => {
+    await new Promise((done) => setTimeout(done, 600));
+    return Response.json(NONE);
+  };
+  await findLoops();
+  await screen.findByRole("button", { name: /Klausen/, pressed: true });
+  await vi.waitFor(() => expect(screen.queryByText("Looking for more loops…")).toBeNull());
+  expect(screen.getAllByText(/old forecast/i).length).toBeGreaterThan(1);
 });
 
 test("QR18, FR14: a dry forecast that gets old no longer counts as dry in the order", () => {

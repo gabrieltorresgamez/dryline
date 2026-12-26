@@ -13,8 +13,8 @@ from itertools import combinations, groupby, pairwise
 
 from dryline.core.closures import Closure, on_the_way, ridden_places
 from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, distance_metres, passes_on
-from dryline.core.judging import HIGH_METRES, Height, spots, unknown_heights
-from dryline.core.planning import Ride, Suggestion, default_breaks
+from dryline.core.judging import Height, may_be_high, spots, unknown_heights
+from dryline.core.planning import Ride, Suggestion, Suggestions, default_breaks
 from dryline.core.routing import Leg, NoRouteError, Point, Router
 
 LEAST_OF_MAXIMUM = 0.85  # FR2
@@ -27,7 +27,8 @@ CALCULATED = 10  # Each one takes about as long as five usual routes.
 MOST_CALCULATED = 30  # If none of those was good
 ENOUGH = 4  # Good loops to choose from
 MOST_STOPS = 5
-NEW = 0.2  # Only new ways take time to calculate.
+HURRIED_CALCULATED = 20  # At most, while other riders wait
+HURRIED_NEW = 0.2  # Only new ways take time to calculate, but the same ones give similar loops.
 CLOSEST = 16  # Places that can replace a stop
 LEAST_SPUR = 500.0  # Metres into a stop and back out on the same road
 CHANGES = 5  # Of those, tried for each stop
@@ -83,6 +84,7 @@ class _Learned:
     """What the calculated loops showed about ways that other guesses also use."""
 
     flat: list[_Flat]
+    new: float = 0.0  # How much a way counts against a guess if it isn't calculated yet
     pace: float = FIRST_PACE
     hours: dict[_Way, float] = field(default_factory=dict)
     paces: dict[int, float] = field(default_factory=dict)  # Around a place
@@ -105,7 +107,7 @@ class _Learned:
         hours = self.ride_hours(guess)
         repeated = sum(self.shared.get(pair, 0.0) for pair in combinations(guess.ways, 2)) / hours
         return (
-            -NEW * sum(way not in self.hours for way in guess.ways)
+            -self.new * sum(way not in self.hours for way in guess.ways)
             - 8 * abs(min(hours, 1000.0) / most_hours - (1 + LEAST_OF_MAXIMUM) / 2)
             - 6 * max(0.0, repeated - 0.1)
             + 0.35 * min(guess.passes, 4)
@@ -130,17 +132,6 @@ def most_riding(ride: Ride) -> timedelta:
     return riding
 
 
-def avoids_unknown(
-    ride: Ride, passes: Mapping[str, Pass], statuses: Mapping[str, KnownStatus]
-) -> bool:
-    """Whether the rider could get other loops by allowing passes without a current status."""
-    reach = most_riding(ride) / timedelta(hours=1) * FIRST_PACE / 2
-    return not ride.include_unknown and any(
-        statuses[name].state == "unknown" and math.hypot(*_flat(one.point, ride.start)) < reach
-        for name, one in passes.items()
-    )
-
-
 def generate(
     ride: Ride,
     passes: Mapping[str, Pass],
@@ -149,13 +140,17 @@ def generate(
     road_places: Iterable[Point],
     router: Router,
     height: Height,
-) -> tuple[Suggestion, ...]:
+    *,
+    is_hurried: bool = False,
+) -> Suggestions:
     """The best few round trips. Never over a closed pass, and over one without a current status,
     or over a high road that isn't known at all, only if the rider wants that (FR21, FR22).
+
+    In a hurry, it is the first good one instead of the best few.
     """
     most = most_riding(ride)
     if most <= timedelta():
-        return ()
+        return Suggestions((), (), (), ())
     most_hours = most / timedelta(hours=1)
     states = {"open", "unknown"} if ride.include_unknown else {"open"}
     usable = [one for name, one in passes.items() if statuses[name].state in states]
@@ -169,13 +164,15 @@ def generate(
     chance = random.Random(1)  # The same question gets the same answer.
     near = _near(flat, most_hours)
     guesses = _guess(flat, near, first_other, chance)
-    learned = _Learned(flat)
+    learned = _Learned(flat, HURRIED_NEW if is_hurried else 0.0)
+    most_calculated = HURRIED_CALCULATED if is_hurried else MOST_CALCULATED
+    enough = 1 if is_hurried else ENOUGH
     roads = _Roads(router, places, passes, unusable, closures, allowed_height)
 
     tried: set[frozenset[int]] = set()
     found: list[_Found] = []
-    for number in range(MOST_CALCULATED):
-        if not guesses or len(found) >= ENOUGH or (found and number >= CALCULATED):
+    for number in range(most_calculated):
+        if not guesses or len(found) >= enough or (found and number >= CALCULATED):
             break
         best = max(guesses.values(), key=lambda guess: learned.score(guess, most_hours))
         del guesses[best.key]
@@ -212,7 +209,13 @@ def generate(
         ready = Suggestion(loop, crossed, every, riding, breaks, between, possible)
         quality = len(crossed) + _turning(line) / 100 - 4 * repeated
         found.append(_Found(ready, cells, quality))
-    return tuple(_named(one, passes, ride.start) for one in _different(found))
+    made = tuple(_named(one, passes, ride.start) for one in _different(found))
+    reach = most_hours * FIRST_PACE / 2
+    avoids_unknown = roads.has_unknown_height or any(
+        statuses[name].state == "unknown" and math.hypot(*_flat(one.point, ride.start)) < reach
+        for name, one in unusable.items()
+    )
+    return Suggestions(made, (), (), (), avoids_unknown)
 
 
 @dataclass(slots=True)
@@ -226,6 +229,7 @@ class _Roads:
     closures: Sequence[Closure]
     height: Height | None  # None: unknown high roads are fine.
     known: dict[_Way, list[Leg]] = field(default_factory=dict)
+    has_unknown_height: bool = False  # On any way so far
 
     def along(self, way: _Way) -> list[Leg]:
         """The way in as few parts as needed. Empty if there is none."""
@@ -246,7 +250,11 @@ class _Roads:
             return [leg]
         avoid = _on_the_way([one.point for one in self.unusable.values()], a, b)
         (around,) = self.router.route([a, b], tuple(dict.fromkeys((*blocked, *avoid))))
-        return [] if self.blocked([around]) else self._unaided(around.line, leg.line)
+        if self.blocked([around]):
+            return []
+        # From the place itself, which can be a little off the road where the line starts.
+        parts = self._unaided([a, *around.line[1:-1], b], leg.line)
+        return [] if not parts or self.blocked(parts) else parts
 
     def _unaided(self, line: Sequence[Point], usual: Sequence[Point], more: int = 2) -> list[Leg]:
         """The same way with more stops, so that the engine finds it without places to avoid.
@@ -258,10 +266,11 @@ class _Roads:
         off = [cell not in near for cell in _steps(line)]
         runs = [(sum(1 for _ in run), is_off) for is_off, run in groupby(off)]
         longest = max((count for count, is_off in runs if is_off), default=0)
-        if not longest:
+        if not longest or len(line) < 3:
             return []
         before = sum(count for count, _ in runs[: runs.index((longest, True))])
         stop = _index_along(line, (before + longest / 2) * STEP_METRES)
+        stop = min(stop, len(line) - 2)
         found = []
         for part in (line[: stop + 1], line[stop:]):
             (leg,) = self.router.route([part[0], part[-1]])
@@ -280,9 +289,11 @@ class _Roads:
         line = _line(legs)
         closed = [self.unusable[name].point for name in passes_on(line, self.unusable)]
         road, _ = on_the_way(line, self.closures)
-        if self.height and any((self.height(point) or 0) >= HIGH_METRES for point in line[::8]):
+        if self.height and may_be_high(line, self.height):
             crossed = [self.passes[name].point for name in passes_on(line, self.passes)]
-            closed += [one.point for one in unknown_heights(spots(legs, self.height), crossed)]
+            unknown = unknown_heights(spots(legs, self.height), crossed)
+            self.has_unknown_height |= bool(unknown)
+            closed += [one.point for one in unknown]
         return ridden_places(line, closed, road)
 
 

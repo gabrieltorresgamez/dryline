@@ -1,6 +1,7 @@
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
+from typing import Any
 
 import pytest
 
@@ -14,6 +15,9 @@ from dryline.core.content import (
     passes_on,
 )
 from dryline.core.generating import (
+    CALCULATED,
+    MOST_CALCULATED,
+    MOST_STOPS,
     _Guess,
     _in_order,
     _Learned,
@@ -25,7 +29,7 @@ from dryline.core.generating import (
     most_riding,
 )
 from dryline.core.judging import Height
-from dryline.core.planning import Ride, Suggestion
+from dryline.core.planning import Ride, Suggestion, Suggestions
 from dryline.core.routing import Leg, NoRouteError, Point
 
 DAY = date(2027, 7, 3)
@@ -81,7 +85,7 @@ class RoadsOverTheStart(StraightRoads):
         return [*between(a, START), *between(START, b)[1:]]
 
 
-def make(
+def search(
     hours: float = 5,
     passes: Sequence[tuple[Point, PassStatus | None]] = (),
     *,
@@ -91,7 +95,8 @@ def make(
     closures: Sequence[Closure] = (),
     router: StraightRoads | None = None,
     height: Height = lambda _: 400.0,
-) -> tuple[Suggestion, ...]:
+    is_hurried: bool = False,
+) -> Suggestions:
     pause = None if breaks is None else breaks * HOUR
     ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown)
     known = {str(i): Pass(str(i), f"Pass {i}", at, status) for i, (at, status) in enumerate(passes)}
@@ -103,7 +108,12 @@ def make(
         STATIONS,
         router or StraightRoads(),
         height,
+        is_hurried=is_hurried,
     )
+
+
+def make(*args: Any, **options: Any) -> tuple[Suggestion, ...]:
+    return search(*args, **options).fitting
 
 
 def line_of(found: Suggestion) -> list[Point]:
@@ -215,8 +225,12 @@ def test_qr2_calculates_only_a_few_loops() -> None:
     easy, hard = StraightRoads(), RoadsOverTheStart()
     make(5, router=easy)
     make(5, router=hard)
-    assert easy.asked <= 30
-    assert hard.asked <= 90
+    assert easy.asked <= CALCULATED * (MOST_STOPS + 1)
+    assert hard.asked <= MOST_CALCULATED * (MOST_STOPS + 1)
+    hurried = StraightRoads()
+    (one,) = make(5, router=hurried, is_hurried=True)
+    assert 0.85 * 5 * HOUR <= one.riding <= 5 * HOUR
+    assert hurried.asked < easy.asked
     for roads in (easy, hard):
         assert len(set(roads.ways)) == roads.asked  # Never the same way twice
 
@@ -242,6 +256,25 @@ def test_fr21_fr22_never_rides_over_a_closed_or_unknown_pass(status: PassStatus 
     for one in found:
         assert not one.passes
         assert all(distance_to_line_metres(at, line_of(one)) > 250 for at, _ in passes)
+
+
+def test_fr21_the_stops_of_a_loop_alone_lead_around_the_closed_pass() -> None:
+    closed = Point(8.3, 47.03)
+
+    class OverThePass(StraightRoads):
+        """The usual way from the start to any place far away."""
+
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            if a == START and not avoid and distance_metres(a, b) > 6_000:
+                return [*between(a, closed), *between(closed, b)[1:]]
+            return between(a, b)
+
+    found = make(5, [(closed, CLOSED)], router=OverThePass())
+    assert found
+    for one in found:
+        stops = [START, *(stop.point for stop in one.stops), START]
+        again = [point for leg in OverThePass().route(stops) for point in leg.line]
+        assert distance_to_line_metres(closed, again) > 250
 
 
 def test_fr21_the_stops_alone_lead_around_a_closed_pass() -> None:
@@ -278,7 +311,58 @@ def test_fr22_high_roads_that_nobody_knows_only_if_the_rider_wants_them() -> Non
         return 400.0 if distance_metres(point, START) < 15_000 else 2000.0
 
     assert make(5, height=highland, include_unknown=True)
-    assert make(5, height=highland) == ()
+    careful = search(5, height=highland)
+    assert careful.fitting == ()
+    assert careful.avoids_unknown
+    assert not search(5).avoids_unknown
+
+
+def test_fr22_a_lower_unknown_road_beside_a_known_pass_is_found() -> None:
+    """Narrow enough to lie between two places that are two minutes apart."""
+    way = [Point(8.3 + i / 1000, 47.0) for i in range(0, 700, 1)]
+    places = [Waypoint("", way[0]), Waypoint("", way[-1])]
+    known = {"0": Pass("0", "Pass 0", Point(8.5, 47.0), OPEN)}
+
+    def height(point: Point) -> float:
+        first = 2000 - 7600 * abs(point.lon - 8.5)
+        second = 1480 - 16000 * abs(point.lon - 8.893)
+        return max(400.0, first, second)
+
+    roads = _Roads(StraightRoads(), places, known, {}, (), height)
+    blocked = roads.blocked(StraightRoads().route([way[0], way[-1]]))
+    assert blocked
+    assert all(abs(point.lon - 8.893) < 0.01 for point in blocked)
+    assert roads.has_unknown_height
+
+
+def test_fr21_the_way_around_is_checked_from_the_place_itself() -> None:
+    """The engine moves a place to another road if the nearest one is to be avoided."""
+    closed = {"0": Pass("0", "Pass 0", Point(8.3, 46.998), CLOSED)}
+
+    class Moves(StraightRoads):
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            if a != START:
+                return between(a, b)
+            if avoid:
+                return between(Point(8.3, 47.005), b)
+            return [*between(closed["0"].point, Point(8.35, 46.99)), *between(START, b)]
+
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    assert _Roads(Moves(), places, closed, closed, (), None).along((0, 1)) == []
+
+
+def test_fr21_a_way_around_with_a_single_corner_near_its_start() -> None:
+    """The middle of the longest stretch is then on the last part of the line."""
+    corner = Point(8.33, 47.05)
+    closed = {"0": Pass("0", "Pass 0", Point(8.4, 47.0), CLOSED)}
+
+    class OneCorner(StraightRoads):
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            return [a, corner, b] if avoid else [a, b]
+
+    places = [Waypoint("", START), Waypoint("", Point(8.5, 47.0))]
+    parts = _Roads(OneCorner(), places, closed, closed, (), None).along((0, 1))
+    assert [leg.line[-1] for leg in parts] == [corner, places[1].point]
 
 
 def test_places_on_the_same_spot_give_no_loop_and_no_error() -> None:

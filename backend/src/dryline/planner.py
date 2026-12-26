@@ -8,7 +8,7 @@ from typing import Protocol
 from dryline.core.area import Area
 from dryline.core.closures import Closure, Closures, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
-from dryline.core.generating import avoids_unknown, generate
+from dryline.core.generating import generate
 from dryline.core.judging import Assessment, Height, Spot, best_departure, spots
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, follow, own_ride
@@ -113,14 +113,22 @@ class Planner:
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
 
-    def generate(self, ride: Ride, leave: datetime) -> Found:
+    def generate(self, ride: Ride, leave: datetime, *, is_hurried: bool = False) -> Found:
         """Loops made for this ride (FR2). Takes longer than the curated ones."""
         self._check_area([ride.start])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
-        made = generate(ride, passes, known, closures, self._road_places, self.router, self._height)
-        places = tuple(spots(one.legs, self._height) for one in made)
-        found = Suggestions(made, (), (), (), avoids_unknown(ride, passes, known))
+        found = generate(
+            ride,
+            passes,
+            known,
+            closures,
+            self._road_places,
+            self.router,
+            self._height,
+            is_hurried=is_hurried,
+        )
+        places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
 
     def _closed(

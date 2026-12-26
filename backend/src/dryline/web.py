@@ -660,9 +660,13 @@ def create_app(
             async with generating:
                 if await connection.is_disconnected():  # The rider has gone on while waiting.
                     return Response(status_code=499)
-                found = await in_pool(partial(planner.generate, ride, leave))
+                found = await in_pool(
+                    partial(planner.generate, ride, leave, is_hurried=waiting > GENERATED_AT_ONCE)
+                )
         finally:
             waiting -= 1
+        if await connection.is_disconnected():  # Saves the forecast calls.
+            return Response(status_code=499)
         return await asyncio.to_thread(rank, planner, found, leave, back, now)
 
     @app.get("/api/host")
