@@ -155,7 +155,7 @@ def test_fr13_recorded_answer_shifts_hours_keeps_height_and_nulls() -> None:
         (None, None),
     ],
 )
-def test_fr14_qr18_sunshine_is_a_share_of_the_hour_or_unknown(seconds: Any, share: Any) -> None:
+def test_fr51_qr18_sunshine_is_a_share_of_the_hour_or_unknown(seconds: Any, share: Any) -> None:
     two = [1798275600, 1798279200]
     answer = _location_payload(
         times=two, rain=[0, 0], prob=[1, 1], temp=[5, 6], gusts=[9, 9], code=[3, 3]

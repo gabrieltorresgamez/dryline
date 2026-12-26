@@ -1,4 +1,4 @@
-"""Where the sun shines on a ride, and where a mountain is in the way (FR14, QR18).
+"""Where the sun shines on a ride, and where a mountain is in the way (FR51, QR18).
 
 Mountains only. Trees, buildings, and the walls beside a road aren't in the heights.
 """

@@ -159,7 +159,7 @@ def _wide_grid(tmp_path: Path, values: dict[tuple[int, int], int], ground: int =
     return _write_grid(tmp_path / "heights.bin", cells)
 
 
-def test_fr14_mountains_hide_what_is_behind_them(tmp_path: Path) -> None:
+def test_fr51_mountains_hide_what_is_behind_them(tmp_path: Path) -> None:
     # A wall 2 km south of the middle, 1000 m high and 10 km wide.
     wall = {(column, 160): 1500 for column in range(125, 176)}
     path = _wide_grid(tmp_path, wall)
@@ -180,7 +180,7 @@ def test_fr14_mountains_hide_what_is_behind_them(tmp_path: Path) -> None:
         assert reader.horizon([(lon, lat, 90)]) == [90]
 
 
-def test_fr14_a_mountain_in_the_east_only_hides_the_morning(tmp_path: Path) -> None:
+def test_fr51_a_mountain_in_the_east_only_hides_the_morning(tmp_path: Path) -> None:
     # 2 km east of the middle
     path = _wide_grid(tmp_path, {(160, row): 1500 for row in range(125, 176)})
     grid = {"columns": 300, "rows": 300, "west": 570_000.0, "south": 170_000.0, "cell": CELL}

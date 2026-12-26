@@ -66,6 +66,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR19 | Should | The map shows current rain radar with its timestamp. |
 | FR20 | Should | At a stop during a trip, the user can update the forecast from their current position, and gets a drier alternative or shortcut if needed. |
 | FR43 | Should | The system warns if part of the ride is after sunset, or if roads may still be wet from recent rain or snow. |
+| FR51 | Should | Between routes with equally good weather, the system prefers the sunnier one. It shows where a route is sunny, cloudy, or in the shadow of mountains, without trees and buildings. Sunshine never outweighs rain, missing data, or warnings. |
 | FR44 | Must | For dates or parts of a ride beyond the forecast, the system suggests routes without weather ranking and says that no forecast is available yet. |
 
 ### Road status

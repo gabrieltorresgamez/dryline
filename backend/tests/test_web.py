@@ -543,7 +543,7 @@ def test_fr14_each_loop_comes_with_its_weather(tmp_path: Path) -> None:
 
 
 @pytest.mark.parametrize(("sunshine", "look"), [(1.0, "sunny"), (0.0, "cloudy"), (None, None)])
-def test_fr14_qr18_each_loop_says_if_it_is_sunny(
+def test_fr51_qr18_each_loop_says_if_it_is_sunny(
     tmp_path: Path, sunshine: float | None, look: str | None
 ) -> None:
     app = an_app(tmp_path, FakeRouter, hour=replace(DRY, sunshine=sunshine))
