@@ -101,6 +101,8 @@ export interface Forecast {
   /** At least the end of the ride is too far ahead for a forecast. */
   is_beyond: boolean;
   fetched: string | null;
+  /** When it was last known to be the newest. Missing in rides that were saved before it existed. */
+  checked?: string | null;
   top_height: number | null;
   top_temperature: number | null;
   parts: Part[];

@@ -1,6 +1,6 @@
 import type { Loop } from "./api";
 import { kilometres, longDate } from "./format";
-import { clock, dayAndClock, degrees, OLD_AFTER, worst } from "./weather";
+import { clock, dayAndClock, degrees, isOld, worst } from "./weather";
 
 export interface Warning {
   title: string;
@@ -51,7 +51,7 @@ export function brief(loop: Loop): string[] {
 
 /** Everything the rider has to know, and has to confirm before the export (FR18, FR22, QR19). */
 export function warnings(loop: Loop): Warning[] {
-  const { parts, is_old, has_gaps, fetched, wet, sunset, sunrise } = loop.forecast;
+  const { parts, has_gaps, fetched, wet, sunset, sunrise } = loop.forecast;
   const found: Warning[] = [];
   const storm = parts.find((part) => part.thunderstorm);
   if (storm) {
@@ -94,7 +94,7 @@ export function warnings(loop: Loop): Warning[] {
     });
   }
   // The page marks old forecasts only once a minute.
-  if (fetched && (is_old || Date.now() - Date.parse(fetched) > OLD_AFTER)) {
+  if (fetched && isOld(loop.forecast)) {
     found.push({
       title: "Old forecast",
       text: `It is from ${dayAndClock(fetched)}. Search again to check for a newer one.`,

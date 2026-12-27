@@ -47,7 +47,7 @@ def weather_of(
                 del hours[NINE.replace(hour=hour)]
             elif where == place and change is not None:
                 hours[NINE.replace(hour=hour)] = change
-        found[cell_of(place)] = Forecast(height, NINE - H, hours)
+        found[cell_of(place)] = Forecast(height, NINE - 9 * H, NINE - H, hours)
     return found
 
 
@@ -139,7 +139,7 @@ def test_qr18_known_rain_counts_even_if_another_hour_is_missing() -> None:
 
 
 def test_qr18_a_forecast_is_old_after_three_hours() -> None:
-    assert at_nine(weather_of(), NINE + 2 * H).outlook == "dry"  # Fetched at 8.
+    assert at_nine(weather_of(), NINE + 2 * H).outlook == "dry"  # The newest at 8.
     found = at_nine(weather_of(), NINE + 2.1 * H)
     assert (found.outlook, found.is_old) == ("unknown", True)
 

@@ -149,7 +149,7 @@ If you turn on `MCP_CALLS_PER_HOUR`, your notice also has to say that the provid
 
 **Limits of the data providers.**
 
-- **Open-Meteo** is free only for non-commercial use, with 10,000 calls a day. If you run several instances, the limit is for all of them together, so divide it with `WEATHER_CALLS_PER_DAY`. The count starts again after a restart. Commercial hosts need a paid plan, which Dryline doesn't support yet.
+- **Open-Meteo** is free only for non-commercial use, with 10,000 calls a day. If you run several instances, the limit is for all of them together, so divide it with `WEATHER_CALLS_PER_DAY`. The count starts again after a restart. The server also asks every 10 minutes if there is a new forecast, which doesn't count towards the daily limit. Commercial hosts need a paid plan, which Dryline doesn't support yet.
 - **swisstopo** is free with fair use.
 - **FEDRO** allows no one to pass on its raw data, so don't publish it. It allows 5 calls a minute and wants the whole list at most once a day. One instance asks every 5 minutes, and fetches the whole list again after each restart. Several instances with the same token share these limits, and each one fetches the whole list. That is more than FEDRO wants, so ask them first whether each instance can have its own token.
 

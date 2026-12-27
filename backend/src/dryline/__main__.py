@@ -33,6 +33,8 @@ def main() -> None:
     set_up_logs()
 
     forecasts = OpenMeteo(settings.weather_calls_per_day)
+    if settings.weather_calls_per_day:
+        threading.Thread(target=forecasts.run, args=(threading.Event(),), daemon=True).start()
     closures: Closures = NoClosures()
     if settings.fedro_token:
         feed = closures = FedroClosures(settings.fedro_token)

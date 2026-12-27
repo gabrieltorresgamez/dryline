@@ -12,6 +12,8 @@ from dryline.core.fuel import RoutePlace, places_along, without_detour
 from dryline.core.generating import Shown, generate, riding_quality
 from dryline.core.judging import (
     DEFAULT_LIMITS,
+    MAX_SPREAD,
+    SNOW_HOURS,
     Assessment,
     Height,
     Limits,
@@ -344,7 +346,10 @@ class Planner:
         fitting = found.suggestions.fitting
         cells = {spot.cell for its in found.places for spot in its}
         too_early = leave - now > FORECAST_REACH
-        forecasts = {} if too_early or not cells else self._forecasts.get(cells)
+        longest = max((one.riding + one.breaks for one in fitting), default=timedelta())
+        # Earlier rain or snow counts for wet roads.
+        first, last = leave - SNOW_HOURS * HOUR, max(back, leave + longest) + MAX_SPREAD
+        forecasts = {} if too_early or not cells else self._forecasts.get(cells, first, last)
         # The model starts some hours before it is published, so its real end is earlier.
         end = max(
             (
