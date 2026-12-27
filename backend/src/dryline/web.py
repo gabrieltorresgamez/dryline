@@ -715,8 +715,8 @@ def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
     states = [one.status for one in loop.passes]
     weather = forecast.weather
     warnings: dict[DayWarning, bool] = {
-        "ice": any(one.is_ice_possible for one in weather),
         "storm": any(one.thunderstorm for one in weather),
+        "ice": any(one.is_ice_possible for one in weather),
         "gusts": any(one.has_strong_gusts for one in weather),
         "wet": loop.forecast.wet is not None,  # Also if nobody knows
         "dark": bool(loop.forecast.sunset or loop.forecast.sunrise),

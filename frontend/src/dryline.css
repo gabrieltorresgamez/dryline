@@ -3,6 +3,31 @@
   --chart-axis: 3rem; /* Elevation and rain share it, so they line up. */
   --control-height: 3rem; /* Touch targets for gloves, at least 48 px (QR21). TORRES. uses 2.75rem. */
   --gutter: clamp(1.25rem, 5vw, 2rem);
+
+  /* The backgrounds and lines of the two levels of warnings. Never for anything else. */
+  --danger: #fbdedb;
+  --danger-line: #b3261e;
+  --caution: #fbeec4;
+  --caution-line: #8a6a00;
+}
+
+[data-theme="dark"] {
+  --danger: #4d1f1f;
+  --danger-line: #f2857b;
+  --caution: #3b2f12;
+  --caution-line: #d9b44a;
+}
+
+[data-theme="hc-light"] {
+  --danger-line: #7f1610;
+  --caution-line: #574200;
+}
+
+[data-theme="hc-dark"] {
+  --danger: #3d1414;
+  --danger-line: #ffaaa2;
+  --caution: #2c220a;
+  --caution-line: #f0cc62;
 }
 
 *,

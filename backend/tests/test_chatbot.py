@@ -289,8 +289,8 @@ def test_fr40_suggestions_are_those_of_the_app(tmp_path: Path) -> None:
         (loop,) = client.post("/api/suggestions", json=RIDE).json()["loops"]
     ride = next(one for one in answer["rides"] if one["name"] == loop["name"])
     assert [one["title"] for one in ride["warnings"]] == [
-        "Incomplete forecast",
         "Pass status unknown",
+        "Incomplete forecast",
     ]
     assert "No forecast is available yet" in ride["summary"]
     assert ride["passes"] == [{"name": "Klausen", "status": "unknown"}]
@@ -361,7 +361,7 @@ def test_fr39_a_link_starts_at_the_meeting_point_and_needs_the_warnings_confirme
         first = call(client, "create_link", {"ride": ride})
         assert first["link"] is None
         titles = [one["title"] for one in first["warnings"]]
-        assert titles == ["Incomplete forecast", "Pass status unknown"]
+        assert titles == ["Pass status unknown", "Incomplete forecast"]
         some = call(client, "create_link", {"ride": {**ride, "confirmed_warnings": titles[:1]}})
         assert some["link"] is None  # QR19
         answer = call(client, "create_link", {"ride": {**ride, "confirmed_warnings": titles}})

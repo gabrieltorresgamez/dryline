@@ -238,11 +238,14 @@ test("QR6, QR19: the list names the dangers of each ride, and a ride opens on it
   await findLoops();
   await screen.findByRole("heading", { name: "2 loops fit your day" });
   const two = LOOP.passes.map((pass) => ({ ...pass, status: "unknown" as const }));
-  expect(brief({ ...LOOP, passes: [...two, ...two] })).toContain("2 unknown passes");
+  expect(brief({ ...LOOP, passes: [...two, ...two] })).toEqual([
+    { title: "Pass status unknown", name: "2 unknown passes" },
+  ]);
   const [klausen, ricken] = screen.getAllByRole("button", { name: /Details/ });
   expect(text(klausen!)).toContain("Unknown pass: Klausen");
   expect(text(klausen!)).not.toContain("Ice possible");
-  expect(text(ricken!)).toContain("Ice possible");
+  expect(text(ricken!)).toContain("Danger: Ice possible"); // Screen readers can't see the shape.
+  expect(text(klausen!)).not.toContain("Danger:");
   expect(screen.queryByRole("button", { name: "Share" })).toBeNull();
 
   await fireEvent.click(ricken!);
@@ -1312,8 +1315,10 @@ test("QR19: a ride with warnings is saved only after they are confirmed", async 
   await fireEvent.click(await screen.findByRole("button", { name: "Save GPX" }));
   expect(saved).toHaveLength(0);
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
-  expect(text(dialog)).toContain("Ice possible");
-  expect(text(dialog)).toContain("Pass status unknown");
+  expect(text(dialog)).toMatch(/Danger: Ice possible.*Pass status unknown/);
+  // The shape and colour of each are its own (FR18).
+  expect(dialog.querySelectorAll(".warning.danger svg.danger")).toHaveLength(1);
+  expect(dialog.querySelectorAll(".warning.caution svg.caution")).toHaveLength(1);
   await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(saved).toHaveLength(0);
   await fireEvent.click(screen.getByRole("button", { name: "Save GPX" }));
@@ -1632,6 +1637,16 @@ test("FR50: Google gets the ride only after a notice, which says that the start 
     expect.stringContaining("https://www.google.com/maps/dir/?api=1"),
     "_blank",
     "noopener,noreferrer",
+  );
+});
+
+test("FR18, FR50: a danger comes before the notice about Google, and a caution after it", async () => {
+  withForecast({}, { ice: true, temperature: -2 });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Traffic in Google Maps" }));
+  expect(text(screen.getByRole("dialog"))).toMatch(
+    /Ice possible.*Google gets this route.*Google may choose other roads.*Pass status unknown/,
   );
 });
 
@@ -2082,9 +2097,9 @@ test("FR18, FR22: a card names the worst warnings, and how many more there are",
   await screen.findByRole("button", { name: /Details/ });
   const chips = [...document.querySelectorAll(".dangers > span")].map((one) => text(one).trim());
   expect(chips).toEqual([
-    "Ice possible",
+    "Danger: Ice possible",
+    "Danger: Strong gusts",
     "Unknown pass: Klausen",
-    "Strong gusts",
     expect.stringMatching(/^\+[23] more$/),
   ]);
 });
