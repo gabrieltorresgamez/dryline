@@ -116,22 +116,40 @@ def distance_metres(a: Point, b: Point) -> float:
 
 def passes_on(line: Sequence[Point], passes: Mapping[str, Pass]) -> tuple[str, ...]:
     """The passes that a way crosses, by id."""
-    margin = 0.01  # Degrees, more than 700 m. Most parts are far away and need no exact check.
-    parts = []
-    for i in range(0, len(line), 64):
+    parts = parts_of(line)
+    return tuple(
+        name
+        for name, one in passes.items()
+        if metres_if_near(one.point, parts) <= MAX_PASS_DISTANCE_METRES
+    )
+
+
+# A piece of a way, and the box around it: west, east, south, north
+type Part = tuple[Sequence[Point], float, float, float, float]
+
+
+def parts_of(line: Sequence[Point]) -> list[Part]:
+    """For `metres_if_near`, which skips the parts that are far away."""
+    margin = 0.01  # Degrees, more than 700 m
+    parts: list[Part] = []
+    for i in range(0, max(len(line) - 1, 1), 64):
         part = line[i : i + 65]  # With the first point of the next one
         lons, lats = [p.lon for p in part], [p.lat for p in part]
         box = min(lons) - margin, max(lons) + margin, min(lats) - margin, max(lats) + margin
         parts.append((part, *box))
-    return tuple(
-        name
-        for name, one in passes.items()
-        if any(
-            west <= one.point.lon <= east
-            and south <= one.point.lat <= north
-            and distance_to_line_metres(one.point, part) <= MAX_PASS_DISTANCE_METRES
+    return parts
+
+
+def metres_if_near(point: Point, parts: Sequence[Part]) -> float:
+    """The exact distance to the way if it is up to 700 m. Otherwise it can be too large."""
+    lon, lat = point
+    return min(
+        (
+            distance_to_line_metres(point, part)
             for part, west, east, south, north in parts
-        )
+            if west <= lon <= east and south <= lat <= north
+        ),
+        default=inf,
     )
 
 
