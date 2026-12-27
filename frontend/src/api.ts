@@ -420,14 +420,18 @@ export function stopsForOthers(
   });
 }
 
-/** Where it rains now. */
-export interface RadarImage {
-  measured: string;
-  is_old: boolean;
+/** Rain for the map. */
+export interface RainPicture {
   /** With its content, as a data URL. */
   image: string;
   /** From the top left, clockwise. */
   corners: [Position, Position, Position, Position];
+}
+
+/** Where it rains now. */
+export interface RadarImage extends RainPicture {
+  measured: string;
+  is_old: boolean;
   /** The least rain of each colour, in mm/h. */
   steps: { from: number; colour: string }[];
 }
@@ -435,6 +439,27 @@ export interface RadarImage {
 export async function radarNow(): Promise<RadarImage> {
   const answer = await fetch("/api/radar");
   if (!answer.ok) throw new ApiError("The rain radar isn't available.", answer.status);
+  return answer.json();
+}
+
+export interface RainForecast extends Pick<RadarImage, "corners" | "steps"> {
+  /** Every hour that was asked for. */
+  hours: {
+    start: string;
+    state: "new" | "old" | "unknown";
+    /** When the forecast began, and when that was last known to be the newest. Null: unknown */
+    run: string | null;
+    checked: string | null;
+    /** Hatched if the rain is unknown */
+    image: string;
+  }[];
+}
+
+/** All hours between two times, in ms, so that the server doesn't learn where the rider looks. */
+export async function rainForecast(from: number, to: number): Promise<RainForecast> {
+  const time = (at: number) => new Date(at).toISOString();
+  const answer = await fetch(`/api/rain-forecast?from=${time(from)}&to=${time(to)}`);
+  if (!answer.ok) throw new ApiError("The rain forecast isn't available.", answer.status);
   return answer.json();
 }
 

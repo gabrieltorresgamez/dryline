@@ -22,6 +22,8 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 - Mountains more than 10 km away in another country can be missing in the heights. Close to the border, a low sun may then be shown although such a mountain hides it.
 - In the hour of sunrise or sunset, a clear sky can show as "some sun", because the forecast gives the sunshine of the whole hour.
 
+- On the rain map, the forecast jumps from hour to hour, and showers can be in the wrong place. It can also differ from the chart, which shows the range over the whole arrival window, from Open-Meteo (FR54).
+
 ### Generated loops (FR2)
 
 - 18 of 21 rides (7 towns, for 3, 5, and 6 hours, only over passes known to be open) get 5 loops in the first answer. The other three start in Chur and get none, because every loop there needs a pass that nobody has checked. While other riders wait, a search gets fewer: with one waiting about 3 to 5, with ten waiting about 2. `Show 5 more` finds between 0 and 20 or more further ones.
@@ -201,3 +203,8 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-27 | Rides from A to B without a pass are named after places on the way too, such as "Way through Sursee and Zug" | The same names as for loops. Before, two ways could have the same name |
 | 2026-12-27 | On phones, each ride in the list has a small still map: one grey picture from swisstopo, with the route drawn on top. It loads when the card is about 300 px from the screen | A second map engine per card would be slow. swisstopo gets the area of each ride that the rider scrolls to, also if they never open the map, so the privacy notice says it (#103, QR6, QR12) |
 | 2026-12-27 | The small maps are paler than the original | At this size, the black names and roads compete with the route and the warnings below (FR18) |
+| 2026-12-27 | The rain at the arrival comes from MeteoSwiss, from the control run of ICON-CH1 (33 hours), then ICON-CH2 (5 days), as one picture for each hour. The map shows only one of the possible courses of the weather | Agreed by the author (#113). Measured: 190 MB and 17 s for all hours, 53 MB more memory, 95 MB at the peak, and 0.5 MB for all 120 pictures. In a comparison at 80 places over 5 days, over 99% of the hours with rain agreed with Open-Meteo's copy of the same models within one colour (FR54, QR26) |
+| 2026-12-27 | A new run is only used once it is complete, and the pictures aren't kept on disk. After an error, loading goes on where it stopped | Mixed runs could show the same shower twice. After a restart, the hours are there again within about a minute (C7) |
+| 2026-12-27 | The rain at the arrival counts as old 3 hours after the server last knew that it was the newest, or if its run began over 12 hours ago. After 24 hours, it is unknown. Unknown hours are hatched on the map | The same 3 hours as for other forecasts (QR18). The 12 hours show when MeteoSwiss itself stops, because normally the next run is there after at most 9 |
+| 2026-12-27 | The box says when the forecast began, and that showers can be elsewhere. The app asks again after 5 minutes if an hour is unknown or an error came, otherwise after 30 | Found in the review: after a short gap in the network or a restart of the server, the app said "no forecast" for 30 minutes (QR7, QR9) |
+| 2026-12-27 | Rain and shadows share one box and one time. While a new picture of the shadows is calculated, the rain waits for it | Two times in one box would be confusing (#113) |

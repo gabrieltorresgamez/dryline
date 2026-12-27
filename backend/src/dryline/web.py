@@ -14,12 +14,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
 from starlette.routing import Route
 from starlette.types import Scope
 
@@ -30,6 +30,7 @@ from dryline.adapters.radar import (
     is_radar_expired,
     is_radar_old,
 )
+from dryline.adapters.rain import HOUR, NO_FORECAST, RainSource
 from dryline.content import ContentError
 from dryline.core.closures import (
     Closure,
@@ -77,6 +78,7 @@ RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
 SWITZERLAND = ZoneInfo("Europe/Zurich")
+MOST_RAIN_HOURS = 72  # More than any ride
 GENERATED_AT_ONCE = 3  # A fourth thread is for everything that must answer quickly (QR2).
 MANY_SEARCHING = "Many riders are searching right now. Try again in a minute."
 MOST_SHOWN = 40  # Loops in one list. The page asks for no more either.
@@ -273,10 +275,33 @@ class RadarStepAnswer(BaseModel):
     colour: str
 
 
+RADAR_LEGEND = [
+    RadarStepAnswer(from_mm_h=step.from_mm_h, colour=step.colour) for step in RADAR_STEPS
+]
+
+
+def as_url(png: bytes) -> str:
+    return "data:image/png;base64," + b64encode(png).decode()
+
+
 class RadarAnswer(BaseModel):
     measured: datetime
     is_old: bool
     image: str  # With its content, so that it always belongs to this time.
+    corners: list[list[float]]
+    steps: list[RadarStepAnswer]
+
+
+class RainHourAnswer(BaseModel):
+    start: datetime
+    state: Literal["new", "old", "unknown"]
+    run: datetime | None  # When the forecast began. null: unknown
+    checked: datetime | None  # When that was last known to be the newest
+    image: str  # Hatched if the rain is unknown
+
+
+class RainForecastAnswer(BaseModel):
+    hours: list[RainHourAnswer]
     corners: list[list[float]]
     steps: list[RadarStepAnswer]
 
@@ -720,6 +745,7 @@ def create_app(
     requests_per_minute: int = 0,
     trusted_proxies: Sequence[Network] = (),
     radar: RadarSource | None = None,
+    rain: RainSource | None = None,
     mcp_calls_per_hour: int = 0,
     public_url: str = "",
     retry_seconds: float = RETRY_SECONDS,
@@ -1067,13 +1093,51 @@ def create_app(
         return RadarAnswer(
             measured=snap.measured,
             is_old=is_radar_old(snap.measured, now),
-            image="data:image/png;base64," + b64encode(snap.png).decode(),
+            image=as_url(snap.png),
             corners=[[lon, lat] for lon, lat in RADAR_CORNERS],
-            steps=[
-                RadarStepAnswer(from_mm_h=step.from_mm_h, colour=step.colour)
-                for step in RADAR_STEPS
-            ],
+            steps=RADAR_LEGEND,
         )
+
+    @app.get("/api/rain-forecast")
+    async def rain_forecast(
+        response: Response,
+        first: Annotated[AwareDatetime, Query(alias="from")],
+        last: Annotated[AwareDatetime, Query(alias="to")],
+    ) -> RainForecastAnswer:
+        """All hours of a ride at once, so nobody learns which place the rider looks at (QR11)."""
+        if rain is None:
+            raise HTTPException(503, "The rain forecast isn't available right now.")
+        try:
+            start = first.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+            count = (last - start) // HOUR + 1
+            starts = (
+                [start + i * HOUR for i in range(count)] if 0 < count <= MOST_RAIN_HOURS else []
+            )
+        except OverflowError:
+            starts = []
+        if not starts:
+            raise HTTPException(422, "Choose a shorter time.")
+        known = rain.hours(datetime.now(UTC))
+        hours = []
+        for hour in starts:
+            one = known.get(hour)
+            state: Literal["new", "old", "unknown"] = "unknown"
+            if one:
+                state = "old" if one.is_old else "new"
+            hours.append(
+                RainHourAnswer(
+                    start=hour,
+                    state=state,
+                    run=one.run if one else None,
+                    checked=one.checked if one else None,
+                    image=as_url(one.png if one else NO_FORECAST),
+                )
+            )
+        # An unknown hour can be there in a minute, after the server has started.
+        is_whole = all(hour in known for hour in starts)
+        response.headers["Cache-Control"] = "max-age=300" if is_whole else "no-store"
+        corners = [[lon, lat] for lon, lat in RADAR_CORNERS]
+        return RainForecastAnswer(hours=hours, corners=corners, steps=RADAR_LEGEND)
 
     @app.get("/api/heights")
     async def heights() -> Response:

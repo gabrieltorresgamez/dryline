@@ -13,6 +13,7 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
   shown: {} as Record<string, { features: { properties: { sign?: string } }[] }>,
 }));
 
+const updates: string[] = [];
 vi.mock("maplibre-gl", () => {
   class Map {
     touchZoomRotate = { disableRotation: () => {} };
@@ -40,6 +41,7 @@ vi.mock("maplibre-gl", () => {
       return {
         play: () => plays.push(this.sources[id]),
         pause() {},
+        updateImage: ({ url }: { url: string }) => updates.push(url),
         setData: (data: (typeof shown)[string]) => (shown[id] = data),
       };
     }
@@ -126,6 +128,19 @@ test("FR8: the map shows fuel stations and rest stops only if they are wanted", 
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
   await rerender({ onlyFill: true }); // In the simple view (FR52)
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
+});
+
+test("FR54: the rain on the map changes without a gap, and none stays once it is off", async () => {
+  const corners = [] as never;
+  const { rerender } = show(false);
+  await rerender({ rain: { image: "radar", corners } });
+  await vi.waitFor(() => expect(layers).toHaveProperty("rain"));
+  updates.length = 0;
+  await rerender({ rain: { image: "15:00", corners } });
+  expect(updates).toEqual(["15:00"]);
+  expect(layers).toHaveProperty("rain");
+  await rerender({ rain: null });
+  expect(layers).not.toHaveProperty("rain");
 });
 
 test("FR53: the map shows each new picture of the shadows, and none once they are off", async () => {

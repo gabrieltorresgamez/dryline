@@ -1,10 +1,10 @@
 <script lang="ts">
-  import type { CanvasSource, GeoJSONSource, Map, Marker, Popup } from "maplibre-gl";
+  import type { CanvasSource, GeoJSONSource, ImageSource, Map, Marker, Popup } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
-  import type { Loop, Position, RadarImage, Start, Waypoint } from "./api";
+  import type { Loop, Position, RainPicture, Start, Waypoint } from "./api";
   import { OUTLINE, ROUTE } from "./cardmap";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
@@ -17,7 +17,7 @@
     end = null,
     loops,
     selected,
-    radar = null,
+    rain = null,
     shadows = null,
     hasPlaces = true,
     onlyFill = false,
@@ -32,7 +32,7 @@
     end?: Start | null;
     loops: Loop[];
     selected: Loop | null;
-    radar?: RadarImage | null;
+    rain?: RainPicture | null;
     shadows?: Shadows | null;
     /** Whether fuel stations and rest stops are shown. */
     hasPlaces?: boolean;
@@ -290,25 +290,32 @@
     return true;
   }
 
+  const hasRain = $derived(!!rain);
   $effect(() => {
-    if (!map || !ready || !radar) return;
+    if (!map || !ready || !hasRain) return;
     const target = map;
-    const { image: url, corners: coordinates } = radar;
-    target.addSource("radar", { type: "image", url, coordinates });
+    const { image: url, corners: coordinates } = untrack(() => rain!);
+    target.addSource("rain", { type: "image", url, coordinates });
     target.addLayer(
       {
-        id: "radar",
-        source: "radar",
+        id: "rain",
+        source: "rain",
         type: "raster",
         paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 },
       },
       "others",
     );
     return () => {
-      if (!target.getSource("radar")) return; // The map is gone.
-      target.removeLayer("radar");
-      target.removeSource("radar");
+      if (!target.getSource("rain")) return; // The map is gone.
+      target.removeLayer("rain");
+      target.removeSource("rain");
     };
+  });
+  // The one before stays until the next is ready, so that the map doesn't flicker.
+  $effect(() => {
+    if (!map || !ready || !rain) return;
+    const { image: url, corners: coordinates } = rain;
+    map.getSource<ImageSource>("rain")?.updateImage({ url, coordinates });
   });
 
   const canvas = $derived(shadows?.canvas);
