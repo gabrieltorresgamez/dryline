@@ -625,6 +625,48 @@
           "rgba(48, 48, 48, 1)"
         ],
         "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      },
+      "layout": {
+        "icon-image": [
+          "match",
+          ["get", "subclass"],
+          [
+            "aerialway_station",
+            "bus_stop",
+            "cable_car_station",
+            "chair_lift_station",
+            "elevator",
+            "funicular_stop",
+            "gondola_station",
+            "halt",
+            "subway_entrance",
+            "subway_stop",
+            "tram_stop"
+          ],
+          "dot_red",
+          ["camp_site", "caravan_site"],
+          "camping_grey",
+          ["car_ferry", "ferry", "ferry_terminal"],
+          "dot_blue",
+          "church_tower",
+          "dot_circle_dark_grey_12",
+          "communications_tower",
+          "communications_tower_grey",
+          ["golf", "golf_course"],
+          "golf_grey",
+          "hospital",
+          "hospital_grey",
+          "observation_tower",
+          "observation_tower_grey",
+          ["survey_point", "surveying_pyramid"],
+          "dot_dark_grey_4",
+          "waterfall",
+          "waterfall_blue",
+          "wind_turbine",
+          "windturbine_grey",
+          ""
+        ],
+        "text-field": ["case", ["has", "name:latin"], ["get", "name:latin"], ""]
       }
     },
     {
@@ -657,6 +699,18 @@
           ["match", ["get", "class"], "hazard", "rgb(139, 96, 37)", "rgba(48, 48, 48, 1)"]
         ],
         "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      },
+      "layout": {
+        "icon-image": [
+          "match",
+          ["get", "subclass"],
+          "railway_station",
+          "square_red",
+          "castle",
+          "castle_grey",
+          ""
+        ],
+        "text-field": ["case", ["has", "name:latin"], ["get", "name:latin"], ""]
       }
     },
     {
