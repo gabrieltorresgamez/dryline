@@ -93,7 +93,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 | `LEGAL_NOTICE_URL` | none | Link to your legal notice, shown at the bottom |
 | `PRIVACY_NOTICE_URL` | the one of the author | Link to your privacy notice, shown at the bottom. **Set it if others use your instance** |
 | `TRUSTED_PROXIES` | none | Addresses or networks of your proxy, with commas, such as `172.17.0.1` |
-| `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. Four run at once, and more wait. `0` means no limit |
+| `REQUESTS_PER_MINUTE` | `60` | Searches and rain forecasts for the map that one address may ask for per minute. Two searches run at once, and more wait. `0` means no limit |
 | `WEATHER_CALLS_PER_DAY` | `9000` | Your share of the 10,000 free calls a day to Open-Meteo. `0` turns the forecast off |
 | `RADAR` | `true` | Fetches the MeteoSwiss rain radar every five minutes. `false` turns it off |
 | `RAIN_FORECAST` | `true` | Fetches the MeteoSwiss rain forecast for the map, about 0.9 GB a day, and 190 MB after each start. `false` turns it off |
@@ -130,7 +130,7 @@ Then add `https://dryline.example/mcp` as a connector or MCP server in the chatb
 
 **The proxy.** Set `TRUSTED_PROXIES` to its address. Otherwise all riders count as one, and share one limit. Only name proxies that you control: Dryline believes the rider's address that they pass on. The proxy must add the address to `X-Forwarded-For`, as Caddy does on its own. In nginx, use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
 
-**Attacks.** Dryline limits what one address can use up, but not an attack from many addresses. If your proxy or provider can limit requests or connections, turn that on for a public instance.
+**Attacks.** Dryline limits what one address can use up, and refuses rides with more than 1,000 km in straight lines between the stops, or 2,500 km by road, but not an attack from many addresses. If your proxy or provider can limit requests or connections, turn that on for a public instance.
 
 **Proxy logs.** Dryline writes no IP addresses, positions, or routes to its log. Your proxy usually logs IP addresses. Turn its access log off, or remove the addresses. In nginx: `access_log off;`. In Caddy, access logs are off unless you turn them on.
 

@@ -58,13 +58,28 @@ from dryline.core.judging import (
     unknown_heights,
 )
 from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
-from dryline.core.own import MAX_STOPS, OwnRide
+from dryline.core.own import MAX_STOPS, OwnRide, check_length
 from dryline.core.places import PlaceKind
 from dryline.core.planning import Ride, Suggestion
-from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, Router
+from dryline.core.routing import (
+    Curviness,
+    Leg,
+    NoRouteError,
+    Point,
+    Roads,
+    Router,
+    TooLongError,
+)
 from dryline.core.sun import Look, look_of, mean, mostly_sunny
 from dryline.core.weather import strongest
-from dryline.limits import TRACK_PATH, AnswerHeaders, LimitRequests, Network, RateLimit
+from dryline.limits import (
+    RAIN_PATH,
+    TRACK_PATH,
+    AnswerHeaders,
+    LimitRequests,
+    Network,
+    RateLimit,
+)
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
 from dryline.settings import DEFAULT_SOURCE_URL
@@ -87,6 +102,7 @@ MOST_OFF_METRES = 1.0  # Of the line on the screen. GPX files and saved rides ad
 WEATHER_STEPS = 24  # Along the route, for the screen
 type PlacesAlong = Callable[[Sequence[Leg]], Sequence[RoutePlace]]
 type DayWarning = Literal["ice", "storm", "gusts", "wet", "dark", "unknown", "closure"]
+TOO_LONG = "This ride is too long for one day. Leave out some stops, or split it."
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
 
@@ -866,7 +882,10 @@ def create_app(
 
     def calculate(router: Router, stops: list[Point]) -> Response:
         try:
+            check_length(stops)
             legs = router.route(stops)
+        except TooLongError:
+            raise HTTPException(422, TOO_LONG) from None
         except NoRouteError:
             raise HTTPException(422, "No road connects these places.") from None
         answer = RouteAnswer(
@@ -901,6 +920,8 @@ def create_app(
             raise HTTPException(
                 422, "Part of this is outside Switzerland. Dryline only covers Switzerland."
             ) from None
+        except TooLongError:
+            raise HTTPException(422, TOO_LONG) from None
         except NoRouteError:
             raise HTTPException(422, no_road) from None
 
@@ -1137,7 +1158,7 @@ def create_app(
             steps=RADAR_LEGEND,
         )
 
-    @app.get("/api/rain-forecast")
+    @app.get(RAIN_PATH)
     async def rain_forecast(
         response: Response,
         first: Annotated[AwareDatetime, Query(alias="from")],

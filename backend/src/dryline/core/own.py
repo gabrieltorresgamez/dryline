@@ -16,9 +16,17 @@ from dryline.core.content import (
 )
 from dryline.core.near import Nearby
 from dryline.core.planning import Suggestion, default_breaks
-from dryline.core.routing import Leg, NoRouteError, Point, Router
+from dryline.core.routing import (
+    MOST_STRAIGHT_METRES,
+    Leg,
+    NoRouteError,
+    Point,
+    Router,
+    TooLongError,
+)
 
 MAX_STOPS = 50
+MOST_ROUTES = 300  # For one track. Day rides need up to 150.
 FOLLOW_METRES = 100.0
 WAYS_AROUND = 6  # A way around one closure can lead to the next.
 
@@ -44,6 +52,7 @@ def own_ride(
     router: Router,
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
     """Goes around closed roads and passes if it can. Otherwise the answer names them (FR21)."""
+    check_length(ride.stops)
     first = found = _described(ride, router.route(ride.stops), passes, closures)
     avoid: list[Point] = []
     for _ in range(WAYS_AROUND):
@@ -95,25 +104,42 @@ def follow(track: Sequence[Point], router: Router) -> tuple[tuple[Point, ...], f
 
     Starts with the two ends, and adds a place in the middle of the longest part that was missed.
     """
+    check_length(track)
     last = len(track) - 1
+    left = MOST_ROUTES
+
+    def way(*stops: Point) -> list[Point]:
+        """Empty if there is none."""
+        nonlocal left
+        left -= 1
+        try:
+            return _line(router.route(stops))
+        except NoRouteError:
+            return []
+
+    def helps(before: Point, stop: Point, after: Point) -> bool:
+        """The engine moves a stop to the nearest road, which can be too far away, or a dead end."""
+        line = way(before, stop, after)
+        return any(distance_metres(stop, one) <= FOLLOW_METRES for one in line)
+
     kept = {0, last}
     missed = 0.0
     open_parts = [(0, last)]
     while open_parts:
         # Breadth first, so that the stops are spread over the whole track if they run out.
         first, end = open_parts.pop(0)
-        try:
-            line = _line(router.route((track[first], track[end])))
-        except NoRouteError:
-            line = [track[first]]
+        if left <= 0:
+            missed += _length(track[first : end + 1])  # Unknown, so don't say that it fits.
+            continue
+        line = way(track[first], track[end]) or [track[first]]
         parts = _parts_off(track[first : end + 1], line)
         for a, b in parts:
             quarters = [first + a + (b - a) * i // 4 for i in (2, 1, 3)]
-            inside = [i for i in quarters if first < i < end]
+            inside = [i for i in quarters if first < i < end and len(kept) < MAX_STOPS]
             stop = next(
-                (i for i in inside if _helps(track[first], track[i], track[end], router)), None
+                (i for i in inside if left > 0 and helps(track[first], track[i], track[end])), None
             )
-            if stop and len(kept) < MAX_STOPS:
+            if stop:
                 kept.add(stop)
                 open_parts += [(first, stop), (stop, end)]
                 break
@@ -122,15 +148,6 @@ def follow(track: Sequence[Point], router: Router) -> tuple[tuple[Point, ...], f
             missed += sum(_length(track[max(first + a - 1, 0) : first + b + 2]) for a, b in parts)
     # Two parts can share the metres between them.
     return tuple(track[i] for i in sorted(kept)), min(missed, _length(track))
-
-
-def _helps(before: Point, stop: Point, after: Point, router: Router) -> bool:
-    """The engine moves a stop to the nearest road, which can be too far away, or a dead end."""
-    try:
-        line = _line(router.route((before, stop, after)))
-    except NoRouteError:
-        return False
-    return min(distance_metres(stop, one) for one in line) <= FOLLOW_METRES
 
 
 def _parts_off(track: Sequence[Point], line: Sequence[Point]) -> list[tuple[int, int]]:
@@ -152,6 +169,11 @@ def _parts_off(track: Sequence[Point], line: Sequence[Point]) -> list[tuple[int,
     of_track = Nearby(track, FOLLOW_METRES)
     goes_elsewhere = any(of_track.metres_until(point) is None for point in line)
     return [(0, len(track) - 1)] if goes_elsewhere else []
+
+
+def check_length(stops: Sequence[Point]) -> None:
+    if _length(stops) > MOST_STRAIGHT_METRES:
+        raise TooLongError
 
 
 def _length(line: Sequence[Point]) -> float:
