@@ -30,7 +30,7 @@ vi.mock("maplibre-gl", () => {
       if (name === "load") setTimeout(call);
     }
     project([lon, lat]: [number, number]) {
-      return { x: lon * 1000, y: lat * 1000 };
+      return { x: lon * 1000, y: -lat * 1000 };
     }
     sources: Record<string, unknown> = {};
     addSource(id: string, source: { canvas?: unknown }) {
@@ -96,6 +96,9 @@ vi.mock("maplibre-gl", () => {
     resize() {}
     remove() {}
     fitBounds() {}
+    unproject([x, y]: [number, number]) {
+      return { lng: x / 1000, lat: -y / 1000 };
+    }
     getBounds() {}
     queryRenderedFeatures() {
       return [];
@@ -274,7 +277,7 @@ test("FR24: the map and the chart show the same place on the ride", async () => 
   await vi.waitFor(() => expect(shown.route).toBeTruthy());
   const at = (lng: number, lat: number) => ({
     lngLat: { lng, lat },
-    point: { x: lng * 1000, y: lat * 1000 },
+    point: { x: lng * 1000, y: -lat * 1000 },
   });
   await vi.waitFor(() => {
     calls.mousemove!(at(8.6, 47.05));
@@ -321,7 +324,7 @@ test("QR21: a grey ride can be chosen on the map, but not where the orange one i
   await vi.waitFor(() => expect(shown.others?.features).toHaveLength(1));
   const at = (lng: number, lat: number) => ({
     lngLat: { lng, lat },
-    point: { x: lng * 1000, y: lat * 1000 },
+    point: { x: lng * 1000, y: -lat * 1000 },
   });
   calls.mousemove!(at(8.69, 47.053));
   expect(offered).toEqual({ id: "grey", text: "Click to select: Ibergeregg (98 km)" });
