@@ -93,6 +93,27 @@ def test_fr31_read_valid_content_and_ignore_readmes() -> None:
     assert len(loop.waypoints) == 3
 
 
+@pytest.mark.parametrize(
+    ("value", "is_fine"),
+    [
+        ("1500", True),
+        ("2000", True),
+        ("700", False),
+        ("2001", False),
+        ("true", False),
+        ("nan", False),
+    ],
+)
+def test_fr21_the_distance_of_closures_has_limits(value: str, is_fine: bool) -> None:
+    raw = f'name = "Pass"\nlon = 8.8\nlat = 47.1\nclosure_metres = {value}\n'.encode()
+    if is_fine:
+        content = read_content({"passes/pass.toml": raw})
+        assert content.passes["pass"].closure_metres == float(value)
+    else:
+        with pytest.raises(ContentError, match="closure_metres"):
+            read_content({"passes/pass.toml": raw})
+
+
 def test_fr31_passes_without_loops_is_valid() -> None:
     content = read_content({"passes/klausen.toml": VALID_PASS})
     assert list(content.passes) == ["klausen"]

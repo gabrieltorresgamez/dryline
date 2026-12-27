@@ -1,8 +1,10 @@
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
+from pathlib import Path
 
 import pytest
 
+from dryline.content.files import read_folder
 from dryline.core.closures import (
     FEDRO,
     Closure,
@@ -20,6 +22,7 @@ from dryline.core.routing import Point
 
 NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
 H = timedelta(hours=1)
+CONTENT = Path(__file__).parents[2] / "content"
 VALLEY, TOP, OTHER_VALLEY = Point(8.0, 47.0), Point(8.1, 47.0), Point(8.2, 47.0)
 CLOSED = Closure((VALLEY, TOP, OTHER_VALLEY), NOON - H, NOON + H, NOON - 2 * H)
 PASSES = {
@@ -44,6 +47,37 @@ def test_fr21_a_closure_closes_the_pass_it_crosses() -> None:
     assert closed_passes([CLOSED], PASSES) == {"near": CLOSED}
     only_the_top = replace(CLOSED, line=(TOP,))
     assert closed_passes([only_the_top], PASSES) == {"near": only_the_top}
+
+
+def beside(one: Pass, metres: float) -> Closure:
+    """A made-up closure at one place, that far north of the pass."""
+    place = Point(one.point.lon, one.point.lat + metres / 111_195)
+    return Closure((place,), NOON - H, NOON + H, NOON - 2 * H)
+
+
+@pytest.mark.parametrize(
+    ("name", "metres"),
+    [
+        ("aecherli", 822),
+        ("col-des-pontins", 833),
+        ("schallenberg", 977),
+        ("weissenstein", 1007),
+        ("glaubenbielen", 1452),
+        ("ruppen", 819),
+        ("schafmatt", 890),
+    ],
+)
+def test_fr21_a_closure_farther_down_the_road_closes_passes_with_their_own_distance(
+    name: str, metres: float
+) -> None:
+    passes = read_folder(CONTENT).passes
+    assert name in closed_passes([beside(passes[name], metres)], passes)
+
+
+def test_fr21_a_closure_on_a_motorway_near_a_pass_does_not_close_it() -> None:
+    passes = read_folder(CONTENT).passes
+    for name in passes.keys() - {"glaubenbielen"}:  # It has no motorway within 1.5 km.
+        assert name not in closed_passes([beside(passes[name], 1300)], passes)
 
 
 def test_fr21_a_ride_uses_a_closed_stretch_only_if_two_places_are_on_the_way() -> None:
