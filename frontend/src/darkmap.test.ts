@@ -87,10 +87,8 @@ function fakeMap() {
   return { painted, map: map as unknown as Map };
 }
 
-test("the map has no railways and no borders between cantons, but the one of the country", () => {
-  const border = ["in", "admin_level", 2, 4];
-  const layers = LAYERS.map((one) => (one.id === "boundary" ? { ...one, filter: border } : one));
-  const left = calm(style(layers as LayerSpecification[])).layers;
+test("FR24: the map has no railways and no borders between cantons, but the one of the country", () => {
+  const left = calm(style(LAYERS)).layers;
   const gone = LAYERS.filter(({ id }) => !left.some((one) => one.id === id)).map(({ id }) => id);
   expect(gone).toEqual([
     "tunnel_public_transport",
@@ -98,9 +96,17 @@ test("the map has no railways and no borders between cantons, but the one of the
     "l1_public_transport",
     "l2_public_transport_aerialway",
   ]);
-  const changed = left.filter((one) => !layers.includes(one as never));
-  expect(changed.map(({ id }) => id)).toEqual(["boundary_disputed", "boundary"]);
-  expect(changed[1]).toMatchObject({ filter: ["all", border, ["==", "admin_level", 2]] });
+  const changed = left.filter((one) => !LAYERS.includes(one));
+  const national = ["match", ["get", "admin_level"], 2, 1, 0];
+  const noRailway = ["match", ["get", "class"], ["rail", "transit"], 0, 1];
+  expect(
+    changed.map(({ id, paint }) => [id, (paint as Record<string, unknown>)["line-opacity"]]),
+  ).toEqual([
+    ["boundary_disputed", national],
+    ["boundary", national],
+    ["l1_fill", noRailway],
+    ["l2_fill", noRailway],
+  ]);
 });
 
 test("QR6: the first picture has the colours of the theme already", async () => {
