@@ -100,6 +100,8 @@
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
+  /** The one whose card the rider points at in the list. */
+  let pointed = $state.raw<Loop | null>(null);
   /** The place on the ride that the rider looks at, on the chart or on the map. */
   let share = $state<number | null>(null);
   /** Whether the list of loops shows only the selected one, with everything about it. */
@@ -532,6 +534,7 @@
       return openLoop(loop);
     }
     selected = loop;
+    pointed = null; // After a tap on the map, a card can keep the focus.
     await tick();
     document.getElementById(`open-${loop.id}`)?.scrollIntoView({ block: "nearest" });
   }
@@ -1058,6 +1061,7 @@
               onfurther={() => makeMore(ride!, true)}
               {selected}
               onopen={openLoop}
+              bind:pointed
             />
 
             {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -1192,6 +1196,7 @@
             end={markedEnd}
             loops={found?.loops ?? []}
             {selected}
+            {pointed}
             {rain}
             {shadows}
             {hasPlaces}

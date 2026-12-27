@@ -14,6 +14,7 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
 }));
 
 const updates: string[] = [];
+const filters: Record<string, unknown> = {};
 vi.mock("maplibre-gl", () => {
   class Map {
     touchZoomRotate = { disableRotation: () => {} };
@@ -50,8 +51,10 @@ vi.mock("maplibre-gl", () => {
       layers[id] = this.sources[source];
     }
     addImage() {}
-    setFilter(_: string, filter: unknown[]) {
-      offered.id = filter[2];
+    setFilter(layer: string, filter: unknown[]) {
+      filters[layer] = filter[2];
+      // The line and its light edge belong together.
+      offered.id = filters.offered === filters["offered-outline"] ? filters.offered : "differs";
     }
     getCanvas() {
       return document.createElement("canvas");
@@ -225,6 +228,10 @@ test("QR21: a grey ride can be chosen on the map, but not where the orange one i
   calls.mousemove!(at(8.69, 47.053));
   expect(offered).toEqual({ id: "grey", text: "Click to select: Ibergeregg (98 km)" });
   calls.mouseout!({});
+  expect(offered).toEqual({ id: "", text: "" });
+  await rerender({ pointed: props.loops.find((loop) => loop.id === "grey") }); // On its card
+  expect(offered).toEqual({ id: "grey", text: "" });
+  await rerender({ pointed: null });
   expect(offered).toEqual({ id: "", text: "" });
   calls.click!(at(8.55, 47.025)); // Both use this road.
   calls.click!(at(8.69, 47.075)); // Between them

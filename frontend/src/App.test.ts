@@ -10,6 +10,12 @@ import { fromLink, type Shared, toLink } from "./link";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
+let onMap: { pointed: Loop | null; onselect?: (loop: Loop) => void }; // What the map is told
+vi.mock("./RideMap.svelte", async (original) => {
+  const { default: RideMap } = await original<{ default: (...all: unknown[]) => unknown }>();
+  return { default: (at: unknown, props: typeof onMap) => RideMap(at, (onMap = props)) };
+});
+
 const PART: Part = {
   from_metres: 0,
   to_metres: 100_000,
@@ -423,6 +429,44 @@ test("QR9: the loops picked by hand stay if no others can be made", async () => 
   await findLoops();
   expect(await screen.findByText(/Dryline couldn't make loops/)).toBeTruthy();
   expect(screen.getByRole("button", { name: /Klausen/, current: true })).toBeTruthy();
+});
+
+test("FR24, QR6: the map highlights the ride whose card the mouse or the keyboard is on", async () => {
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [LOOP, MADE] });
+  await findLoops();
+  const card = () => screen.findByRole("button", { name: /^Round trip over Ricken/ });
+  const id = () => onMap.pointed?.id;
+  await fireEvent.mouseMove(await card());
+  expect(id()).toBe(MADE.id);
+  await fireEvent.mouseLeave(await card());
+  expect(id()).toBeUndefined();
+  (await card()).focus();
+  expect(id()).toBe(MADE.id);
+  // Tab scrolls the list, so that another card comes and goes under a resting mouse.
+  const other = screen.getByRole("button", { name: /^Klausen/ });
+  await fireEvent.mouseEnter(other);
+  await fireEvent.mouseLeave(other);
+  expect(id()).toBe(MADE.id);
+  (await card()).blur();
+  expect(id()).toBeUndefined();
+
+  // Opening it takes the card away before the mouse leaves it.
+  await fireEvent.mouseMove(await card());
+  await fireEvent.click(await card());
+  await screen.findByRole("heading", { name: MADE.name });
+  expect(id()).toBeUndefined();
+
+  // Back in the list, its card has the focus. Now another ride is chosen on the map.
+  await fireEvent.click(screen.getByRole("button", { name: /All 2 loops/ }));
+  await vi.waitFor(async () => expect(document.activeElement).toBe(await card()));
+  onMap.onselect!(LOOP);
+  await tick();
+  expect(id()).toBeUndefined();
+
+  // Neither does the next search keep it.
+  await fireEvent.mouseMove(await card());
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(id()).toBeUndefined();
 });
 
 test("FR2: made loops arrive in the list while the rider changes another one", async () => {
