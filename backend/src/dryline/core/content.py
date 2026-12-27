@@ -132,6 +132,8 @@ def parts_of(line: Sequence[Point]) -> list[Part]:
     """For `metres_if_near`, which skips the parts that are far away."""
     margin = 0.01  # Degrees, more than 700 m
     parts: list[Part] = []
+    if not line:
+        return parts
     for i in range(0, max(len(line) - 1, 1), 64):
         part = line[i : i + 65]  # With the first point of the next one
         lons, lats = [p.lon for p in part], [p.lat for p in part]
