@@ -1586,7 +1586,7 @@ test("Gate 4, FR35: no shared link or file contains the start", async () => {
   await openLoop();
   await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
   expect(await screen.findByRole("radio", { name: /Shell, 31.0 km/, checked: true })).toBeTruthy();
-  expect(text(screen.getByText("Close to your start.").closest("p")!)).toContain("less than 2 km");
+  expect(screen.getByRole("radio", { name: /Avia, 1.2 km from your start/ })).toBeTruthy();
   const time = await screen.findByLabelText<HTMLInputElement>("Leave the meeting point at");
   expect(time.value).toBe("11:10"); // 10:30 and 40 minutes.
   expect(text(screen.getByText(/leave your start by/))).toContain("10:30");
@@ -2543,7 +2543,7 @@ test("FR55: the example is a normal search for tomorrow, and changes no settings
   await screen.findByRole("heading", { name: "One loop fits your day" });
   const [example] = sent("/api/suggestions");
   expect(example).toMatchObject({ date: "2026-12-29", end: null, break_minutes: null });
-  expect(example).toMatchObject({ leave: "08:00", back: "16:30" });
+  expect(example).toMatchObject({ leave: "08:30", back: "16:30" });
   expect(example.start).toEqual({ lon: 8.5402, lat: 47.3782 });
   expect(text(document.querySelector(".summary")!)).toContain("Zürich main station");
   expect(Object.keys(localStorage)).toEqual(["dryline-view"]);
@@ -2626,6 +2626,17 @@ test("FR55: a tap on the map sets the start and closes the welcome", async () =>
   expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe(
     "Position on the map",
   );
+});
+
+test("FR28: a station close to the start isn't chosen by itself, also if it is the first", async () => {
+  answerOwnRides();
+  answers["/api/shared-stops"] = () =>
+    Response.json({ proposed: [NEAR, FAR], stops: [], seconds_to_meeting: null });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  await screen.findByRole("radio", { name: /Avia, 1.2 km/ });
+  expect(screen.queryByRole("radio", { checked: true })).toBeNull();
 });
 
 test("FR55, QR6: deleting everything while the welcome is open keeps the focus on it", async () => {

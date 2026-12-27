@@ -2,6 +2,7 @@
 import type { LayerSpecification, Map, StyleSpecification } from "maplibre-gl";
 
 export const GROUND = "#2e2723"; // A little lighter than `canvas`, so that shadows can be darker
+const GREY = "rgba(80, 80, 80,"; // Like the heights on the map
 const WATER = "#17364a";
 const HALO: Hsl = [12, 0.24, 0.08]; // `canvas`
 
@@ -89,7 +90,7 @@ export function darkColours(layers: LayerSpecification[]) {
   }
 }
 
-/** Without railways, the red signs of stations, and borders of cantons, which distract from the route. */
+/** Without railways, the red of stations, and borders of cantons, which distract from the route. */
 export function calm(style: StyleSpecification): StyleSpecification {
   const layers = style.layers
     .filter(({ id }) => !id.includes("public_transport"))
@@ -97,7 +98,8 @@ export function calm(style: StyleSpecification): StyleSpecification {
       if (layer.type === "symbol") {
         // The names stay, because they help to find the way.
         const layout = JSON.stringify(layer.layout ?? {}).replace(/"(dot|square)_red"/g, '""');
-        return { ...layer, layout: JSON.parse(layout) };
+        const paint = JSON.stringify(layer.paint ?? {}).replace(/rgba\(255, ?50, ?50,/g, GREY);
+        return { ...layer, layout: JSON.parse(layout), paint: JSON.parse(paint) };
       }
       // Not with a filter: two kinds of them can't be mixed, and swisstopo uses both.
       const shown = /^boundary/.test(layer.id)
