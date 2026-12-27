@@ -5,6 +5,8 @@ import {
   DEFAULT_PREFERENCES,
   drop,
   dropEverything,
+  keepPanel,
+  loadPanel,
   everything,
   keep,
   keepPreferences,
@@ -71,6 +73,8 @@ test("without room, nothing that was saved before is lost", () => {
 test("FR29: damaged data and settings of an older version don't stop the app", () => {
   localStorage.setItem("dryline-rides", "{broken");
   localStorage.setItem("dryline-preferences", '{"leave":"07:00","limits":{"rain":1}}');
+  localStorage.setItem("dryline-panel", '"wide"');
+  expect(loadPanel()).toBeNull();
   expect(loadRides()).toEqual([]);
   expect(loadPreferences()).toEqual({
     ...DEFAULT_PREFERENCES,
@@ -82,8 +86,9 @@ test("FR29: damaged data and settings of an older version don't stop the app", (
 test("FR29: everything can be saved as a file and deleted", () => {
   keep([], ride("a"));
   keepPreferences({ ...DEFAULT_PREFERENCES, leave: "07:00" });
+  keepPanel(500);
   const copy = JSON.parse(everything());
-  expect([copy.rides[0].id, copy.preferences.leave]).toEqual(["a", "07:00"]);
+  expect([copy.rides[0].id, copy.preferences.leave, copy.panel]).toEqual(["a", "07:00", 500]);
   dropEverything();
   expect(localStorage).toHaveLength(0);
 });
