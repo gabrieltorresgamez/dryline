@@ -14,6 +14,9 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
 }));
 
 const updates: string[] = [];
+const painted: Record<string, unknown> = {};
+const below: Record<string, string> = {};
+const signs: Record<string, unknown> = {};
 const filters: Record<string, unknown> = {};
 vi.mock("maplibre-gl", () => {
   class Map {
@@ -35,8 +38,12 @@ vi.mock("maplibre-gl", () => {
     removeLayer(id: string) {
       delete layers[id];
     }
+    constructor({ transformStyle }: { transformStyle: (...all: unknown[]) => void }) {
+      transformStyle(undefined, this.getStyle());
+    }
     getStyle() {
-      return { layers: [] };
+      const paint = { "text-color": "rgb(1, 2, 3)" };
+      return { layers: [{ id: "names", type: "symbol", paint }] };
     }
     getSource(id: string) {
       return {
@@ -60,6 +67,21 @@ vi.mock("maplibre-gl", () => {
       return document.createElement("canvas");
     }
     setMaxZoom() {}
+    setPaintProperty(id: string, name: string, value: unknown) {
+      painted[`${id} ${name}`] = value;
+    }
+    moveLayer(id: string, before: string) {
+      below[id] = before;
+    }
+    listImages() {
+      return ["fuel", "tree"];
+    }
+    getImage() {
+      return { data: { width: 1, height: 1, data: new Uint8Array([10, 10, 10, 255]) } };
+    }
+    updateImage(id: string, image?: { data: Uint8ClampedArray }) {
+      signs[id] = image?.data[0]; // jsdom can't draw our own.
+    }
     resize() {}
     remove() {}
     fitBounds() {}
@@ -144,6 +166,32 @@ test("FR54: the rain on the map changes without a gap, and none stays once it is
   expect(layers).toHaveProperty("rain");
   await rerender({ rain: null });
   expect(layers).not.toHaveProperty("rain");
+});
+
+test("QR6, QR18: another theme changes the map and its rain at once, without loading them again", async () => {
+  delete below.rain;
+  const { rerender } = show(false);
+  await rerender({ rain: { image: "radar", corners: [] as never } });
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
+  expect(painted).toMatchObject({
+    "rain raster-brightness-min": 0,
+    "names text-color": "rgb(1, 2, 3)",
+  });
+  expect(signs.tree).toBe(10);
+  const light = { ...painted };
+  delete layers.rain;
+  updates.length = 0;
+  document.documentElement.dataset.theme = "dark";
+  await vi.waitFor(() => expect(below.rain).toBe("names"));
+  expect(painted).toMatchObject({ "rain raster-brightness-min": 1, "rain raster-hue-rotate": 180 });
+  expect(painted["names text-color"]).not.toBe(light["names text-color"]);
+  expect(signs.tree).toBeGreaterThan(200);
+  document.documentElement.dataset.theme = "light";
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
+  expect(painted).toEqual(light);
+  expect(signs.tree).toBe(10);
+  expect(layers).not.toHaveProperty("rain"); // Nobody added it again.
+  expect(updates).toEqual([]);
 });
 
 test("FR53: the map shows each new picture of the shadows, and none once they are off", async () => {

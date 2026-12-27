@@ -60,7 +60,7 @@
     display: block;
     height: 140px;
     overflow: hidden;
-    background: #f3f1ec; /* Light in every theme, like the map */
+    background: #f3f1ec; /* As the map */
   }
 
   img,
@@ -73,6 +73,15 @@
 
   img {
     opacity: 0.6; /* So that the ride and the warnings below stand out */
+  }
+
+  :global([data-theme$="dark"]) .map {
+    background: #2e2723;
+  }
+
+  :global([data-theme$="dark"]) img {
+    filter: invert(1);
+    opacity: 0.45;
   }
 
   polyline {
