@@ -93,11 +93,17 @@ export function darkColours(layers: LayerSpecification[]) {
 export function calm(style: StyleSpecification): StyleSpecification {
   const layers = style.layers
     .filter(({ id }) => !id.includes("public_transport"))
-    .map((layer) =>
-      layer.type === "line" && layer.id.startsWith("boundary")
-        ? { ...layer, filter: ["all", layer.filter ?? true, ["==", "admin_level", 2]] }
-        : layer,
-    );
+    .map((layer) => {
+      // Not with a filter: two kinds of them can't be mixed, and swisstopo uses both.
+      const shown = /^boundary/.test(layer.id)
+        ? ["match", ["get", "admin_level"], 2, 1, 0]
+        : /^l\d_fill$/.test(layer.id) // Bridges
+          ? ["match", ["get", "class"], ["rail", "transit"], 0, 1]
+          : null;
+      return shown && layer.type === "line"
+        ? { ...layer, paint: { ...layer.paint, "line-opacity": shown } }
+        : layer;
+    });
   return { ...style, layers: layers as LayerSpecification[] };
 }
 
