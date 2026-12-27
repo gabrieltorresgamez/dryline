@@ -15,6 +15,8 @@ from dryline.core.content import (
     Pass,
     distance_metres,
     distance_to_line_metres,
+    metres_if_near,
+    parts_of,
     status_on,
 )
 from dryline.core.routing import Point
@@ -151,19 +153,13 @@ def disruptions_on(
 def _with_metres[Reported: Closure](
     line: Sequence[Point], closures: Iterable[Reported]
 ) -> Iterator[tuple[Reported, list[float]]]:
-    """How far each of their places is from the ride. Only closures with a place near it."""
-    margin = 0.01  # Degrees, more than 700 m. Most closures are far away.
-    lons, lats = [p.lon for p in line], [p.lat for p in line]
-    west, east = min(lons) - margin, max(lons) + margin
-    south, north = min(lats) - margin, max(lats) + margin
+    """How far each of their places is from the ride. Only closures with a place near it.
 
-    def metres_to(point: Point) -> float:
-        if west <= point.lon <= east and south <= point.lat <= north:
-            return distance_to_line_metres(point, line)
-        return math.inf
-
+    Farther than NEARBY_METRES, the distance can be too large.
+    """
+    parts = parts_of(line)
     for closure in closures:
-        metres = [metres_to(point) for point in closure.line]
+        metres = [metres_if_near(point, parts) for point in closure.line]
         if min(metres) <= NEARBY_METRES:
             yield closure, metres
 
