@@ -131,6 +131,7 @@ const text = (element: Element) => element.textContent.replace(/\s+/g, " ");
 let answers: Record<string, (body: string) => Response | Promise<Response>>;
 let asked: { url: string; body: string }[];
 let isDesktop: boolean;
+let comeClose: (() => void)[]; // One for each small map
 
 beforeEach(() => {
   Element.prototype.scrollIntoView = () => {}; // jsdom has none.
@@ -143,6 +144,14 @@ beforeEach(() => {
     unobserve() {}
     disconnect() {}
   };
+  comeClose = [];
+  window.IntersectionObserver = class {
+    constructor(seen: IntersectionObserverCallback) {
+      comeClose.push(() => seen([{ isIntersecting: true } as never], this as never));
+    }
+    observe() {}
+    disconnect() {}
+  } as never;
   isDesktop = true;
   window.matchMedia = (query) =>
     Object.assign(new EventTarget(), {
@@ -373,6 +382,33 @@ test("FR2, FR22: a search for more keeps the warning, and another search can rep
   await screen.findByRole("heading", { name: "Looking for loops…" });
   await new Promise((done) => setTimeout(done, 50));
   expect(document.activeElement?.id).toBe("loops-title");
+});
+
+test("QR6, C3: on a phone, each card has a map that loads when it is close", async () => {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+  isDesktop = false;
+  await findLoops();
+  const card = await screen.findByRole("button", { name: /Klausen.*Small map of the whole ride/ });
+  expect(card.querySelector("polyline")).toBeTruthy();
+  expect(card.querySelector("img")).toBeNull();
+  comeClose[0]!();
+  await vi.waitFor(() => expect(card.querySelector("img")).toBeTruthy());
+  const picture = card.querySelector("img")!;
+  expect(picture.src).toMatch(/^https:\/\/wms\.geo\.admin\.ch\//);
+  expect(text(document.querySelector(".credit")!)).toBe(
+    "Maps © swisstopo, routes © OpenStreetMap contributors",
+  );
+
+  await fireEvent.error(picture); // Without a network, the ride still shows.
+  expect(card.querySelector("img")).toBeNull();
+  expect(card.querySelector("polyline")).toBeTruthy();
+});
+
+test("QR17: beside a map, the cards have none", async () => {
+  await findLoops();
+  await screen.findByRole("button", { name: /Klausen/ });
+  expect(screen.queryByRole("img", { name: /Small map/ })).toBeNull();
+  expect(comeClose).toHaveLength(0);
 });
 
 test("FR2: without loops picked by hand, the made ones appear alone", async () => {

@@ -10,6 +10,7 @@
 
 <script lang="ts">
   import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
+  import CardMap from "./CardMap.svelte";
   import { duration, isLink, kilometres, longDate } from "./format";
   import Sources from "./Sources.svelte";
   import { isBetter, isTrouble } from "./trip";
@@ -25,6 +26,7 @@
     making,
     isOneWay,
     isRest = false,
+    hasMaps,
     onunknown,
     onfurther,
     selected,
@@ -38,6 +40,8 @@
     isOneWay: boolean;
     /** The first one that Dryline didn't make is the rest of a ride that has begun. */
     isRest?: boolean;
+    /** On each card, where no map is beside the list. */
+    hasMaps: boolean;
     onunknown: () => void;
     onfurther: () => Promise<void>;
     /** The one on the map. */
@@ -202,7 +206,7 @@
         <button
           id="open-{loop.id}"
           type="button"
-          class="choice"
+          class={["choice", { mapped: hasMaps }]}
           aria-current={selected?.id === loop.id}
           onclick={() => onopen(loop)}
         >
@@ -220,6 +224,7 @@
           <span class="meta-small">
             {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(loop)}
           </span>
+          {#if hasMaps}<span class="picture"><CardMap line={loop.line} /></span>{/if}
           {#if shown.length}
             <span class="dangers label">
               {#each shown as danger (danger)}
@@ -239,6 +244,12 @@
       </li>
     {/each}
   </ul>
+  {#if hasMaps && cards.length}
+    <p class="credit">
+      Maps <a href="https://www.swisstopo.admin.ch">© swisstopo</a>, routes
+      <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+    </p>
+  {/if}
   {#if making.problem && making.added !== undefined}
     {@render trouble()}
   {/if}
@@ -291,6 +302,25 @@
     border-color: var(--ink);
     background: var(--canvas-soft);
     box-shadow: inset 4px 0 0 var(--accent);
+  }
+
+  /* First for the eye. Screen readers get the name of the ride first. */
+  .picture {
+    order: -1;
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0.25rem;
+  }
+
+  .mapped {
+    overflow: hidden;
+  }
+
+  /* The map would cover half of the line. The border and the background are enough. */
+  .choice.mapped[aria-current="true"] {
+    box-shadow: none;
+  }
+
+  .credit {
+    color: var(--ink-muted);
   }
 
   .row {
