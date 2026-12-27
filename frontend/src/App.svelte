@@ -1044,6 +1044,7 @@
               {making}
               isOneWay={ride.end !== null}
               isRest={leaveTrip !== null}
+              hasMaps={!isSide.current}
               onunknown={() => {
                 const next = { ...ride!, includeUnknown: true };
                 if (leaveTrip) void makeMore((ride = next));
