@@ -315,10 +315,10 @@ def generate(
             guesses.pop(guess.key, None)
     roads_shown: list[list[_Cell]] = []
     steps_left = MOST_SHOWN_STEPS
-    for one in shown:
+    for loop in shown:
         if steps_left <= 0:
             break  # A new loop can then be like one of the others.
-        roads_shown.append(_steps_of([ride.start, *one.stops, ride.end or ride.start], router))
+        roads_shown.append(_steps_of([ride.start, *loop.stops, ride.end or ride.start], router))
         steps_left -= len(roads_shown[-1])
     taken = [(road, _wide(road)) for road in roads_shown]
     for road, _ in taken:
