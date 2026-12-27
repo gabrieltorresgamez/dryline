@@ -1033,21 +1033,22 @@ def create_app(
             async with generating:
                 if await connection.is_disconnected():  # The rider has gone on while waiting.
                     return Response(status_code=499)
-                is_hurried = waiting > GENERATED_AT_ONCE
+                others = max(0, waiting - GENERATED_AT_ONCE)
                 found = await in_pool(
                     partial(
                         planner.generate,
                         ride,
                         leave,
                         request.roads.roads,
-                        is_hurried=is_hurried,
+                        others_waiting=others,
                         shown=shown,
                     )
                 )
         finally:
             waiting -= 1
-        if shown and is_hurried and not found.suggestions.fitting:
-            raise HTTPException(503, MANY_SEARCHING)  # With more time, there can be more loops.
+        made = found.suggestions
+        if others and not ride.end and not made.fitting and (shown or not made.avoids_unknown):
+            raise HTTPException(503, MANY_SEARCHING)  # With more time, there can be loops.
         if await connection.is_disconnected():  # Saves the forecast calls.
             return Response(status_code=499)
         return await asyncio.to_thread(rank, planner, found, leave, back, now, request)

@@ -98,7 +98,7 @@ class Generator(Protocol):
         roads: Roads,
         /,
         *,
-        is_hurried: bool,
+        others_waiting: int,
         shown: tuple[Shown, ...] = (),
     ) -> Suggestions: ...
 
@@ -120,7 +120,7 @@ class HereGenerator:
         road_places: tuple[Point, ...],
         roads: Roads,
         *,
-        is_hurried: bool,
+        others_waiting: int,
         shown: tuple[Shown, ...] = (),
     ) -> Suggestions:
         return generate(
@@ -131,7 +131,7 @@ class HereGenerator:
             road_places,
             preferring(self._router, roads),
             self._height,
-            is_hurried=is_hurried,
+            others_waiting=others_waiting,
             towns=self._towns,
             shown=shown,
         )
@@ -233,7 +233,7 @@ class Planner:
         leave: datetime,
         roads: Roads = USUAL_ROADS,
         *,
-        is_hurried: bool = False,
+        others_waiting: int = 0,
         shown: tuple[Shown, ...] = (),
     ) -> Found:
         """Rides made for this rider (FR2, FR5), other ones than those that are shown already.
@@ -251,7 +251,7 @@ class Planner:
             closures,
             self._road_places,
             roads,
-            is_hurried=is_hurried,
+            others_waiting=others_waiting,
             shown=shown,
         )
         places = tuple(spots(one.legs, self._height) for one in found.fitting)

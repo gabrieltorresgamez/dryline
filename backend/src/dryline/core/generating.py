@@ -34,9 +34,10 @@ GUESSES = 1500
 CALCULATED = 10  # Ways to another place. Each one takes about as long as five usual routes.
 MOST_CALCULATED = 30  # If none of those was good
 MOST_LOOPS_CALCULATED = 120  # Round trips, until enough are different
-HURRIED_LOOPS_CALCULATED = 30
-HOPELESS = 45  # Round trips without a single good one, such as with closed passes all around
-HURRIED_HOPELESS = 15
+MOST_ROUTES = 400  # For one search. A few starts would need even more.
+HURRIED_ROUTES = 300  # Shared by the riders who search or wait
+NO_EASY_ONE = 15  # Tries until it starts again, also with ways around closed passes
+HARD_CALCULATED = 45  # Round trips, if it had to start again
 FULL_CALCULATED = 45  # As long, one place is kept for a loop that uses the whole time.
 SHORTER_GUESSES = 600  # For each shorter aim
 ENOUGH = 4  # Good loops to choose from
@@ -211,7 +212,7 @@ def generate(
     router: Router,
     height: Height,
     *,
-    is_hurried: bool = False,
+    others_waiting: int = 0,
     towns: Sequence[Town] = (),
     shown: Sequence[Shown] = (),
 ) -> Suggestions:
@@ -222,12 +223,14 @@ def generate(
     known at all, only if the rider wants that (FR21, FR22).
 
     Those that are shown already count as found, so the answer has others (FR2).
-    In a hurry, it tries less.
+    The more riders wait, the less it tries, so that the queue gets shorter again (QR3).
     """
     most = most_riding(ride)
     if most <= timedelta():
         return Suggestions((), (), (), ())
     most_hours = most / timedelta(hours=1)
+    is_hurried = others_waiting > 0
+    most_routes = HURRIED_ROUTES // (others_waiting + 3) if is_hurried else MOST_ROUTES
     states = {"open", "unknown"} if ride.include_unknown else {"open"}
     usable = [one for name, one in passes.items() if statuses[name].state in states]
     unusable = {name: one for name, one in passes.items() if statuses[name].state not in states}
@@ -244,6 +247,7 @@ def generate(
     chance = random.Random(1 + len(shown))  # The same question gets the same answer.
     near = _near(flat, most_hours, end)
     guesses = _guess(flat, near, first_other, end, chance)
+    longest = dict(guesses)
     aims = (1.0,) if end else AIMS
     for aim in aims[1:]:
         close = _near(flat, most_hours * aim, end)
@@ -256,7 +260,7 @@ def generate(
         most_calculated = HURRIED_CALCULATED if is_hurried else MOST_CALCULATED
         enough = 1 if is_hurried else ENOUGH
     else:
-        most_calculated = HURRIED_LOOPS_CALCULATED if is_hurried else MOST_LOOPS_CALCULATED
+        most_calculated = MOST_LOOPS_CALCULATED
         enough = WANTED
     roads = _Roads(router, places, passes, unusable, closures, allowed_height)
 
@@ -307,14 +311,24 @@ def generate(
     taken = [(road, _wide(road)) for road in roads_shown]
     for road, _ in taken:
         learned.take(road)
+    is_hard = False
     needs_full = not end and len(shown) < WANTED  # Later answers don't need one any more.
     for number in range(most_calculated):
         if not guesses or len(found) >= enough or (end and found and number >= CALCULATED):
             break
-        if not end and not found and number >= (HURRIED_HOPELESS if is_hurried else HOPELESS):
+        if not end and not found and number == NO_EASY_ONE:
+            if is_hurried:
+                break
+            is_hard = True
+            # Going around a pass may be the only way. The routes so far are known already.
+            learned, guesses, tried = _Learned(flat), longest, set()
+            for road, _ in taken:
+                learned.take(road)
+            aims = (1.0,)
+        if (not end and found and roads.asked >= most_routes) or (
+            is_hard and number >= HARD_CALCULATED
+        ):
             break
-        if not end and not found and number == HOPELESS // 2:
-            learned.avoid, learned.risky = (), {}  # Going around a pass may be the only way.
         needs_full = needs_full and number < FULL_CALCULATED
         # Until there is one that uses the whole time, every second try is for it.
         turn = 0 if needs_full and number % 2 == 0 else number % len(aims)
@@ -372,6 +386,7 @@ class _Roads:
     height: Height | None  # None: unknown high roads are fine.
     known: dict[_Way, list[Leg]] = field(default_factory=dict)
     has_unknown_height: bool = False  # On any way so far
+    asked: int = 0  # Routes, which take most of the time
 
     def along(self, way: _Way) -> list[Leg]:
         """The way in as few parts as needed. Empty if there is none."""
@@ -383,15 +398,20 @@ class _Roads:
                 self.known[way] = []
         return self.known[way]
 
+    def _route(self, a: Point, b: Point, avoid: Sequence[Point] = ()) -> Leg:
+        self.asked += 1
+        (leg,) = self.router.route([a, b], avoid)
+        return leg
+
     def _find(self, a: Point, b: Point) -> list[Leg]:
-        (leg,) = self.router.route([a, b])
+        leg = self._route(a, b)
         if not leg.seconds:
             return []  # Both on the same spot
         blocked = self.blocked([leg])
         if not blocked:
             return [leg]
         avoid = _on_the_way([one.point for one in self.unusable.values()], a, b)
-        (around,) = self.router.route([a, b], tuple(dict.fromkeys((*blocked, *avoid))))
+        around = self._route(a, b, tuple(dict.fromkeys((*blocked, *avoid))))
         if self.blocked([around]):
             return []
         # From the place itself, which can be a little off the road where the line starts.
@@ -415,7 +435,7 @@ class _Roads:
         stop = min(stop, len(line) - 2)
         found = []
         for part in (line[: stop + 1], line[stop:]):
-            (leg,) = self.router.route([part[0], part[-1]])
+            leg = self._route(part[0], part[-1])
             if not leg.seconds:
                 return []
             if not self.blocked([leg]):

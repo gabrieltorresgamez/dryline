@@ -353,10 +353,10 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
             leave: datetime,
             roads: Roads = USUAL_ROADS,
             *,
-            is_hurried: bool = False,
+            others_waiting: int = 0,
             shown: tuple[Shown, ...] = (),
         ) -> Found:
-            starts.append(is_hurried)
+            starts.append(others_waiting > 0)
             begun.release()
             release.wait(10)
             return self.find(ride, leave)
@@ -413,7 +413,11 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     assert len(starts) == MOST_WAITING
 
 
-def test_fr2_a_busy_server_does_not_say_that_there_are_no_more_loops(tmp_path: Path) -> None:
+@pytest.mark.parametrize("shown", [[], [{"name": "A loop", "stops": []}]])
+def test_fr2_a_busy_server_does_not_say_that_there_are_no_loops(
+    tmp_path: Path, shown: list[dict[str, object]]
+) -> None:
+    asked = RIDE | {"shown": shown}
     release = threading.Event()
 
     class Empty(Planner):
@@ -423,7 +427,7 @@ def test_fr2_a_busy_server_does_not_say_that_there_are_no_more_loops(tmp_path: P
             leave: datetime,
             roads: Roads = USUAL_ROADS,
             *,
-            is_hurried: bool = False,
+            others_waiting: int = 0,
             shown: tuple[Shown, ...] = (),
         ) -> Found:
             release.wait(10)
@@ -440,13 +444,12 @@ def test_fr2_a_busy_server_does_not_say_that_there_are_no_more_loops(tmp_path: P
             NoClosures(),
         )
 
-    more = RIDE | {"shown": [{"name": "A loop", "stops": []}]}
     answers: list[int] = []
     with TestClient(create_app(tmp_path, load)) as client:
         until_ready(client)
 
         def search() -> None:
-            answers.append(client.post("/api/generated", json=more).status_code)
+            answers.append(client.post("/api/generated", json=asked).status_code)
 
         threads = [threading.Thread(target=search) for _ in range(12)]
         for thread in threads:
@@ -456,7 +459,7 @@ def test_fr2_a_busy_server_does_not_say_that_there_are_no_more_loops(tmp_path: P
         for thread in threads:
             thread.join()
         assert 503 in answers  # They had less time.
-        quiet = client.post("/api/generated", json=more)
+        quiet = client.post("/api/generated", json=asked)
         assert (quiet.status_code, quiet.json()["loops"]) == (200, [])
 
 
