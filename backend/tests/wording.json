@@ -28,6 +28,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -107,6 +108,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": null,
           "parts": [
@@ -168,6 +170,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": -0.4,
           "parts": [
@@ -229,6 +232,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 3.4,
           "parts": [
@@ -308,6 +312,7 @@
           "has_gaps": true,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": -2.5,
           "parts": [
@@ -411,6 +416,7 @@
           "has_gaps": true,
           "is_beyond": true,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -514,6 +520,7 @@
           "has_gaps": true,
           "is_beyond": false,
           "fetched": null,
+          "checked": null,
           "top_height": 1948,
           "top_temperature": null,
           "parts": [
@@ -583,6 +590,7 @@
           "has_gaps": true,
           "is_beyond": true,
           "fetched": null,
+          "checked": null,
           "top_height": 1948,
           "top_temperature": null,
           "parts": [
@@ -649,6 +657,7 @@
           "has_gaps": true,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -715,6 +724,7 @@
           "has_gaps": true,
           "is_beyond": true,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -781,6 +791,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T01:05:00Z",
+          "checked": "2027-07-03T01:05:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -865,6 +876,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -1036,6 +1048,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -1087,10 +1100,6 @@
       "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
       "warnings": [
         {
-          "title": "Fuel may not last",
-          "text": "No fuel station that may be open is in reach with your reserve: from 101 to 150 km; from 160 to 180 km. Look for one off your way before that."
-        },
-        {
           "title": "Closed",
           "text": "Klausen, as of 1 July 2027; Pragel, as of 31 May 2027. Your stops leave no way around it."
         },
@@ -1103,12 +1112,16 @@
           "text": "Furka, Susten. Check that the road is open before you leave."
         },
         {
+          "title": "Possible closure on the way",
+          "text": "The Federal Roads Office reports 3 roads closed on or near your way, around 10 km, 99 km from the start. Check before you leave. Last change: 2 July 2027."
+        },
+        {
           "title": "High road with unknown status",
           "text": "Dryline doesn't know whether the road is open here: 1779 m, 45 km from the start. Check before you leave."
         },
         {
-          "title": "Possible closure on the way",
-          "text": "The Federal Roads Office reports 3 roads closed on or near your way, around 10 km, 99 km from the start. Check before you leave. Last change: 2 July 2027."
+          "title": "Fuel may not last",
+          "text": "No fuel station that may be open is in reach with your reserve: from 101 to 150 km; from 160 to 180 km. Look for one off your way before that."
         }
       ]
     },
@@ -1146,6 +1159,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -1199,6 +1213,229 @@
         {
           "title": "Possible closure on the way",
           "text": "The Federal Roads Office reports a road closed on or near your way, around 10 km from the start. Check before you leave. Last change: 1 July 2027."
+        }
+      ]
+    },
+    {
+      "name": "every warning at once",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [
+          {
+            "name": "Klausen",
+            "status": "closed",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Pragel",
+            "status": "closed",
+            "source": "https://example.org/",
+            "date": "2027-05-31",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Furka",
+            "status": "unknown",
+            "source": null,
+            "date": null,
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Susten",
+            "status": "unknown",
+            "source": null,
+            "date": null,
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          },
+          {
+            "name": "Albis",
+            "status": "open",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          }
+        ],
+        "unknown_heights": [
+          {
+            "metres": 45000,
+            "height": 1778.5
+          }
+        ],
+        "possible_closures": [
+          {
+            "metres": 10400,
+            "updated": "2027-07-01T10:00:00Z",
+            "is_part_time": false
+          },
+          {
+            "metres": 10100,
+            "updated": "2027-07-02T10:00:00Z",
+            "is_part_time": false
+          },
+          {
+            "metres": 99000,
+            "updated": "2027-06-01T10:00:00Z",
+            "is_part_time": false
+          }
+        ],
+        "disruptions": [],
+        "closed_road": {
+          "metres": 45500,
+          "updated": "2027-07-02T22:30:00Z",
+          "is_part_time": false
+        },
+        "waypoints": [],
+        "places": [],
+        "fuel": {
+          "stops": [],
+          "gaps": [
+            {
+              "from_metres": 100500,
+              "to_metres": 150000
+            },
+            {
+              "from_metres": 160000,
+              "to_metres": 180000
+            }
+          ]
+        },
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "over",
+          "over": ["rain", "cold", "gusts"],
+          "is_old": true,
+          "has_gaps": true,
+          "is_beyond": false,
+          "fetched": "2027-07-03T01:05:00Z",
+          "checked": "2027-07-03T01:05:00Z",
+          "top_height": 1948,
+          "top_temperature": -2.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0.3,
+              "least_rain": 0.0,
+              "rain_probability": 68,
+              "temperature": -2.5,
+              "gusts": 60.5,
+              "wind": null,
+              "wind_from": null,
+              "sun": null,
+              "thunderstorm": true,
+              "ice": true,
+              "strong_gusts": true,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T22:20:00Z",
+              "latest": "2027-07-03T23:45:00Z",
+              "rain": 0,
+              "least_rain": 0,
+              "rain_probability": 10,
+              "temperature": 3.25,
+              "gusts": 75,
+              "wind": null,
+              "wind_from": null,
+              "sun": null,
+              "thunderstorm": true,
+              "ice": true,
+              "strong_gusts": true,
+              "is_complete": true
+            }
+          ],
+          "wet": {
+            "metres": 499,
+            "earliest": "2027-07-03T08:30:00Z"
+          },
+          "sunset": "2027-07-03T13:00:00Z",
+          "is_sunny": false,
+          "shadow_from": null,
+          "sunrise": "2027-07-03T09:00:00Z",
+          "rank": [0, 0]
+        }
+      },
+      "outlook": "Over your limit: rain from around 10:30, up to 0.3 mm/h (68%); down to −2 °C; gusts up to 75 km/h. −2 °C at the highest point. Part of the forecast is missing.",
+      "warnings": [
+        {
+          "title": "Closed",
+          "text": "Klausen, as of 1 July 2027; Pragel, as of 31 May 2027. Your stops leave no way around it."
+        },
+        {
+          "title": "Closed road",
+          "text": "Around 46 km from the start, reported by the Federal Roads Office. Last change: 3 July 2027. Your stops leave no way around it."
+        },
+        {
+          "title": "Thunderstorm possible",
+          "text": "From around 10:30."
+        },
+        {
+          "title": "Ice possible",
+          "text": "Down to −2 °C on the road, around 10:30."
+        },
+        {
+          "title": "Strong gusts",
+          "text": "Up to 75 km/h, around 00:20."
+        },
+        {
+          "title": "Pass status unknown",
+          "text": "Furka, Susten. Check that the road is open before you leave."
+        },
+        {
+          "title": "Possible closure on the way",
+          "text": "The Federal Roads Office reports 3 roads closed on or near your way, around 10 km, 99 km from the start. Check before you leave. Last change: 2 July 2027."
+        },
+        {
+          "title": "High road with unknown status",
+          "text": "Dryline doesn't know whether the road is open here: 1779 m, 45 km from the start. Check before you leave."
+        },
+        {
+          "title": "Wet roads possible",
+          "text": "From rain or snow before you get there, first right at the start, at 10:30."
+        },
+        {
+          "title": "Before sunrise",
+          "text": "The sun rises at 11:00, and you leave at 10:30."
+        },
+        {
+          "title": "After sunset",
+          "text": "The sun sets at 15:00. You may be on the road until 01:45."
+        },
+        {
+          "title": "Old forecast",
+          "text": "It is from Saturday 3 July, 03:05. Search again to check for a newer one."
+        },
+        {
+          "title": "Incomplete forecast",
+          "text": "There can be rain, wet roads, ice, storms, or strong wind that isn't shown here."
+        },
+        {
+          "title": "Fuel may not last",
+          "text": "No fuel station that may be open is in reach with your reserve: from 101 to 150 km; from 160 to 180 km. Look for one off your way before that."
         }
       ]
     }

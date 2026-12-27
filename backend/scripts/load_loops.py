@@ -15,7 +15,7 @@ import random
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
-from itertools import pairwise
+from itertools import combinations, pairwise
 from urllib.parse import urlsplit
 
 TOWNS = {
@@ -29,8 +29,11 @@ TOWNS = {
 HOURS = (3, 5, 7)
 DAY = (date.today() + timedelta(days=30)).isoformat()
 USERS = 100
-ENOUGH = 16
+ENOUGH = 16  # Rides with a loop at all. On this day, no pass has a status.
+WANTED = 5
+ENOUGH_WANTED = 13  # Rides with that many
 MOST_REPEATED = 0.25
+MOST_SHARED = 0.5
 CURATED_SECONDS = 3.0
 GENERATED_SECONDS = 10.0
 
@@ -95,25 +98,124 @@ def repeated(line: list[tuple[float, float]]) -> float:
     return twice / metres
 
 
-def cases(host: str, *, include_unknown: bool) -> tuple[int, float]:
-    """How many of the 18 rides get a loop, and the most repeated share."""
-    good, most = 0, 0.0
+def dead_ends(line: list[tuple[float, float]]) -> float:
+    """The metres of all places where the ride turns and goes back at least 1 km on the same road.
+
+    Measured in another way than the app does it: from every place, not only from the stops. The
+    way back may be up to 60 m beside the way there, and up to 300 m longer or shorter. It misses
+    those that end in a small loop, which the app counts too.
+    """
+    east, north = 111_195 * math.cos(math.radians(line[0][1])), 111_195
+    spots: list[tuple[float, float]] = []
+    left = 0.0
+    for (lon, lat), (to_lon, to_lat) in pairwise(line):
+        length = math.hypot((to_lon - lon) * east, (to_lat - lat) * north)
+        while left < length:
+            part = left / length
+            x, y = lon + (to_lon - lon) * part, lat + (to_lat - lat) * part
+            spots.append((x * east, y * north))
+            left += 50
+        left -= length
+
+    def ends_after(turn: int) -> int:
+        """In steps of 50 m, until the two ways are apart for more than 300 m."""
+        there, last = turn, 0
+        for back in range(turn, len(spots)):
+            close = min(
+                range(max(0, there - 7), min(turn, there + 1) + 1),
+                key=lambda i: math.dist(spots[i], spots[back]),
+            )
+            if math.dist(spots[close], spots[back]) < 60:
+                there, last = close, back - turn
+            elif back - turn - last > 6:
+                break
+            if not there:
+                break
+        return min(last, turn - there)
+
+    total, turn = 0.0, 1
+    while turn < len(spots):
+        if ends_after(turn) >= 20:
+            # The best place to turn is close by.
+            most, best = max((ends_after(one), one) for one in range(turn, turn + 40))
+            total += most * 50
+            turn = best + most
+        turn += 1
+    return total
+
+
+def shared(line: list[tuple[float, float]], other: list[tuple[float, float]]) -> float:
+    """The share within about 50 m of another loop."""
+    north = 111_195
+    east = north * math.cos(math.radians(line[0][1]))
+
+    def dots(its: list[tuple[float, float]]) -> list[tuple[float, float, float]]:
+        """With the metres that each one stands for."""
+        found = []
+        for (lon, lat), (to_lon, to_lat) in pairwise(its):
+            x, y = (to_lon - lon) * east, (to_lat - lat) * north
+            metres = math.hypot(x, y)
+            count = math.ceil(metres / 40)
+            found += [
+                (lon * east + x * i / count, lat * north + y * i / count, metres / count)
+                for i in range(count)
+            ]
+        return found
+
+    near: dict[tuple[int, int], list[tuple[float, float]]] = {}
+    for x, y, _ in dots(other):
+        near.setdefault((int(x // 50), int(y // 50)), []).append((x, y))
+    mine = dots(line)
+    same = sum(
+        metres
+        for x, y, metres in mine
+        if any(
+            math.dist((x, y), one) < 50
+            for i in (-1, 0, 1)
+            for j in (-1, 0, 1)
+            for one in near.get((int(x // 50) + i, int(y // 50) + j), ())
+        )
+    )
+    return same / sum(metres for *_, metres in mine)
+
+
+def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
+    """How many of the 18 rides get a loop, how many get enough, and the most repeated share."""
+    good, many, most = 0, 0, 0.0
     for town, place in TOWNS.items():
         for hours in HOURS:
             asked = ride(place, hours, include_unknown=include_unknown)
             loops, seconds = ask(host, "/api/generated", asked)
             shares = [repeated(loop["line"]) for loop in loops]  # type: ignore[arg-type]
             riding = [loop["riding_seconds"] / 3600 / hours for loop in loops]  # type: ignore[operator]
-            if any(not 0.85 <= share <= 1 for share in riding):
+            if any(not 0.45 <= share <= 1 for share in riding):
                 raise SystemExit(f"{town}, {hours} h: the riding time is wrong")
+            ends = [dead_ends(loop["line"]) for loop in loops]  # type: ignore[arg-type]
+            if any(
+                end >= 1000 and not loop["dead_end_metres"]
+                for end, loop in zip(ends, loops, strict=True)
+            ):
+                raise SystemExit(f"{town}, {hours} h: a dead end that the app doesn't mention")
+            if len(loops) > WANTED or (len(loops) == WANTED and min(ends) >= 1000):
+                raise SystemExit(f"{town}, {hours} h: dead ends should only fill the list")
+            pairs = [(a["line"], b["line"]) for a, b in combinations(loops, 2)]
+            same = max((max(shared(a, b), shared(b, a)) for a, b in pairs), default=0.0)  # type: ignore[arg-type]
+            if same >= MOST_SHARED or len({loop["name"] for loop in loops}) < len(loops):
+                raise SystemExit(f"{town}, {hours} h: two loops are too similar ({same:.0%})")
             good += bool(loops)
+            many += len(loops) >= WANTED
             most = max([most, *shares])
             print(
                 f"{town}, {hours} h: {len(loops)} loops in {seconds:.1f} s, "
-                f"repeated {', '.join(f'{share:.0%}' for share in shares) or '-'}"
+                f"repeated {', '.join(f'{share:.0%}' for share in shares) or '-'}, "
+                f"shared at most {same:.0%}, "
+                f"dead ends {', '.join(f'{end / 1000:.0f} km' for end in ends if end) or '-'}"
             )
-    print(f"{good} of 18, at most {most:.0%} repeated, unknown passes used: {include_unknown}")
-    return good, most
+    print(
+        f"{good} of 18, {many} with {WANTED} or more, at most {most:.0%} repeated, "
+        f"unknown passes used: {include_unknown}"
+    )
+    return good, many, most
 
 
 def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
@@ -168,11 +270,13 @@ def main() -> None:
     args = parser.parse_args()
     host = urlsplit(args.url).netloc
 
-    good, most = cases(host, include_unknown=True)
-    careful, also = cases(host, include_unknown=False)
+    good, many_good, most = cases(host, include_unknown=True)
+    careful, many_careful, also = cases(host, include_unknown=False)
     curated, generated = many(host, args.seconds, args.per_second)
     if min(good, careful) < ENOUGH or max(most, also) > MOST_REPEATED:
         raise SystemExit("too few good loops")
+    if min(many_good, many_careful) < ENOUGH_WANTED:
+        raise SystemExit(f"too few rides with {WANTED} loops")
     if curated > CURATED_SECONDS * args.tolerance or generated > GENERATED_SECONDS * args.tolerance:
         raise SystemExit("too slow")
 

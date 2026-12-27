@@ -41,7 +41,8 @@ STAC_ITEM_URL = (
     "https://data.geo.admin.ch/api/stac/v1/collections/"
     "ch.meteoschweiz.ogd-radar-precip/items/{day}-ch"
 )
-ALLOWED_HOST = "data.geo.admin.ch"
+# The forecast files are at the Swiss supercomputing centre, where the list of MeteoSwiss points.
+ALLOWED_HOSTS = ("data.geo.admin.ch", "rgw.cscs.ch")
 USER_AGENT = "Dryline"
 
 REFRESH_INTERVAL_S = 300.0
@@ -189,8 +190,12 @@ def _encode_indexed_png(indices: NDArray[np.uint8]) -> bytes:
 
 def render_png(grid: NDArray[np.float64]) -> bytes:
     """Reproject a (640, 710) LV95 rain-rate grid to a Web Mercator indexed PNG."""
-    sampled = grid[_LOOKUP_ROWS, _LOOKUP_COLS]
-    is_missing = (~_LOOKUP_IN_BOUNDS) | (~np.isfinite(sampled))
+    return draw(np.where(_LOOKUP_IN_BOUNDS, grid[_LOOKUP_ROWS, _LOOKUP_COLS], np.nan))
+
+
+def draw(sampled: NDArray[np.float64]) -> bytes:
+    """The rain in mm/h for each pixel. NaN is hatched as unknown."""
+    is_missing = ~np.isfinite(sampled)
     # Round to 0.1 mm/h like the forecast; anything below 0.1 counts as no rain.
     rounded = np.round(np.where(is_missing, 0.0, sampled), 1)
     indices = np.searchsorted(_RAIN_THRESHOLDS, rounded, side="right").astype(np.uint8)
@@ -198,9 +203,9 @@ def render_png(grid: NDArray[np.float64]) -> bytes:
     return _encode_indexed_png(indices)
 
 
-def _check_url(url: str) -> None:
+def check_url(url: str) -> None:
     parts = urllib.parse.urlsplit(url)
-    if parts.scheme != "https" or parts.netloc != ALLOWED_HOST:
+    if parts.scheme != "https" or parts.netloc not in ALLOWED_HOSTS:
         raise InvalidResponseError
 
 
@@ -215,15 +220,24 @@ class _SameHostRedirect(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         parts = urllib.parse.urlsplit(newurl)
-        if parts.scheme != "https" or parts.netloc != ALLOWED_HOST:
+        if parts.scheme != "https" or parts.netloc not in ALLOWED_HOSTS:
             return None
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def _http_fetch(url: str, timeout: float, max_bytes: int) -> bytes:
-    _check_url(url)
-    deadline = time.monotonic() + MAX_DOWNLOAD_S
-    req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+def http_fetch(
+    url: str,
+    timeout: float,
+    max_bytes: int,
+    question: bytes | None = None,
+    max_seconds: float = MAX_DOWNLOAD_S,
+) -> bytes:
+    check_url(url)
+    deadline = time.monotonic() + max_seconds
+    headers = {"User-Agent": USER_AGENT}
+    if question is not None:
+        headers["Content-Type"] = "application/json"
+    req = urllib.request.Request(url, question, headers)
     with urllib.request.build_opener(_SameHostRedirect).open(req, timeout=timeout) as resp:
         return read_limited(resp, max_bytes, deadline)
 
@@ -341,7 +355,7 @@ class RainRadar:
     ) -> None:
         self._now = now
         self._monotonic = monotonic
-        self._fetch: FetchFn = _http_fetch if fetch is None else fetch
+        self._fetch: FetchFn = http_fetch if fetch is None else fetch
         self._http_timeout = http_timeout
 
         self._lock = threading.Lock()
@@ -367,7 +381,7 @@ class RainRadar:
                 if found is None:
                     raise InvalidResponseError
                 asset_name, href = found
-                _check_url(href)
+                check_url(href)
                 if asset_name == self._last_asset and self._current is not None:
                     self._record_success_locked()
                     return

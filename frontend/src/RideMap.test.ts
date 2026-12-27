@@ -1,6 +1,8 @@
 import { render } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Loop } from "./api";
+import { mapTheme } from "./darkmap.svelte";
 import RideMap from "./RideMap.svelte";
 
 // jsdom has no WebGL, so this map only keeps what it is told.
@@ -13,6 +15,13 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
   shown: {} as Record<string, { features: { properties: { sign?: string } }[] }>,
 }));
 
+const updates: string[] = [];
+const painted: Record<string, unknown> = {};
+const below: Record<string, string> = {};
+const signs: Record<string, unknown> = {};
+const filters: Record<string, unknown> = {};
+/** Until the lines are ready to be drawn. */
+let drawing = Promise.resolve();
 vi.mock("maplibre-gl", () => {
   class Map {
     touchZoomRotate = { disableRotation: () => {} };
@@ -33,14 +42,26 @@ vi.mock("maplibre-gl", () => {
     removeLayer(id: string) {
       delete layers[id];
     }
+    constructor({ transformStyle }: { transformStyle: (...all: unknown[]) => unknown }) {
+      calls.style = (style) => transformStyle(undefined, style) as never;
+      calls.style(this.getStyle());
+    }
+    once(name: string, call: () => void) {
+      calls[name] = call;
+    }
     getStyle() {
-      return { layers: [] };
+      const paint = { "text-color": "rgb(1, 2, 3)" };
+      return { layers: [{ id: "names", type: "symbol", paint }] };
     }
     getSource(id: string) {
       return {
         play: () => plays.push(this.sources[id]),
         pause() {},
-        setData: (data: (typeof shown)[string]) => (shown[id] = data),
+        updateImage: ({ url }: { url: string }) => updates.push(url),
+        setData: (data: (typeof shown)[string]) => {
+          shown[id] = data;
+          return drawing;
+        },
       };
     }
     addControl() {}
@@ -48,13 +69,30 @@ vi.mock("maplibre-gl", () => {
       layers[id] = this.sources[source];
     }
     addImage() {}
-    setFilter(_: string, filter: unknown[]) {
-      offered.id = filter[2];
+    setFilter(layer: string, filter: unknown[]) {
+      filters[layer] = filter[2];
+      // The line and its light edge belong together.
+      offered.id = filters.offered === filters["offered-outline"] ? filters.offered : "differs";
     }
     getCanvas() {
       return document.createElement("canvas");
     }
     setMaxZoom() {}
+    setPaintProperty(id: string, name: string, value: unknown) {
+      painted[`${id} ${name}`] = value;
+    }
+    moveLayer(id: string, before: string) {
+      below[id] = before;
+    }
+    listImages() {
+      return ["fuel", "tree"];
+    }
+    getImage() {
+      return { data: { width: 1, height: 1, data: new Uint8Array([10, 10, 10, 255]) } };
+    }
+    updateImage(id: string, image?: { data: Uint8ClampedArray }) {
+      signs[id] = image?.data[0]; // jsdom can't draw our own.
+    }
     resize() {}
     remove() {}
     fitBounds() {}
@@ -126,6 +164,84 @@ test("FR8: the map shows fuel stations and rest stops only if they are wanted", 
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
   await rerender({ onlyFill: true }); // In the simple view (FR52)
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
+});
+
+test("FR54: the rain on the map changes without a gap, and none stays once it is off", async () => {
+  const corners = [] as never;
+  const { rerender } = show(false);
+  await rerender({ rain: { image: "radar", corners } });
+  await vi.waitFor(() => expect(layers).toHaveProperty("rain"));
+  updates.length = 0;
+  await rerender({ rain: { image: "15:00", corners } });
+  expect(updates).toEqual(["15:00"]);
+  expect(layers).toHaveProperty("rain");
+  await rerender({ rain: null });
+  expect(layers).not.toHaveProperty("rain");
+});
+
+test("QR6, QR18: another theme changes the map and its rain at once, without loading them again", async () => {
+  delete below.rain;
+  const { rerender } = show(false);
+  await rerender({ rain: { image: "radar", corners: [] as never } });
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
+  expect(painted).toMatchObject({
+    "rain raster-brightness-min": 0,
+    "names text-color": "rgb(1, 2, 3)",
+  });
+  expect(signs.tree).toBe(10);
+  const light = { ...painted };
+  delete layers.rain;
+  updates.length = 0;
+  document.documentElement.dataset.theme = "dark";
+  await vi.waitFor(() => expect(below.rain).toBe("names"));
+  expect(painted).toMatchObject({ "rain raster-brightness-min": 1, "rain raster-hue-rotate": 180 });
+  expect(painted["names text-color"]).not.toBe(light["names text-color"]);
+  expect(signs.tree).toBeGreaterThan(200);
+  document.documentElement.dataset.theme = "light";
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
+  expect(painted).toEqual(light);
+  expect(signs.tree).toBe(10);
+  expect(layers).not.toHaveProperty("rain"); // Nobody added it again.
+  expect(updates).toEqual([]);
+});
+
+test("QR18: the map gets its rain and theme back after the browser took its graphics away", async () => {
+  document.documentElement.dataset.theme = "dark";
+  delete below.rain;
+  const { rerender } = show(false);
+  await rerender({ rain: { image: "radar", corners: [] as never } });
+  await vi.waitFor(() => expect(below.rain).toBe("names"));
+  calls.webglcontextlost!({});
+  await tick();
+  // What MapLibre has kept has other names for the same colours.
+  const own = (id: string) => ({ id, type: "line", paint: { "line-color": "#ff4f00" } });
+  const kept = {
+    sources: { map: {}, route: {}, rain: {}, shadows: {} },
+    layers: ["names", "rain", "shadows", "route"].map(own),
+  };
+  expect(calls.style!(kept)).toEqual({
+    sources: { map: {}, route: {} },
+    layers: ["names", "route"].map(own),
+  });
+  for (const from of [painted, below, layers, signs]) for (const key in from) delete from[key];
+  document.documentElement.dataset.theme = "light"; // Meanwhile, in the background
+  await vi.waitFor(() => expect(mapTheme.isDark).toBe(false));
+  await tick();
+  expect([painted, below]).toEqual([{}, {}]); // MapLibre would fail.
+  calls["style.load"]!({});
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
+  expect(layers).toHaveProperty("rain");
+  expect(painted).toMatchObject({
+    "rain raster-brightness-min": 0,
+    "names text-color": "rgb(1, 2, 3)",
+  });
+  delete signs.tree; // Loaded again
+  calls.idle!({});
+  expect(signs.tree).toBe(10);
+  document.documentElement.dataset.theme = "dark";
+  await vi.waitFor(() => expect(below.rain).toBe("names"));
+  document.documentElement.dataset.theme = "light";
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
 });
 
 test("FR53: the map shows each new picture of the shadows, and none once they are off", async () => {
@@ -211,6 +327,10 @@ test("QR21: a grey ride can be chosen on the map, but not where the orange one i
   expect(offered).toEqual({ id: "grey", text: "Click to select: Ibergeregg (98 km)" });
   calls.mouseout!({});
   expect(offered).toEqual({ id: "", text: "" });
+  await rerender({ pointed: props.loops.find((loop) => loop.id === "grey") }); // On its card
+  expect(offered).toEqual({ id: "grey", text: "" });
+  await rerender({ pointed: null });
+  expect(offered).toEqual({ id: "", text: "" });
   calls.click!(at(8.55, 47.025)); // Both use this road.
   calls.click!(at(8.69, 47.075)); // Between them
   expect(chosen).toEqual([]);
@@ -221,4 +341,25 @@ test("QR21: a grey ride can be chosen on the map, but not where the orange one i
   expect(offered.text).toBe("");
   calls.click!(at(8.69, 47.053));
   expect(chosen).toHaveLength(1);
+});
+
+test("QR6: the first rides appear softly on the map", async () => {
+  const props = { start: null, loops: [] as Loop[], selected: null, onpick: () => false };
+  const { rerender } = render(RideMap, props);
+  await vi.waitFor(() => expect(painted["route line-opacity"]).toBe(0));
+  await rerender({ loops: [RIDE], selected: RIDE });
+  const now = () => [painted["route line-opacity"], painted["others line-opacity"]];
+  await vi.waitFor(() => expect(now()).toEqual([1, 1]));
+  await rerender({ loops: [], selected: null });
+  expect(now()).toEqual([0, 0]);
+
+  let finish = () => {};
+  drawing = new Promise((done) => (finish = done));
+  await rerender({ loops: [RIDE], selected: RIDE });
+  expect(now()).toEqual([0, 0]); // The lines aren't there yet.
+  await rerender({ loops: [], selected: null });
+  finish();
+  await new Promise((done) => setTimeout(done));
+  expect(now()).toEqual([0, 0]); // Too late
+  drawing = Promise.resolve();
 });

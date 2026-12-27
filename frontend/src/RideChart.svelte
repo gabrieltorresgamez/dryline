@@ -1,6 +1,9 @@
 <script module lang="ts">
   /** How much of a computer's screen the chart takes from the map. */
   export type Dock = "low" | "compact" | "full";
+
+  /** In px, after the rider dragged it. Kept for the next search. */
+  let tall = $state<number | null>(null);
 </script>
 
 <script lang="ts">
@@ -160,8 +163,6 @@
   }
 
   const DOCKS = { low: "Minimize", compact: "Compact", full: "Expand" } as const;
-  /** In px, after the rider dragged it. */
-  let tall = $state<number | null>(null);
   let pulled = $state<number | null>(null);
   let grabbed = { from: 0, height: 0 };
 
@@ -246,6 +247,7 @@
 <section
   bind:this={section}
   class={[size, { dock }]}
+  style:min-height={pulled === null ? null : 0}
   style:height={pulled !== null
     ? `${pulled}px`
     : size === "full"
@@ -468,6 +470,7 @@
   .compact {
     --high: 3.75rem;
 
+    min-height: var(--chart-compact); /* The same for every ride. Set around it. */
     padding-bottom: var(--space-2);
   }
 

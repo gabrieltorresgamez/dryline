@@ -2,7 +2,7 @@
   import { duration, swissDate } from "./format";
   import Fuel, { entered } from "./Fuel.svelte";
   import Preferences, { changes } from "./Preferences.svelte";
-  import { DEFAULT_PREFERENCES, fuelOf, type Preferences as Kept } from "./saved";
+  import { DEFAULT_PREFERENCES, fuelOf, type Entries } from "./saved";
 
   /** What the simple view has no fields for, if it isn't as usual (FR52). */
   export function unusual({
@@ -10,7 +10,7 @@
     roads,
     limits,
     bike,
-  }: Pick<Kept, "breaks" | "roads" | "limits" | "bike">): string[] {
+  }: Pick<Entries, "breaks" | "roads" | "limits" | "bike">): string[] {
     const { full, left, reserve } = bike;
     return [
       ...(breaks === "auto"
@@ -57,7 +57,7 @@
     /** Which of them gets a place that is tapped on the map: the one used last. */
     aim: "start" | "end";
     date: string;
-    entries: Kept;
+    entries: Entries;
     problem: string;
     /** The height of the part that stays in sight, in px. Nothing with the focus may be behind it. */
     covered: number;
@@ -72,6 +72,10 @@
     /** Leaves the own ride. */
     onloops: () => void;
   } = $props();
+
+  /** Of the slider, in minutes. */
+  const SHORTEST = 120;
+  const LONGEST = 720;
 
   const today = new Date();
   // A new place can solve the problem.
@@ -220,28 +224,33 @@
         <input id="back" class="control" type="time" required bind:value={entries.back} />
       </div>
     </div>
-    <div class={{ pair: !isSimple }}>
+    <div class="riding">
+      <label for="riding">Ride at most</label>
+      <!-- Screen readers get it from the slider. -->
+      <span aria-hidden="true">{duration(entries.riding * 60)}</span>
+      <input
+        id="riding"
+        type="range"
+        min={SHORTEST}
+        max={LONGEST}
+        step="30"
+        aria-valuetext={duration(entries.riding * 60)}
+        style:--share={(entries.riding - SHORTEST) / (LONGEST - SHORTEST)}
+        bind:value={entries.riding}
+      />
+    </div>
+    {#if !isSimple}
       <div>
-        <label for="riding">Ride at most</label>
-        <Select id="riding" bind:value={entries.riding}>
-          {#each Array.from({ length: 21 }, (_, i) => 120 + i * 30) as minutes (minutes)}
-            <option value={minutes}>{duration(minutes * 60)}</option>
+        <label for="breaks">Breaks</label>
+        <Select id="breaks" bind:value={entries.breaks}>
+          <option value="auto">Automatic</option>
+          <option value="0">None</option>
+          {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
+            <option value={String(minutes)}>{duration(minutes * 60)}</option>
           {/each}
         </Select>
       </div>
-      {#if !isSimple}
-        <div>
-          <label for="breaks">Breaks</label>
-          <Select id="breaks" bind:value={entries.breaks}>
-            <option value="auto">Automatic</option>
-            <option value="0">None</option>
-            {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
-              <option value={String(minutes)}>{duration(minutes * 60)}</option>
-            {/each}
-          </Select>
-        </div>
-      {/if}
-    </div>
+    {/if}
     <div class="extras">
       {#if isSimple && others.length}
         <p class="meta-small">Also set: {others.join(", ")}.</p>
@@ -321,6 +330,69 @@
     min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;
+  }
+
+  .riding {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+
+  .riding label {
+    margin: 0;
+  }
+
+  .riding span {
+    font: var(--text-meta-small);
+    font-weight: 600;
+  }
+
+  .riding input {
+    --thumb: 1.5rem;
+    width: 100%;
+    height: var(--control-height);
+    margin: 0;
+    background: none;
+    appearance: none;
+    cursor: pointer;
+  }
+
+  /* Each browser drops a rule with a name that it doesn't know, so they can't be joined. */
+  .riding input::-webkit-slider-runnable-track {
+    height: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    background: linear-gradient(var(--ink) 0 0) no-repeat 0 / calc(var(--share) * 100%)
+      var(--canvas-soft);
+  }
+
+  .riding input::-moz-range-track {
+    box-sizing: border-box;
+    height: 0.5rem;
+    border: 1px solid var(--border);
+    border-radius: 0.25rem;
+    background: linear-gradient(var(--ink) 0 0) no-repeat 0 / calc(var(--share) * 100%)
+      var(--canvas-soft);
+  }
+
+  .riding input::-webkit-slider-thumb {
+    width: var(--thumb);
+    height: var(--thumb);
+    margin-top: calc(0.25rem - 1px - var(--thumb) / 2);
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    background: var(--canvas);
+    appearance: none;
+  }
+
+  .riding input::-moz-range-thumb {
+    box-sizing: border-box;
+    width: var(--thumb);
+    height: var(--thumb);
+    border: 2px solid var(--ink);
+    border-radius: 50%;
+    background: var(--canvas);
   }
 
   .own {

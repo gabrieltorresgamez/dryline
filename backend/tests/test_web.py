@@ -1,5 +1,7 @@
 import gzip
 import itertools
+import math
+import random
 import re
 import threading
 import time
@@ -19,10 +21,20 @@ from httpx2 import Response
 from starlette.types import Message, Receive, Scope, Send
 
 from dryline.adapters.radar import CORNERS, RADAR_STEPS, RadarImage
+from dryline.adapters.rain import NO_FORECAST, RainHour
 from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
-from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
+from dryline.core.content import (
+    Content,
+    Loop,
+    Pass,
+    PassStatus,
+    Waypoint,
+    distance_metres,
+    distance_to_line_metres,
+)
+from dryline.core.generating import Shown
 from dryline.core.judging import Spot, Weather
 from dryline.core.places import Place, Station
 from dryline.core.planning import Ride
@@ -31,7 +43,7 @@ from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import USUAL_ROADS, Found, Planner
-from dryline.web import MOST_WAITING, _part, create_app
+from dryline.web import GENERATED_AT_ONCE, MOST_WAITING, _part, _thin, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
@@ -94,12 +106,12 @@ class FakeForecasts:
     def __init__(self, hour: Hour | None = None) -> None:
         self.hour = hour
 
-    def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+    def get(self, cells: Collection[Cell], *_: datetime | None) -> dict[Cell, Forecast]:
         if not self.hour:
             return {}
         today = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
         hours = {today + timedelta(hours=i): self.hour for i in range(-24, 120)}
-        return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), hours))
+        return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), datetime.now(UTC), hours))
 
 
 def a_planner(
@@ -122,7 +134,7 @@ def a_planner(
         stations or [Station("Shell", Point(8.8, 47.0))],
         places=places,
         show_drafts=show_drafts,
-        horizon=lambda asked: [0.0] * len(asked),
+        horizon=lambda asked: [(0.0, -90.0)] * len(asked),
     )
 
 
@@ -288,9 +300,22 @@ def test_fr2_generated_loops_have_their_own_answer(tmp_path: Path) -> None:
         answer = client.post("/api/generated", json=RIDE).json()
         outside = {"start": {"lon": 6.0, "lat": 45.0}}
         assert client.post("/api/generated", json=RIDE | outside).status_code == 422
+        shown = [
+            {
+                "name": one["name"],
+                "stops": [{"lon": stop["lon"], "lat": stop["lat"]} for stop in one["waypoints"]],
+            }
+            for one in answer["loops"]
+        ]
+        more = client.post("/api/generated", json=RIDE | {"shown": shown}).json()["loops"]
+        assert not {one["name"] for one in more} & {one["name"] for one in shown}
+        away = [{"name": "Away", "stops": [outside["start"]]}]
+        assert client.post("/api/generated", json=RIDE | {"shown": away}).status_code == 422
+        many = {"shown": shown[:1] * 41}
+        assert client.post("/api/generated", json=RIDE | many).status_code == 422
     assert answer["loops"]
     for loop in answer["loops"]:
-        assert 0.85 * 6 * 3600 <= loop["riding_seconds"] <= 6 * 3600
+        assert 0.45 * 6 * 3600 <= loop["riding_seconds"] <= 6 * 3600
         assert "Nobody has checked" in loop["description"]
         assert loop["line"][0] == loop["line"][-1] == [8.5402, 47.3782]
         assert len(loop["forecast"]["rank"]) == 5
@@ -339,9 +364,10 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
             leave: datetime,
             roads: Roads = USUAL_ROADS,
             *,
-            is_hurried: bool = False,
+            others_waiting: int = 0,
+            shown: tuple[Shown, ...] = (),
         ) -> Found:
-            starts.append(is_hurried)
+            starts.append(others_waiting > 0)
             begun.release()
             release.wait(10)
             return self.find(ride, leave)
@@ -355,7 +381,7 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     gone = threading.Event()
 
     async def hurried(scope: Scope, receive: Receive, send: Send) -> None:
-        """The third search is given up while it waits."""
+        """The first search that waits is given up."""
 
         async def leaving() -> Message:
             if (b"x-gone", b"1") in scope["headers"] and gone.is_set():
@@ -372,17 +398,18 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
 
     with TestClient(hurried) as client:
         until_ready(client)
-        threads = [threading.Thread(target=search) for _ in range(2)]
+        threads = [threading.Thread(target=search) for _ in range(GENERATED_AT_ONCE)]
         for thread in threads:
             thread.start()
         assert all(begun.acquire(timeout=5) for _ in threads)
+        others = MOST_WAITING - GENERATED_AT_ONCE - 1
         waiting = [threading.Thread(target=search, args=({"x-gone": "1"},))]
-        waiting += [threading.Thread(target=search) for _ in range(MOST_WAITING - 3)]
+        waiting += [threading.Thread(target=search) for _ in range(others)]
         for thread in waiting:
             thread.start()
         time.sleep(0.5)
         gone.set()
-        assert len(starts) == 2  # The others wait for their turn.
+        assert len(starts) == GENERATED_AT_ONCE  # The others wait for their turn.
         refused = client.post("/api/generated", json=RIDE)
         assert refused.status_code == 503
         assert "Many riders" in refused.json()["detail"]
@@ -390,11 +417,77 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
         for thread in threads + waiting:
             thread.join()
         assert client.post("/api/generated", json=RIDE).status_code == 200
-    assert starts[:2] == [False, False]
-    assert starts[2] is True  # While others wait
+    assert starts[:GENERATED_AT_ONCE] == [False] * GENERATED_AT_ONCE
+    assert starts[GENERATED_AT_ONCE] is True  # While others wait
     assert starts[-1] is False
     assert sorted(answers) == [200] * (MOST_WAITING - 1) + [499]
     assert len(starts) == MOST_WAITING
+
+
+MORE: dict[str, object] = {"shown": [{"name": "A loop", "stops": []}]}
+
+
+@pytest.mark.parametrize(
+    ("options", "avoids_unknown", "is_refused"),
+    [
+        ({}, False, True),
+        (MORE, False, True),
+        (MORE, True, True),
+        ({}, True, False),  # The app offers the passes with an unknown status instead.
+        ({"end": {"lon": 8.6, "lat": 47.1}}, False, False),
+    ],
+)
+def test_fr2_a_busy_server_does_not_say_that_there_are_no_loops(
+    tmp_path: Path, options: dict[str, object], avoids_unknown: bool, is_refused: bool
+) -> None:
+    asked = RIDE | options
+    release = threading.Event()
+
+    class Empty(Planner):
+        def generate(
+            self,
+            ride: Ride,
+            leave: datetime,
+            roads: Roads = USUAL_ROADS,
+            *,
+            others_waiting: int = 0,
+            shown: tuple[Shown, ...] = (),
+        ) -> Found:
+            release.wait(10)
+            found = self.find(ride, leave)
+            return replace(
+                found,
+                suggestions=replace(found.suggestions, fitting=(), avoids_unknown=avoids_unknown),
+                places=(),
+            )
+
+    def load() -> Planner:
+        return Empty(
+            FakeRouter(),
+            AREA,
+            FakeContent(content()),
+            FakeForecasts(),
+            lambda _: 400.0,
+            NoClosures(),
+        )
+
+    answers: list[int] = []
+    with TestClient(create_app(tmp_path, load)) as client:
+        until_ready(client)
+
+        def search() -> None:
+            answers.append(client.post("/api/generated", json=asked).status_code)
+
+        threads = [threading.Thread(target=search) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.5)
+        release.set()
+        for thread in threads:
+            thread.join()
+        assert (503 in answers) == is_refused  # They had less time.
+        quiet = client.post("/api/generated", json=asked)
+        assert (quiet.status_code, quiet.json()["loops"]) == (200, [])
 
 
 def test_fr22_a_high_road_that_nobody_knows_is_named(tmp_path: Path) -> None:
@@ -569,7 +662,9 @@ def test_fr15_qr18_a_part_has_the_least_rain_of_all_its_places_or_none() -> None
         spot = Spot(Point(8.5, 47.4), cell_of(Point(8.5, 47.4)), 400.0, 0.0, 0.0)
         return _part(
             [
-                Weather(spot, now, now, 2.0, 50.0, 9.0, 9.0, False, now, True, least_rain=value)
+                Weather(
+                    spot, now, now, 2.0, 50.0, 9.0, 9.0, False, now, now, True, least_rain=value
+                )
                 for value in values
             ]
         ).least_rain
@@ -585,7 +680,7 @@ def test_fr24_qr18_a_part_has_the_strongest_wind_of_all_its_places_or_none() -> 
     def windy(*winds: Wind | None) -> tuple[float | None, float | None]:
         part = _part(
             [
-                Weather(spot, now, now, 0.0, 5.0, 9.0, 9.0, False, now, True, wind=wind)
+                Weather(spot, now, now, 0.0, 5.0, 9.0, 9.0, False, now, now, True, wind=wind)
                 for wind in winds
             ]
         )
@@ -604,11 +699,13 @@ def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:
 
 def test_fr44_the_forecast_ends_where_its_values_end(tmp_path: Path) -> None:
     class ShortForecasts(FakeForecasts):
-        def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+        def get(self, cells: Collection[Cell], *_: datetime | None) -> dict[Cell, Forecast]:
             now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
             nothing = Hour(None, None, None, None, None)
             hours = {now + timedelta(hours=i): DRY if i < 60 else nothing for i in range(120)}
-            return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), hours))
+            return dict.fromkeys(
+                cells, Forecast(400.0, datetime.now(UTC), datetime.now(UTC), hours)
+            )
 
     def load() -> Planner:
         return Planner(
@@ -672,7 +769,7 @@ def test_qr9_a_hanging_weather_service_does_not_hold_up_routes(tmp_path: Path) -
     waiting = threading.Semaphore(0)
 
     class Hanging(FakeForecasts):
-        def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+        def get(self, cells: Collection[Cell], *_: datetime | None) -> dict[Cell, Forecast]:
             waiting.release()
             release.wait(10)
             return {}
@@ -1223,3 +1320,92 @@ def test_fr35_a_ride_that_was_updated_often_can_still_be_shared(tmp_path: Path) 
     body |= {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}
     app = an_app(tmp_path, HourRouter, stations=GRID)
     assert post(app, "/api/shared-stops", body).status_code == 200
+
+
+class FakeRain:
+    def hours(self, now: datetime) -> dict[datetime, RainHour]:
+        start = datetime(2027, 7, 3, 9, tzinfo=UTC)
+        run, checked = start - timedelta(hours=9), start - timedelta(hours=1)
+        return {
+            start: RainHour(b"new", False, run, checked),
+            start + timedelta(hours=1): RainHour(b"old", True, run, checked),
+        }
+
+
+def test_fr54_qr18_all_hours_of_a_ride_at_once_and_none_is_left_out(tmp_path: Path) -> None:
+    def load() -> Planner:
+        return a_planner(FakeRouter(), FakeContent(content()))
+
+    path = "/api/rain-forecast?from=2027-07-03T11:20:00%2B02:00&to=2027-07-03T{}:00:00Z"
+    with TestClient(create_app(tmp_path, load, rain=FakeRain())) as client:
+        answer = client.get(path.format(11))
+        assert answer.headers["cache-control"] == "no-store"  # One is unknown.
+        assert client.get(path.format(10)).headers["cache-control"] == "max-age=300"
+        hours = answer.json()["hours"]
+        assert [(one["run"], one["checked"]) for one in hours] == [
+            ("2027-07-03T00:00:00Z", "2027-07-03T08:00:00Z"),
+            ("2027-07-03T00:00:00Z", "2027-07-03T08:00:00Z"),
+            (None, None),
+        ]
+        assert [(one["start"], one["state"]) for one in hours] == [
+            ("2027-07-03T09:00:00Z", "new"),
+            ("2027-07-03T10:00:00Z", "old"),
+            ("2027-07-03T11:00:00Z", "unknown"),
+        ]
+        images = [b64decode(one["image"].split(",")[1]) for one in hours]
+        assert images == [b"new", b"old", NO_FORECAST]
+        assert answer.json()["steps"][0]["from"] == 0.1
+        assert client.get(path.format("08")).status_code == 422
+        for last in ("2027-08-03T11:00:00Z", "9999-12-31T23:59:59Z", "2027-07-03T11:00:00"):
+            assert client.get(f"{path.split('&')[0]}&to={last}").status_code == 422
+        assert (
+            client.get(
+                "/api/rain-forecast?from=0001-01-01T00:00:00%2B14:00&to=0001-01-01T00:00:00%2B14:00"
+            ).status_code
+            == 422
+        )
+    with TestClient(create_app(tmp_path, load)) as client:
+        assert client.get(path.format(11)).status_code == 503
+
+
+def test_c7_fr43_only_the_hours_of_the_ride_and_the_day_before_have_to_be_the_newest(
+    tmp_path: Path,
+) -> None:
+    asked: list[tuple[datetime | None, ...]] = []
+
+    class Watching(FakeForecasts):
+        def get(self, cells: Collection[Cell], *hours: datetime | None) -> dict[Cell, Forecast]:
+            asked.append(hours)
+            return super().get(cells)
+
+    def load() -> Planner:
+        return Planner(
+            FakeRouter(), AREA, FakeContent(content()), Watching(DRY), lambda _: 1.0, NoClosures()
+        )
+
+    (loop,) = ask(create_app(tmp_path, load), date=TOMORROW).json()["loops"]
+    assert loop["forecast"]["checked"]
+    ((first, last),) = asked
+    leave, back = (
+        datetime.fromisoformat(f"{TOMORROW}T{RIDE[key]}").replace(tzinfo=ZoneInfo("Europe/Zurich"))
+        for key in ("leave", "back")
+    )
+    assert (first, last) == (leave - timedelta(hours=24), back + timedelta(minutes=45))
+
+
+def test_qr2_a_thinner_line_is_never_more_than_a_metre_off() -> None:
+    chance = random.Random(1)
+    bends = [
+        (i / 5000, math.sin(i / 40) / 300 + chance.uniform(-1, 1) / 200_000) for i in range(900)
+    ]
+    line = [(round(8.5 + x, 5), round(47 + y, 5)) for x, y in bends]
+    for one in (line, [*line, *reversed(line[:-1])]):  # Also there and back on the same road
+        thin = _thin(one)
+        assert len(thin) < len(one) / 2
+        assert (thin[0], thin[-1]) == (one[0], one[-1])
+        steps = iter(one)
+        assert all(point in steps for point in thin)  # In the same order
+        kept = [Point(*point) for point in thin]
+        assert max(distance_to_line_metres(Point(*point), kept) for point in one) <= 1.01
+    for short in ([], line[:1], line[:2]):
+        assert _thin(short) == short
