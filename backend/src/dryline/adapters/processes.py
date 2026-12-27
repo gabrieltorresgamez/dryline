@@ -17,6 +17,7 @@ from dryline.adapters.heights import HeightReader
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.core.planning import Suggestions
 from dryline.logs import set_up_logs
+from dryline.mappackage.places import read_towns
 from dryline.planner import HereGenerator
 
 log = logging.getLogger(__name__)
@@ -43,11 +44,13 @@ def _start(package: Path) -> None:
     heights = HeightReader.from_package(package)
     router = ValhallaRouter(package / "tiles.tar", at_once=1)
     global _generator
-    _generator = HereGenerator(router, lambda point: heights.height(point.lon, point.lat))
+    _generator = HereGenerator(
+        router, lambda point: heights.height(point.lon, point.lat), read_towns(package)
+    )
 
 
-def _generate(*asked: Any, is_hurried: bool) -> Suggestions:
-    return _generator(*asked, is_hurried=is_hurried)
+def _generate(*asked: Any, **options: Any) -> Suggestions:
+    return _generator(*asked, **options)
 
 
 class ProcessGenerator:
@@ -66,16 +69,16 @@ class ProcessGenerator:
             pool.submit(int)  # Starts a process now, not at the first search.
         return pool
 
-    def __call__(self, *asked: Any, is_hurried: bool) -> Suggestions:
+    def __call__(self, *asked: Any, **options: Any) -> Suggestions:
         pool = self._pool
         try:
-            return pool.submit(_generate, *asked, is_hurried=is_hurried).result()
+            return pool.submit(_generate, *asked, **options).result()
         except BrokenProcessPool:  # One was stopped from outside, such as without memory.
             with self._lock:
                 if self._pool is pool:
                     log.warning("a helper process stopped, starting new ones")
                     self._pool = self._started()
-            return self._pool.submit(_generate, *asked, is_hurried=is_hurried).result()
+            return self._pool.submit(_generate, *asked, **options).result()
 
     def close(self) -> None:
         self._pool.shutdown(cancel_futures=True)

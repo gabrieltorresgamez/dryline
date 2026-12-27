@@ -1,13 +1,14 @@
 import random
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
-from itertools import pairwise
+from itertools import pairwise, permutations
 from typing import Any
 
 import pytest
 
 from dryline.core.closures import Closure, on_the_way, statuses
 from dryline.core.content import (
+    Loop,
     Pass,
     PassStatus,
     Waypoint,
@@ -17,12 +18,17 @@ from dryline.core.content import (
 )
 from dryline.core.generating import (
     CALCULATED,
-    MOST_CALCULATED,
+    HARD_CALCULATED,
+    HURRIED_ROUTES,
     MOST_STOPS,
+    NO_EASY_ONE,
+    WANTED,
+    Shown,
     _Guess,
     _in_order,
     _Learned,
     _name,
+    _named,
     _Roads,
     _steps,
     _straightened,
@@ -30,6 +36,7 @@ from dryline.core.generating import (
     most_riding,
 )
 from dryline.core.judging import Height
+from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions
 from dryline.core.routing import Leg, NoRouteError, Point
 
@@ -79,11 +86,28 @@ class StraightRoads:
         return Leg(metres, metres / 50_000 * 3600, tuple(line))
 
 
+class GridRoads(StraightRoads):
+    """First east or west, then north or south, along few roads. Many loops share them."""
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        corner = Point(b.lon, a.lat)
+        return [*between(a, corner), *between(corner, b)[1:]]
+
+
 class RoadsOverTheStart(StraightRoads):
     """Every way leads through the same place, like in a valley with side valleys."""
 
     def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
         return [*between(a, START), *between(START, b)[1:]]
+
+
+class RoadsToTheWest(StraightRoads):
+    """No roads east of the start, like at a border."""
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        if max(a.lon, b.lon) > START.lon + 0.01:
+            raise NoRouteError
+        return super().way(a, b, avoid)
 
 
 def search(
@@ -96,8 +120,9 @@ def search(
     closures: Sequence[Closure] = (),
     router: StraightRoads | None = None,
     height: Height = lambda _: 400.0,
-    is_hurried: bool = False,
+    others_waiting: int = 0,
     end: Point | None = None,
+    shown: Sequence[Shown] = (),
 ) -> Suggestions:
     pause = None if breaks is None else breaks * HOUR
     ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown, end)
@@ -110,7 +135,8 @@ def search(
         STATIONS,
         router or StraightRoads(),
         height,
-        is_hurried=is_hurried,
+        others_waiting=others_waiting,
+        shown=shown,
     )
 
 
@@ -139,12 +165,58 @@ def repeated(found: Suggestion) -> float:
 @pytest.mark.parametrize("hours", [3, 5, 7])
 def test_fr2_round_trips_fill_the_day_without_repeating_the_road(hours: int) -> None:
     found = make(hours)
-    assert found
+    assert len(found) == WANTED
+    assert any(one.riding >= 0.85 * hours * HOUR for one in found)
     for one in found:
-        assert 0.85 * hours * HOUR <= one.riding <= hours * HOUR
+        assert 0.45 * hours * HOUR <= one.riding <= hours * HOUR
         assert one.legs[0].line[0] == one.legs[-1].line[-1] == START
         assert repeated(one) <= 0.25
         assert len(one.stops) >= 2
+
+
+def shared(one: Suggestion, other: Suggestion) -> float:
+    """The share of the first one's places that are on the way of the other."""
+    line, way = line_of(one)[::5], line_of(other)
+    return sum(distance_to_line_metres(point, way) < 100 for point in line) / len(line)
+
+
+def test_fr2_more_loops_are_different_from_those_shown_and_have_other_names() -> None:
+    first = make(5, router=GridRoads())
+    shown = tuple(Shown(one.loop.name, tuple(stop.point for stop in one.stops)) for one in first)
+    more = make(5, router=GridRoads(), shown=shown)
+    assert more
+    every = [*first, *more]
+    for one, other in permutations(every, 2):
+        assert shared(one, other) < 0.5
+    assert len({one.loop.name for one in every}) == len(every)
+    assert len({one.loop.id for one in every}) == len(every)
+
+
+def test_fr2_names_say_places_on_the_way_and_are_used_once() -> None:
+    line = [Point(8.0 + i / 100, 47.0) for i in range(61)]
+    leg = StraightRoads().leg(line)
+    loop = Loop("x", "", "", False, (), ())
+    found = Suggestion(loop, (), (leg,), 5 * HOUR, HOUR, (), ())
+    towns = [
+        Town("Next", Point(8.01, 47.0), 2),  # Too close to the start
+        Town("Far", Point(8.3, 47.1), 2),  # Not on the way
+        Town("Large", Point(8.2, 47.0), 1),
+        Town("Beside", Point(8.21, 47.0), 0),
+        Town("Small", Point(8.45, 47.0), 0),
+    ]
+    used: list[str] = []
+    for _ in range(8):
+        used.append(_named(found, {}, [Waypoint("", line[0])], 0, towns, used).loop.name)
+    assert used == [
+        "Round trip through Large and Small",
+        "Round trip through Beside and Small",
+        "Round trip through Large",
+        "Round trip through Small",
+        "Round trip through Beside",
+        "Round trip to the north",
+        "Round trip to the north (2)",
+        "Round trip to the north (3)",
+    ]
 
 
 def test_fr2_the_ride_with_its_breaks_fits_the_time_window() -> None:
@@ -228,13 +300,31 @@ def test_qr2_calculates_only_a_few_loops() -> None:
     make(5, router=easy)
     make(5, router=hard)
     assert easy.asked <= CALCULATED * (MOST_STOPS + 1)
-    assert hard.asked <= MOST_CALCULATED * (MOST_STOPS + 1)
-    hurried = StraightRoads()
-    (one,) = make(5, router=hurried, is_hurried=True)
-    assert 0.85 * 5 * HOUR <= one.riding <= 5 * HOUR
-    assert hurried.asked < easy.asked
+    assert hard.asked <= HARD_CALCULATED * (MOST_STOPS + 1)
+    hurried = RoadsOverTheStart()
+    make(5, router=hurried, others_waiting=1)
+    assert hurried.asked <= NO_EASY_ONE * (MOST_STOPS + 1)
     for roads in (easy, hard):
         assert len(set(roads.ways)) == roads.asked  # Never the same way twice
+
+
+def test_fr2_if_nothing_is_found_soon_it_also_looks_beside_closed_passes() -> None:
+    # Nearly every way that exists leads around a closed pass, and those are tried last at first.
+    passes = [one for one in ring(CLOSED) if one[0].lon < START.lon - 0.1]
+    assert len(make(5, passes, router=RoadsToTheWest())) == WANTED
+
+
+def test_qr3_the_more_riders_wait_the_fewer_routes_are_asked() -> None:
+    asked = []
+    for others_waiting in (0, 1, 10):
+        router = RoadsToTheWest()
+        assert make(7, router=router, others_waiting=others_waiting)
+        asked.append(router.asked)
+    # The limit is checked before each loop, so the last one can go over it.
+    one_loop = 2 * (MOST_STOPS + 1)
+    assert asked[0] > HURRIED_ROUTES // 4 + one_loop
+    assert HURRIED_ROUTES // 13 + one_loop < asked[1] <= HURRIED_ROUTES // 4 + one_loop
+    assert asked[2] <= HURRIED_ROUTES // 13 + one_loop
 
 
 def test_qr2_the_quick_search_finds_the_best_guess() -> None:
@@ -462,7 +552,7 @@ def test_fr5_fr21_fr22_no_way_to_the_end_uses_a_closed_or_unknown_pass(
 
 
 def test_fr5_in_a_hurry_there_is_still_more_than_the_direct_way() -> None:
-    assert len(make(4, end=END, is_hurried=True)) == 2
+    assert len(make(4, end=END, others_waiting=1)) == 2
 
 
 def test_fr5_other_ways_say_where_they_lead() -> None:

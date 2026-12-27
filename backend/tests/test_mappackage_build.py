@@ -98,7 +98,9 @@ def test_c13_build_extracts_places_without_private_or_duplicates(built_package: 
     # access=private and access=no skipped
     assert "Private Depot" not in by_name
     assert "Closed Rest" not in by_name
-    assert len(places) == 4
+    # For the names of loops (FR2)
+    assert by_name["Musterdorf"]["kind"] == "village"
+    assert len(places) == 5
 
 
 def test_c13_build_tiles_are_routable_by_motorcycle(built_package: Path) -> None:
@@ -392,14 +394,14 @@ def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(
         ValhallaRouter(built_package / "tiles.tar"),
         lambda point: heights.height(point.lon, point.lat),
     )
-    expected = here(ride, {}, {}, (), (), Roads(), is_hurried=False)
+    expected = here(ride, {}, {}, (), (), Roads(), others_waiting=0)
     assert [one.loop.name for one in expected.fitting] == ["Direct way"]
 
     generator = ProcessGenerator(built_package, 1)
     try:
-        assert generator(ride, {}, {}, (), (), Roads(), is_hurried=False) == expected
+        assert generator(ride, {}, {}, (), (), Roads(), others_waiting=0) == expected
         for helper in multiprocessing.active_children():
             helper.kill()
-        assert generator(ride, {}, {}, (), (), Roads(), is_hurried=False) == expected
+        assert generator(ride, {}, {}, (), (), Roads(), others_waiting=0) == expected
     finally:
         generator.close()

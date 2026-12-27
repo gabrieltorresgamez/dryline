@@ -160,6 +160,8 @@ export interface Loop {
   heights?: { distance: number; height: number }[];
   /** Made for this ride, not picked by hand. Its stops can show where the rider lives. */
   isGenerated?: boolean;
+  /** Added to a list that the rider had already seen. */
+  isNew?: boolean;
 }
 
 export interface Disruption extends Closure {
@@ -280,9 +282,24 @@ export async function findLoops(ride: Ride): Promise<Suggestions> {
   }
 }
 
-/** Loops made for this ride, which takes some seconds. */
-export async function makeLoops(ride: Ride, signal: AbortSignal): Promise<Suggestions> {
-  const found = await post<Suggestions>("/api/generated", details(ride), signal);
+/** The server takes no longer lists. */
+export const MOST_SHOWN = 40;
+
+/** Loops made for this ride, other ones than those shown already. Takes some seconds. */
+export async function makeLoops(
+  ride: Ride,
+  shown: Loop[],
+  signal: AbortSignal,
+): Promise<Suggestions> {
+  const others = shown.map(({ name, waypoints }) => ({
+    name,
+    stops: waypoints.map(({ lon, lat }) => ({ lon: +lon.toFixed(6), lat: +lat.toFixed(6) })),
+  }));
+  const found = await post<Suggestions>(
+    "/api/generated",
+    { ...details(ride), shown: others },
+    signal,
+  );
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
 }
 
