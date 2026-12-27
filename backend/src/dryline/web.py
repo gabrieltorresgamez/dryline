@@ -83,6 +83,7 @@ GENERATED_AT_ONCE = 3  # A fourth thread is for everything that must answer quic
 MANY_SEARCHING = "Many riders are searching right now. Try again in a minute."
 MOST_SHOWN = 40  # Loops in one list. The page asks for no more either.
 MOST_WAITING = 20  # More would wait longer than a rider does.
+MOST_OFF_METRES = 1.0  # Of the line on the screen. GPX files and saved rides add 3 m to it.
 WEATHER_STEPS = 24  # Along the route, for the screen
 type PlacesAlong = Callable[[Sequence[Leg]], Sequence[RoutePlace]]
 type DayWarning = Literal["ice", "storm", "gusts", "wet", "dark", "unknown", "closure"]
@@ -563,6 +564,40 @@ def _closure_answer(closure: Closure, line: Sequence[Point]) -> PossibleClosureA
     )
 
 
+def _thin(
+    line: Sequence[tuple[float, float]], most: float = MOST_OFF_METRES
+) -> list[tuple[float, float]]:
+    """Without the points that are at most this far off the line between those that stay
+    (Douglas-Peucker, like `thin` in gpx.ts).
+    """
+    if not line:
+        return []
+    east = 111_195 * math.cos(math.radians(line[0][1]))
+    flat = [(lon * east, lat * 111_195) for lon, lat in line]
+    keep = {0, len(line) - 1}
+    parts = [(0, len(line) - 1)]
+    while parts:
+        first, last = parts.pop()
+        ax, ay = flat[first]
+        dx, dy = flat[last][0] - ax, flat[last][1] - ay
+        square = dx * dx + dy * dy or 1.0
+        farthest, far = 0, most * most
+        for i in range(first + 1, last):
+            px, py = flat[i][0] - ax, flat[i][1] - ay
+            along = (px * dx + py * dy) / square
+            if along > 0:
+                along = min(along, 1.0)
+                px -= along * dx
+                py -= along * dy
+            off = px * px + py * py
+            if off > far:
+                farthest, far = i, off
+        if farthest:
+            keep.add(farthest)
+            parts += [(first, farthest), (farthest, last)]
+    return [line[i] for i in sorted(keep)]
+
+
 def _loop_answer(
     found: Suggestion,
     forecast: Assessment,
@@ -661,7 +696,7 @@ def _loop_answer(
         ),
         places=place_answers,
         fuel=fuel_answer,
-        line=line,
+        line=_thin(line),
     )
 
 
@@ -808,7 +843,7 @@ def create_app(
         redoc_url=None,
         openapi_url="/api/openapi.json",
     )
-    app.add_middleware(GZipMiddleware)
+    app.add_middleware(GZipMiddleware, compresslevel=6)  # 9 takes 7 times as long.
     app.add_middleware(LimitRequests, limit=RateLimit(requests_per_minute), trusted=trusted_proxies)
     app.add_middleware(AnswerHeaders)
 
