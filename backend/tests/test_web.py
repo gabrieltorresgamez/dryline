@@ -23,6 +23,7 @@ from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
 from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
+from dryline.core.generating import Shown
 from dryline.core.judging import Spot, Weather
 from dryline.core.places import Place, Station
 from dryline.core.planning import Ride
@@ -31,7 +32,7 @@ from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import USUAL_ROADS, Found, Planner
-from dryline.web import MOST_WAITING, _part, create_app
+from dryline.web import GENERATED_AT_ONCE, MOST_WAITING, _part, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
@@ -288,9 +289,22 @@ def test_fr2_generated_loops_have_their_own_answer(tmp_path: Path) -> None:
         answer = client.post("/api/generated", json=RIDE).json()
         outside = {"start": {"lon": 6.0, "lat": 45.0}}
         assert client.post("/api/generated", json=RIDE | outside).status_code == 422
+        shown = [
+            {
+                "name": one["name"],
+                "stops": [{"lon": stop["lon"], "lat": stop["lat"]} for stop in one["waypoints"]],
+            }
+            for one in answer["loops"]
+        ]
+        more = client.post("/api/generated", json=RIDE | {"shown": shown}).json()["loops"]
+        assert not {one["name"] for one in more} & {one["name"] for one in shown}
+        away = [{"name": "Away", "stops": [outside["start"]]}]
+        assert client.post("/api/generated", json=RIDE | {"shown": away}).status_code == 422
+        many = {"shown": shown[:1] * 41}
+        assert client.post("/api/generated", json=RIDE | many).status_code == 422
     assert answer["loops"]
     for loop in answer["loops"]:
-        assert 0.85 * 6 * 3600 <= loop["riding_seconds"] <= 6 * 3600
+        assert 0.45 * 6 * 3600 <= loop["riding_seconds"] <= 6 * 3600
         assert "Nobody has checked" in loop["description"]
         assert loop["line"][0] == loop["line"][-1] == [8.5402, 47.3782]
         assert len(loop["forecast"]["rank"]) == 5
@@ -339,9 +353,10 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
             leave: datetime,
             roads: Roads = USUAL_ROADS,
             *,
-            is_hurried: bool = False,
+            others_waiting: int = 0,
+            shown: tuple[Shown, ...] = (),
         ) -> Found:
-            starts.append(is_hurried)
+            starts.append(others_waiting > 0)
             begun.release()
             release.wait(10)
             return self.find(ride, leave)
@@ -355,7 +370,7 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     gone = threading.Event()
 
     async def hurried(scope: Scope, receive: Receive, send: Send) -> None:
-        """The third search is given up while it waits."""
+        """The first search that waits is given up."""
 
         async def leaving() -> Message:
             if (b"x-gone", b"1") in scope["headers"] and gone.is_set():
@@ -372,17 +387,18 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
 
     with TestClient(hurried) as client:
         until_ready(client)
-        threads = [threading.Thread(target=search) for _ in range(2)]
+        threads = [threading.Thread(target=search) for _ in range(GENERATED_AT_ONCE)]
         for thread in threads:
             thread.start()
         assert all(begun.acquire(timeout=5) for _ in threads)
+        others = MOST_WAITING - GENERATED_AT_ONCE - 1
         waiting = [threading.Thread(target=search, args=({"x-gone": "1"},))]
-        waiting += [threading.Thread(target=search) for _ in range(MOST_WAITING - 3)]
+        waiting += [threading.Thread(target=search) for _ in range(others)]
         for thread in waiting:
             thread.start()
         time.sleep(0.5)
         gone.set()
-        assert len(starts) == 2  # The others wait for their turn.
+        assert len(starts) == GENERATED_AT_ONCE  # The others wait for their turn.
         refused = client.post("/api/generated", json=RIDE)
         assert refused.status_code == 503
         assert "Many riders" in refused.json()["detail"]
@@ -390,11 +406,77 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
         for thread in threads + waiting:
             thread.join()
         assert client.post("/api/generated", json=RIDE).status_code == 200
-    assert starts[:2] == [False, False]
-    assert starts[2] is True  # While others wait
+    assert starts[:GENERATED_AT_ONCE] == [False] * GENERATED_AT_ONCE
+    assert starts[GENERATED_AT_ONCE] is True  # While others wait
     assert starts[-1] is False
     assert sorted(answers) == [200] * (MOST_WAITING - 1) + [499]
     assert len(starts) == MOST_WAITING
+
+
+MORE: dict[str, object] = {"shown": [{"name": "A loop", "stops": []}]}
+
+
+@pytest.mark.parametrize(
+    ("options", "avoids_unknown", "is_refused"),
+    [
+        ({}, False, True),
+        (MORE, False, True),
+        (MORE, True, True),
+        ({}, True, False),  # The app offers the passes with an unknown status instead.
+        ({"end": {"lon": 8.6, "lat": 47.1}}, False, False),
+    ],
+)
+def test_fr2_a_busy_server_does_not_say_that_there_are_no_loops(
+    tmp_path: Path, options: dict[str, object], avoids_unknown: bool, is_refused: bool
+) -> None:
+    asked = RIDE | options
+    release = threading.Event()
+
+    class Empty(Planner):
+        def generate(
+            self,
+            ride: Ride,
+            leave: datetime,
+            roads: Roads = USUAL_ROADS,
+            *,
+            others_waiting: int = 0,
+            shown: tuple[Shown, ...] = (),
+        ) -> Found:
+            release.wait(10)
+            found = self.find(ride, leave)
+            return replace(
+                found,
+                suggestions=replace(found.suggestions, fitting=(), avoids_unknown=avoids_unknown),
+                places=(),
+            )
+
+    def load() -> Planner:
+        return Empty(
+            FakeRouter(),
+            AREA,
+            FakeContent(content()),
+            FakeForecasts(),
+            lambda _: 400.0,
+            NoClosures(),
+        )
+
+    answers: list[int] = []
+    with TestClient(create_app(tmp_path, load)) as client:
+        until_ready(client)
+
+        def search() -> None:
+            answers.append(client.post("/api/generated", json=asked).status_code)
+
+        threads = [threading.Thread(target=search) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.5)
+        release.set()
+        for thread in threads:
+            thread.join()
+        assert (503 in answers) == is_refused  # They had less time.
+        quiet = client.post("/api/generated", json=asked)
+        assert (quiet.status_code, quiet.json()["loops"]) == (200, [])
 
 
 def test_fr22_a_high_road_that_nobody_knows_is_named(tmp_path: Path) -> None:

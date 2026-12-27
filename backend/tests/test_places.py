@@ -8,13 +8,14 @@ from pathlib import Path
 import pytest
 
 from dryline.core.area import Area
-from dryline.core.places import Place, Station, spread
+from dryline.core.places import Place, Station, Town, spread
 from dryline.core.routing import Point
 from dryline.mappackage.manifest import MapPackageError
 from dryline.mappackage.places import (
     MAX_OPENING_HOURS_LENGTH,
     MAX_STATION_NAME_LENGTH,
     read_places,
+    read_towns,
     stations_of,
 )
 
@@ -61,6 +62,20 @@ def test_fr28_fr49_read_stations_filters_kind_area_and_names(
         Station(name="Fuel station", point=Point(lon=8.57, lat=47.41)),
         Station(name="A" * MAX_STATION_NAME_LENGTH, point=Point(lon=8.58, lat=47.42)),
     )
+
+
+def test_fr2_towns_are_read_for_the_names_of_loops(tmp_path: Path, sample_area: Area) -> None:
+    places = [
+        {"kind": "village", "lon": 8.54, "lat": 47.38, "name": "Dorf"},
+        {"kind": "city", "lon": 8.55, "lat": 47.39, "name": "Stadt"},
+        {"kind": "fuel", "lon": 8.54, "lat": 47.38, "name": "Garage Nord"},
+    ]
+    (tmp_path / "places.json").write_text(json.dumps(places), encoding="utf-8")
+    assert read_towns(tmp_path) == (
+        Town("Dorf", Point(8.54, 47.38), 0),
+        Town("Stadt", Point(8.55, 47.39), 2),
+    )
+    assert len(read_places(tmp_path, sample_area)) == 1
 
 
 def test_fr28_read_stations_accepts_empty_list(tmp_path: Path, sample_area: Area) -> None:
