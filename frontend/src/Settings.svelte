@@ -104,6 +104,25 @@
     color: var(--ink);
   }
 
+  /* Only when it opens. It closes at once. */
+  #settings:popover-open {
+    transform-origin: top;
+    transition:
+      opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
+      scale 160ms cubic-bezier(0.23, 1, 0.32, 1);
+
+    @starting-style {
+      opacity: 0;
+      scale: 0.97;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #settings:popover-open {
+      transition-property: opacity;
+    }
+  }
+
   h2 ~ h2 {
     margin-top: var(--space-5);
   }
