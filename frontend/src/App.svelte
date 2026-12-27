@@ -460,7 +460,7 @@
     showView(loadView());
     window.applyTheme();
     void dropMaps([]);
-    if (view === "form") void focus("ride");
+    if (view === "form") void focus(isWelcome ? "welcome-title" : "ride");
   }
 
   const LOST = "Your location isn't available. Tap the map where you are.";
@@ -563,11 +563,12 @@
           // The example, as if the rider had entered it, so that it can be changed.
           ({ start, date } = asked);
           entries = { ...entries, leave: asked.leave, back: asked.back };
+          isWelcome = false;
         }
         void makeMore(asked);
       },
     );
-    isWelcome = false;
+    if (!worked) isWelcome = false; // An answer that came too late leaves it open.
     // The button lost the focus while it was disabled.
     await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
   }

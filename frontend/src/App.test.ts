@@ -10,7 +10,11 @@ import { fromLink, type Shared, toLink } from "./link";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
-let onMap: { pointed: Loop | null; onselect?: (loop: Loop) => void }; // What the map is told
+let onMap: {
+  pointed: Loop | null;
+  onselect?: (loop: Loop) => void;
+  onpick: (position: [number, number]) => boolean;
+}; // What the map is told
 vi.mock("./RideMap.svelte", async (original) => {
   const { default: RideMap } = await original<{ default: (...all: unknown[]) => unknown }>();
   return { default: (at: unknown, props: typeof onMap) => RideMap(at, (onMap = props)) };
@@ -2385,12 +2389,16 @@ test("FR29: settings can be deleted without any saved ride", async () => {
   render(App);
   expect(screen.queryByRole("button", { name: "Delete everything", hidden: true })).toBeNull();
   await chooseZurich();
+  const leave = () => screen.getByLabelText<HTMLInputElement>("Leave at").value;
+  const usual = leave();
+  await fireEvent.change(screen.getByLabelText("Leave at"), { target: { value: "05:15" } });
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
   expect(localStorage).toHaveLength(0);
   expect(screen.queryByRole("button", { name: "Delete everything", hidden: true })).toBeNull();
+  expect(leave()).toBe(usual); // Not the times of before
 });
 
 test("FR43: warns if the ride begins before sunrise", async () => {
@@ -2522,6 +2530,7 @@ test("FR55: the example is a normal search for tomorrow, and changes no settings
   await screen.findByRole("heading", { name: "One loop fits your day" });
   const [example] = sent("/api/suggestions");
   expect(example).toMatchObject({ date: "2026-12-29", end: null, break_minutes: null });
+  expect(example).toMatchObject({ leave: "08:00", back: "16:30" });
   expect(example.start).toEqual({ lon: 8.5402, lat: 47.3782 });
   expect(text(document.querySelector(".summary")!)).toContain("Zürich main station");
   expect(Object.keys(localStorage)).toEqual(["dryline-view"]);
@@ -2574,6 +2583,51 @@ test("FR55: a shared ride opens directly, and planning an own one shows the welc
   await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
   expect(isWelcomed()).toBe(true);
   await vi.waitFor(() => expect(text(document.activeElement!)).toBe(TITLE));
+});
+
+test("FR55: an example that comes too late doesn't close the welcome", async () => {
+  localStorage.clear();
+  answerOwnRides();
+  let arrive = () => {};
+  answers["/api/suggestions"] = () =>
+    new Promise((done) => (arrive = () => done(Response.json(FOUND))));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(1));
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  await fireEvent(window, new HashChangeEvent("hashchange"));
+  await screen.findByRole("heading", { name: "Sunday ride" });
+  await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
+  arrive();
+  await new Promise((done) => setTimeout(done, 20));
+  expect(isWelcomed()).toBe(true);
+  expect(text(document.activeElement!)).toBe(TITLE);
+});
+
+test("FR55: a tap on the map sets the start and closes the welcome", async () => {
+  localStorage.clear();
+  render(App);
+  await vi.waitFor(() => expect(onMap?.onpick([8.5, 47.4])).toBe(true));
+  await tick();
+  expect(isWelcomed()).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe(
+    "Position on the map",
+  );
+});
+
+test("FR55, QR6: deleting everything while the welcome is open keeps the focus on it", async () => {
+  localStorage.clear();
+  answerOwnRides();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  render(App);
+  await screen.findByText(/Dry all the way/); // Now the ride is kept.
+  await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
+  const isOnTitle = () => expect(text(document.activeElement!)).toBe(TITLE);
+  await vi.waitFor(isOnTitle);
+  (document.activeElement as HTMLElement).blur(); // The rider goes to the settings.
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  await vi.waitFor(isOnTitle);
 });
 
 test("FR55, FR29: after everything was deleted, the next visit is like the first", async () => {
