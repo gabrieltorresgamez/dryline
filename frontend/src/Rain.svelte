@@ -7,6 +7,7 @@
     rainForecast,
     type RainPicture,
   } from "./api";
+  import { dayName, swissDate } from "./format";
   import { clock, OLD_AFTER as OLD_FORECAST } from "./weather";
 
   let {
@@ -33,6 +34,7 @@
   const HOUR = 60 * MINUTE;
   const REFRESH = 5 * MINUTE;
   const REFRESH_FORECAST = 30 * MINUTE; // There is a new one every 3 hours.
+  const GONE_FORECAST = 24 * HOUR; // The same as on the server
   const OLD_AFTER = 20 * MINUTE; // QR18
   const GONE_AFTER = 60 * MINUTE; // After that, it says nothing about now.
 
@@ -44,9 +46,9 @@
   let asked = 0;
 
   let forecast = $state.raw<RainForecast | null>(null);
-  let fetched = $state(0);
   let isForecastMissing = $state(false);
   let askedForecast = 0;
+  let pause = REFRESH;
   let run = 0;
 
   const from = $derived(ride && hourOf(ride.from));
@@ -64,11 +66,15 @@
     if (!one) return null;
     const span = `${clock(one.start)}–${clock(new Date(start + HOUR).toISOString())}`;
     // The page may have been open for hours.
-    const isOld = one.state === "old" || now - fetched > OLD_FORECAST;
-    const kind = isOld ? "old forecast" : "forecast";
+    const picture = { image: one.image, corners: forecast!.corners };
+    if (!one.run || !one.checked) return { picture, text: `no forecast for ${span}` };
+    if (now - Date.parse(one.run) > GONE_FORECAST) return null;
+    const isOld = one.state === "old" || now - Date.parse(one.checked) > OLD_FORECAST;
+    const day = swissDate(Date.parse(one.run));
+    const made = `${day === swissDate(now) ? "" : `${dayName(day)}, `}${clock(one.run)}`;
     return {
-      picture: { image: one.image, corners: forecast!.corners },
-      text: `${one.state === "unknown" ? "no forecast" : kind} for ${span}`,
+      picture,
+      text: `${isOld ? "old " : ""}forecast from ${made} for ${span}. Showers can be elsewhere`,
     };
   });
 
@@ -116,12 +122,14 @@
     if (document.hidden || from === null || to === null) return;
     const current = ++run;
     askedForecast = Date.now();
-    isForecastMissing = false;
+    pause = REFRESH; // Also after an error, and as long as an hour is unknown
     try {
       const next = await rainForecast(from, to);
       if (!isOn || current !== run) return;
       forecast = next;
-      fetched = now = Date.now();
+      isForecastMissing = false;
+      now = Date.now();
+      if (next.hours.every((one) => one.run)) pause = REFRESH_FORECAST;
     } catch {
       if (current === run) isForecastMissing = true; // The hours from before still show.
     }
@@ -133,7 +141,7 @@
     const timer = setInterval(() => {
       dropOld(); // Also while nothing new arrives.
       if (Date.now() - asked >= REFRESH) void load();
-      if (Date.now() - askedForecast >= REFRESH_FORECAST) void loadForecast();
+      if (Date.now() - askedForecast >= pause) void loadForecast();
     }, MINUTE);
     return () => clearInterval(timer);
   });
@@ -150,13 +158,14 @@
 
   function toggle() {
     isOn = !isOn;
-    isMissing = false;
+    isMissing = isForecastMissing = false;
     radar = null;
     forecast = null;
   }
 
   function wake() {
     if (!isOn) return;
+    now = Date.now();
     void load();
     void loadForecast();
   }

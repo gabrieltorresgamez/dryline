@@ -2643,7 +2643,9 @@ const forecastOf = (states: Record<string, string> = {}) =>
       at += 3600_000
     ) {
       const start = new Date(at).toISOString();
-      hours.push({ start, state: states[start.slice(11, 13)] ?? "new", image: start });
+      const state = states[start.slice(11, 13)] ?? "new";
+      const run = state === "unknown" ? null : new Date().toISOString();
+      hours.push({ start, state, run, checked: run, image: start });
     }
     return Response.json({ hours, corners: [], steps: [{ from: 0.1, colour: "#a9c4e8" }] });
   });
@@ -2657,7 +2659,7 @@ test("FR54: the rain is the forecast for the arrival at the place that the rider
   expect(screen.getByText(/^Now, \d\d:\d\d\.$/)).toBeTruthy();
   const place = screen.getByRole("slider", { name: "Place along the ride" });
   await fireEvent.input(place, { target: { value: "50" } }); // 10:30 to 12:30
-  expect(await screen.findByText("Rain: forecast for 11:00–12:00.")).toBeTruthy();
+  expect(await screen.findByText(/^Rain: forecast from \d\d:\d\d for 11:00–12:00\./)).toBeTruthy();
   expect(screen.getByText("Arrival around 11:30, Sat 3 Jul.")).toBeTruthy();
   await fireEvent.blur(place);
   expect(await screen.findByText(/^Rain: measured/)).toBeTruthy();
@@ -2678,7 +2680,9 @@ test("FR54, QR18: an hour without a forecast is never the radar, and an old one 
   await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
   forecastOf({ "09": "old" });
   await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
-  expect(await screen.findByText("Rain: old forecast for 11:00–12:00.")).toBeTruthy();
+  expect(
+    await screen.findByText(/^Rain: old forecast from \d\d:\d\d for 11:00–12:00\./),
+  ).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
   answers["/api/rain-forecast"] = () => new Response(null, { status: 503 });
   await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
@@ -2692,7 +2696,7 @@ test("FR54, QR11: the server gets the time of the whole ride once, not the place
   await fireEvent.click(await screen.findByRole("button", { name: "Rain" }));
   const place = screen.getByRole("slider", { name: "Place along the ride" });
   for (const value of ["10", "50", "90"]) await fireEvent.input(place, { target: { value } });
-  await screen.findByText(/^Rain: forecast for/);
+  await screen.findByText(/^Rain: forecast from/);
   const urls = asked.map(({ url }) => url).filter((url) => url.startsWith("/api/rain-forecast"));
   expect(urls).toHaveLength(1);
   expect(urls[0]).toMatch(/^[^?]+\?from=2027-07-03T\d\d:00:00.000Z&to=2027-07-03T\d\d:00:00.000Z$/);
