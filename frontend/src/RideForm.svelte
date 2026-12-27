@@ -2,7 +2,7 @@
   import { duration, swissDate } from "./format";
   import Fuel, { entered } from "./Fuel.svelte";
   import Preferences, { changes } from "./Preferences.svelte";
-  import { DEFAULT_PREFERENCES, fuelOf, type Preferences as Kept } from "./saved";
+  import { DEFAULT_PREFERENCES, fuelOf, type Entries } from "./saved";
 
   /** What the simple view has no fields for, if it isn't as usual (FR52). */
   export function unusual({
@@ -10,7 +10,7 @@
     roads,
     limits,
     bike,
-  }: Pick<Kept, "breaks" | "roads" | "limits" | "bike">): string[] {
+  }: Pick<Entries, "breaks" | "roads" | "limits" | "bike">): string[] {
     const { full, left, reserve } = bike;
     return [
       ...(breaks === "auto"
@@ -57,7 +57,7 @@
     /** Which of them gets a place that is tapped on the map: the one used last. */
     aim: "start" | "end";
     date: string;
-    entries: Kept;
+    entries: Entries;
     problem: string;
     /** The height of the part that stays in sight, in px. Nothing with the focus may be behind it. */
     covered: number;
