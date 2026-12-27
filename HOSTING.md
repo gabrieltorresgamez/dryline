@@ -137,7 +137,7 @@ Then add `https://dryline.example/mcp` as a connector or MCP server in the chatb
 
 - who you are and how to reach you
 - that your server receives the rider's IP address, the ride they enter, and the points of a GPX file they open, uses them only to answer, and doesn't store them. The address stays in memory for up to three minutes, to limit requests
-- that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the map along rides they save or open, the addresses they type, and the routes whose elevation is shown
+- that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the area of each ride they see in the list, the map along rides they save or open, the addresses they type, and the routes whose elevation is shown
 - that nothing goes to Google unless the rider opens a ride in Google Maps and confirms the notice before it. Google then receives the IP address, the start and the end of the ride, up to nine places between them, and whether the rider avoids motorways or tolls
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
 - that a shared link contains the ride from the meeting point on. Your server doesn't keep it, but gets the ride whenever someone opens the link

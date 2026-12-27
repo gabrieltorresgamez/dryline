@@ -5,6 +5,7 @@
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
   import type { Loop, Position, RadarImage, Start, Waypoint } from "./api";
+  import { OUTLINE, ROUTE } from "./cardmap";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
@@ -50,9 +51,6 @@
     onmove?: (index: number, position: Position) => void;
   } = $props();
 
-  // MapLibre takes only plain colours, and the base map is light in every theme.
-  const ROUTE = "#ff4f00";
-  const OUTLINE = "#201515";
   const OTHER = "#605d52";
   const SWITZERLAND: [Position, Position] = [
     [5.9, 45.8],
