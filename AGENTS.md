@@ -169,7 +169,7 @@ Closes #
 - Record one real answer per provider and test against it. Keep live tests separate and rare.
 - **Never commit recorded FEDRO data**, because its terms forbid passing it on and this repository is public. Write made-up messages in the same format instead.
 - The FEDRO token is read from `FEDRO_TOKEN`. If it is missing, build and test with the made-up messages, and note that the live feed wasn't tested.
-- FEDRO allows 5 calls a minute. Fetch everything at most once a day, then only changes.
+- FEDRO allows 50 calls a minute, and more can cost money. Dryline never asks more than 5 times a minute, normally every 3 minutes. Fetch everything at most once a day, then only changes, normally from at most 5 minutes back.
 
 ## Known traps
 
