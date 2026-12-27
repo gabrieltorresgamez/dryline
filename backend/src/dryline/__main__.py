@@ -12,6 +12,7 @@ from dryline.adapters.heights import HeightReader
 from dryline.adapters.open_meteo import OpenMeteo
 from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.radar import RadarSource, RainRadar
+from dryline.adapters.rain import RainForecast, RainSource
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.content import ContentSource, check_tracks
 from dryline.core.closures import Closures, NoClosures
@@ -40,6 +41,10 @@ def main() -> None:
     if settings.radar:
         radar_feed = radar = RainRadar()
         threading.Thread(target=radar_feed.run, args=(threading.Event(),), daemon=True).start()
+    rain: RainSource | None = None
+    if settings.rain_forecast:
+        rain_feed = rain = RainForecast()
+        threading.Thread(target=rain_feed.run, args=(threading.Event(),), daemon=True).start()
 
     def load_planner() -> Planner:
         package = ensure_package(settings.data_dir, settings.map_package_url)
@@ -88,6 +93,7 @@ def main() -> None:
             requests_per_minute=settings.requests_per_minute,
             trusted_proxies=settings.trusted_proxies,
             radar=radar,
+            rain=rain,
             mcp_calls_per_hour=settings.mcp_calls_per_hour,
             public_url=settings.public_url,
         ),

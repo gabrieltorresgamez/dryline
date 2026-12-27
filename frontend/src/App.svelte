@@ -9,7 +9,7 @@
     MOST_SHOWN,
     message,
     type Position,
-    type RadarImage,
+    type RainPicture,
     type Ride,
     rideOver,
     type Start,
@@ -30,7 +30,7 @@
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { unusual } from "./RideForm.svelte";
-  import Radar from "./Radar.svelte";
+  import Overlays from "./Overlays.svelte";
   import RideMap from "./RideMap.svelte";
   import {
     addHeights,
@@ -49,7 +49,7 @@
     type Saved,
   } from "./saved";
   import SavedRides from "./SavedRides.svelte";
-  import Shadows, { type Shadows as ShadowPicture } from "./Shadows.svelte";
+  import type { Shadows as ShadowPicture } from "./Shadows.svelte";
   import Share from "./Share.svelte";
   import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
@@ -74,7 +74,7 @@
   let isSimple = $state(loadView());
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
-  let radar = $state.raw<RadarImage | null>(null);
+  let rain = $state.raw<RainPicture | null>(null);
   let shadows = $state.raw<ShadowPicture | null>(null);
   /** What the rider chose. Otherwise they only show if the range of the bike is known (FR8). */
   let wantsPlaces = $state<boolean | null>(null);
@@ -173,7 +173,6 @@
 
   function showView(simple: boolean) {
     isSimple = simple;
-    radar = null; // Its switch is gone, or starts again.
     aim = "start"; // The other field is gone.
   }
 
@@ -186,6 +185,12 @@
   const arrival = $derived.by(() => {
     const part = share === null || !selected ? null : partAt(selected, share);
     return part ? (Date.parse(part.earliest) + Date.parse(part.latest)) / 2 : null;
+  });
+  /** From the first to the last arrival of the ride, for the rain on the map (FR54). */
+  const span = $derived.by(() => {
+    const parts = selected?.forecast.parts;
+    if (!parts?.length) return null;
+    return { from: Date.parse(parts[0]!.earliest), to: Date.parse(parts.at(-1)!.latest) };
   });
 
   function setEnd(place: Start | null) {
@@ -1137,7 +1142,7 @@
               href="https://creativecommons.org/licenses/by/4.0/"
             >
               CC BY 4.0
-            </a>). A forecast can be wrong, and more so for later days. Rain radar: source
+            </a>). A forecast can be wrong, and more so for later days. Rain on the map: source
             MeteoSwiss.
           </p>
           <p>
@@ -1187,7 +1192,7 @@
             end={markedEnd}
             loops={found?.loops ?? []}
             {selected}
-            {radar}
+            {rain}
             {shadows}
             {hasPlaces}
             onlyFill={isSimple}
@@ -1207,8 +1212,7 @@
           />{/if}
         <div class="layers" bind:offsetHeight={layersHeight}>
           {#if !isSimple}
-            <Radar bind:image={radar} />
-            <Shadows bind:shadows {arrival} />
+            <Overlays bind:rain bind:shadows {arrival} ride={span} />
           {/if}
           {#if selected?.places.length && !isSimple}
             <button
@@ -1217,7 +1221,7 @@
               aria-pressed={hasPlaces}
               onclick={() => (wantsPlaces = !hasPlaces)}
             >
-              Fuel and rest ({selected.places.length})
+              <span class="long">Fuel and rest</span> stops ({selected.places.length})
             </button>
           {/if}
         </div>
@@ -1351,6 +1355,21 @@
 
   .layers > :global(*) {
     pointer-events: auto;
+  }
+
+  .layers :global(.control::first-letter) {
+    text-transform: uppercase;
+  }
+
+  /* All switches fit into one row. Out of sight only, so that their names stay the same. */
+  @media (max-width: 40rem) {
+    .layers :global(.long) {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
   }
 
   .charts {

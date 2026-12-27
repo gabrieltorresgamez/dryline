@@ -19,6 +19,7 @@ from httpx2 import Response
 from starlette.types import Message, Receive, Scope, Send
 
 from dryline.adapters.radar import CORNERS, RADAR_STEPS, RadarImage
+from dryline.adapters.rain import NO_FORECAST, RainHour
 from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
@@ -1305,3 +1306,49 @@ def test_fr35_a_ride_that_was_updated_often_can_still_be_shared(tmp_path: Path) 
     body |= {"date": "2027-07-03", "leave": "09:00", "back": "17:00"}
     app = an_app(tmp_path, HourRouter, stations=GRID)
     assert post(app, "/api/shared-stops", body).status_code == 200
+
+
+class FakeRain:
+    def hours(self, now: datetime) -> dict[datetime, RainHour]:
+        start = datetime(2027, 7, 3, 9, tzinfo=UTC)
+        run, checked = start - timedelta(hours=9), start - timedelta(hours=1)
+        return {
+            start: RainHour(b"new", False, run, checked),
+            start + timedelta(hours=1): RainHour(b"old", True, run, checked),
+        }
+
+
+def test_fr54_qr18_all_hours_of_a_ride_at_once_and_none_is_left_out(tmp_path: Path) -> None:
+    def load() -> Planner:
+        return a_planner(FakeRouter(), FakeContent(content()))
+
+    path = "/api/rain-forecast?from=2027-07-03T11:20:00%2B02:00&to=2027-07-03T{}:00:00Z"
+    with TestClient(create_app(tmp_path, load, rain=FakeRain())) as client:
+        answer = client.get(path.format(11))
+        assert answer.headers["cache-control"] == "no-store"  # One is unknown.
+        assert client.get(path.format(10)).headers["cache-control"] == "max-age=300"
+        hours = answer.json()["hours"]
+        assert [(one["run"], one["checked"]) for one in hours] == [
+            ("2027-07-03T00:00:00Z", "2027-07-03T08:00:00Z"),
+            ("2027-07-03T00:00:00Z", "2027-07-03T08:00:00Z"),
+            (None, None),
+        ]
+        assert [(one["start"], one["state"]) for one in hours] == [
+            ("2027-07-03T09:00:00Z", "new"),
+            ("2027-07-03T10:00:00Z", "old"),
+            ("2027-07-03T11:00:00Z", "unknown"),
+        ]
+        images = [b64decode(one["image"].split(",")[1]) for one in hours]
+        assert images == [b"new", b"old", NO_FORECAST]
+        assert answer.json()["steps"][0]["from"] == 0.1
+        assert client.get(path.format("08")).status_code == 422
+        for last in ("2027-08-03T11:00:00Z", "9999-12-31T23:59:59Z", "2027-07-03T11:00:00"):
+            assert client.get(f"{path.split('&')[0]}&to={last}").status_code == 422
+        assert (
+            client.get(
+                "/api/rain-forecast?from=0001-01-01T00:00:00%2B14:00&to=0001-01-01T00:00:00%2B14:00"
+            ).status_code
+            == 422
+        )
+    with TestClient(create_app(tmp_path, load)) as client:
+        assert client.get(path.format(11)).status_code == 503

@@ -69,6 +69,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR43 | Should | The system warns if part of the ride is after sunset, or if roads may still be wet from recent rain or snow. |
 | FR51 | Should | Between routes with equally good weather, the system prefers the sunnier one. It shows where a route is sunny, cloudy, or in the shadow of mountains, without trees and buildings. Sunshine never outweighs rain, missing data, or warnings. |
 | FR53 | Could | In the full view (FR52), the user can turn on mountain shadows on the map. While the user points at a place on a ride, the map shows the shadows at the estimated arrival there, otherwise those of the current time. It always says which time it shows, that trees and buildings aren't included, and where the shadows are unknown. |
+| FR54 | Could | While the user points at a place on a ride, the rain map shows the forecast for the hour of the estimated arrival there, otherwise the current radar. It always says which time it shows, and whether the rain is measured or forecast. |
 | FR44 | Must | For dates or parts of a ride beyond the forecast, the system suggests routes without weather ranking and says that no forecast is available yet. |
 
 ### Road status
@@ -202,7 +203,7 @@ Classified by the ISO/IEC 25010:2023 product quality model.
 |---|---|
 | Routing | Runs inside the container and uses the prepared map package. |
 | Weather forecast | Cached by grid cell and forecast run. Several points are bundled into one request, and exact start locations are not sent. It is unclear how the provider counts them, so each point counts as one call. The provider gives temperatures for the height of the point it was asked for, so the app corrects them to the height of the road, using the heights in the map package. |
-| Rain radar | Downloaded on a schedule and served from the instance's cache. |
+| Rain radar and rain forecast for the map | Downloaded on a schedule and served from the instance's cache. The app asks for all hours of a ride at once, so the server doesn't learn which place the rider looks at. |
 | Loops and manual pass statuses | Pulled from Git on a schedule, validated, then swapped in as a whole. If the new version is invalid or Git can't be reached, the last valid one stays. The image contains a copy for the first start. |
 | Pass closures | A replaceable adapter. A closure from any source counts as closed. Otherwise the manual status from Git applies, and without one the status is "unknown". |
 | Road heights, fuel stations, and rest stops | Part of the map package. |
@@ -219,7 +220,7 @@ Every adapter translates external data into the app's own model and attaches its
 | Roads, fuel stations, rest stops | OpenStreetMap | ODbL. Map packages offered for download are under ODbL too. | © OpenStreetMap contributors, with a link to the licence |
 | Map, addresses, elevation profile, road heights | swisstopo | Free, with fair use | © swisstopo |
 | Forecast | Open-Meteo, from MeteoSwiss models | CC BY 4.0, free for non-commercial use | Open-Meteo and MeteoSwiss, with links |
-| Radar | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
+| Radar and rain forecast for the map | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
 | Closures and roadworks | FEDRO | No raw data may be passed on to third parties | Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP) |
 | Curated loops | This project | CC BY-SA 4.0. Loops contain no OpenStreetMap track (FR31). | Dryline contributors |
 
@@ -231,7 +232,7 @@ Every adapter translates external data into the app's own model and attaches its
 4. **Every value carries its source and age.**
 5. **The core knows no provider.** Dependencies point inwards.
 6. **One planning logic.** The web app and MCP are two entrances to it.
-7. **Fail in parts.** If radar is down, planning still works.
+7. **Fail in parts.** If the radar or the rain forecast for the map is down, planning still works.
 8. **On the server, prefer preloaded data to live calls.** This helps speed, limits, and privacy.
 9. **Explain every suggestion.** Ranking uses clear rules.
 10. **Work in the browser where possible.** The server only does what needs its data or the shared planning logic.
