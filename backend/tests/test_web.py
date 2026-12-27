@@ -413,6 +413,53 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     assert len(starts) == MOST_WAITING
 
 
+def test_fr2_a_busy_server_does_not_say_that_there_are_no_more_loops(tmp_path: Path) -> None:
+    release = threading.Event()
+
+    class Empty(Planner):
+        def generate(
+            self,
+            ride: Ride,
+            leave: datetime,
+            roads: Roads = USUAL_ROADS,
+            *,
+            is_hurried: bool = False,
+            shown: tuple[Shown, ...] = (),
+        ) -> Found:
+            release.wait(10)
+            found = self.find(ride, leave)
+            return replace(found, suggestions=replace(found.suggestions, fitting=()), places=())
+
+    def load() -> Planner:
+        return Empty(
+            FakeRouter(),
+            AREA,
+            FakeContent(content()),
+            FakeForecasts(),
+            lambda _: 400.0,
+            NoClosures(),
+        )
+
+    more = RIDE | {"shown": [{"name": "A loop", "stops": []}]}
+    answers: list[int] = []
+    with TestClient(create_app(tmp_path, load)) as client:
+        until_ready(client)
+
+        def search() -> None:
+            answers.append(client.post("/api/generated", json=more).status_code)
+
+        threads = [threading.Thread(target=search) for _ in range(12)]
+        for thread in threads:
+            thread.start()
+        time.sleep(0.5)
+        release.set()
+        for thread in threads:
+            thread.join()
+        assert 503 in answers  # They had less time.
+        quiet = client.post("/api/generated", json=more)
+        assert (quiet.status_code, quiet.json()["loops"]) == (200, [])
+
+
 def test_fr22_a_high_road_that_nobody_knows_is_named(tmp_path: Path) -> None:
     def load() -> Planner:
         def height(point: Point) -> float:

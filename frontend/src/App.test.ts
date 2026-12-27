@@ -350,6 +350,26 @@ test("FR2: the rider can ask for more loops until there are no more", async () =
   expect(shown).toEqual([0, 1, 1, 3]);
 });
 
+test("FR2, FR22: a search for more keeps the warning, and another search can replace it", async () => {
+  answers["/api/suggestions"] = () => Response.json(NONE);
+  answers["/api/generated"] = () =>
+    Response.json({ ...FOUND, loops: [MADE], avoids_unknown: true });
+  await findLoops();
+  const more = await screen.findByRole("button", { name: "Show 5 more" });
+  const further = { ...MADE, id: "generated-1-2", name: "Another loop" };
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [further] });
+  await fireEvent.click(more);
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+  expect(screen.getByText(/avoids some passes and high roads near you/)).toBeTruthy();
+
+  answers["/api/generated"] = () => new Promise(() => {});
+  await fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Use them anyway" }));
+  await screen.findByRole("heading", { name: "Looking for loops…" });
+  await new Promise((done) => setTimeout(done, 50));
+  expect(document.activeElement?.id).toBe("loops-title");
+});
+
 test("FR2: without loops picked by hand, the made ones appear alone", async () => {
   answers["/api/suggestions"] = () => Response.json(NONE);
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });

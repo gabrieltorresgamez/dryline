@@ -85,6 +85,14 @@ class StraightRoads:
         return Leg(metres, metres / 50_000 * 3600, tuple(line))
 
 
+class GridRoads(StraightRoads):
+    """First east or west, then north or south, along few roads. Many loops share them."""
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        corner = Point(b.lon, a.lat)
+        return [*between(a, corner), *between(corner, b)[1:]]
+
+
 class RoadsOverTheStart(StraightRoads):
     """Every way leads through the same place, like in a valley with side valleys."""
 
@@ -163,9 +171,9 @@ def shared(one: Suggestion, other: Suggestion) -> float:
 
 
 def test_fr2_more_loops_are_different_from_those_shown_and_have_other_names() -> None:
-    first = make(4)
+    first = make(5, router=GridRoads())
     shown = tuple(Shown(one.loop.name, tuple(stop.point for stop in one.stops)) for one in first)
-    more = make(4, shown=shown)
+    more = make(5, router=GridRoads(), shown=shown)
     assert more
     every = [*first, *more]
     for one, other in permutations(every, 2):
