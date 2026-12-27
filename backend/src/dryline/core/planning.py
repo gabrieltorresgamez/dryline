@@ -53,6 +53,7 @@ class Suggestion:
     stops: tuple[Waypoint, ...]  # In order, without the start and the end.
     possible_closures: tuple[Closure, ...] = ()  # The rider has to check them.
     closed_road: Closure | None = None  # Only on the rider's own rides.
+    dead_end_metres: float = 0.0  # Into places and back out on the same road, one way (FR2)
 
 
 @dataclass(frozen=True, slots=True)

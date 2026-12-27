@@ -142,6 +142,8 @@ export interface Loop {
   metres: number;
   riding_seconds: number;
   break_seconds: number;
+  /** Of a generated loop: into places and back out on the same road, one way. Missing in older saved rides. */
+  dead_end_metres?: number;
   passes: PassStatus[];
   /** High roads that aren't one of the known passes, so nobody knows if they are open. */
   unknown_heights: { metres: number; height: number }[];

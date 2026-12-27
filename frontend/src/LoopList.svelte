@@ -241,6 +241,11 @@
           <span class="meta-small">
             {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(loop)}
           </span>
+          {#if loop.dead_end_metres}
+            <span class="meta-small">
+              {kilometres(loop.dead_end_metres)} there and back on the same road.
+            </span>
+          {/if}
           {#if hasMaps}<span class="picture"><CardMap line={loop.line} /></span>{/if}
           {#if shown.length}
             <span class="dangers label">

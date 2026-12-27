@@ -20,6 +20,11 @@
   {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding,
   {loop.break_seconds ? `${duration(loop.break_seconds)} breaks` : "no breaks"}.
 </span>
+{#if loop.dead_end_metres}
+  <span class="meta-small">
+    {kilometres(loop.dead_end_metres)} there and back on the same road.
+  </span>
+{/if}
 <span class="meta-small">
   {isFixed || loop.forecast.outlook === "unknown" ? "Leave" : "Best departure"}
   {clock(loop.forecast.departure)}, {isOneWay ? "there" : "back"} around
