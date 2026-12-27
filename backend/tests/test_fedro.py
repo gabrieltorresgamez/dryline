@@ -952,7 +952,9 @@ def test_fr21_qr11_http_transport_headers_gzip_and_table_user_agent() -> None:
         orig_url = fedro_mod.FEED_URL
         fedro_mod.FEED_URL = f"{base}/pull"
         try:
-            adapter = FedroClosures(token="my-token", table_url=f"{base}/table.zip")
+            adapter = FedroClosures(
+                token="my-token", table_url=f"{base}/table.zip", now=FakeClock().now
+            )
             adapter.refresh()
         finally:
             fedro_mod.FEED_URL = orig_url
