@@ -17,6 +17,7 @@
     end = null,
     loops,
     selected,
+    pointed = null,
     rain = null,
     shadows = null,
     hasPlaces = true,
@@ -32,6 +33,8 @@
     end?: Start | null;
     loops: Loop[];
     selected: Loop | null;
+    /** The one whose card the rider points at in the list. */
+    pointed?: Loop | null;
     rain?: RainPicture | null;
     shadows?: Shadows | null;
     /** Whether fuel stations and rest stops are shown. */
@@ -52,6 +55,7 @@
   } = $props();
 
   const OTHER = "#605d52";
+  const OFFERED = ["offered-outline", "offered"];
   const SWITZERLAND: [Position, Position] = [
     [5.9, 45.8],
     [10.55, 47.85],
@@ -177,10 +181,12 @@
         paint: { "line-color": color, "line-width": width },
       });
     line("others", "others", OTHER, 3);
-    line("offered", "others", OUTLINE, 4.5);
-    target.setFilter("offered", ["==", ["get", "id"], ""]);
     line("route-outline", "route", OUTLINE, 8);
     line("route", "route", ROUTE, 4);
+    // Above the chosen one, or it would have gaps where both use the same road.
+    line("offered-outline", "others", "#fffefb", 10);
+    line("offered", "others", OUTLINE, 6);
+    for (const id of OFFERED) target.setFilter(id, ["==", ["get", "id"], ""]);
     target.addSource("places", { type: "geojson", data: empty });
     for (const kind of ["fuel", "rest", "fill"])
       target.addImage(kind, sign(kind), { pixelRatio: 2 });
@@ -247,10 +253,10 @@
     return found;
   }
 
-  /** Shows which ride a click would choose. */
+  /** Shows which ride a click would choose, or else the one that the rider points at in the list. */
   function offer(loop: Loop | undefined, place?: Position) {
     if (!map || !PopupClass) return;
-    map.setFilter("offered", ["==", ["get", "id"], loop?.id ?? ""]);
+    for (const id of OFFERED) map.setFilter(id, ["==", ["get", "id"], (loop ?? pointed)?.id ?? ""]);
     map.getCanvas().style.cursor = loop ? "pointer" : "";
     if (!loop) {
       hint?.remove();
