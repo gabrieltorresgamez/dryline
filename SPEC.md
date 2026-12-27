@@ -143,7 +143,7 @@ Classified by the ISO/IEC 25010:2023 product quality model.
 | QR17 | Flexibility | Adaptability | The layout suits desktop and mobile, from 360 px width, in the latest two versions of Chrome, Safari, Firefox, and Edge, including iOS Safari and Android Chrome. |
 | QR20 | Flexibility | Installability | The app starts with a single command, without manual steps inside the container. If no map package is present, it downloads one and checks that it is complete and unaltered. |
 | QR22 | Flexibility | Scalability | Several instances can run behind a load balancer without sticky sessions or communication between them. |
-| QR18 | Safety | Fail safe | Missing or old data is never shown as "dry" or "open". Forecasts are marked as old 3 hours after they were last fetched, and radar 20 minutes after it was measured. |
+| QR18 | Safety | Fail safe | Missing or old data is never shown as "dry" or "open". Forecasts are marked as old 3 hours after they were last known to be the newest, and radar 20 minutes after it was measured. |
 | QR19 | Safety | Hazard warning | Warnings for ice, thunderstorms, strong gusts, closures, and unknown pass statuses must be confirmed before the route can be exported or shared. |
 
 ## 4. Constraints

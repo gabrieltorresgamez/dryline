@@ -63,10 +63,19 @@ def strongest(winds: Iterable[Wind | None]) -> Wind | None:
 class Forecast:
     height: float  # Metres above sea level that the temperatures are for
     fetched: datetime  # UTC
+    checked: datetime  # UTC, when it was last known to be the newest (QR18)
     hours: Mapping[datetime, Hour]  # By the start of the hour, in UTC
 
 
 class Forecasts(Protocol):
-    def get(self, cells: Collection[Cell]) -> Mapping[Cell, Forecast]:
-        """Leaves out cells without a forecast. Never raises because a source fails (QR9)."""
+    def get(
+        self,
+        cells: Collection[Cell],
+        first: datetime | None = None,
+        last: datetime | None = None,
+    ) -> Mapping[Cell, Forecast]:
+        """Leaves out cells without a forecast. Never raises because a source fails (QR9).
+
+        Only the hours from first to last have to be from the newest forecast. None: every hour.
+        """
         ...

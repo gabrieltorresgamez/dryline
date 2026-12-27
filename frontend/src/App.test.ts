@@ -1808,6 +1808,19 @@ test("FR17: cold and gusts over a limit are named, with the rain that is fine", 
   ).toBeTruthy();
 });
 
+test("QR18: a forecast gets old 3 hours after it was last known to be the newest", async () => {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
+  withForecast({ fetched: ago(7), checked: ago(2.9) });
+  await findLoops();
+  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  await openLoop();
+  expect(screen.queryByText("Old forecast.")).toBeNull();
+  const newest = text(screen.getByText(/· Clos/));
+  expect(newest).toMatch(/^Forecast .*\d\d:\d\d, still the newest at .*\d\d:\d\d \(Open-Meteo\)/);
+  const later = { ...LOOP, forecast: { ...FORECAST, fetched: ago(7), checked: ago(3.1) } };
+  expect(aged({ ...FOUND, loops: [later] }, Date.now()).loops[0]!.forecast.is_old).toBe(true);
+});
+
 test("QR18: an old forecast within the limits is no longer within them", () => {
   const old = { ...LOOP, forecast: { ...FORECAST, outlook: "within" as const } };
   const found = aged({ ...FOUND, loops: [old] }, Date.parse(FORECAST.fetched!) + 4 * 3600_000);

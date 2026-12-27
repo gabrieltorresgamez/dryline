@@ -61,6 +61,7 @@ class Weather:
     gusts: float | None  # km/h, rounded to 1
     thunderstorm: bool | None
     fetched: datetime | None
+    checked: datetime | None  # When that was last known to be the newest
     is_complete: bool
     # Only shown, never judged. None if an hour is missing, because it could be lower there.
     least_rain: float | None = None
@@ -208,7 +209,7 @@ def judge(
 
 def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast | None) -> Weather:
     if forecast is None:
-        return Weather(spot, earliest, latest, None, None, None, None, None, None, False)
+        return Weather(spot, earliest, latest, None, None, None, None, None, None, None, False)
     first = earliest.replace(minute=0, second=0, microsecond=0)
     count = max(math.ceil((latest - first) / HOUR), 1)
     hours = [forecast.hours.get(first + i * HOUR, NOTHING) for i in range(count)]
@@ -228,6 +229,7 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
         gusts=round(max(gusts)) if gusts else None,
         thunderstorm=any(storms) if storms else None,
         fetched=forecast.fetched,
+        checked=forecast.checked,
         # The probability only stands beside the rain, so it may be missing.
         is_complete=all(len(known) == count for known in (rain, gusts, temperatures, storms)),
         least_rain=round(min(rain), 1) if len(rain) == count else None,
@@ -370,7 +372,7 @@ def assess(
     now: datetime,
     limits: Limits = DEFAULT_LIMITS,
 ) -> Assessment:
-    old = any(one.fetched is not None and now - one.fetched > OLD_AFTER for one in weather)
+    old = any(one.checked is not None and now - one.checked > OLD_AFTER for one in weather)
     gaps = not weather or any(not one.is_complete for one in weather)
     over = limits.exceeded(weather)
     outlook: Outlook
