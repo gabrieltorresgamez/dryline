@@ -61,8 +61,8 @@ SOAP_BODY = (
 )
 
 FULL_REFRESH_INTERVAL_S = 86_400.0
-CHANGE_INTERVAL_S = 240.0  # With the overlap, FEDRO wants at most 5 minutes (C11).
-IMS_OVERLAP_S = 30.0
+CHANGE_INTERVAL_S = 180.0  # With the overlap, FEDRO wants at most 5 minutes (C11).
+IMS_OVERLAP_S = 110.0  # Our clock can be ahead of FEDRO's, and nothing may be skipped (FR21).
 MAX_INCREMENTAL_GAP_S = 3_000.0
 MAX_CALLS_PER_MINUTE = 5
 FAILURE_PAUSE_S = 60.0
