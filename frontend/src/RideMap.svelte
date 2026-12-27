@@ -6,7 +6,7 @@
   import { follow } from "./along";
   import type { Loop, Position, RainPicture, Start, Waypoint } from "./api";
   import { OUTLINE, ROUTE } from "./cardmap";
-  import { mapTheme, rainPaint, themed } from "./darkmap.svelte";
+  import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
@@ -105,7 +105,7 @@
         created = new maplibre.Map({
           container,
           style: MAP_STYLE,
-          transformStyle: (_, style) => (theme = themed(style)).first(),
+          transformStyle: (_, style) => (theme = themed(calm(style))).first(),
           bounds: SWITZERLAND,
           fitBoundsOptions: { padding: 8 },
           attributionControl: false,

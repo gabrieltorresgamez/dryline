@@ -89,6 +89,18 @@ export function darkColours(layers: LayerSpecification[]) {
   }
 }
 
+/** Without the red and pink lines for railways and between cantons, which distract from the route. */
+export function calm(style: StyleSpecification): StyleSpecification {
+  const layers = style.layers
+    .filter(({ id }) => !id.includes("public_transport"))
+    .map((layer) =>
+      layer.type === "line" && layer.id.startsWith("boundary")
+        ? { ...layer, filter: ["all", layer.filter ?? true, ["==", "admin_level", 2]] }
+        : layer,
+    );
+  return { ...style, layers: layers as LayerSpecification[] };
+}
+
 /** For a map with this style, which can then change at any time. Nothing is loaded again. */
 export function themed(style: StyleSpecification) {
   const colours = darkColours(style.layers);
