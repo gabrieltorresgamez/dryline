@@ -16,7 +16,16 @@ import valhalla
 from valhalla.midgard.utils import decode_polyline
 
 from dryline.core.own import MAX_STOPS
-from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, RoutingError
+from dryline.core.routing import (
+    MOST_ROAD_METRES,
+    Curviness,
+    Leg,
+    NoRouteError,
+    Point,
+    Roads,
+    RoutingError,
+    TooLongError,
+)
 
 TIME_FACTOR = 1.3
 MAX_CONCURRENT_ROUTES = 3
@@ -105,7 +114,12 @@ class ValhallaRouter:
         except NoRouteError:
             if len(stops) == 2:
                 return self._ask(actor, stops, avoid, unpaved=True)
-        return tuple(leg for pair in pairwise(stops) for leg in self._legs(actor, pair, avoid))
+        legs: list[Leg] = []
+        for pair in pairwise(stops):
+            legs += self._legs(actor, pair, avoid)
+            if sum(leg.metres for leg in legs) > MOST_ROAD_METRES:
+                raise TooLongError
+        return tuple(legs)
 
     def _options(self, unpaved: bool) -> dict[str, Any]:
         return {
@@ -136,6 +150,10 @@ class ValhallaRouter:
             if exc.code in _NO_ROUTE_CODES:
                 raise NoRouteError(f"no route found (code {exc.code})") from None
             raise RoutingError(f"routing failed (code {exc.code})") from None
+        # Before the points are read, because they need the most memory.
+        kilometres = sum(float(leg["summary"]["length"]) for leg in response["trip"]["legs"])
+        if kilometres * 1000.0 > MOST_ROAD_METRES:
+            raise TooLongError
         return tuple(
             Leg(
                 metres=float(leg["summary"]["length"]) * 1000.0,
