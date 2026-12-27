@@ -1,6 +1,8 @@
 import { render } from "@testing-library/svelte";
+import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Loop } from "./api";
+import { mapTheme } from "./darkmap.svelte";
 import RideMap from "./RideMap.svelte";
 
 // jsdom has no WebGL, so this map only keeps what it is told.
@@ -38,8 +40,12 @@ vi.mock("maplibre-gl", () => {
     removeLayer(id: string) {
       delete layers[id];
     }
-    constructor({ transformStyle }: { transformStyle: (...all: unknown[]) => void }) {
-      transformStyle(undefined, this.getStyle());
+    constructor({ transformStyle }: { transformStyle: (...all: unknown[]) => unknown }) {
+      calls.style = (style) => transformStyle(undefined, style) as never;
+      calls.style(this.getStyle());
+    }
+    once(name: string, call: () => void) {
+      calls[name] = call;
     }
     getStyle() {
       const paint = { "text-color": "rgb(1, 2, 3)" };
@@ -192,6 +198,45 @@ test("QR6, QR18: another theme changes the map and its rain at once, without loa
   expect(signs.tree).toBe(10);
   expect(layers).not.toHaveProperty("rain"); // Nobody added it again.
   expect(updates).toEqual([]);
+});
+
+test("QR18: the map gets its rain and theme back after the browser took its graphics away", async () => {
+  document.documentElement.dataset.theme = "dark";
+  delete below.rain;
+  const { rerender } = show(false);
+  await rerender({ rain: { image: "radar", corners: [] as never } });
+  await vi.waitFor(() => expect(below.rain).toBe("names"));
+  calls.webglcontextlost!({});
+  await tick();
+  // What MapLibre has kept has other names for the same colours.
+  const own = (id: string) => ({ id, type: "line", paint: { "line-color": "#ff4f00" } });
+  const kept = {
+    sources: { map: {}, route: {}, rain: {}, shadows: {} },
+    layers: ["names", "rain", "shadows", "route"].map(own),
+  };
+  expect(calls.style!(kept)).toEqual({
+    sources: { map: {}, route: {} },
+    layers: ["names", "route"].map(own),
+  });
+  for (const from of [painted, below, layers, signs]) for (const key in from) delete from[key];
+  document.documentElement.dataset.theme = "light"; // Meanwhile, in the background
+  await vi.waitFor(() => expect(mapTheme.isDark).toBe(false));
+  await tick();
+  expect([painted, below]).toEqual([{}, {}]); // MapLibre would fail.
+  calls["style.load"]!({});
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
+  expect(layers).toHaveProperty("rain");
+  expect(painted).toMatchObject({
+    "rain raster-brightness-min": 0,
+    "names text-color": "rgb(1, 2, 3)",
+  });
+  delete signs.tree; // Loaded again
+  calls.idle!({});
+  expect(signs.tree).toBe(10);
+  document.documentElement.dataset.theme = "dark";
+  await vi.waitFor(() => expect(below.rain).toBe("names"));
+  document.documentElement.dataset.theme = "light";
+  await vi.waitFor(() => expect(below.rain).toBe("others"));
 });
 
 test("FR53: the map shows each new picture of the shadows, and none once they are off", async () => {
