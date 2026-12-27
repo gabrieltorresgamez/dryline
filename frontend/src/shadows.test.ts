@@ -228,6 +228,32 @@ test("FR53, QR18: a gap counts from every direction, and the edge of the heights
   ).toBe(UNKNOWN);
 });
 
+test("FR53, QR18: a gap counts to the last cell, and also if the direction only touches it", () => {
+  const missing = (row: number, column: number) => {
+    const flat = grid(() => false);
+    flat.heights[row * SIZE + column] = NODATA;
+    return flat;
+  };
+  const noon = new Date("2027-06-21T11:28:00Z"); // In the south
+  const [, height] = sunAt([8.3, 47], noon);
+  const reach = (4810 - 500) / Math.tan(((height - 0.5) * Math.PI) / 180) / 200; // In cells
+  const last = Math.ceil(reach); // It can begin right behind the cell before it.
+  expect(at(shade(missing(MIDDLE + last, MIDDLE), noon), MIDDLE, MIDDLE)).toBe(UNKNOWN);
+  expect(at(shade(missing(MIDDLE + last + 1, MIDDLE), noon), MIDDLE, MIDDLE)).toBe(0);
+  const morning = new Date("2027-12-21T09:30:00Z"); // In the south east
+  const [direction] = sunAt([8.3, 47], morning);
+  const aside = -Math.tan((direction * Math.PI) / 180);
+  const down = [10, 11, 12, 13].find((k) => Math.abs(((k * aside) % 1) - 0.5) < 0.2)!;
+  const left = MIDDLE + Math.floor(down * aside);
+  for (const [column, expected] of [
+    [left - 1, 0],
+    [left, UNKNOWN],
+    [left + 1, UNKNOWN],
+    [left + 2, 0],
+  ] as const)
+    expect(at(shade(missing(MIDDLE + down, column), morning), MIDDLE, MIDDLE)).toBe(expected);
+});
+
 test("FR53: at night there is no picture", () => {
   expect(
     shade(
