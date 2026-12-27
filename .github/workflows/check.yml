@@ -107,7 +107,7 @@ jobs:
             --env MAP_PACKAGE_URL=http://host.docker.internal:8001/manifest.json dryline
           timeout 30 sh -c 'until curl -fs localhost:8000/api/health; do sleep 0.5; done'
           timeout 180 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
-          curl -fs localhost:8000/ | grep -q "<title>Dryline</title>"
+          curl -fs localhost:8000/ | grep -q "<title>Dryline: motorcycle rides"
           curl -fs localhost:8000/ | grep -q 'content="http://localhost:8000/og-image.png"'
           test "$(docker exec dryline id -u)" != 0
       - name: Start again without the download address answering (QR20)
