@@ -37,6 +37,8 @@
     bikeOf,
     drop,
     dropEverything,
+    keepPanel,
+    loadPanel,
     fuelOf,
     isKept,
     keep,
@@ -54,6 +56,7 @@
   import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
+  import { warnings } from "./warnings";
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
@@ -90,6 +93,65 @@
   let isMapOpen = $state(false);
   let wasMapOpen = $state(false); // Before, a phone loads no map.
   const isMapOnTop = $derived(isMapOpen && !isSide.current);
+  /** The rider hid the panel to see more of the map. */
+  let hidesPanel = $state(false);
+  const isPanelHidden = $derived(hidesPanel && isSide.current);
+  /** What the hidden panel is about. Its warnings must not go unnoticed. */
+  const behind = $derived.by(() => {
+    if (!selected) return "Plan a ride";
+    const count = warnings(selected).length;
+    return `${selected.name}, ${count} ${count === 1 ? "warning" : "warnings"}`;
+  });
+  const NARROWEST = 320;
+  let windowWidth = $state(0);
+  /** Longer lines are hard to read, and the map needs half of the window. */
+  const widest = $derived(Math.max(NARROWEST, Math.min(640, Math.floor(windowWidth / 2))));
+  /** In px, once the rider chose one. */
+  let panelWidth = $state(loadPanel());
+  let sideWidth = $state(0);
+  /** Where on the handle the rider holds it, and whether it moved. */
+  let grip: number | null = null;
+  let isPulled = false;
+
+  function grabEdge(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (event.button) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    grip = event.clientX - event.currentTarget.getBoundingClientRect().left;
+    isPulled = false;
+  }
+
+  function pullEdge(event: PointerEvent) {
+    if (grip === null) return;
+    const width = event.clientX - grip;
+    if (!isPulled && Math.abs(width - (isPanelHidden ? 0 : sideWidth)) < 4) return; // Only a click
+    isPulled = true;
+    hidesPanel = width < NARROWEST / 2;
+    if (!hidesPanel) resizePanel(width);
+  }
+
+  function releaseEdge() {
+    if (isPulled && !hidesPanel) keepPanel(panelWidth!);
+    grip = null;
+  }
+
+  function resizePanel(width: number) {
+    panelWidth = Math.round(Math.max(NARROWEST, Math.min(width, widest)));
+  }
+
+  function edgeKey(event: KeyboardEvent) {
+    const step = { ArrowLeft: -32, ArrowRight: 32 }[event.key];
+    if (!step || isPanelHidden) return;
+    event.preventDefault();
+    resizePanel(Math.min(panelWidth ?? sideWidth, widest) + step);
+    keepPanel(panelWidth!);
+  }
+
+  function clickEdge({ detail }: MouseEvent) {
+    // The end of a drag is a click too, but a key isn't.
+    if (!isPulled || !detail) hidesPanel = !hidesPanel;
+    isPulled = false;
+  }
+
   let opener: HTMLElement | null = null;
   /** The height of the buttons of the form or ride, which stay at the end of the panel. */
   let covered = $state(0);
@@ -116,6 +178,7 @@
   let restOfPlan = $state.raw<Own | null>(null);
   let locating = $state(false);
   let sharing = $state(false);
+  let shareProblem = $state("");
   let busy = $state(false);
   let problem = $state("");
   /** Who gets a tapped place. It can say what became of it. */
@@ -125,6 +188,12 @@
   /** Shown on the map after a tap, while the map covers everything else. */
   let heard = $state("");
   let run = 0;
+
+  // Only the panel says what is new, or what went wrong.
+  $effect(() => {
+    void [view, isOpen, sharing, busy, making, problem, shareProblem, told];
+    hidesPanel = false;
+  });
 
   /** The way back of the phone closes it too. */
   function openMap() {
@@ -163,6 +232,7 @@
       return !isSide.current;
     },
     open: openMap,
+    showPanel: () => (hidesPanel = false),
   });
 
   // On a phone, the list has no chart that could say something about the place.
@@ -355,6 +425,7 @@
     dropEverything();
     rides = [];
     hasPreferences = false;
+    panelWidth = null;
     entries = loadPreferences();
     showView(loadView());
     window.applyTheme();
@@ -797,7 +868,7 @@
 </script>
 
 <svelte:document onvisibilitychange={age} />
-<svelte:window onhashchange={openLink} onpopstate={mapClosed} />
+<svelte:window bind:innerWidth={windowWidth} onhashchange={openLink} onpopstate={mapClosed} />
 
 {#snippet charts(loop: Loop)}
   <div class="charts">
@@ -809,14 +880,25 @@
   </div>
 {/snippet}
 
-<div class="app" style:--covered="{view === 'form' ? covered : actionsHeight}px">
+<div
+  class={["app", { wide: isPanelHidden }]}
+  style:--covered="{view === 'form' ? covered : actionsHeight}px"
+  style:--panel={panelWidth && `clamp(${NARROWEST}px, ${panelWidth}px, ${widest}px)`}
+>
   <header inert={isMapOnTop}>
     <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
     <div class="settings">
       <Settings
-        hasAny={rides.length > 0 || hasPreferences}
+        hasAny={rides.length > 0 || hasPreferences || panelWidth !== null}
         {isSimple}
         onview={setView}
+        width={isSide.current && widest > NARROWEST ? sideWidth : null}
+        narrowest={NARROWEST}
+        {widest}
+        onwidth={(width) => {
+          resizePanel(width);
+          keepPanel(panelWidth!);
+        }}
         ondeleteall={forgetEverything}
       />
       <ThemeSelect />
@@ -900,6 +982,7 @@
         own={planned}
         {ride}
         {isSimple}
+        bind:problem={shareProblem}
         listen={(next) => (listener = next)}
         onclose={() => {
           sharing = false;
@@ -978,7 +1061,7 @@
 
   <main>
     <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
-    <div class="side" inert={isMapOnTop}>
+    <div class="side" inert={isMapOnTop} bind:offsetWidth={sideWidth}>
       <div class="scroll">
         <div class={["panel", view]}>
           <!-- Hidden instead of removed, so your entries stay. -->
@@ -1176,6 +1259,29 @@
       {/if}
     </div>
     <div class={["view", { open: isMapOpen }]}>
+      {#if isSide.current}
+        <button
+          type="button"
+          class="edge"
+          aria-expanded={!isPanelHidden}
+          aria-label={isPanelHidden ? `Show panel: ${behind}` : "Hide panel"}
+          title={isPanelHidden
+            ? "Drag or click to show the panel"
+            : "Click to hide. Drag, or use the left and right arrow keys, to resize"}
+          onpointerdown={grabEdge}
+          onpointermove={pullEdge}
+          onpointerup={releaseEdge}
+          onpointercancel={releaseEdge}
+          onkeydown={edgeKey}
+          onclick={clickEdge}
+        >
+          <span class="knob">
+            <svg viewBox="0 0 12 24" aria-hidden="true">
+              <path d={isPanelHidden ? "m4 7 5 5-5 5" : "M4 5v14M8 5v14"} />
+            </svg>
+          </span>
+        </button>
+      {/if}
       {#if !isSide.current}
         <div class="top">
           <button id="close-map" type="button" class="control back" onclick={closeMap}>
@@ -1328,6 +1434,69 @@
     display: flex;
     gap: var(--space-2);
     align-items: center;
+  }
+
+  /* For gloves. Only the knob can be seen. */
+  .edge {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    left: 0;
+    display: flex;
+    align-items: center;
+    width: var(--control-height);
+    height: 6rem;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    translate: 0 -50%;
+    touch-action: none;
+    cursor: col-resize;
+  }
+
+  /* All of the edge can be dragged. */
+  .edge::before {
+    position: absolute;
+    top: -100vh;
+    bottom: -100vh;
+    left: 0;
+    width: 0.5rem;
+    content: "";
+  }
+
+  .edge:active::before {
+    border-left: 3px solid var(--ink);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .edge:hover::before {
+      border-left: 3px solid var(--ink);
+    }
+  }
+
+  .knob {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 4rem;
+    border: 1px solid var(--border);
+    border-left: 0;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--canvas);
+    color: var(--ink);
+  }
+
+  .edge:focus-visible .knob {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .knob svg {
+    width: 0.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
   }
 
   .back svg {
@@ -1490,7 +1659,7 @@
       --go-position: sticky;
 
       display: grid;
-      grid-template: auto minmax(0, 1fr) / minmax(20rem, 26rem) minmax(0, 1fr);
+      grid-template: auto minmax(0, 1fr) / var(--panel, minmax(20rem, 26rem)) minmax(0, 1fr);
       height: 100dvh;
     }
 
@@ -1517,12 +1686,26 @@
     }
 
     .view {
-      position: static;
+      position: relative;
+      z-index: auto;
+      inset: auto;
+      overflow: clip;
       grid-area: 1 / 2 / -1 / 2;
       min-width: 0;
       visibility: visible;
       min-height: 0;
       border-left: 1px solid var(--hairline);
+    }
+
+    /* The panel keeps its size below the map, so that it is still where the rider left it. */
+    .wide :is(header, .side) {
+      visibility: hidden;
+    }
+
+    .wide .view {
+      z-index: 2;
+      grid-column: 1 / -1;
+      border-left: 0;
     }
   }
 

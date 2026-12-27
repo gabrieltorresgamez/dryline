@@ -142,7 +142,7 @@ Then add `https://dryline.example/mcp` as a connector or MCP server in the chatb
 - that nothing goes to Google unless the rider opens a ride in Google Maps and confirms the notice before it. Google then receives the IP address, the start and the end of the ride, up to nine places between them, and whether the rider avoids motorways or tolls
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
 - that a shared link contains the ride from the meeting point on. Your server doesn't keep it, but gets the ride whenever someone opens the link
-- that Dryline uses no cookies and no tracking. The browser stores the chosen colours, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
+- that Dryline uses no cookies and no tracking. The browser stores the chosen colours and panel width, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
 - that the app sends saved rides to your server each time it is opened, to find days with good weather for them. Your server doesn't keep them
 
 If you turn on `MCP_CALLS_PER_HOUR`, your notice also has to say that the provider of a chatbot sees everything that its user types, and all answers from Dryline, and that your server then receives the ride from this provider. You decide whether to offer it. Which provider to trust is up to the rider.

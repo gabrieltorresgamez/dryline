@@ -6,12 +6,21 @@
     hasAny,
     isSimple,
     onview,
+    width,
+    narrowest,
+    widest,
+    onwidth,
     ondeleteall,
   }: {
     /** Whether anything is kept on this device. */
     hasAny: boolean;
     isSimple: boolean;
     onview: (isSimple: boolean) => void;
+    /** Of the panel beside the map, in px. null: there is none. */
+    width: number | null;
+    narrowest: number;
+    widest: number;
+    onwidth: (width: number) => void;
     ondeleteall: () => void;
   } = $props();
 
@@ -54,6 +63,18 @@
   <button type="button" class="control" onclick={() => onview(!isSimple)}>
     {isSimple ? "More options" : "Fewer options"}
   </button>
+  {#if width !== null}
+    <!-- For riders who can't drag its edge (WCAG 2.5.7) -->
+    <h2 class="heading-sm"><label for="panel-width">Panel width</label></h2>
+    <input
+      id="panel-width"
+      type="range"
+      min={narrowest}
+      max={widest}
+      value={width}
+      oninput={(event) => onwidth(event.currentTarget.valueAsNumber)}
+    />
+  {/if}
   <h2 class="heading-sm">On this device</h2>
   {#if hasAny}
     <p>Your rides and settings are only kept in this browser. Nobody else has a copy.</p>
@@ -115,6 +136,12 @@
 
   p:last-child {
     margin-bottom: 0;
+  }
+
+  input {
+    width: 100%;
+    height: var(--control-height);
+    accent-color: var(--ink);
   }
 
   .actions {
