@@ -53,6 +53,7 @@ def test_c6_settings_come_from_the_environment() -> None:
         {"PORT": "0"},
         {"PORT": "70000"},
         {"MAP_PACKAGE_URL": "file:///x"},
+        {"MAP_PACKAGE_URL": "http://user@example.org/manifest.json"},
         {"CONTENT_REPOSITORY": "ssh://example.org/x"},
         {"CONTENT_REPOSITORY": "https://[x"},
         {"CONTENT_BRANCH": "--x", "CONTENT_REPOSITORY": "https://example.org/x"},
@@ -80,3 +81,12 @@ def test_c6_settings_come_from_the_environment() -> None:
 def test_c6_wrong_settings_name_the_variable(env: dict[str, str]) -> None:
     with pytest.raises(SettingsError, match=next(iter(env))):
         Settings.from_env(env)
+
+
+def test_qr20_a_password_in_the_map_package_address_is_refused_and_not_shown() -> None:
+    with pytest.raises(SettingsError) as error:
+        Settings.from_env({"MAP_PACKAGE_URL": "https://user:s3cret@example.org/manifest.json"})
+    assert "MAP_PACKAGE_URL" in str(error.value)
+    assert "s3cret" not in str(error.value)
+    plain = "https://example.org/a@b/manifest.json?to=me@example.org"
+    assert Settings.from_env({"MAP_PACKAGE_URL": plain}).map_package_url == plain
