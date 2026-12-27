@@ -183,8 +183,25 @@ class LimitRequests:
             await self._app(scope, replay, send)
 
 
+# The browser refuses to contact anyone else, even if a package is faulty (QR12).
+# The description of the map names five more servers for its tiles, no. 0 to 4.
+MAP = " ".join(f"https://vectortiles{number}.geo.admin.ch" for number in ("", *range(5)))
+CONTENT_POLICY = "; ".join(
+    (
+        "default-src 'self'",
+        f"connect-src 'self' data: https://api3.geo.admin.ch {MAP}",  # The map loads the rain so.
+        "img-src 'self' data: https://wms.geo.admin.ch",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
+
+
 class AnswerHeaders:
-    """Which answers browsers may keep, and that no other site may show the app inside its own."""
+    """Which answers browsers may keep, whom the page may contact, and that no other site may show
+    the app inside its own."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
@@ -194,7 +211,8 @@ class AnswerHeaders:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers["X-Content-Type-Options"] = "nosniff"
-                headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+                headers["Content-Security-Policy"] = CONTENT_POLICY
+                headers["Referrer-Policy"] = "no-referrer"
                 # The names of these files change with their content. Everything else is asked for
                 # again, or an old page could look for files that an update has removed.
                 path = posixpath.normpath(scope["path"])
