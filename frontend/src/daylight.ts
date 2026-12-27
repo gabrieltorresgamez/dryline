@@ -21,7 +21,7 @@ const minutesOf = (time: number) => {
 const written = (minutes: number) =>
   `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
 
-/** Sunrise to the nearest half hour, and sunset rounded down, in Swiss minutes of the day. */
+/** Sunrise rounded up to half hours, and sunset rounded down, in Swiss minutes of the day. */
 function daylight(date: string): [rise: number, set: number] {
   const noon = Date.parse(`${date}T11:30Z`);
   const [rise, set] = [-1, 1].map((step) => {
@@ -29,7 +29,7 @@ function daylight(date: string): [rise: number, set: number] {
     while (sunAt(MIDDLE, new Date(time))[1] > HORIZON) time += step * MINUTE;
     return minutesOf(time);
   });
-  return [Math.round(rise! / 30) * 30, Math.floor(set! / 30) * 30];
+  return [Math.ceil(rise! / 30) * 30, Math.floor(set! / 30) * 30];
 }
 
 /** What is left of today if that is enough for a ride, or else tomorrow, from sunrise to sunset. */
