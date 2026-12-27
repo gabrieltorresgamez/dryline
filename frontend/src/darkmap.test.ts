@@ -204,6 +204,8 @@ test("FR53, QR18: on the dark map, the sun is light, and unknown is hatched and 
   // Zoomed in, no line may be in view.
   for (const one of unknown) expect(Math.abs(one - sun[0]!)).toBeGreaterThan(0.03);
   expect(unknown.filter((one) => one < light(ground))).toHaveLength(10);
+  const [red, green, blue] = paint(new Uint8Array([UNKNOWN]), cells, true);
+  expect([green, blue]).toEqual([red, red]); // The lines are grey, not warm as the sun.
   // Farther out than the heights go
   const outside = paint(new Uint8Array(1), cells.fill(-1), true);
   expect(outside).toEqual(paint(new Uint8Array([UNKNOWN]), cells.fill(0), true));
