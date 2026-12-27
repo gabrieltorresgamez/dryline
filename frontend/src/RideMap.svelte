@@ -304,10 +304,15 @@
     let least = Math.min(reach, chosen - 4);
     let found: Loop | undefined;
     const { x, y } = point;
-    const corners = [map.unproject([x - reach, y + reach]), map.unproject([x + reach, y - reach])];
-    const [low, high] = corners.map(({ lng, lat }): Position => [lng, lat]);
+    // All four corners, because the rider can turn the map with the keyboard.
+    const corners = [-reach, reach].flatMap((right) =>
+      [-reach, reach].map((down) => map!.unproject([x + right, y + down])),
+    );
+    const [lons, lats] = [corners.map(({ lng }) => lng), corners.map(({ lat }) => lat)];
+    const low: Position = [Math.min(...lons), Math.min(...lats)];
+    const high: Position = [Math.max(...lons), Math.max(...lats)];
     for (const [loop, way] of others) {
-      if (!way.canCross(low!, high!)) continue;
+      if (!way.canCross(low, high)) continue;
       const [away] = near(way, place, point);
       if (away < least) [least, found] = [away, loop];
     }

@@ -20,6 +20,8 @@ const painted: Record<string, unknown> = {};
 const below: Record<string, string> = {};
 const signs: Record<string, unknown> = {};
 const filters: Record<string, unknown> = {};
+/** How far the rider has turned the map, in radians. */
+let turned = 0;
 /** Until the lines are ready to be drawn. */
 let drawing = Promise.resolve();
 vi.mock("maplibre-gl", () => {
@@ -30,7 +32,9 @@ vi.mock("maplibre-gl", () => {
       if (name === "load") setTimeout(call);
     }
     project([lon, lat]: [number, number]) {
-      return { x: lon * 1000, y: -lat * 1000 };
+      const [x, y] = [lon * 1000, -lat * 1000];
+      const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
+      return { x: x * cos - y * sin, y: x * sin + y * cos };
     }
     sources: Record<string, unknown> = {};
     addSource(id: string, source: { canvas?: unknown }) {
@@ -97,7 +101,8 @@ vi.mock("maplibre-gl", () => {
     remove() {}
     fitBounds() {}
     unproject([x, y]: [number, number]) {
-      return { lng: x / 1000, lat: -y / 1000 };
+      const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
+      return { lng: (x * cos + y * sin) / 1000, lat: (x * sin - y * cos) / 1000 };
     }
     getBounds() {}
     queryRenderedFeatures() {
@@ -151,6 +156,7 @@ const RIDE = {
 } as unknown as Loop;
 
 beforeEach(() => {
+  turned = 0;
   window.matchMedia = () => ({ matches: false }) as MediaQueryList;
   HTMLCanvasElement.prototype.getContext = (() =>
     new Proxy({}, { get: () => () => {}, set: () => true })) as never;
@@ -365,4 +371,27 @@ test("QR6: the first rides appear softly on the map", async () => {
   await new Promise((done) => setTimeout(done));
   expect(now()).toEqual([0, 0]); // Too late
   drawing = Promise.resolve();
+});
+
+test("QR21, FR24: a grey ride is also found on a map that the rider has turned", async () => {
+  const line = [
+    [8.6, 47.05],
+    [8.7, 47.05],
+  ];
+  const grey = { ...RIDE, id: "grey", line } as unknown as Loop;
+  const props = { start: null, loops: [grey], selected: null, onpick: () => false };
+  render(RideMap, { ...props, onselect: () => {} });
+  await vi.waitFor(() => expect(shown.others?.features).toHaveLength(1));
+  for (const eighths of [0, 1, 2, 3, 4, 5, 6, 7]) {
+    turned = (eighths * Math.PI) / 4;
+    const [lng, lat] = [8.65, 47.055]; // 5 pixels beside the ride
+    const [x, y] = [lng * 1000, -lat * 1000];
+    const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
+    calls.mouseout!({});
+    calls.mousemove!({
+      lngLat: { lng, lat },
+      point: { x: x * cos - y * sin, y: x * sin + y * cos },
+    });
+    expect(offered.id, `turned by ${eighths * 45} degrees`).toBe("grey");
+  }
 });
