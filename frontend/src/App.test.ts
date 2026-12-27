@@ -2796,11 +2796,12 @@ const panel = () =>
 const handle = () => screen.getByRole("button", { name: /^(Hide panel|Show panel: )/ });
 const isHidden = () => handle().getAttribute("aria-expanded") === "false";
 
+const FINGER = { isPrimary: true, buttons: 1 };
 /** The rider holds the handle 10 px from its edge, and lets it go somewhere else. */
 async function drag(...to: number[]) {
-  await fireEvent.pointerDown(handle(), { clientX: 10 });
-  for (const x of to) await fireEvent.pointerMove(handle(), { clientX: x + 10 });
-  await fireEvent.pointerUp(handle());
+  await fireEvent.pointerDown(handle(), { ...FINGER, clientX: 10 });
+  for (const x of to) await fireEvent.pointerMove(handle(), { ...FINGER, clientX: x + 10 });
+  await fireEvent.pointerUp(handle(), { isPrimary: true });
   await fireEvent.click(handle(), { detail: 1 }); // Browsers send it after a drag too.
 }
 
@@ -2820,16 +2821,20 @@ test("QR17: the panel is as wide as the rider drags it, within limits, and keeps
   expect(panel()).toContain("320px, 320px");
   await drag(480);
   unmount();
-  window.innerWidth = 800; // The kept width no longer fits.
+  window.innerWidth = 900; // The kept width no longer fits.
+  const { unmount: leave } = render(App);
+  expect(panel()).toBe("clamp(320px, 480px, 450px)");
+  leave();
+  window.innerWidth = 740; // The width that it has at first is more than half. It stays possible.
   render(App);
-  expect(panel()).toBe("clamp(320px, 480px, 400px)");
+  expect(panel()).toBe("clamp(320px, 480px, 416px)");
 });
 
 test("QR17: pulled far to the left or clicked, the panel hides, and comes back as it was", async () => {
   const { unmount } = render(App);
   await drag(500);
   await drag(300, 100);
-  expect([panel(), isHidden()]).toEqual(["clamp(320px, 320px, 640px)", true]);
+  expect([panel(), isHidden()]).toEqual(["clamp(320px, 500px, 640px)", true]);
   await drag(450);
   expect([panel(), isHidden()]).toEqual(["clamp(320px, 450px, 640px)", false]);
   await fireEvent.click(handle(), { detail: 1 });
@@ -2852,9 +2857,12 @@ test("QR6: the panel works with keys and with the slider in the settings", async
   expect(panel()).toContain("480px");
   await fireEvent.keyDown(handle(), { key: "ArrowLeft" });
   expect(panel()).toContain("448px");
-  await fireEvent.pointerDown(handle(), { clientX: 10 }); // A drag whose click never comes
-  await fireEvent.pointerMove(handle(), { clientX: 500 });
-  await fireEvent.pointerUp(handle());
+  await fireEvent.keyDown(handle(), { key: "ArrowLeft", altKey: true }); // Back in the browser
+  expect(panel()).toContain("448px");
+  // A drag whose click never comes
+  await fireEvent.pointerDown(handle(), { ...FINGER, clientX: 10 });
+  await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 500 });
+  await fireEvent.pointerUp(handle(), { isPrimary: true });
   await fireEvent.click(handle()); // Enter
   expect(isHidden()).toBe(true);
   await fireEvent.click(handle());
@@ -2912,6 +2920,66 @@ test("QR18: the hidden panel opens when the search ends, and for an error that c
   expect(isHidden()).toBe(true);
   fail();
   await vi.waitFor(() => expect(isHidden()).toBe(false));
+});
+
+test("QR18: the hidden panel opens for what became of saving a ride", async () => {
+  let fail = () => {};
+  vi.stubGlobal("caches", { open: () => new Promise((_, failed) => (fail = failed)) });
+  vi.stubGlobal("navigator", { serviceWorker: { controller: {} } });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  expect(screen.getByText(/^Saved. Loading the map/)).toBeTruthy();
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  fail();
+  await screen.findByText(/^Saved, but the map/);
+  expect(isHidden()).toBe(false);
+});
+
+test("QR17: only the finger that holds the handle moves it, and only while it is held", async () => {
+  render(App);
+  await fireEvent.pointerDown(handle(), { ...FINGER, clientX: 10 });
+  await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 510 });
+  await fireEvent.pointerDown(handle(), { buttons: 1, clientX: 40 }); // Another finger
+  await fireEvent.pointerMove(handle(), { buttons: 1, clientX: 610 });
+  await fireEvent.pointerUp(handle());
+  await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 530 });
+  expect(panel()).toContain("520px");
+  // The phone was turned, so nobody told that the finger is gone. Then comes a mouse.
+  await fireEvent.pointerMove(handle(), { isPrimary: true, buttons: 0, clientX: 600 });
+  expect(panel()).toContain("520px");
+});
+
+test("QR18: the hidden panel opens when its forecast gets old", async () => {
+  await findLoops();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  await vi.waitFor(() => expect(screen.queryByText(/Looking for more/)).toBeNull());
+  await fireEvent.click(handle());
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(FORECAST.fetched!) + 4 * 3600_000 });
+  await fireEvent(document, new Event("visibilitychange"));
+  expect(handle().getAttribute("aria-label")).toBe("Hide panel");
+  vi.useRealTimers();
+});
+
+test("QR18: the hidden panel opens for an error while sharing, which another ride doesn't show", async () => {
+  await findLoops();
+  await openLoop();
+  let fail = () => {};
+  answers["/api/shared-stops"] = () =>
+    new Promise((done) => (fail = () => done(new Response(null, { status: 500 }))));
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(1));
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  fail();
+  await vi.waitFor(() => expect(isHidden()).toBe(false));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  answers["/api/shared-stops"] = () =>
+    Response.json({ proposed: [], stops: [], seconds_to_meeting: null });
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  expect(screen.queryByRole("alert")).toBeNull();
 });
 
 test("QR17: a phone held upright has no handle and no slider", async () => {
