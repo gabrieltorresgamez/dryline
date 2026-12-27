@@ -60,6 +60,8 @@ _PRECIPITATION = (0, 1, 52)
 class RainHour:
     png: bytes
     is_old: bool
+    run: datetime  # When its forecast began
+    checked: datetime  # When that was last known to be the newest
 
 
 NO_FORECAST = draw(np.full((IMAGE_HEIGHT, IMAGE_WIDTH), np.nan))  # Hatched, for an hour without one
@@ -233,9 +235,10 @@ class RainForecast:
         for is_old, model in sorted(
             ((model.is_old(now), model) for model in self._models), key=lambda one: one[0]
         ):
-            if (run := model.run) and now - run.start <= GONE_AFTER:
+            run, checked = model.run, model.checked
+            if run and checked and now - run.start <= GONE_AFTER:
                 for hour, png in run.pictures.items():
-                    found.setdefault(hour, RainHour(png, is_old))
+                    found.setdefault(hour, RainHour(png, is_old, run.start, checked))
         return found
 
     def run(self, stop: threading.Event) -> None:
@@ -257,6 +260,7 @@ class RainForecast:
                 problems.append(f"HTTP {error.code}")
                 if error.code == 429:
                     retry_after = parse_retry_after(error, self._now) or 0.0
+                    break  # Both models are on the same server.
             except Exception as error:
                 problems.append(error_kind(error))
         if not problems:
@@ -324,8 +328,6 @@ class RainForecast:
                 model.grid, model.cells = self._grid(model)
                 if message.grid != model.grid:
                     raise InvalidResponseError
-            if len(message.values) <= model.cells.max():
-                raise InvalidResponseError
             rain = np.where(model.cells < 0, np.nan, message.values[model.cells])
             before = 0.0 if run.rain is None else run.rain
             if np.nanmin(rain - before) < -0.05:  # Rounding is far less. Rain can't be taken back.
@@ -335,6 +337,7 @@ class RainForecast:
             )
             run.rain = rain
         run.rain = None
+        model.checked = self._now()  # Before the run, so that both are there at once.
         model.run, model.next = run, None
 
     def _grid(self, model: _Model) -> tuple[bytes, NDArray[np.int32]]:

@@ -295,6 +295,8 @@ class RadarAnswer(BaseModel):
 class RainHourAnswer(BaseModel):
     start: datetime
     state: Literal["new", "old", "unknown"]
+    run: datetime | None  # When the forecast began. null: unknown
+    checked: datetime | None  # When that was last known to be the newest
     image: str  # Hatched if the rain is unknown
 
 
@@ -1122,9 +1124,18 @@ def create_app(
             state: Literal["new", "old", "unknown"] = "unknown"
             if one:
                 state = "old" if one.is_old else "new"
-            image = as_url(one.png if one else NO_FORECAST)
-            hours.append(RainHourAnswer(start=hour, state=state, image=image))
-        response.headers["Cache-Control"] = "max-age=300"
+            hours.append(
+                RainHourAnswer(
+                    start=hour,
+                    state=state,
+                    run=one.run if one else None,
+                    checked=one.checked if one else None,
+                    image=as_url(one.png if one else NO_FORECAST),
+                )
+            )
+        # An unknown hour can be there in a minute, after the server has started.
+        is_whole = all(hour in known for hour in starts)
+        response.headers["Cache-Control"] = "max-age=300" if is_whole else "no-store"
         corners = [[lon, lat] for lon, lat in RADAR_CORNERS]
         return RainForecastAnswer(hours=hours, corners=corners, steps=RADAR_LEGEND)
 

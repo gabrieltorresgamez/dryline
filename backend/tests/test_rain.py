@@ -169,6 +169,7 @@ def test_fr54_each_hour_shows_only_its_own_rain_at_the_right_place() -> None:
         assert colour_at(hours[start].png, (8.35, 47.38)) == 0  # No rain there
         assert colour_at(hours[start].png, BERN) in (7, 8)  # Hatched, because no cell is near
         assert not hours[start].is_old
+        assert (hours[start].run, hours[start].checked) == (RUN, clock.now)
 
 
 def test_fr54_the_closest_cell_gives_the_rain() -> None:
@@ -236,6 +237,27 @@ def test_qr9_after_an_error_it_goes_on_where_it_stopped(caplog: pytest.LogCaptur
     assert "https" not in caplog.text and len(caplog.records) == 1
 
 
+def test_qr9_after_too_many_requests_it_asks_nothing_more_until_it_may() -> None:
+    clock = Clock()
+    asked = 0
+
+    def fetch(url: str, *_: object) -> bytes:
+        nonlocal asked
+        asked += 1
+        wait = Message()
+        wait["Retry-After"] = "900"
+        raise urllib.error.HTTPError(url, 429, "", wait, None)
+
+    forecast = RainForecast(now=clock, monotonic=clock.seconds, fetch=fetch)
+    forecast.refresh()
+    clock.now += timedelta(seconds=899)
+    forecast.refresh()
+    assert asked == 1
+    clock.now += timedelta(seconds=1)
+    forecast.refresh()
+    assert asked == 2
+
+
 def test_qr9_qr18_without_meteoswiss_the_last_forecast_stays_and_gets_old() -> None:
     clock, source = Clock(), MeteoSwiss()
     forecast = a_forecast(source, clock)
@@ -269,6 +291,17 @@ def test_qr18_rain_for_other_cells_than_before_is_never_shown() -> None:
     assert forecast._models[0].run.start == RUN  # type: ignore[union-attr]
 
 
+def changed(at: int, value: int) -> bytes:
+    raw = bytearray(rain_file(2, RUN))
+    assert raw[at] != value
+    raw[at] = value
+    return bytes(raw)
+
+
+SECTION_3 = 16 + 21
+SECTION_4 = SECTION_3 + 14 + len(GRID)
+
+
 @pytest.mark.parametrize(
     "raw",
     [
@@ -279,6 +312,9 @@ def test_qr18_rain_for_other_cells_than_before_is_never_shown() -> None:
         grib((0, 1, 53), LON, hours=2),  # Something else than rain
         rain_file(2, RUN)[:-9],
         rain_file(2, RUN) + rain_file(2, RUN),
+        changed(16 + 16, RUN.hour - 1),  # Only its start is another one.
+        changed(SECTION_4 + 49, 0),  # The mean, not the sum
+        changed(SECTION_3 + 9, 1),  # Another number of cells than values
         b"",
     ],
 )
@@ -288,13 +324,15 @@ def test_qr18_a_file_that_says_something_else_is_refused(raw: bytes) -> None:
         _rain_since_start(raw, RUN, 2)
 
 
-@pytest.mark.parametrize("problem", ["less rain", "other cells"])
+@pytest.mark.parametrize("problem", ["less rain", "other cells", "too few cells"])
 def test_qr18_values_that_do_not_fit_are_never_shown(problem: str) -> None:
     clock, source = Clock(), MeteoSwiss()
 
     def make(hours: int, start: datetime) -> bytes:
         if problem == "less rain":
             return rain_file(hours, start, 3 / hours**2)
+        if problem == "too few cells":
+            return grib((0, 1, 52), np.arange(9.0), start=start, hours=hours)
         return rain_file(hours, start, grid=b"\x06\x00\x00\x01\x01" + b"v" * 16)
 
     source.make = make

@@ -1311,7 +1311,11 @@ def test_fr35_a_ride_that_was_updated_often_can_still_be_shared(tmp_path: Path) 
 class FakeRain:
     def hours(self, now: datetime) -> dict[datetime, RainHour]:
         start = datetime(2027, 7, 3, 9, tzinfo=UTC)
-        return {start: RainHour(b"new", False), start + timedelta(hours=1): RainHour(b"old", True)}
+        run, checked = start - timedelta(hours=9), start - timedelta(hours=1)
+        return {
+            start: RainHour(b"new", False, run, checked),
+            start + timedelta(hours=1): RainHour(b"old", True, run, checked),
+        }
 
 
 def test_fr54_qr18_all_hours_of_a_ride_at_once_and_none_is_left_out(tmp_path: Path) -> None:
@@ -1321,8 +1325,14 @@ def test_fr54_qr18_all_hours_of_a_ride_at_once_and_none_is_left_out(tmp_path: Pa
     path = "/api/rain-forecast?from=2027-07-03T11:20:00%2B02:00&to=2027-07-03T{}:00:00Z"
     with TestClient(create_app(tmp_path, load, rain=FakeRain())) as client:
         answer = client.get(path.format(11))
-        assert answer.headers["cache-control"] == "max-age=300"
+        assert answer.headers["cache-control"] == "no-store"  # One is unknown.
+        assert client.get(path.format(10)).headers["cache-control"] == "max-age=300"
         hours = answer.json()["hours"]
+        assert [(one["run"], one["checked"]) for one in hours] == [
+            ("2027-07-03T00:00:00Z", "2027-07-03T08:00:00Z"),
+            ("2027-07-03T00:00:00Z", "2027-07-03T08:00:00Z"),
+            (None, None),
+        ]
         assert [(one["start"], one["state"]) for one in hours] == [
             ("2027-07-03T09:00:00Z", "new"),
             ("2027-07-03T10:00:00Z", "old"),
