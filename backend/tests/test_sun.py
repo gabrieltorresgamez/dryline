@@ -32,8 +32,8 @@ FINE = Hour(0.0, 5.0, 20.0, 15.0, False, sunshine=1.0)
 SUNNY, SHADOW, DARK = Sun(1.0, 0.0, 0.0), Sun(0.0, 1.0, 0.0), Sun(0.0, 0.0, 1.0)
 
 
-def flat(asked: Sequence[tuple[Point, float]]) -> list[float | None]:
-    return [0.0] * len(asked)
+def flat(asked: Sequence[tuple[Point, float]]) -> list[tuple[float, float]]:
+    return [(0.0, -90.0)] * len(asked)
 
 
 def ride(
@@ -62,9 +62,9 @@ def test_fr51_the_sun_stands_where_it_should() -> None:
 def test_fr51_a_mountain_hides_the_sun_only_where_it_stands_higher() -> None:
     asked: list[tuple[Point, float]] = []
 
-    def in_the_east(places: Sequence[tuple[Point, float]]) -> list[float | None]:
+    def in_the_east(places: Sequence[tuple[Point, float]]) -> list[tuple[float, float]]:
         asked.extend(places)
-        return [80.0 if direction < 160 else 0.0 for _, direction in places]
+        return [(80.0 if direction < 160 else 0.0, -90.0) for _, direction in places]
 
     looks = [look_of(one.sun) for one in ride(horizon=in_the_east)]
     assert looks == ["shadow", "part_shadow", "sunny"]  # At 9:00, 11:00, and 13:00 UTC
@@ -94,12 +94,12 @@ def test_qr18_missing_sunshine_or_heights_are_never_sunny() -> None:
     for weather in (
         ride(replace(FINE, sunshine=None)),
         ride(None),
-        ride(horizon=lambda asked: [None] * len(asked)),
+        ride(horizon=lambda asked: [(0.0, 90.0)] * len(asked)),
     ):
         assert {look_of(one.sun) for one in weather} == {None}
         assert (sunshine(weather), mostly_sunny(weather)) == (0.0, (False, None))
     # A mountain is known without a forecast.
-    behind = ride(None, lambda asked: [80.0] * len(asked))
+    behind = ride(None, lambda asked: [(80.0, 90.0)] * len(asked))
     assert {look_of(one.sun) for one in behind} == {"shadow"}
 
 
@@ -117,6 +117,18 @@ def test_qr18_a_part_is_what_most_of_it_is_or_unknown(
     suns: list[Sun | None], look: Look | None
 ) -> None:
     assert look_of(mean(suns)) == look
+
+
+def test_fr51_qr18_a_gap_counts_only_if_a_mountain_there_could_hide_the_sun() -> None:
+    height = sun_at(ZURICH, NINE)[1]  # At the start of the ride
+
+    def look(known: float, possible: float) -> Look | None:
+        return look_of(ride(horizon=lambda asked: [(known, possible)] * len(asked))[0].sun)
+
+    assert look(height - 2, height - 1) == "sunny"
+    assert look(height - 2, height - 0.4) is None  # Within the margin
+    assert look(height - 2, 90) is None
+    assert look(height - 0.4, 90) == "shadow"  # Of a mountain that is known
 
 
 def in_order(*suns: Sun | None) -> list[Weather]:

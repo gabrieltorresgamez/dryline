@@ -153,6 +153,107 @@ test("FR53, QR18: where heights are missing within 10 km towards the sun, nobody
   expect(at(shadows, MIDDLE, 5)).toBe(UNKNOWN); // The edge of the heights
 });
 
+test("FR53: a gap beside the direction of the sun changes nothing", () => {
+  const flat = grid(() => false);
+  const gap = (isGap: (row: number, column: number) => boolean) => ({
+    ...flat,
+    heights: flat.heights.map((height, i) =>
+      isGap(Math.floor(i / SIZE), i % SIZE) ? NODATA : height,
+    ),
+  });
+  const noon = new Date("2027-12-21T11:25:00Z"); // In the south
+  const besides = gap((row, column) => row > MIDDLE + 10 && column > MIDDLE + 5);
+  expect(at(shade(besides, noon), MIDDLE, MIDDLE)).toBe(0);
+  expect(at(shade(besides, noon), MIDDLE, MIDDLE + 15)).toBe(UNKNOWN);
+  const evening = new Date("2027-06-21T17:10:00Z"); // In the west, and a little north
+  const south = gap((row, column) => row > MIDDLE + 5 && column < MIDDLE - 10);
+  expect(at(shade(south, evening), MIDDLE, MIDDLE)).toBe(0);
+  expect(at(shade(south, evening), MIDDLE + 30, MIDDLE)).toBe(UNKNOWN);
+});
+
+test("FR53, QR18: near a gap, it is unknown only if a mountain there could hide the sun", () => {
+  const isWall = (row: number) => row === MIDDLE - 2;
+  for (const [time, row, expected] of [
+    // At noon in June, the highest mountain reaches about 2 km.
+    ["06-21T11:28", MIDDLE - 5, UNKNOWN],
+    ["06-21T11:28", MIDDLE - 15, 0],
+    // In December, the sun is too low to know.
+    ["12-21T11:25", MIDDLE - 15, UNKNOWN],
+    ["12-21T11:25", MIDDLE - 45, UNKNOWN],
+    ["12-21T11:25", MIDDLE - 60, 0],
+  ] as const) {
+    const flat = grid(() => false);
+    flat.heights.fill(NODATA, MIDDLE * SIZE, (MIDDLE + 1) * SIZE);
+    expect(at(shade(flat, new Date(`2027-${time}:00Z`)), row, MIDDLE), `${time} ${row}`).toBe(
+      expected,
+    );
+  }
+  // A mountain in front of the gap hides the sun, whatever stands in the gap.
+  const wall = grid(isWall);
+  wall.heights.fill(NODATA, MIDDLE * SIZE, (MIDDLE + 1) * SIZE);
+  const noon = shade(wall, new Date("2027-12-21T11:25:00Z"));
+  expect(at(noon, MIDDLE - 6, MIDDLE)).toBe(DARKEST);
+  expect(at(noon, MIDDLE - 40, MIDDLE)).toBe(UNKNOWN);
+});
+
+test("FR53, QR18: a gap counts from every direction, and the edge of the heights is one", () => {
+  for (const time of ["06-21T04:10", "12-21T09:00", "12-21T14:00", "06-21T15:30", "06-21T18:50"]) {
+    const when = new Date(`2027-${time}:00Z`);
+    const [direction, height] = sunAt([8.3, 47], when);
+    expect(height, time).toBeGreaterThan(1);
+    const beside = (turned: number) => {
+      const angle = ((direction + turned) * Math.PI) / 180; // The gap is 3 km away and 1 km wide.
+      const [up, right] = [MIDDLE - 15 * Math.cos(angle), MIDDLE + 15 * Math.sin(angle)];
+      const flat = grid(() => false);
+      for (let i = 0; i < SIZE * SIZE; i++)
+        if (Math.hypot(Math.floor(i / SIZE) - up, (i % SIZE) - right) < 2.5)
+          flat.heights[i] = NODATA;
+      return at(shade(flat, when), MIDDLE, MIDDLE);
+    };
+    expect(beside(0), time).toBe(UNKNOWN);
+    for (const turned of [25, 180, -25]) expect(beside(turned), time).toBe(0);
+  }
+  // The sun has just risen, lower than the margin.
+  const early = new Date("2027-06-21T03:39:00Z");
+  expect(sunAt([8.3, 47], early)[1]).toBeLessThan(0.5);
+  expect(
+    at(
+      shade(
+        grid(() => false),
+        early,
+      ),
+      MIDDLE,
+      SIZE - 1,
+    ),
+  ).toBe(UNKNOWN);
+});
+
+test("FR53, QR18: a gap counts to the last cell, and also if the direction only touches it", () => {
+  const missing = (row: number, column: number) => {
+    const flat = grid(() => false);
+    flat.heights[row * SIZE + column] = NODATA;
+    return flat;
+  };
+  const noon = new Date("2027-06-21T11:28:00Z"); // In the south
+  const [, height] = sunAt([8.3, 47], noon);
+  const reach = (4810 - 500) / Math.tan(((height - 0.5) * Math.PI) / 180) / 200; // In cells
+  const last = Math.ceil(reach); // It can begin right behind the cell before it.
+  expect(at(shade(missing(MIDDLE + last, MIDDLE), noon), MIDDLE, MIDDLE)).toBe(UNKNOWN);
+  expect(at(shade(missing(MIDDLE + last + 1, MIDDLE), noon), MIDDLE, MIDDLE)).toBe(0);
+  const morning = new Date("2027-12-21T09:30:00Z"); // In the south east
+  const [direction] = sunAt([8.3, 47], morning);
+  const aside = -Math.tan((direction * Math.PI) / 180);
+  const down = [10, 11, 12, 13].find((k) => Math.abs(((k * aside) % 1) - 0.5) < 0.2)!;
+  const left = MIDDLE + Math.floor(down * aside);
+  for (const [column, expected] of [
+    [left - 1, 0],
+    [left, UNKNOWN],
+    [left + 1, UNKNOWN],
+    [left + 2, 0],
+  ] as const)
+    expect(at(shade(missing(MIDDLE + down, column), morning), MIDDLE, MIDDLE)).toBe(expected);
+});
+
 test("FR53: at night there is no picture", () => {
   expect(
     shade(
