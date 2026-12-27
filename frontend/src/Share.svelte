@@ -28,6 +28,7 @@
     ride,
     isSimple,
     onclose,
+    problem = $bindable(),
     listen,
   }: {
     loop: Loop;
@@ -35,6 +36,8 @@
     ride: Ride;
     isSimple: boolean;
     onclose: () => void;
+    /** What went wrong. The panel opens for it. */
+    problem: string;
     /** Who gets the next place that the rider taps on the map. */
     listen: (listener: ((place: Start) => string | void) | null) => void;
   } = $props();
@@ -59,7 +62,6 @@
   let seconds = $state<number | null>(null);
   let ready = $state.raw<{ loop: Loop; stops: Position[] } | null>(null);
   let busy = $state(false);
-  let problem = $state("");
   let done = $state("");
   let shownLink = $state("");
   let title: HTMLElement;
@@ -92,6 +94,7 @@
 
   onMount(async () => {
     title.focus();
+    problem = ""; // Of the ride that was shared before
     try {
       proposed = await meetingPoints(whole);
       if (!choice) choice = proposed.length && !proposed[0]!.is_close ? "0" : "";

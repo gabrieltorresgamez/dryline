@@ -2217,7 +2217,12 @@ test("FR20: a ride without trouble stays as it is", async () => {
 });
 
 test("FR20: without a location, the rider can tap the map", async () => {
-  await startTrip((_: unknown, failed: () => void) => failed());
+  let fail = () => {};
+  await startTrip((_: unknown, failed: () => void) => (fail = failed));
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  fail();
+  await vi.waitFor(() => expect(isHidden()).toBe(false)); // Only the panel says it (QR18).
   // The hidden form has it too.
   await screen.findAllByText("Your location isn't available. Tap the map where you are.");
 });
@@ -2783,4 +2788,209 @@ test("FR52, QR18: a radar image that arrives after its switch is gone doesn't ap
   answer(Response.json({ measured: new Date().toISOString(), is_old: false }));
   await new Promise((resolve) => setTimeout(resolve, 20));
   expect(images).toEqual([]);
+});
+
+/** The width of the panel, as the styles get it. */
+const panel = () =>
+  document.querySelector<HTMLElement>(".app")!.style.getPropertyValue("--panel") || null;
+const handle = () => screen.getByRole("button", { name: /^(Hide panel|Show panel: )/ });
+const isHidden = () => handle().getAttribute("aria-expanded") === "false";
+
+const FINGER = { isPrimary: true, buttons: 1 };
+/** The rider holds the handle 10 px from its edge, and lets it go somewhere else. */
+async function drag(...to: number[]) {
+  await fireEvent.pointerDown(handle(), { ...FINGER, clientX: 10 });
+  for (const x of to) await fireEvent.pointerMove(handle(), { ...FINGER, clientX: x + 10 });
+  await fireEvent.pointerUp(handle(), { isPrimary: true });
+  await fireEvent.click(handle(), { detail: 1 }); // Browsers send it after a drag too.
+}
+
+beforeEach(() => {
+  HTMLElement.prototype.setPointerCapture = () => {};
+  window.innerWidth = 1400;
+});
+
+test("QR17: the panel is as wide as the rider drags it, within limits, and keeps that", async () => {
+  const { unmount } = render(App);
+  expect(panel()).toBeNull(); // As the styles have it
+  await drag(400, 500);
+  expect([panel(), isHidden()]).toEqual(["clamp(320px, 500px, 640px)", false]);
+  await drag(900);
+  expect(panel()).toContain("640px, 640px");
+  await drag(200);
+  expect(panel()).toContain("320px, 320px");
+  await drag(480);
+  unmount();
+  window.innerWidth = 900; // The kept width no longer fits.
+  const { unmount: leave } = render(App);
+  expect(panel()).toBe("clamp(320px, 480px, 450px)");
+  leave();
+  window.innerWidth = 740; // The width that it has at first is more than half. It stays possible.
+  render(App);
+  expect(panel()).toBe("clamp(320px, 480px, 416px)");
+  cleanup();
+  document.documentElement.style.fontSize = "18px"; // Large text
+  render(App);
+  expect(panel()).toBe("clamp(320px, 480px, 468px)");
+  document.documentElement.style.fontSize = "";
+});
+
+test("QR17: pulled far to the left or clicked, the panel hides, and comes back as it was", async () => {
+  const { unmount } = render(App);
+  await drag(500);
+  await drag(300, 100);
+  expect([panel(), isHidden()]).toEqual(["clamp(320px, 500px, 640px)", true]);
+  await drag(450);
+  expect([panel(), isHidden()]).toEqual(["clamp(320px, 450px, 640px)", false]);
+  await fireEvent.click(handle(), { detail: 1 });
+  expect([panel(), isHidden()]).toEqual(["clamp(320px, 450px, 640px)", true]);
+  await fireEvent.click(handle(), { detail: 1 });
+  expect(isHidden()).toBe(false);
+  await drag(100);
+  unmount();
+  render(App); // Planning starts in the panel, so it is open again.
+  expect([panel(), isHidden()]).toEqual(["clamp(320px, 450px, 640px)", false]);
+});
+
+test("QR6: the panel works with keys and with the slider in the settings", async () => {
+  vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(416);
+  render(App);
+  await tick();
+  await fireEvent.keyDown(handle(), { key: "ArrowRight" });
+  expect(panel()).toContain("448px");
+  await fireEvent.keyDown(handle(), { key: "ArrowRight" }); // Before the browser has laid it out
+  expect(panel()).toContain("480px");
+  await fireEvent.keyDown(handle(), { key: "ArrowLeft" });
+  expect(panel()).toContain("448px");
+  await fireEvent.keyDown(handle(), { key: "ArrowLeft", altKey: true }); // Back in the browser
+  expect(panel()).toContain("448px");
+  // A drag whose click never comes
+  await fireEvent.pointerDown(handle(), { ...FINGER, clientX: 10 });
+  await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 500 });
+  await fireEvent.pointerUp(handle(), { isPrimary: true });
+  await fireEvent.click(handle()); // Enter
+  expect(isHidden()).toBe(true);
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(false);
+  const slider = screen.getByLabelText("Panel width");
+  await fireEvent.input(slider, { target: { value: "600" } });
+  expect(panel()).toContain("600px");
+  expect(localStorage.getItem("dryline-panel")).toBe("600");
+  for (const name of ["Delete everything", "Yes, delete it all"])
+    await fireEvent.click(screen.getByRole("button", { name, hidden: true }));
+  expect(panel()).toBeNull();
+  expect(localStorage.getItem("dryline-panel")).toBeNull();
+  vi.restoreAllMocks();
+});
+
+test("QR6, QR18: the hidden panel says what is behind it, and opens for everything new", async () => {
+  await findLoops();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  await vi.waitFor(() => expect(screen.queryByText(/Looking for more/)).toBeNull());
+  await fireEvent.click(handle());
+  expect(handle().getAttribute("aria-label")).toBe("Show panel: Klausen, 1 warning");
+  expect(isHidden()).toBe(true);
+  // The next search fails.
+  answers["/api/suggestions"] = () => new Response(null, { status: 500 });
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(isHidden()).toBe(false);
+  let fail = () => {};
+  answers["/api/suggestions"] = () =>
+    new Promise((resolve) => (fail = () => resolve(new Response(null, { status: 500 }))));
+  await fireEvent.click(handle());
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(isHidden()).toBe(false);
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  fail();
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(isHidden()).toBe(false);
+});
+
+test("QR18: the hidden panel opens when the search ends, and for an error that comes late", async () => {
+  let end = () => {};
+  answers["/api/generated"] = () => new Promise((done) => (end = () => done(Response.json(NONE))));
+  await findLoops();
+  await screen.findByText("Looking for more loops…");
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  end();
+  await vi.waitFor(() => expect(isHidden()).toBe(false));
+  let fail = () => {};
+  const getCurrentPosition = (_: unknown, failed: () => void) => (fail = failed);
+  vi.stubGlobal("navigator", { geolocation: { getCurrentPosition } });
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: /location/ }));
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  fail();
+  await vi.waitFor(() => expect(isHidden()).toBe(false));
+});
+
+test("QR18: the hidden panel opens for what became of saving a ride", async () => {
+  let fail = () => {};
+  vi.stubGlobal("caches", { open: () => new Promise((_, failed) => (fail = failed)) });
+  vi.stubGlobal("navigator", { serviceWorker: { controller: {} } });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  expect(screen.getByText(/^Saved. Loading the map/)).toBeTruthy();
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  fail();
+  await screen.findByText(/^Saved, but the map/);
+  expect(isHidden()).toBe(false);
+});
+
+test("QR17: only the finger that holds the handle moves it, and only while it is held", async () => {
+  render(App);
+  await fireEvent.pointerDown(handle(), { ...FINGER, clientX: 10 });
+  await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 510 });
+  await fireEvent.pointerDown(handle(), { buttons: 1, clientX: 40 }); // Another finger
+  await fireEvent.pointerMove(handle(), { buttons: 1, clientX: 610 });
+  expect(panel()).toContain("500px");
+  await fireEvent.pointerUp(handle());
+  await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 530 });
+  expect(panel()).toContain("520px");
+  // The phone was turned, so nobody told that the finger is gone. Then comes a mouse.
+  await fireEvent.pointerMove(handle(), { isPrimary: true, buttons: 0, clientX: 600 });
+  expect(panel()).toContain("520px");
+});
+
+test("QR18: the hidden panel opens when its forecast gets old", async () => {
+  await findLoops();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  await vi.waitFor(() => expect(screen.queryByText(/Looking for more/)).toBeNull());
+  await fireEvent.click(handle());
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(FORECAST.fetched!) + 4 * 3600_000 });
+  await fireEvent(document, new Event("visibilitychange"));
+  expect(handle().getAttribute("aria-label")).toBe("Hide panel");
+  vi.useRealTimers();
+});
+
+test("QR18: the hidden panel opens for an error while sharing, which another ride doesn't show", async () => {
+  await findLoops();
+  await openLoop();
+  let fail = () => {};
+  answers["/api/shared-stops"] = () =>
+    new Promise((done) => (fail = () => done(new Response(null, { status: 500 }))));
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(1));
+  await fireEvent.click(handle());
+  expect(isHidden()).toBe(true);
+  fail();
+  await vi.waitFor(() => expect(isHidden()).toBe(false));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  answers["/api/shared-stops"] = () =>
+    Response.json({ proposed: [], stops: [], seconds_to_meeting: null });
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("QR17: a phone held upright has no handle and no slider", async () => {
+  isDesktop = false;
+  render(App);
+  expect(screen.queryByRole("button", { name: "Hide panel" })).toBeNull();
+  expect(screen.queryByLabelText("Panel width")).toBeNull();
 });

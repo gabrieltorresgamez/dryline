@@ -48,6 +48,7 @@ export interface Saved {
 const RIDES = "dryline-rides";
 const PREFERENCES = "dryline-preferences";
 const VIEW = "dryline-view";
+const PANEL = "dryline-panel";
 const MOST_OPENED = 5;
 const MOST_HEIGHTS = 250;
 
@@ -122,6 +123,14 @@ export function loadView(): boolean {
   return kept === null ? !isKept() && !loadRides().length : kept === "simple";
 }
 
+export const keepPanel = (width: number) => write(PANEL, width);
+
+/** The width that the rider chose for the panel, in px. */
+export function loadPanel(): number | null {
+  const kept = read<unknown>(PANEL, null);
+  return typeof kept === "number" && Number.isFinite(kept) && kept > 0 ? kept : null;
+}
+
 /** The same stops and roads are the same ride, also on another day. */
 export function rideId(own: Own, ride: Ride): string {
   return JSON.stringify([allStops(own, ride.start).map((stop) => stop.position), ride.roads]);
@@ -167,7 +176,7 @@ export function drop(rides: Saved[], id: string): Saved[] {
 
 export function dropEverything(): void {
   try {
-    for (const key of [RIDES, PREFERENCES, VIEW, "theme"]) localStorage.removeItem(key);
+    for (const key of [RIDES, PREFERENCES, VIEW, PANEL, "theme"]) localStorage.removeItem(key);
   } catch {
     // Storage is blocked, so there is nothing.
   }
@@ -175,7 +184,12 @@ export function dropEverything(): void {
 
 export const everything = () =>
   JSON.stringify(
-    { rides: loadRides(), preferences: loadPreferences(), view: loadView() ? "simple" : "full" },
+    {
+      rides: loadRides(),
+      preferences: loadPreferences(),
+      view: loadView() ? "simple" : "full",
+      panel: loadPanel(),
+    },
     null,
     2,
   );
