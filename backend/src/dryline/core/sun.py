@@ -13,9 +13,9 @@ from dryline.core.judging import NOTHING, Assessment, Weather
 from dryline.core.routing import Point
 from dryline.core.weather import Cell, Forecast, Sun
 
-# How high the mountains stand above each point in a direction, both in degrees. The direction is
-# clockwise from north. None: some heights are missing there, such as abroad.
-type Horizon = Callable[[Sequence[tuple[Point, float]]], Sequence[float | None]]
+# How high the mountains stand above each point in a direction, both in degrees, and how high one
+# could stand where heights are missing, such as abroad. The direction is clockwise from north.
+type Horizon = Callable[[Sequence[tuple[Point, float]]], Sequence[tuple[float, float]]]
 type Look = Literal["sunny", "mixed", "cloudy", "part_shadow", "shadow", "dark"]
 
 # The 200 m grid cuts off ridges. With this, sun and shadow were right at 98% of the times at 23
@@ -81,10 +81,12 @@ def with_sun(found: Assessment, forecasts: Mapping[Cell, Forecast], horizon: Hor
     for (one, time), (_, height), up in zip(times, suns, is_up, strict=True):
         if not up:
             seen.append(Sun(0.0, 0.0, 1.0))
-        elif (mountains := next(horizons)) is None:
-            seen.append(None)
-        elif height <= mountains + MARGIN:
+            continue
+        mountains, possible = next(horizons)
+        if height <= mountains + MARGIN:  # A gap can't change that.
             seen.append(Sun(0.0, 1.0, 0.0))
+        elif height <= possible + MARGIN:
+            seen.append(None)
         else:
             forecast = forecasts.get(one.spot.cell)
             hours = forecast.hours if forecast else {}

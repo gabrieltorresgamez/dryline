@@ -124,7 +124,7 @@ def a_planner(
         stations or [Station("Shell", Point(8.8, 47.0))],
         places=places,
         show_drafts=show_drafts,
-        horizon=lambda asked: [0.0] * len(asked),
+        horizon=lambda asked: [(0.0, -90.0)] * len(asked),
     )
 
 
