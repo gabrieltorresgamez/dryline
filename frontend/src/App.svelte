@@ -606,6 +606,7 @@
 
   /** Chosen on the map, from the list or while another one is open. */
   async function selectLoop(loop: Loop) {
+    hidesPanel = false; // Only the panel shows the warnings of this ride.
     if (isOpen) {
       void closeLoop();
       return openLoop(loop);
@@ -898,13 +899,6 @@
         hasAny={rides.length > 0 || hasPreferences || panelWidth !== null}
         {isSimple}
         onview={setView}
-        width={isSide.current ? sideWidth : null}
-        narrowest={NARROWEST}
-        {widest}
-        onwidth={(width) => {
-          resizePanel(width);
-          keepPanel(panelWidth!);
-        }}
         ondeleteall={forgetEverything}
       />
       <ThemeSelect />
