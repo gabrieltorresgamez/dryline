@@ -31,7 +31,7 @@
     onfurther,
     selected,
     onopen,
-    onpoint,
+    pointed = $bindable(),
   }: {
     found: Suggestions;
     busy: boolean;
@@ -49,11 +49,16 @@
     selected: Loop | null;
     onopen: (loop: Loop) => void;
     /** With the mouse or the keyboard, before opening it. */
-    onpoint: (loop: Loop | null) => void;
+    pointed: Loop | null;
   } = $props();
 
   // A card that goes away doesn't always say that the mouse left.
-  $effect(() => () => onpoint(null));
+  $effect(() => () => (pointed = null));
+
+  /** The mouse can leave one card while the keyboard is on another, and the other way round. */
+  function leave(loop: Loop) {
+    if (pointed?.id === loop.id) pointed = null;
+  }
 
   const said = $derived.by(() => {
     const { isBusy, count, added, problem } = making;
@@ -209,16 +214,17 @@
   <ul>
     {#each cards as { loop, shown, more } (loop.id)}
       <li>
+        <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
         <button
           id="open-{loop.id}"
           type="button"
           class={["choice", { mapped: hasMaps }]}
           aria-current={selected?.id === loop.id}
           onclick={() => onopen(loop)}
-          onmouseenter={() => onpoint(loop)}
-          onmouseleave={() => onpoint(null)}
-          onfocus={() => onpoint(loop)}
-          onblur={() => onpoint(null)}
+          onmousemove={() => (pointed = loop)}
+          onmouseleave={() => leave(loop)}
+          onfocus={() => (pointed = loop)}
+          onblur={() => leave(loop)}
         >
           <span class="title">
             <span class="heading-sm">{loop.name}</span>

@@ -14,6 +14,7 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
 }));
 
 const updates: string[] = [];
+const filters: Record<string, unknown> = {};
 vi.mock("maplibre-gl", () => {
   class Map {
     touchZoomRotate = { disableRotation: () => {} };
@@ -50,8 +51,10 @@ vi.mock("maplibre-gl", () => {
       layers[id] = this.sources[source];
     }
     addImage() {}
-    setFilter(_: string, filter: unknown[]) {
-      offered.id = filter[2];
+    setFilter(layer: string, filter: unknown[]) {
+      filters[layer] = filter[2];
+      // The line and its light edge belong together.
+      offered.id = filters.offered === filters["offered-outline"] ? filters.offered : "differs";
     }
     getCanvas() {
       return document.createElement("canvas");

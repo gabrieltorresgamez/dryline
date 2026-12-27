@@ -1061,7 +1061,7 @@
               onfurther={() => makeMore(ride!, true)}
               {selected}
               onopen={openLoop}
-              onpoint={(loop) => (pointed = loop)}
+              bind:pointed
             />
 
             {#if problem}<p class="problem" role="alert">{problem}</p>{/if}

@@ -436,17 +436,22 @@ test("FR24, QR6: the map highlights the ride whose card the mouse or the keyboar
   await findLoops();
   const card = () => screen.findByRole("button", { name: /^Round trip over Ricken/ });
   const id = () => onMap.pointed?.id;
-  await fireEvent.mouseEnter(await card());
+  await fireEvent.mouseMove(await card());
   expect(id()).toBe(MADE.id);
   await fireEvent.mouseLeave(await card());
   expect(id()).toBeUndefined();
   (await card()).focus();
   expect(id()).toBe(MADE.id);
+  // Tab scrolls the list, so that another card comes and goes under a resting mouse.
+  const other = screen.getByRole("button", { name: /^Klausen/ });
+  await fireEvent.mouseEnter(other);
+  await fireEvent.mouseLeave(other);
+  expect(id()).toBe(MADE.id);
   (await card()).blur();
   expect(id()).toBeUndefined();
 
   // Opening it takes the card away before the mouse leaves it.
-  await fireEvent.mouseEnter(await card());
+  await fireEvent.mouseMove(await card());
   await fireEvent.click(await card());
   await screen.findByRole("heading", { name: MADE.name });
   expect(id()).toBeUndefined();
@@ -459,7 +464,7 @@ test("FR24, QR6: the map highlights the ride whose card the mouse or the keyboar
   expect(id()).toBeUndefined();
 
   // Neither does the next search keep it.
-  await fireEvent.mouseEnter(await card());
+  await fireEvent.mouseMove(await card());
   await fireEvent.click(screen.getByRole("button", { name: "Change" }));
   expect(id()).toBeUndefined();
 });
