@@ -121,6 +121,9 @@ test("FR24: the map has no red signs of stations, but still their names and all 
   for (const sign of ["camping_grey", "hospital_grey", "castle_grey", "dot_blue"])
     expect(JSON.stringify(after)).toContain(sign);
   expect(after.map((one) => one["text-field"])).toEqual(before.map((one) => one["text-field"]));
+  const red = /255, 50, 50/;
+  expect(JSON.stringify(LAYERS)).toMatch(red);
+  expect(JSON.stringify(calm(style(LAYERS)))).not.toMatch(red); // The names are grey (#126).
 });
 
 test("QR6: the first picture has the colours of the theme already", async () => {
