@@ -1,6 +1,7 @@
 /* Dryline's additions to TORRES. The tokens themselves are in torres/tokens.css. */
 :root {
   --chart-axis: 3rem; /* Elevation and rain share it, so they line up. */
+  --chart-compact: 15.5rem; /* Space for it is kept while there is no ride yet. */
   --control-height: 3rem; /* Touch targets for gloves, at least 48 px (QR21). TORRES. uses 2.75rem. */
   --gutter: clamp(1.25rem, 5vw, 2rem);
 
