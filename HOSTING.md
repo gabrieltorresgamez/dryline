@@ -96,6 +96,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 | `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. Four run at once, and more wait. `0` means no limit |
 | `WEATHER_CALLS_PER_DAY` | `9000` | Your share of the 10,000 free calls a day to Open-Meteo. `0` turns the forecast off |
 | `RADAR` | `true` | Fetches the MeteoSwiss rain radar every five minutes. `false` turns it off |
+| `RAIN_FORECAST` | `true` | Fetches the MeteoSwiss rain forecast for the map, about 0.9 GB a day, and 190 MB after each start. `false` turns it off |
 | `FEDRO_TOKEN` | none | Token for the list of closed roads. Without it, closed roads aren't checked |
 | `CONTENT_REPOSITORY` | this project | Git repository with the loops and pass statuses. Empty: only those in the image |
 | `CONTENT_BRANCH` | `main` | Branch of that repository |
@@ -137,20 +138,20 @@ Then add `https://dryline.example/mcp` as a connector or MCP server in the chatb
 
 - who you are and how to reach you
 - that your server receives the rider's IP address, the ride they enter, and the points of a GPX file they open, uses them only to answer, and doesn't store them. The address stays in memory for up to three minutes, to limit requests
-- that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the map along rides they save or open, the addresses they type, and the routes whose elevation is shown
+- that the rider's browser loads the map, the address search, and the elevation from swisstopo, the Swiss Federal Office of Topography. swisstopo receives the IP address, the part of the map they look at, the area of each ride they see in the list, the map along rides they save or open, the addresses they type, and the routes whose elevation is shown
 - that nothing goes to Google unless the rider opens a ride in Google Maps and confirms the notice before it. Google then receives the IP address, the start and the end of the ride, up to nine places between them, and whether the rider avoids motorways or tolls
 - that your server asks Open-Meteo for forecasts. Open-Meteo gets areas of about 3 km, but nothing about the rider
 - that a shared link contains the ride from the meeting point on. Your server doesn't keep it, but gets the ride whenever someone opens the link
-- that Dryline uses no cookies and no tracking. The browser stores the chosen colours, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
+- that Dryline uses no cookies and no tracking. The browser stores the chosen colours and panel width, the last entries except the places, saved rides with their start, the last five rides opened from a link or a file, and the map and heights along all of these. The rider can delete all of it in the app
 - that the app sends saved rides to your server each time it is opened, to find days with good weather for them. Your server doesn't keep them
 
 If you turn on `MCP_CALLS_PER_HOUR`, your notice also has to say that the provider of a chatbot sees everything that its user types, and all answers from Dryline, and that your server then receives the ride from this provider. You decide whether to offer it. Which provider to trust is up to the rider.
 
 **Limits of the data providers.**
 
-- **Open-Meteo** is free only for non-commercial use, with 10,000 calls a day. If you run several instances, the limit is for all of them together, so divide it with `WEATHER_CALLS_PER_DAY`. The count starts again after a restart. Commercial hosts need a paid plan, which Dryline doesn't support yet.
+- **Open-Meteo** is free only for non-commercial use, with 10,000 calls a day. If you run several instances, the limit is for all of them together, so divide it with `WEATHER_CALLS_PER_DAY`. The count starts again after a restart. The server also asks every 10 minutes if there is a new forecast, which doesn't count towards the daily limit. Commercial hosts need a paid plan, which Dryline doesn't support yet.
 - **swisstopo** is free with fair use.
-- **FEDRO** allows no one to pass on its raw data, so don't publish it. It allows 5 calls a minute and wants the whole list at most once a day. One instance asks every 5 minutes, and fetches the whole list again after each restart. Several instances with the same token share these limits, and each one fetches the whole list. That is more than FEDRO wants, so ask them first whether each instance can have its own token.
+- **FEDRO** allows no one to pass on its raw data, so don't publish it. It [allows 50 calls a minute](https://opentransportdata.swiss/en/limits-and-costs/), and more can cost money. It wants the whole list at most once a day, and in between only the changes of the last 5 minutes. One instance asks for changes every 3 minutes, never more than 5 times a minute, and fetches the whole list again after each restart. Several instances with the same token share these limits, and each one fetches the whole list. That is more than FEDRO wants, so ask them first whether each instance can have its own token. Keep the clock of your server synchronised: if it is more than a minute ahead, a new closure can be missed for up to a day.
 
 **Credits.** The app names its sources. Leave these credits in place.
 

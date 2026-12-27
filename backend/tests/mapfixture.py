@@ -86,6 +86,11 @@ def write_fixture_osm(path: Path, *, include_border: bool = True) -> Path:
                 tags={"highway": "rest_area", "name": "Aussicht"},
             )
         )
+        writer.add_node(
+            osmium.osm.mutable.Node(
+                id=106, location=(8.5400, 47.3790), tags={"place": "village", "name": "Musterdorf"}
+            )
+        )
 
         # Closed-way fuel station nodes (small 20m x 20m rectangle)
         area_nodes = [

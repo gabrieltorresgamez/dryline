@@ -17,7 +17,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
-MAX_BODY_BYTES = 20_000  # The longest valid request has less than 10,000.
+MAX_BODY_BYTES = 20_000  # A list of 40 loops with 10 stops each has about 16,000.
 MAX_TRACK_BYTES = 100_000  # For the points of a GPX file
 MAX_ADDRESSES = 50_000
 CLEAN_SECONDS = 60.0

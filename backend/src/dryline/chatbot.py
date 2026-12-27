@@ -190,8 +190,12 @@ def _pass(one: PassAnswer) -> dict[str, Any]:
     return found
 
 
-def _fetched(loop: LoopAnswer) -> str | None:
-    return day_and_clock(loop.forecast.fetched) if loop.forecast.fetched else None
+def _age(loop: LoopAnswer) -> dict[str, str | None]:
+    fetched, checked = loop.forecast.fetched, loop.forecast.checked
+    return {
+        "forecast_fetched": day_and_clock(fetched) if fetched else None,
+        "forecast_still_newest_at": day_and_clock(checked) if checked else None,
+    }
 
 
 def _ride(
@@ -208,7 +212,7 @@ def _ride(
         f"{leave} {clock(forecast.departure)}, {'there' if is_one_way else 'back'} around "
         f"{clock(forecast.back)}. {outlook(loop)}",
         "warnings": [one._asdict() for one in warnings(loop)],
-        "forecast_fetched": _fetched(loop),
+        **_age(loop),
         "passes": [_pass(one) for one in loop.passes],
         "stops": [
             first.model_dump(),
@@ -216,6 +220,8 @@ def _ride(
             last.model_dump(),
         ],
     }
+    if loop.dead_end_metres:
+        found["dead_end"] = f"{kilometres(loop.dead_end_metres)} there and back on the same road"
     if loop.draft:
         found["draft"] = "Not approved yet"
     if loop.disruptions:
@@ -573,7 +579,7 @@ class Chatbot:
             f"Leave the meeting point at {leave:%H:%M}. {outlook(loop)}",
             "leave_own_start_by": clock(in_utc(ride.date, leave) - there),
             "warnings": [one._asdict() for one in dangers],
-            "forecast_fetched": _fetched(loop),
+            **_age(loop),
         }
         if any(one.title not in ride.confirmed_warnings for one in dangers):
             notes.insert(0, "No link yet: the rider has to confirm all warnings first.")
