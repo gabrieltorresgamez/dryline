@@ -156,11 +156,11 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
       const from = n + side + n * sideStep;
       const left = Math.floor(from);
       let shadow = MISSING;
-      let known = 0;
+      let known = 0; // Up to the last cell before the gap, because the gap can begin right there
       if (left >= 0 && left + 1 < places) {
         const share = from - left;
         shadow = before[left]! * (1 - share) + before[left + 1]! * share - drop - n * dropStep;
-        known = Math.min(clearBefore[left]!, clearBefore[left + 1]!) + metres + n * metresStep;
+        known = Math.min(clearBefore[left]!, clearBefore[left + 1]!);
       }
       const cellAt = at * line + n * next;
       const height = heights[cellAt]!;
@@ -171,7 +171,7 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
         continue;
       }
       now[n] = Math.max(height, shadow);
-      clear[n] = known;
+      clear[n] = known + metres + n * metresStep;
       const deep = (shadow - height) / SOFT + 0.5;
       result[cellAt] = Math.max(0, Math.min(deep, 1)) * DARKEST;
       if (deep >= 1 || known >= NEEDED) continue; // A gap can't make it sunny again.
