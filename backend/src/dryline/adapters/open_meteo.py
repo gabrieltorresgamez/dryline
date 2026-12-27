@@ -50,7 +50,9 @@ STATUS_INTERVAL_S = 600.0
 MODELS = ("meteoswiss_icon_ch1", "meteoswiss_icon_ch2")  # The next 33 h, and up to 5 days
 SETTLING = timedelta(minutes=10)  # Until all servers of Open-Meteo have a new run
 OLD_RUN = timedelta(hours=12)  # Normally, the next one is there after at most 9 hours.
-BLENDED = 3 * HOUR  # The last hours of the first model are mixed with the second one.
+# The last 3 hours of the first model are mixed with the second one, and a cached answer can be from
+# the run before, which ended 3 hours earlier.
+BLENDED = 6 * HOUR
 
 _HOURLY_FIELDS = (
     "time",
@@ -81,6 +83,7 @@ class _Newest:
 
     ready: datetime  # Every answer from then on contains it.
     end: datetime  # It knows nothing from then on.
+    seen: datetime
 
 
 def _build_url(cells: Sequence[Cell]) -> str:
@@ -239,8 +242,8 @@ def _parse_response(raw: bytes, cells: Sequence[Cell], fetched: datetime) -> dic
     return parsed
 
 
-def _parse_status(raw: bytes, now: datetime) -> tuple[datetime, _Newest]:
-    """With the start of the run."""
+def _parse_status(raw: bytes, now: datetime) -> tuple[datetime, datetime, datetime]:
+    """When the newest run started, when it was available, and when it ends."""
     data = json.loads(raw)
     fields = ("last_run_initialisation_time", "last_run_availability_time", "data_end_time")
     values = [data[field] for field in fields]
@@ -249,7 +252,7 @@ def _parse_status(raw: bytes, now: datetime) -> tuple[datetime, _Newest]:
     start, available, end = (datetime.fromtimestamp(value, UTC) for value in values)
     if not now - OLD_RUN <= start <= available <= now < end:
         raise InvalidResponseError
-    return start, _Newest(available + SETTLING, end)
+    return start, available, end
 
 
 class OpenMeteo:
@@ -307,19 +310,23 @@ class OpenMeteo:
             newest: _Newest | None = None
             try:
                 # The chance of rain comes from the second one, some minutes later.
-                (start, first), (other_start, second) = (
-                    _parse_status(self._fetch(STATUS_URL.format(name), self._http_timeout), now)
-                    for name in (model, f"{model}_ensemble")
+                starts, available, ends = zip(
+                    *(
+                        _parse_status(self._fetch(STATUS_URL.format(name), self._http_timeout), now)
+                        for name in (model, f"{model}_ensemble")
+                    ),
+                    strict=True,
                 )
-                if start != other_start:
-                    continue  # Between two runs, nothing is known to be the newest.
-                newest = _Newest(max(first.ready, second.ready), min(first.end, second.end))
+                if starts[0] == starts[1]:  # Between two runs, nothing is known to be the newest.
+                    newest = _Newest(max(available) + SETTLING, min(ends), now)
             except urllib.error.HTTPError as exc:
                 problem = f"HTTP {exc.code}"
             except Exception as exc:
                 problem = error_kind(exc)
             with self._lock:
-                self._newest[number] = newest
+                before = self._newest[number]
+                if newest or (before and now - before.seen >= FRESH_AGE):
+                    self._newest[number] = newest
                 for entry in self._cache.values():
                     if newest and newest.ready <= entry.forecast.fetched:
                         entry.checked[number] = max(entry.checked[number], now)

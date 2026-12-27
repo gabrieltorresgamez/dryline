@@ -13,6 +13,7 @@ from __future__ import annotations
 import email.message
 import json
 import logging
+import math
 import threading
 import time
 import urllib.error
@@ -822,8 +823,11 @@ class Service:
 
     def __init__(self, clock: FakeClock) -> None:
         self.clock = clock
-        self.runs = {"ch1": (6, 8, 33), "ch2": (6, 9, 120)}  # Start, available, and length in h
-        self.ensembles: dict[str, tuple[int, int, int]] = {}  # If they differ
+        self.runs: dict[str, tuple[int, float, int]] = {
+            "ch1": (6, 8, 33),
+            "ch2": (6, 9, 120),
+        }  # Start, available, and length in h
+        self.ensembles: dict[str, tuple[int, float, int]] = {}  # If they differ
         self.status: dict[str, Any] | Exception | None = None  # Instead of the right one
         self.calls = 0
 
@@ -923,9 +927,11 @@ def test_c7_a_new_run_counts_10_minutes_after_it_is_available() -> None:
 @pytest.mark.parametrize(
     ("first", "last", "needed"),
     [
-        (10, 34, [0]),  # ICON-CH1 ends after the value for 39:00, and its last 3 are mixed.
-        (10, 35, [0]),
-        (10, 36, [0, 1]),
+        # ICON-CH1 ends after the value for 39:00. Its last 3 are mixed, and the run before ended 3
+        # hours earlier.
+        (10, 31, [0]),
+        (10, 32, [0]),
+        (10, 33, [0, 1]),
         (39, 60, [0, 1]),
         (40, 60, [1]),
     ],
@@ -986,6 +992,38 @@ def test_qr18_between_two_runs_nothing_is_known_to_be_the_newest() -> None:
     service.ensembles["ch1"] = (9, 11, 33)
     _until(clock, adapter, 11.5)
     adapter.get([KLAUSEN], *TODAY)
+    assert service.calls == 2
+
+
+def test_qr18_a_new_run_of_the_first_model_does_not_hide_one_of_the_second() -> None:
+    clock, service, adapter = _service()
+    hours = (at(10), at(37))  # The answer of 10:00 has them from both models.
+    adapter.get([KLAUSEN], *hours)
+    service.runs["ch2"] = (12, 13, 120)
+    _until(clock, adapter, 13)
+    service.runs["ch1"] = (9, 15, 33)
+    clock.advance(2 * 3600)
+    adapter.refresh_status()
+    adapter._paused_until = math.inf
+    assert adapter.get([KLAUSEN], *hours)[KLAUSEN].checked < at(13)
+
+
+def test_qr9_c11_one_failed_status_changes_nothing() -> None:
+    clock, service, adapter = _service()
+    adapter.get([KLAUSEN], *LATER)
+    service.runs["ch1"] = (9, 10.5, 33)
+    _until(clock, adapter, 14)
+    service.status = OSError("down")
+    adapter.refresh_status()
+    assert adapter.get([KLAUSEN], *LATER)[KLAUSEN].checked == at(14)
+    assert service.calls == 1
+    # A run that is known to be newer stays known.
+    service.status = None
+    service.runs["ch2"] = (12, 14, 120)
+    adapter.refresh_status()
+    service.status = OSError("down")
+    _until(clock, adapter, 14.5)
+    adapter.get([KLAUSEN], *LATER)
     assert service.calls == 2
 
 
