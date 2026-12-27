@@ -413,11 +413,23 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
     assert len(starts) == MOST_WAITING
 
 
-@pytest.mark.parametrize("shown", [[], [{"name": "A loop", "stops": []}]])
+MORE: dict[str, object] = {"shown": [{"name": "A loop", "stops": []}]}
+
+
+@pytest.mark.parametrize(
+    ("options", "avoids_unknown", "is_refused"),
+    [
+        ({}, False, True),
+        (MORE, False, True),
+        (MORE, True, True),
+        ({}, True, False),  # The app offers the passes with an unknown status instead.
+        ({"end": {"lon": 8.6, "lat": 47.1}}, False, False),
+    ],
+)
 def test_fr2_a_busy_server_does_not_say_that_there_are_no_loops(
-    tmp_path: Path, shown: list[dict[str, object]]
+    tmp_path: Path, options: dict[str, object], avoids_unknown: bool, is_refused: bool
 ) -> None:
-    asked = RIDE | {"shown": shown}
+    asked = RIDE | options
     release = threading.Event()
 
     class Empty(Planner):
@@ -432,7 +444,11 @@ def test_fr2_a_busy_server_does_not_say_that_there_are_no_loops(
         ) -> Found:
             release.wait(10)
             found = self.find(ride, leave)
-            return replace(found, suggestions=replace(found.suggestions, fitting=()), places=())
+            return replace(
+                found,
+                suggestions=replace(found.suggestions, fitting=(), avoids_unknown=avoids_unknown),
+                places=(),
+            )
 
     def load() -> Planner:
         return Empty(
@@ -458,7 +474,7 @@ def test_fr2_a_busy_server_does_not_say_that_there_are_no_loops(
         release.set()
         for thread in threads:
             thread.join()
-        assert 503 in answers  # They had less time.
+        assert (503 in answers) == is_refused  # They had less time.
         quiet = client.post("/api/generated", json=asked)
         assert (quiet.status_code, quiet.json()["loops"]) == (200, [])
 
