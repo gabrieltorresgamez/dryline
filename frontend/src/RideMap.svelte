@@ -138,12 +138,14 @@
         );
         created.on("click", ({ lngLat, point }) => {
           if (onpick([lngLat.lng, lngLat.lat])) return;
-          const other = otherAt([lngLat.lng, lngLat.lat], point);
+          const place: Position = [lngLat.lng, lngLat.lat];
+          const chosen = chosenAt(place, point);
+          const other = otherAt(place, point, chosen);
           if (!tell(point) && other) {
             offer(undefined);
             return onselect!(other);
           }
-          look([lngLat.lng, lngLat.lat], point);
+          look(chosen);
           isHovering = false;
         });
         // After a tap here or beside the map, a phone also says that a mouse left. The rider still
@@ -152,8 +154,9 @@
         created.on("mousemove", ({ lngLat, point }) => {
           isHovering = true;
           const place: Position = [lngLat.lng, lngLat.lat];
-          offer(otherAt(place, point), place);
-          look(place, point);
+          const chosen = chosenAt(place, point);
+          offer(otherAt(place, point, chosen), place);
+          look(chosen);
         });
         created.on("mouseout", () => {
           offer(undefined);
@@ -284,31 +287,42 @@
     return [Math.hypot(on.x - x, on.y - y), closest];
   }
 
+  /** How far the ride on the screen is from there, and where on it. */
+  const chosenAt = (place: Position, point: Point): [number, number] =>
+    map && way ? near(way, place, point) : [Infinity, 0];
+
   /** The chart shows the same place, if it is on the ride. */
-  function look(place: Position, point: Point) {
+  function look([away, closest]: [number, number]) {
     if (!map || !way) return;
-    const [away, closest] = near(way, place, point);
     share = away <= REACH ? closest : null;
   }
 
   /** The grey ride there. On a road that both use, the ride on the screen comes first. */
-  function otherAt(place: Position, point: Point): Loop | undefined {
+  function otherAt(place: Position, point: Point, [chosen]: [number, number]): Loop | undefined {
     if (!map || !others.length) return;
     const reach = matchMedia("(pointer: coarse)").matches ? REACH : 9;
-    const chosen = way ? near(way, place, point)[0] - 4 : Infinity;
-    let least = Math.min(reach, chosen);
+    let least = Math.min(reach, chosen - 4);
     let found: Loop | undefined;
+    const { x, y } = point;
+    const corners = [map.unproject([x - reach, y + reach]), map.unproject([x + reach, y - reach])];
+    const [low, high] = corners.map(({ lng, lat }): Position => [lng, lat]);
     for (const [loop, way] of others) {
+      if (!way.canCross(low!, high!)) continue;
       const [away] = near(way, place, point);
       if (away < least) [least, found] = [away, loop];
     }
     return found;
   }
 
+  let highlighted = ""; // Setting a filter takes a while, even if it changes nothing.
+
   /** Shows which ride a click would choose, or else the one that the rider points at in the list. */
   function offer(loop: Loop | undefined, place?: Position) {
     if (!map || !ready || !PopupClass) return;
-    for (const id of OFFERED) map.setFilter(id, ["==", ["get", "id"], (loop ?? pointed)?.id ?? ""]);
+    const next = (loop ?? pointed)?.id ?? "";
+    if (next !== highlighted)
+      for (const id of OFFERED) map.setFilter(id, ["==", ["get", "id"], next], { validate: false });
+    highlighted = next;
     map.getCanvas().style.cursor = loop ? "pointer" : "";
     if (!loop) {
       hint?.remove();
