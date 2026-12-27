@@ -189,6 +189,28 @@ def test_qr26_a_track_that_nothing_fits_costs_few_routes() -> None:
     assert missed > 10_000
 
 
+def test_qr18_a_part_of_a_track_that_was_not_checked_counts_as_missed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = a_circle()
+    assert follow(track, Straight())[1] == 0
+    monkeypatch.setattr("dryline.core.own.MOST_ROUTES", 2)  # Enough for one stop, not for its parts
+    stops, missed = follow(track, Straight())
+    assert len(stops) == 3
+    assert missed == pytest.approx(sum(distance_metres(a, b) for a, b in pairwise(track)))
+
+
+def test_fr21_a_way_around_that_is_too_long_leaves_the_ride_with_its_closure() -> None:
+    class LongWayAround(Roads):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if avoid:
+                raise TooLongError
+            return super().route(stops)
+
+    found, _ = own_ride(RIDE, a_pass(None), [CLOSED], LongWayAround())
+    assert found.closed_road == CLOSED
+
+
 def test_qr26_a_track_across_the_country_again_and_again_is_refused() -> None:
     router = Straight()
     with pytest.raises(TooLongError):
