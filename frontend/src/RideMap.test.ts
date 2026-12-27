@@ -337,3 +337,14 @@ test("QR21: a grey ride can be chosen on the map, but not where the orange one i
   calls.click!(at(8.69, 47.053));
   expect(chosen).toHaveLength(1);
 });
+
+test("QR6: the first rides appear softly on the map", async () => {
+  const props = { start: null, loops: [] as Loop[], selected: null, onpick: () => false };
+  const { rerender } = render(RideMap, props);
+  await vi.waitFor(() => expect(painted["route line-opacity"]).toBe(0));
+  await rerender({ loops: [RIDE], selected: RIDE });
+  const now = () => [painted["route line-opacity"], painted["others line-opacity"]];
+  await vi.waitFor(() => expect(now()).toEqual([1, 1]));
+  await rerender({ loops: [], selected: null });
+  expect(now()).toEqual([0, 0]);
+});

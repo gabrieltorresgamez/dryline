@@ -19,6 +19,8 @@
   import WarningIcon from "./WarningIcon.svelte";
   import { levelOf, onCard } from "./warnings";
   import { tick } from "svelte";
+  import { flip } from "svelte/animate";
+  import { prefersReducedMotion } from "svelte/motion";
   import { clock, outlook } from "./weather";
 
   let {
@@ -73,14 +75,15 @@
         ? "There is something better than riding on as planned now. The best comes first."
         : "Dryline found nothing better than riding on as planned now.";
     }
-    if (isOneWay && !isBusy) return "";
     if (isBusy)
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
+    if (isOneWay && !found.loops.length) return "";
     if (count) {
       const which = found.loops.length > count ? `${count} of them` : count > 1 ? "them" : "it";
       return `Dryline made ${which} for your start and times.`;
     }
-    if (problem || found.loops.length) return "";
+    if (problem) return "";
+    if (found.loops.length) return `Dryline found no more ${what}s.`;
     if (found.avoids_unknown)
       return "Dryline found no good round trip on roads that are known to be open.";
     return "Dryline found no good round trip for your start and times. Try other times, or another start.";
@@ -91,7 +94,9 @@
     if (added === undefined || problem) return "";
     if (isBusy) return "This takes a few seconds.";
     if (!added) return "Dryline found no more loops for your start and times.";
-    return `${added} more ${added > 1 ? "loops are" : "loop is"} in the list, marked “New”. The best weather comes first.`;
+    return added > 1
+      ? `${added} more loops are at the end of the list, marked “New”. The best of them comes first.`
+      : "One more loop is at the end of the list, marked “New”.";
   });
   const canAdd = $derived(
     !isOneWay &&
@@ -109,16 +114,41 @@
     await onfurther();
     if (making.added === undefined) return; // Another search has replaced this one.
     await tick();
-    end?.scrollIntoView({ block: "center" }); // The new cards moved it away.
-    if (!canAdd) end?.focus(); // The button is gone.
+    if (!canAdd) end?.focus({ preventScroll: true }); // The button is gone.
   }
 
-  /** The label on each card says it too. */
-  const isObvious = $derived(!isRest && !making.isBusy && making.count > 0);
   const MOST = 3; // Warnings on a card. The ride itself names all of them.
   const cards = $derived(found.loops.map((loop) => ({ loop, ...onCard(loop, MOST) })));
   const what = $derived(isOneWay ? "ride" : "loop");
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
+
+  /** One line, in the place of the one that is there during a search. */
+  const order = $derived.by(() => {
+    if (isRest || !outlooks.length || (making.isBusy && making.added === undefined)) return "";
+    const isOver =
+      !outlooks.includes("dry") && !outlooks.includes("within") && outlooks.includes("over");
+    const limits = outlooks.includes("unknown")
+      ? "None is sure to meet your weather limits."
+      : "None meets your weather limits.";
+    // The new ones are only ranked among themselves (FR14).
+    const first = found.loops.some((loop) => loop.isNew) ? "Newest last." : "Best first.";
+    return [isOver && limits, outlooks.length > 1 && first].filter(Boolean).join(" ");
+  });
+
+  const holders = $derived(making.isBusy ? (isOneWay ? 3 : 5) : 0);
+  /** Each card appears a little after the one above it, but not those that were there before. */
+  function appear(_: Element, place: number) {
+    const wait = prefersReducedMotion.current ? 0 : place * 45;
+    const duration = wait + 220;
+    // Not Svelte's own delay, which waits for a busy page while the map is drawn.
+    return { duration, css: (t: number) => `opacity: ${Math.max(0, (t * duration - wait) / 220)}` };
+  }
+  const firstNew = $derived(
+    Math.max(
+      0,
+      found.loops.findIndex((loop) => loop.isNew),
+    ),
+  );
 </script>
 
 {#snippet trouble()}
@@ -139,7 +169,10 @@
     {:else}No {what} fits your day{/if}
   </h2>
 
-  <p role="status" class={{ hidden: !said || isObvious }}>{said}</p>
+  <p role="status" class={{ hidden: !said && !order }}>
+    <span class={{ hidden: order }}>{said}</span>
+    {order}
+  </p>
   {#if making.problem && making.added === undefined}
     {@render trouble()}
   {/if}
@@ -180,6 +213,81 @@
       {/if}
     </p>
   {/each}
+
+  <ul>
+    {#each cards as { loop, shown, more }, i (loop.id)}
+      <li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 280 }}>
+        <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
+        <button
+          id="open-{loop.id}"
+          type="button"
+          class={["choice", { mapped: hasMaps }]}
+          aria-current={selected?.id === loop.id}
+          onclick={() => onopen(loop)}
+          onmousemove={() => (pointed = loop)}
+          onmouseleave={() => leave(loop)}
+          onfocus={() => (pointed = loop)}
+          onblur={() => leave(loop)}
+        >
+          <span class="content" in:appear={i - firstNew}>
+            <span class="title">
+              <span class="heading-sm">{loop.name}</span>
+              <svg viewBox="0 0 24 24" role="img" aria-label="Details">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </svg>
+            </span>
+            <span class="row meta-small">
+              {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
+              <Tag {loop} />
+              {#if loop.isNew}<span class="new label">New</span>{/if}
+            </span>
+            <span class="meta-small">
+              {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(
+                loop,
+              )}
+            </span>
+            {#if loop.dead_end_metres}
+              <span class="meta-small">
+                {kilometres(loop.dead_end_metres)} there and back on the same road.
+              </span>
+            {/if}
+            {#if hasMaps}<span class="picture"><CardMap line={loop.line} /></span>{/if}
+            {#if shown.length}
+              <span class="dangers label">
+                {#each shown as { title, name } (title)}
+                  <span class={levelOf(title)}>
+                    <WarningIcon level={levelOf(title)} />
+                    {name}
+                  </span>
+                {/each}
+                {#if more}
+                  <span class="rest">+{more} more</span>
+                {/if}
+              </span>
+            {/if}
+          </span>
+        </button>
+      </li>
+    {/each}
+    {#each { length: holders }}
+      <li class={["holder", { mapped: hasMaps }]} aria-hidden="true"><i></i><i></i><i></i></li>
+    {/each}
+  </ul>
+  {#if hasMaps && cards.length}
+    <p class="credit">
+      Maps <a href="https://www.swisstopo.admin.ch">© swisstopo</a>, routes
+      <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+    </p>
+  {/if}
+  {#if making.problem && making.added !== undefined}
+    {@render trouble()}
+  {/if}
+  <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
+  {#if canAdd}
+    <button type="button" class="control" aria-disabled={making.isBusy} onclick={addMore}>
+      {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
+    </button>
+  {/if}
   {#if found.unknown.length || found.avoids_unknown}
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
@@ -201,83 +309,6 @@
         </button>
       {/snippet}
     </Warning>
-  {/if}
-
-  {#if !isRest && outlooks.length && !outlooks.includes("dry") && !outlooks.includes("within") && outlooks.includes("over")}
-    <p>
-      {outlooks.includes("unknown")
-        ? `No ${what} is sure to meet your weather limits.`
-        : `No ${what} meets your weather limits.`}
-      The ones with the fewest gaps and warnings come first, then the driest.
-    </p>
-  {/if}
-
-  <ul>
-    {#each cards as { loop, shown, more } (loop.id)}
-      <li>
-        <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
-        <button
-          id="open-{loop.id}"
-          type="button"
-          class={["choice", { mapped: hasMaps }]}
-          aria-current={selected?.id === loop.id}
-          onclick={() => onopen(loop)}
-          onmousemove={() => (pointed = loop)}
-          onmouseleave={() => leave(loop)}
-          onfocus={() => (pointed = loop)}
-          onblur={() => leave(loop)}
-        >
-          <span class="title">
-            <span class="heading-sm">{loop.name}</span>
-            <svg viewBox="0 0 24 24" role="img" aria-label="Details">
-              <path d="M5 12h14m-6-6 6 6-6 6" />
-            </svg>
-          </span>
-          <span class="row meta-small">
-            {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
-            <Tag {loop} />
-            {#if loop.isNew}<span class="new label">New</span>{/if}
-          </span>
-          <span class="meta-small">
-            {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(loop)}
-          </span>
-          {#if loop.dead_end_metres}
-            <span class="meta-small">
-              {kilometres(loop.dead_end_metres)} there and back on the same road.
-            </span>
-          {/if}
-          {#if hasMaps}<span class="picture"><CardMap line={loop.line} /></span>{/if}
-          {#if shown.length}
-            <span class="dangers label">
-              {#each shown as { title, name } (title)}
-                <span class={levelOf(title)}>
-                  <WarningIcon level={levelOf(title)} />
-                  {name}
-                </span>
-              {/each}
-              {#if more}
-                <span class="rest">+{more} more</span>
-              {/if}
-            </span>
-          {/if}
-        </button>
-      </li>
-    {/each}
-  </ul>
-  {#if hasMaps && cards.length}
-    <p class="credit">
-      Maps <a href="https://www.swisstopo.admin.ch">© swisstopo</a>, routes
-      <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
-    </p>
-  {/if}
-  {#if making.problem && making.added !== undefined}
-    {@render trouble()}
-  {/if}
-  <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
-  {#if canAdd}
-    <button type="button" class="control" aria-disabled={making.isBusy} onclick={addMore}>
-      {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
-    </button>
   {/if}
   <Sources {found} loops={found.loops} />
 </section>
@@ -304,9 +335,55 @@
     list-style: none;
   }
 
-  .choice {
+  .content {
     display: grid;
     gap: 0.375rem;
+  }
+
+  /* As high as most cards */
+  .holder {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+    height: 10.75rem;
+    padding: var(--space-4) var(--space-3);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-sm);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  .holder i {
+    width: 60%;
+    height: 1rem;
+    border-radius: var(--radius-sm);
+    background: var(--hairline);
+  }
+
+  .holder i:first-child {
+    width: 80%;
+    height: 1.5rem;
+  }
+
+  .holder.mapped {
+    height: 19.5rem;
+    padding-top: calc(140px + var(--space-4));
+    background: linear-gradient(var(--hairline) 140px, transparent 0);
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .holder {
+      animation: none;
+    }
+  }
+
+  .choice {
+    display: block;
     width: 100%;
     min-height: var(--control-height);
     padding: var(--space-3);
