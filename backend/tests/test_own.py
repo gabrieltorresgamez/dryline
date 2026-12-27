@@ -11,8 +11,8 @@ import pytest
 from dryline.core.closures import Closure
 from dryline.core.content import Pass, PassStatus, distance_metres
 from dryline.core.near import Nearby
-from dryline.core.own import MAX_STOPS, OwnRide, follow, own_ride
-from dryline.core.routing import Leg, NoRouteError, Point
+from dryline.core.own import MAX_STOPS, MOST_ROUTES, OwnRide, follow, own_ride
+from dryline.core.routing import Leg, NoRouteError, Point, TooLongError
 
 NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
 A, B, TOP = Point(8.0, 47.0), Point(8.2, 47.0), Point(8.1, 47.0)
@@ -170,6 +170,52 @@ def test_fr25_a_track_without_any_road_is_missed_as_a_whole() -> None:
 
     _, missed = follow([A, TOP, B], Nowhere())
     assert missed == pytest.approx(distance_metres(A, B))
+
+
+def test_qr26_a_track_that_nothing_fits_costs_few_routes() -> None:
+    """Many places beside the road, where no stop helps. What isn't known counts as missed."""
+
+    class NoStop(Straight):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            legs = super().route(stops)
+            if len(stops) > 2:
+                raise NoRouteError
+            return legs
+
+    teeth = [Point(8.0 + i / 2000, 47.0 + 0.004 * (i // 4 % 2)) for i in range(4000)]
+    router = NoStop()
+    _, missed = follow(teeth, router)
+    assert router.calls <= MOST_ROUTES
+    assert missed > 10_000
+
+
+def test_qr18_a_part_of_a_track_that_was_not_checked_counts_as_missed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    track = a_circle()
+    assert follow(track, Straight())[1] == 0
+    monkeypatch.setattr("dryline.core.own.MOST_ROUTES", 2)  # Enough for one stop, not for its parts
+    stops, missed = follow(track, Straight())
+    assert len(stops) == 3
+    assert missed == pytest.approx(sum(distance_metres(a, b) for a, b in pairwise(track)))
+
+
+def test_fr21_a_way_around_that_is_too_long_leaves_the_ride_with_its_closure() -> None:
+    class LongWayAround(Roads):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if avoid:
+                raise TooLongError
+            return super().route(stops)
+
+    found, _ = own_ride(RIDE, a_pass(None), [CLOSED], LongWayAround())
+    assert found.closed_road == CLOSED
+
+
+def test_qr26_a_track_across_the_country_again_and_again_is_refused() -> None:
+    router = Straight()
+    with pytest.raises(TooLongError):
+        follow([Point(6.2, 46.2), Point(9.4, 47.4)] * 3, router)
+    assert router.calls == 0
 
 
 def test_fr10_distances_along_a_way_to_the_north_stay_right() -> None:

@@ -103,6 +103,43 @@ def test_qr14_too_many_requests_get_a_clear_message(tmp_path: Path) -> None:
         assert client.get("/api/health").status_code == 200
 
 
+def test_qr14_the_rain_forecast_counts_too_but_does_not_wait_for_searches() -> None:
+    answered: list[int] = []
+    release = asyncio.Event()
+
+    async def app(scope: Scope, _receive: Receive, _send: Send) -> None:
+        if scope["method"] == "POST":
+            await release.wait()
+        else:
+            answered.append(200)
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b""}
+
+    async def send(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            answered.append(message["status"])
+
+    async def many() -> None:
+        guard = limits.LimitRequests(app, RateLimit(4), ())
+
+        def ask(method: str, path: str) -> asyncio.Task[None]:
+            scope = {"type": "http", "method": method, "path": path, "headers": []}
+            return asyncio.ensure_future(guard(scope, receive, send))
+
+        searches = [ask("POST", "/api/generated") for _ in range(2)]
+        await asyncio.sleep(0.01)
+        for _ in range(3):
+            await asyncio.wait_for(ask("GET", limits.RAIN_PATH), 1)
+        assert answered == [200, 200, 429]
+        await asyncio.wait_for(ask("GET", "/api/health"), 1)
+        assert answered[3:] == [200]
+        release.set()
+        await asyncio.gather(*searches)
+
+    asyncio.run(many())
+
+
 def test_qr14_a_large_request_is_refused(tmp_path: Path) -> None:
     def never() -> None:
         raise AssertionError
@@ -114,7 +151,7 @@ def test_qr14_a_large_request_is_refused(tmp_path: Path) -> None:
 
 
 def test_qr14_one_address_can_not_keep_everybody_waiting() -> None:
-    """Four of its requests run, the others wait, and another address gets its answer."""
+    """Two of its requests run, the others wait, and another address gets its answer."""
     running: list[str] = []
     release = asyncio.Event()
 
