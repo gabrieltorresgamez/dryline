@@ -98,6 +98,51 @@ def repeated(line: list[tuple[float, float]]) -> float:
     return twice / metres
 
 
+def dead_ends(line: list[tuple[float, float]]) -> float:
+    """The metres of all places where the ride turns and goes back at least 1 km on the same road.
+
+    Measured in another way than the app does it: from every place, not only from the stops. The
+    way back may be up to 60 m beside the way there, and up to 300 m longer or shorter.
+    """
+    east, north = 111_195 * math.cos(math.radians(line[0][1])), 111_195
+    spots: list[tuple[float, float]] = []
+    left = 0.0
+    for (lon, lat), (to_lon, to_lat) in pairwise(line):
+        length = math.hypot((to_lon - lon) * east, (to_lat - lat) * north)
+        while left < length:
+            part = left / length
+            x, y = lon + (to_lon - lon) * part, lat + (to_lat - lat) * part
+            spots.append((x * east, y * north))
+            left += 50
+        left -= length
+
+    def ends_after(turn: int) -> int:
+        """In steps of 50 m, until the two ways are apart for more than 300 m."""
+        there, last = turn, 0
+        for back in range(turn, len(spots)):
+            close = min(
+                range(max(0, there - 7), min(turn, there + 1) + 1),
+                key=lambda i: math.dist(spots[i], spots[back]),
+            )
+            if math.dist(spots[close], spots[back]) < 60:
+                there, last = close, back - turn
+            elif back - turn - last > 6:
+                break
+            if not there:
+                break
+        return min(last, turn - there)
+
+    total, turn = 0.0, 1
+    while turn < len(spots):
+        if ends_after(turn) >= 20:
+            # The best place to turn is close by.
+            most, best = max((ends_after(one), one) for one in range(turn, turn + 40))
+            total += most * 50
+            turn = best + most
+        turn += 1
+    return total
+
+
 def shared(line: list[tuple[float, float]], other: list[tuple[float, float]]) -> float:
     """The share within about 50 m of another loop."""
     north = 111_195
@@ -144,6 +189,14 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
             riding = [loop["riding_seconds"] / 3600 / hours for loop in loops]  # type: ignore[operator]
             if any(not 0.45 <= share <= 1 for share in riding):
                 raise SystemExit(f"{town}, {hours} h: the riding time is wrong")
+            ends = [dead_ends(loop["line"]) for loop in loops]  # type: ignore[arg-type]
+            if any(
+                end >= 1000 and not loop["dead_end_metres"]
+                for end, loop in zip(ends, loops, strict=True)
+            ):
+                raise SystemExit(f"{town}, {hours} h: a dead end that the app doesn't mention")
+            if len(loops) > WANTED or (len(loops) == WANTED and min(ends) >= 1000):
+                raise SystemExit(f"{town}, {hours} h: dead ends should only fill the list")
             pairs = [(a["line"], b["line"]) for a, b in combinations(loops, 2)]
             same = max((max(shared(a, b), shared(b, a)) for a, b in pairs), default=0.0)  # type: ignore[arg-type]
             if same >= MOST_SHARED or len({loop["name"] for loop in loops}) < len(loops):
@@ -154,7 +207,8 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
             print(
                 f"{town}, {hours} h: {len(loops)} loops in {seconds:.1f} s, "
                 f"repeated {', '.join(f'{share:.0%}' for share in shares) or '-'}, "
-                f"shared at most {same:.0%}"
+                f"shared at most {same:.0%}, "
+                f"dead ends {', '.join(f'{end / 1000:.0f} km' for end in ends if end) or '-'}"
             )
     print(
         f"{good} of 18, {many} with {WANTED} or more, at most {most:.0%} repeated, "

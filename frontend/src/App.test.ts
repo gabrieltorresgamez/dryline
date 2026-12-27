@@ -472,6 +472,19 @@ test("FR24, QR6: the map highlights the ride whose card the mouse or the keyboar
   expect(id()).toBeUndefined();
 });
 
+test("FR2: a made loop says how far it goes there and back on the same road", async () => {
+  const dead = { ...MADE, dead_end_metres: 6200 };
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [dead] });
+  await findLoops();
+  const card = await screen.findByRole("button", { name: new RegExp(MADE.name) });
+  expect(text(card)).toContain("6 km there and back on the same road.");
+  await fireEvent.click(card);
+  await screen.findByRole("heading", { name: MADE.name });
+  expect(screen.getByText("6 km there and back on the same road.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: /All 2 loops/ }));
+  expect(screen.getAllByText("6 km there and back on the same road.")).toHaveLength(1);
+});
+
 test("FR2: made loops arrive in the list while the rider changes another one", async () => {
   let arrive = () => {};
   answers["/api/generated"] = () =>
