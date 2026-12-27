@@ -317,7 +317,8 @@ def generate(
     tried: set[frozenset[int]] = set()
     found: list[_Found] = []
     direct: list[_Found] = []
-    spare: list[tuple[_Road, _Found]] = []  # With a dead end
+    # With a dead end. Without the squares around, because there can be many.
+    spare: list[tuple[list[_Cell], _Found]] = []
     if end and (way := roads.along((0, end))):
         guess = _Guess((0, end), 0, ROUNDEST)
         if one := ready(guess, [way], "direct"):
@@ -346,8 +347,11 @@ def generate(
         """As many as are missing, those with the shortest dead ends first."""
         chosen: list[tuple[_Road, _Found]] = []
         others = list(taken)
-        for road, other in sorted(spare, key=lambda one: one[1].suggestion.dead_end_metres):
-            if len(found) + len(chosen) < enough and _is_different(road, others):
+        for cells, other in sorted(spare, key=lambda one: one[1].suggestion.dead_end_metres):
+            if len(found) + len(chosen) >= enough:
+                break
+            road = _Road(cells, _wide(cells))
+            if _is_different(road, others):
                 chosen.append((road, other))
                 others.append(road)
         return chosen
@@ -417,7 +421,7 @@ def generate(
                 metres := _dead_ends([_steps(leg.line) for its in parts for leg in its])
             ):
                 one = replace(one, dead_end_metres=metres)
-                spare.append((road, _Found(one, cells, 0.0)))
+                spare.append((every, _Found(one, cells, 0.0)))
                 if is_filling:
                     learned.take(road)
                 continue
