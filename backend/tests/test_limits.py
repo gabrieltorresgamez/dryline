@@ -241,7 +241,9 @@ def test_qr12_the_page_contacts_only_the_server_and_swisstopo(tmp_path: Path) ->
     assert headers["Referrer-Policy"] == "no-referrer"
     policy = dict(rule.split(" ", 1) for rule in headers["Content-Security-Policy"].split("; "))
     assert policy["default-src"] == "'self'"  # So for scripts and styles too
-    assert policy["frame-ancestors"] == "'none'"
+    assert policy["form-action"] == "'self'"  # This and the next two have no default.
+    assert policy["base-uri"] == policy["frame-ancestors"] == "'none'"
+    assert policy["object-src"] == "'none'"
     assert not {"script-src", "style-src", "worker-src"} & policy.keys()
     for source in " ".join(policy.values()).split():
         assert source in ("'self'", "'none'", "data:") or re.fullmatch(
