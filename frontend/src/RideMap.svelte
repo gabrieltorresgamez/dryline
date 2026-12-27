@@ -1,5 +1,13 @@
 <script lang="ts">
-  import type { CanvasSource, GeoJSONSource, ImageSource, Map, Marker, Popup } from "maplibre-gl";
+  import type {
+    CanvasSource,
+    GeoJSONSource,
+    ImageSource,
+    Map,
+    Marker,
+    Popup,
+    StyleSpecification,
+  } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount, untrack } from "svelte";
@@ -68,7 +76,10 @@
   let container: HTMLDivElement;
   let map = $state.raw<Map>();
   let theme: ReturnType<typeof themed> | undefined;
+  /** Added while they are wanted, above or below others. */
+  const WEATHER = ["rain", "shadows"];
   const isDark = $derived(mapTheme.isDark);
+  /** Not while the browser has taken the graphics away, as it may do in the background. */
   let ready = $state(false);
   let missing = $state(false);
   let MarkerClass: typeof Marker | undefined;
@@ -105,7 +116,9 @@
         created = new maplibre.Map({
           container,
           style: MAP_STYLE,
-          transformStyle: (_, style) => (theme = themed(style)).first(),
+          // MapLibre asks again when it gets the graphics back, then with the layers from below.
+          transformStyle: (_, style) =>
+            theme ? withoutWeather(style) : (theme = themed(style)).first(),
           bounds: SWITZERLAND,
           fitBoundsOptions: { padding: 8 },
           attributionControl: false,
@@ -152,8 +165,14 @@
         created.on("resize", () => {
           if (!isMoved) fit(false);
         });
+        created.on("webglcontextlost", () => (ready = false));
         let styled = false;
-        created.on("style.load", () => (styled = true));
+        created.on("style.load", () => {
+          styled = true;
+          if (!map) return;
+          ready = true; // It has the graphics back. Its signs are loaded again too, a little later.
+          created!.once("idle", () => theme!.signs(created!, isDark, SIGNS));
+        });
         // One missing tile is no problem, but a missing style or layer is.
         created.on("error", (event) => {
           const { sourceId, tile } = event as { sourceId?: string; tile?: unknown };
@@ -173,6 +192,15 @@
       gone = true;
       created?.remove();
     };
+  });
+
+  /** They are added again once the map is ready, with what is right by then. */
+  const withoutWeather = (style: StyleSpecification): StyleSpecification => ({
+    ...style,
+    sources: Object.fromEntries(
+      Object.entries(style.sources).filter(([id]) => !WEATHER.includes(id)),
+    ),
+    layers: style.layers.filter(({ id }) => !WEATHER.includes(id)),
   });
 
   function addLayers(target: Map) {
@@ -269,7 +297,7 @@
 
   /** Shows which ride a click would choose, or else the one that the rider points at in the list. */
   function offer(loop: Loop | undefined, place?: Position) {
-    if (!map || !PopupClass) return;
+    if (!map || !ready || !PopupClass) return;
     for (const id of OFFERED) map.setFilter(id, ["==", ["get", "id"], (loop ?? pointed)?.id ?? ""]);
     map.getCanvas().style.cursor = loop ? "pointer" : "";
     if (!loop) {
@@ -589,9 +617,18 @@
       filter: invert(1);
     }
 
-    & :global(.maplibregl-popup-tip) {
-      border-top-color: var(--canvas);
+    /* The tip is the border towards the text. */
+    & :global([class*="popup-anchor-top"] .maplibregl-popup-tip) {
       border-bottom-color: var(--canvas);
+    }
+    & :global([class*="popup-anchor-bottom"] .maplibregl-popup-tip) {
+      border-top-color: var(--canvas);
+    }
+    & :global(.maplibregl-popup-anchor-left .maplibregl-popup-tip) {
+      border-right-color: var(--canvas);
+    }
+    & :global(.maplibregl-popup-anchor-right .maplibregl-popup-tip) {
+      border-left-color: var(--canvas);
     }
   }
 </style>
