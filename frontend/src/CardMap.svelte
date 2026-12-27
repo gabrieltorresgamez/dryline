@@ -37,7 +37,14 @@
   {#if map}
     {#if isNear && missing !== map.url}
       <!-- Otherwise the old picture stays under the new ride until the next one is there. -->
-      {#key map.url}<img src={map.url} alt="" onerror={() => (missing = map.url)} />{/key}
+      {#key map.url}
+        <!-- The old picture can still fail when the new one is there already. -->
+        <img
+          src={map.url}
+          alt=""
+          onerror={(event) => (missing = (event.currentTarget as HTMLImageElement).src)}
+        />
+      {/key}
     {/if}
     <svg viewBox="0 0 {width} {HEIGHT}" aria-hidden="true">
       <polyline points={map.points} stroke={OUTLINE} stroke-width="6" />

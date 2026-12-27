@@ -1,5 +1,7 @@
-import { expect, test } from "vitest";
+import { fireEvent, render } from "@testing-library/svelte";
+import { expect, test, vi } from "vitest";
 import type { Position } from "./api";
+import CardMap from "./CardMap.svelte";
 import { cardMap } from "./cardmap";
 
 const box = (url: string) => new URL(url).searchParams.get("BBOX")!.split(",").map(Number);
@@ -64,4 +66,39 @@ test("FR2: north is up, and heights are those of the map", () => {
 test("QR6: thousands of points become few", () => {
   const line = Array.from({ length: 6000 }, (_, i): Position => [8 + i / 6000, 47]);
   expect(places(cardMap(line, 320, 140).points).length).toBeLessThan(300);
+});
+
+test("FR2: a new ride asks for its picture, also after the one before failed", async () => {
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(320);
+  window.IntersectionObserver = class {
+    constructor(seen: IntersectionObserverCallback) {
+      queueMicrotask(() => seen([{ isIntersecting: true } as never], this as never));
+    }
+    observe() {}
+    disconnect() {}
+  } as never;
+  window.ResizeObserver = class {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  } as never;
+  const ride = (east: number): Position[] => [
+    [8.5, 47.0],
+    [east, 47.2],
+    [8.5, 47.0],
+  ];
+  const { container, rerender } = render(CardMap, { line: ride(8.7) });
+  const picture = () => container.querySelector("img");
+  await vi.waitFor(() => expect(picture()).toBeTruthy());
+  const first = picture()!;
+
+  await rerender({ line: ride(8.9) });
+  await fireEvent.error(first); // The answer for the old ride comes late.
+  expect(picture()).toBeTruthy();
+  expect(picture()!.src).not.toBe(first.src);
+
+  await fireEvent.error(picture()!);
+  expect(picture()).toBeNull();
+  await rerender({ line: ride(9.1) });
+  expect(picture()).toBeTruthy();
 });
