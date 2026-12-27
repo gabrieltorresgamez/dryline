@@ -1,7 +1,7 @@
 import type { LayerSpecification, Map, StyleSpecification } from "maplibre-gl";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { ROUTE } from "./cardmap";
-import { darkColours, darkRain, GROUND, mapTheme, rainPaint, themed } from "./darkmap.svelte";
+import { calm, darkColours, darkRain, GROUND, mapTheme, rainPaint, themed } from "./darkmap.svelte";
 import recorded from "./lightbasemap.test.json"; // From swisstopo on 27 December 2026
 import { DARKEST, HEIGHT, paint, UNKNOWN, WIDTH } from "./shadows";
 
@@ -86,6 +86,22 @@ function fakeMap() {
   };
   return { painted, map: map as unknown as Map };
 }
+
+test("the map has no railways and no borders between cantons, but the one of the country", () => {
+  const border = ["in", "admin_level", 2, 4];
+  const layers = LAYERS.map((one) => (one.id === "boundary" ? { ...one, filter: border } : one));
+  const left = calm(style(layers as LayerSpecification[])).layers;
+  const gone = LAYERS.filter(({ id }) => !left.some((one) => one.id === id)).map(({ id }) => id);
+  expect(gone).toEqual([
+    "tunnel_public_transport",
+    "public_transport",
+    "l1_public_transport",
+    "l2_public_transport_aerialway",
+  ]);
+  const changed = left.filter((one) => !layers.includes(one as never));
+  expect(changed.map(({ id }) => id)).toEqual(["boundary_disputed", "boundary"]);
+  expect(changed[1]).toMatchObject({ filter: ["all", border, ["==", "admin_level", 2]] });
+});
 
 test("QR6: the first picture has the colours of the theme already", async () => {
   const theme = themed(style(LAYERS));
