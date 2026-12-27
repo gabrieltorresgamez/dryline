@@ -64,6 +64,7 @@ export const UNKNOWN = 255;
 export const DARKEST = 200;
 const MARGIN = 0.5; // Degrees, the same as on the server
 const NEEDED = 10_300; // Metres towards the sun without a gap: 10 km on the server, and the cells around
+const HIGHEST = 4810; // Metres, Mont Blanc. No mountain that is missing can be higher (QR18).
 const SOFT = 20; // Metres of height from sun to shadow, so that the edges have no steps
 const MISSING = -1e6;
 const CORNERS = [
@@ -126,6 +127,7 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
   const [line, next] = goesDown ? [columns, 1] : [1, columns];
   const result = new Uint8Array(columns * rows);
   let [before, now] = [new Float32Array(places).fill(MISSING), new Float32Array(places)];
+  // How far it is to a gap, at least. A gap counts for its neighbours too, so it spreads sideways.
   let [clearBefore, clear] = [new Float32Array(places), new Float32Array(places)];
   for (let i = 0; i < lines; i++) {
     const at = isForward ? i : lines - 1 - i;
@@ -138,6 +140,18 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
     const sideStep = (between("side", 1) - side) / places;
     const metresStep = (between("metres", 1) - metres) / places;
     const dropStep = (between("drop", 1) - drop) / places;
+    /** Whether heights are missing right in the direction of the sun, up to so many metres away. */
+    const hasGap = (n: number, needed: number) => {
+      const [aside, far] = [side + n * sideStep, metres + n * metresStep];
+      for (let k = 1; (k - 1) * far < needed; k++) {
+        const closer = isForward ? at - k : at + k;
+        const left = Math.floor(n + k * aside);
+        if (closer < 0 || closer >= lines || left < 0 || left + 1 >= places) return true;
+        const cellAt = closer * line + left * next;
+        if (heights[cellAt] === nodata || heights[cellAt + next] === nodata) return true;
+      }
+      return false;
+    };
     for (let n = 0; n < places; n++) {
       const from = n + side + n * sideStep;
       const left = Math.floor(from);
@@ -159,7 +173,11 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
       now[n] = Math.max(height, shadow);
       clear[n] = known;
       const deep = (shadow - height) / SOFT + 0.5;
-      result[cellAt] = known < NEEDED ? UNKNOWN : Math.max(0, Math.min(deep, 1)) * DARKEST;
+      result[cellAt] = Math.max(0, Math.min(deep, 1)) * DARKEST;
+      if (deep >= 1 || known >= NEEDED) continue; // A gap can't make it sunny again.
+      const slope = (drop + n * dropStep) / (metres + n * metresStep);
+      const needed = slope > 0 ? Math.min(NEEDED, (HIGHEST - height) / slope) : NEEDED;
+      if (known < needed && hasGap(n, needed)) result[cellAt] = UNKNOWN;
     }
     [before, now, clearBefore, clear] = [now, before, clear, clearBefore];
   }
