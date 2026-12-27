@@ -2,7 +2,7 @@
   import { tick, type Snippet } from "svelte";
   import type { Loop } from "./api";
   import Warning from "./Warning.svelte";
-  import { type Warning as Notice, warnings } from "./warnings";
+  import { byUrgency, type Warning as Notice, warnings } from "./warnings";
 
   let {
     loop,
@@ -30,7 +30,7 @@
   async function ask(wanted: () => void) {
     if (!loop) return;
     action = wanted;
-    toConfirm = [...notice, ...warnings(loop)];
+    toConfirm = byUrgency([...notice, ...warnings(loop)]);
     if (!toConfirm.length) return action();
     asking = true;
     await tick();
@@ -39,7 +39,7 @@
   }
 
   function confirm() {
-    const now = [...notice, ...(loop ? warnings(loop) : [])];
+    const now = byUrgency([...notice, ...(loop ? warnings(loop) : [])]);
     const isNew = now.some(({ title }) => !toConfirm.some((one) => one.title === title));
     toConfirm = now; // The forecast can get old while the question is open.
     if (isNew) return title?.focus();

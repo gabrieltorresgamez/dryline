@@ -2,6 +2,7 @@
   import type { Loop, Roads } from "./api";
   import Confirm from "./Confirm.svelte";
   import { toGoogleMaps } from "./google";
+  import type { Warning } from "./warnings";
 
   let {
     loop,
@@ -17,7 +18,7 @@
     look?: "control" | "quiet";
   } = $props();
 
-  const notice = $derived([
+  const notice = $derived<Warning[]>([
     {
       title: "Google gets this route",
       text: meeting
