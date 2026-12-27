@@ -28,6 +28,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -107,6 +108,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": null,
           "parts": [
@@ -168,6 +170,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": -0.4,
           "parts": [
@@ -229,6 +232,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 3.4,
           "parts": [
@@ -308,6 +312,7 @@
           "has_gaps": true,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": -2.5,
           "parts": [
@@ -411,6 +416,7 @@
           "has_gaps": true,
           "is_beyond": true,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -514,6 +520,7 @@
           "has_gaps": true,
           "is_beyond": false,
           "fetched": null,
+          "checked": null,
           "top_height": 1948,
           "top_temperature": null,
           "parts": [
@@ -583,6 +590,7 @@
           "has_gaps": true,
           "is_beyond": true,
           "fetched": null,
+          "checked": null,
           "top_height": 1948,
           "top_temperature": null,
           "parts": [
@@ -649,6 +657,7 @@
           "has_gaps": true,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -715,6 +724,7 @@
           "has_gaps": true,
           "is_beyond": true,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -781,6 +791,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T01:05:00Z",
+          "checked": "2027-07-03T01:05:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -865,6 +876,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -1036,6 +1048,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [
@@ -1146,6 +1159,7 @@
           "has_gaps": false,
           "is_beyond": false,
           "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
           "top_height": 1948,
           "top_temperature": 11.5,
           "parts": [

@@ -96,12 +96,12 @@ class FakeForecasts:
     def __init__(self, hour: Hour | None = None) -> None:
         self.hour = hour
 
-    def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+    def get(self, cells: Collection[Cell], *_: datetime | None) -> dict[Cell, Forecast]:
         if not self.hour:
             return {}
         today = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
         hours = {today + timedelta(hours=i): self.hour for i in range(-24, 120)}
-        return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), hours))
+        return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), datetime.now(UTC), hours))
 
 
 def a_planner(
@@ -652,7 +652,9 @@ def test_fr15_qr18_a_part_has_the_least_rain_of_all_its_places_or_none() -> None
         spot = Spot(Point(8.5, 47.4), cell_of(Point(8.5, 47.4)), 400.0, 0.0, 0.0)
         return _part(
             [
-                Weather(spot, now, now, 2.0, 50.0, 9.0, 9.0, False, now, True, least_rain=value)
+                Weather(
+                    spot, now, now, 2.0, 50.0, 9.0, 9.0, False, now, now, True, least_rain=value
+                )
                 for value in values
             ]
         ).least_rain
@@ -668,7 +670,7 @@ def test_fr24_qr18_a_part_has_the_strongest_wind_of_all_its_places_or_none() -> 
     def windy(*winds: Wind | None) -> tuple[float | None, float | None]:
         part = _part(
             [
-                Weather(spot, now, now, 0.0, 5.0, 9.0, 9.0, False, now, True, wind=wind)
+                Weather(spot, now, now, 0.0, 5.0, 9.0, 9.0, False, now, now, True, wind=wind)
                 for wind in winds
             ]
         )
@@ -687,11 +689,13 @@ def test_fr44_a_date_beyond_the_forecast_is_said(tmp_path: Path) -> None:
 
 def test_fr44_the_forecast_ends_where_its_values_end(tmp_path: Path) -> None:
     class ShortForecasts(FakeForecasts):
-        def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+        def get(self, cells: Collection[Cell], *_: datetime | None) -> dict[Cell, Forecast]:
             now = datetime.now(UTC).replace(minute=0, second=0, microsecond=0)
             nothing = Hour(None, None, None, None, None)
             hours = {now + timedelta(hours=i): DRY if i < 60 else nothing for i in range(120)}
-            return dict.fromkeys(cells, Forecast(400.0, datetime.now(UTC), hours))
+            return dict.fromkeys(
+                cells, Forecast(400.0, datetime.now(UTC), datetime.now(UTC), hours)
+            )
 
     def load() -> Planner:
         return Planner(
@@ -755,7 +759,7 @@ def test_qr9_a_hanging_weather_service_does_not_hold_up_routes(tmp_path: Path) -
     waiting = threading.Semaphore(0)
 
     class Hanging(FakeForecasts):
-        def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+        def get(self, cells: Collection[Cell], *_: datetime | None) -> dict[Cell, Forecast]:
             waiting.release()
             release.wait(10)
             return {}
@@ -1352,3 +1356,28 @@ def test_fr54_qr18_all_hours_of_a_ride_at_once_and_none_is_left_out(tmp_path: Pa
         )
     with TestClient(create_app(tmp_path, load)) as client:
         assert client.get(path.format(11)).status_code == 503
+
+
+def test_c7_fr43_only_the_hours_of_the_ride_and_the_day_before_have_to_be_the_newest(
+    tmp_path: Path,
+) -> None:
+    asked: list[tuple[datetime | None, ...]] = []
+
+    class Watching(FakeForecasts):
+        def get(self, cells: Collection[Cell], *hours: datetime | None) -> dict[Cell, Forecast]:
+            asked.append(hours)
+            return super().get(cells)
+
+    def load() -> Planner:
+        return Planner(
+            FakeRouter(), AREA, FakeContent(content()), Watching(DRY), lambda _: 1.0, NoClosures()
+        )
+
+    (loop,) = ask(create_app(tmp_path, load), date=TOMORROW).json()["loops"]
+    assert loop["forecast"]["checked"]
+    ((first, last),) = asked
+    leave, back = (
+        datetime.fromisoformat(f"{TOMORROW}T{RIDE[key]}").replace(tzinfo=ZoneInfo("Europe/Zurich"))
+        for key in ("leave", "back")
+    )
+    assert (first, last) == (leave - timedelta(hours=24), back + timedelta(minutes=45))

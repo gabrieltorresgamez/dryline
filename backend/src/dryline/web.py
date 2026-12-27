@@ -377,6 +377,7 @@ class ForecastAnswer(BaseModel):
     has_gaps: bool
     is_beyond: bool  # At least the end of the ride is too far ahead (FR44)
     fetched: datetime | None  # The oldest part
+    checked: datetime | None  # When every part was last known to be the newest
     top_height: float | None
     top_temperature: float | None
     parts: list[WeatherAnswer]
@@ -527,6 +528,7 @@ def _forecast_answer(
         has_gaps=found.has_gaps,
         is_beyond=weather[-1].latest > end,
         fetched=min((one.fetched for one in weather if one.fetched), default=None),
+        checked=min((one.checked for one in weather if one.checked), default=None),
         top_height=top.spot.height,
         top_temperature=top.temperature,
         parts=[_part(part) for part in parts],
