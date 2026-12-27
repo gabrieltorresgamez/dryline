@@ -103,7 +103,8 @@
     return `${selected.name}, ${count} ${count === 1 ? "warning" : "warnings"}`;
   });
   const NARROWEST = 320;
-  const STANDARD = 416; // As the styles have it
+  /** As the styles have it: 26rem, which is more with large text. */
+  const STANDARD = 26 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
   let windowWidth = $state(0);
   /** Longer lines are hard to read, and the map needs half of the window, if it has that at first. */
   const widest = $derived(Math.max(STANDARD, Math.min(640, Math.floor(windowWidth / 2))));

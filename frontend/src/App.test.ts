@@ -2828,6 +2828,11 @@ test("QR17: the panel is as wide as the rider drags it, within limits, and keeps
   window.innerWidth = 740; // The width that it has at first is more than half. It stays possible.
   render(App);
   expect(panel()).toBe("clamp(320px, 480px, 416px)");
+  cleanup();
+  document.documentElement.style.fontSize = "18px"; // Large text
+  render(App);
+  expect(panel()).toBe("clamp(320px, 480px, 468px)");
+  document.documentElement.style.fontSize = "";
 });
 
 test("QR17: pulled far to the left or clicked, the panel hides, and comes back as it was", async () => {
