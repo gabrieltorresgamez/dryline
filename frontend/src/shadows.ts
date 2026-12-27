@@ -218,19 +218,28 @@ export function cellsBelow({ columns, rows, west, north, cell }: Grid): Int32Arr
 const INK = [32, 21, 21] as const; // As the outline of the route
 const STRONGEST = 115; // Of 255, so that the map below stays readable
 const HATCH = 6; // Points from line to line
+const SUN = [255, 225, 180] as const; // On the dark map
+const SUNNIEST = 56;
+const LINE = [190, 190, 190] as const;
 const BETWEEN = 45; // Zoomed in, no line may be in view, and it must not look sunny (QR18).
 
-/** Dark where a mountain hides the sun, and hatched where nobody knows. */
-export function paint(shadows: Uint8Array, cells: Int32Array): Uint8ClampedArray<ArrayBuffer> {
+/** Dark where a mountain hides the sun, and hatched where nobody knows. On a dark map, a shadow can
+ * hardly be seen, so the sun is painted instead. */
+export function paint(
+  shadows: Uint8Array,
+  cells: Int32Array,
+  isDark = false,
+): Uint8ClampedArray<ArrayBuffer> {
   const picture = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i]!;
     const shadow = cell < 0 ? UNKNOWN : shadows[cell]!;
     const isLine = ((i % WIDTH) + Math.floor(i / WIDTH)) % HATCH === 0;
-    const strength =
-      shadow === UNKNOWN ? (isLine ? STRONGEST : BETWEEN) : (shadow / DARKEST) * STRONGEST;
+    const isUnknown = shadow === UNKNOWN;
+    let strength = isUnknown ? (isLine ? STRONGEST : BETWEEN) : (shadow / DARKEST) * STRONGEST;
+    if (isDark) strength = isUnknown ? STRONGEST : (1 - shadow / DARKEST) * SUNNIEST;
     if (!strength) continue;
-    picture.set(INK, i * 4);
+    picture.set(!isDark || (isUnknown && !isLine) ? INK : isUnknown ? LINE : SUN, i * 4);
     picture[i * 4 + 3] = strength;
   }
   return picture;

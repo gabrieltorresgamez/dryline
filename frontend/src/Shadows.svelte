@@ -17,6 +17,7 @@
 <script lang="ts">
   import { untrack } from "svelte";
   import { heightGrid } from "./api";
+  import { mapTheme } from "./darkmap.svelte";
   import { AREA, HEIGHT, WIDTH } from "./shadows";
 
   let {
@@ -40,13 +41,17 @@
   let worker = $state.raw<Worker>();
   /** What the worker is calculating. */
   let asked: Shown | null = null;
+  /** The colours of the newest picture that it was asked for. */
+  let isDark = false;
 
   /** Only the newest time counts, however fast the rider moves along the way. */
   function ask() {
     if (!worker || asked) return;
-    if (shown?.time === wanted.time && shown.isArrival === wanted.isArrival) return;
+    const isSame = shown?.time === wanted.time && shown.isArrival === wanted.isArrival;
+    if (isSame && isDark === mapTheme.isDark) return;
     asked = wanted;
-    worker.postMessage(wanted.time);
+    isDark = mapTheme.isDark;
+    worker.postMessage([wanted.time, isDark]);
   }
 
   function start() {
@@ -87,7 +92,7 @@
     if (isOn) return untrack(start);
   });
   $effect(() => {
-    void [worker, wanted];
+    void [worker, wanted, mapTheme.isDark];
     untrack(ask);
   });
 

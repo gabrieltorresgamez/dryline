@@ -1,6 +1,6 @@
 import type { Position } from "./api";
 
-// Plain colours, because the base map is light in every theme and MapLibre takes no others.
+// Plain colours, because MapLibre takes no others. The same on the light and on the dark map.
 export const ROUTE = "#ff4f00";
 export const OUTLINE = "#201515";
 
