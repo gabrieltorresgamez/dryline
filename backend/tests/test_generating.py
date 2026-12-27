@@ -293,7 +293,7 @@ def test_fr2_a_stop_at_a_dead_end_moves_to_where_its_road_begins() -> None:
     assert distance_metres(places[3].point, junction) < 400
     saved = 2 * distance_metres(junction, dead_end) / 50_000
     before = sum(leg.seconds for leg in legs) / 3600
-    assert learned.ride_hours(better) == pytest.approx(before - saved, abs=0.03)
+    assert learned.ride_hours(better, {}) == pytest.approx(before - saved, abs=0.03)
 
     straight = [roads.leg(between(a, b)) for a, b in pairwise((START, junction, other, START))]
     steps = [_steps(leg.line) for leg in straight]
@@ -509,8 +509,8 @@ def test_qr2_the_quick_search_finds_the_best_guess() -> None:
     for guess in guesses[:20]:
         learned.hours |= dict.fromkeys(guess.ways, chance.uniform(0.2, 2))
         learned.shared[guess.ways[0], guess.ways[1]] = chance.uniform(0, 1)
-        scores = [learned.score(one, 5) for one in guesses]
-        assert learned.score(learned.best(guesses, 5), 5) == max(scores)
+        scores = [learned.score(one, 5, {}) for one in guesses]
+        assert learned.score(learned.best(guesses, 5), 5, {}) == max(scores)
     assert any(learned.risky.values())
 
 
