@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { RadarImage, RainPicture } from "./api";
+  import { darkRain, mapTheme } from "./darkmap.svelte";
   import { dayName, swissDate } from "./format";
   import Rain from "./Rain.svelte";
   import Shadows, { type Shadows as ShadowPicture, type Shown } from "./Shadows.svelte";
@@ -62,7 +63,7 @@
     <ul class="label">
       <li>mm/h</li>
       {#each steps as { from, colour } (from)}
-        <li><i style:background={colour}></i>{from}</li>
+        <li><i style:background={mapTheme.isDark ? darkRain(colour) : colour}></i>{from}</li>
       {/each}
     </ul>
     <p class="label">

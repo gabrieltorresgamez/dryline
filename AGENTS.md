@@ -192,9 +192,9 @@ Each of these was found by testing.
 Use the tokens and font of [TORRES.](https://github.com/gabrieltorresgamez/TORRES.) and follow its README. Rebuild its components in Svelte. Dryline adds:
 
 - **Wordmark:** DRYLINE. with the orange full stop.
-- **Map:** swisstopo's light base map. The route is `accent` with a dark coffee outline (#201515), because orange alone is too close to the road colours. Other routes are grey.
+- **Map:** swisstopo's light base map. In the dark themes, the browser gives it dark colours, and on both the route is `accent` with a dark coffee outline (#201515), because orange alone is too close to the road colours. Other routes are grey.
 - **Warnings:** never by colour alone. Use an icon, a word such as "Closed" or "Ice possible", and a `canvas-soft` background with a line of `border` on the left, so that they don't look like something to tap. Orange stays reserved for the route and the one main action.
-- **Weather and radar:** a blue scale made from `chart-blue`, with numbers beside it. This is the one exception to the single accent colour.
+- **Weather and radar:** a blue scale made from `chart-blue`, with numbers beside it. On the dark map, more rain is lighter, or heavy rain would look dry. This is the one exception to the single accent colour.
 - **Touch targets:** at least 48 × 48 px (QR21), so controls are 3rem high instead of 2.75rem.
 - **Dialogs:** only for warnings that must be confirmed (QR19).
 - **Voice:** plain and short. The app says "you", not "I".

@@ -1,11 +1,20 @@
 <script lang="ts">
-  import type { CanvasSource, GeoJSONSource, ImageSource, Map, Marker, Popup } from "maplibre-gl";
+  import type {
+    CanvasSource,
+    GeoJSONSource,
+    ImageSource,
+    Map,
+    Marker,
+    Popup,
+    StyleSpecification,
+  } from "maplibre-gl";
   import "maplibre-gl/dist/maplibre-gl.css";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
   import type { Loop, Position, RainPicture, Start, Waypoint } from "./api";
   import { OUTLINE, ROUTE } from "./cardmap";
+  import { mapTheme, rainPaint, themed } from "./darkmap.svelte";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
@@ -55,6 +64,9 @@
   } = $props();
 
   const OTHER = "#605d52";
+  const OTHER_DARK = "#b5ae9f";
+  const PLATE = "#fffefb";
+  const SIGNS = ["fuel", "rest", "fill"];
   const OFFERED = ["offered-outline", "offered"];
   const SWITZERLAND: [Position, Position] = [
     [5.9, 45.8],
@@ -63,6 +75,11 @@
 
   let container: HTMLDivElement;
   let map = $state.raw<Map>();
+  let theme: ReturnType<typeof themed> | undefined;
+  /** Added while they are wanted, above or below others. */
+  const WEATHER = ["rain", "shadows"];
+  const isDark = $derived(mapTheme.isDark);
+  /** Not while the browser has taken the graphics away, as it may do in the background. */
   let ready = $state(false);
   let missing = $state(false);
   let MarkerClass: typeof Marker | undefined;
@@ -99,6 +116,9 @@
         created = new maplibre.Map({
           container,
           style: MAP_STYLE,
+          // MapLibre asks again when it gets the graphics back, then with the layers from below.
+          transformStyle: (_, style) =>
+            theme ? withoutWeather(style) : (theme = themed(style)).first(),
           bounds: SWITZERLAND,
           fitBoundsOptions: { padding: 8 },
           attributionControl: false,
@@ -145,8 +165,14 @@
         created.on("resize", () => {
           if (!isMoved) fit(false);
         });
+        created.on("webglcontextlost", () => (ready = false));
         let styled = false;
-        created.on("style.load", () => (styled = true));
+        created.on("style.load", () => {
+          styled = true;
+          if (!map) return;
+          ready = true; // It has the graphics back. Its signs are loaded again too, a little later.
+          created!.once("idle", () => theme!.signs(created!, isDark, SIGNS));
+        });
         // One missing tile is no problem, but a missing style or layer is.
         created.on("error", (event) => {
           const { sourceId, tile } = event as { sourceId?: string; tile?: unknown };
@@ -168,6 +194,15 @@
     };
   });
 
+  /** They are added again once the map is ready, with what is right by then. */
+  const withoutWeather = (style: StyleSpecification): StyleSpecification => ({
+    ...style,
+    sources: Object.fromEntries(
+      Object.entries(style.sources).filter(([id]) => !WEATHER.includes(id)),
+    ),
+    layers: style.layers.filter(({ id }) => !WEATHER.includes(id)),
+  });
+
   function addLayers(target: Map) {
     const empty = { type: "FeatureCollection" as const, features: [] };
     const round = { "line-cap": "round" as const, "line-join": "round" as const };
@@ -184,12 +219,11 @@
     line("route-outline", "route", OUTLINE, 8);
     line("route", "route", ROUTE, 4);
     // Above the chosen one, or it would have gaps where both use the same road.
-    line("offered-outline", "others", "#fffefb", 10);
+    line("offered-outline", "others", PLATE, 10);
     line("offered", "others", OUTLINE, 6);
     for (const id of OFFERED) target.setFilter(id, ["==", ["get", "id"], ""]);
     target.addSource("places", { type: "geojson", data: empty });
-    for (const kind of ["fuel", "rest", "fill"])
-      target.addImage(kind, sign(kind), { pixelRatio: 2 });
+    for (const kind of SIGNS) target.addImage(kind, sign(kind), { pixelRatio: 2 });
     target.addLayer({
       id: "places",
       source: "places",
@@ -207,9 +241,9 @@
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const draw = canvas.getContext("2d")!;
-    const [plate, letter] = kind === "fill" ? [OUTLINE, "#fffefb"] : ["#fffefb", OUTLINE];
+    const [plate, letter] = kind === "fill" ? [OUTLINE, PLATE] : [PLATE, OUTLINE];
     draw.fillStyle = plate;
-    draw.strokeStyle = OUTLINE;
+    draw.strokeStyle = isDark ? letter : OUTLINE;
     draw.lineWidth = 3;
     draw.beginPath();
     draw.roundRect(2, 2, size - 4, size - 4, 8);
@@ -222,6 +256,14 @@
     draw.fillText(kind === "rest" ? "P" : "F", size / 2, size / 2 + 2);
     return draw.getImageData(0, 0, size, size);
   }
+
+  $effect(() => {
+    if (!map || !ready) return;
+    theme!.colours(map, isDark);
+    theme!.signs(map, isDark, SIGNS);
+    for (const kind of SIGNS) map.updateImage(kind, sign(kind));
+    map.setPaintProperty("others", "line-color", isDark ? OTHER_DARK : OTHER);
+  });
 
   type Point = { x: number; y: number };
 
@@ -255,7 +297,7 @@
 
   /** Shows which ride a click would choose, or else the one that the rider points at in the list. */
   function offer(loop: Loop | undefined, place?: Position) {
-    if (!map || !PopupClass) return;
+    if (!map || !ready || !PopupClass) return;
     for (const id of OFFERED) map.setFilter(id, ["==", ["get", "id"], (loop ?? pointed)?.id ?? ""]);
     map.getCanvas().style.cursor = loop ? "pointer" : "";
     if (!loop) {
@@ -296,6 +338,9 @@
     return true;
   }
 
+  /** What is below this layer leaves the names of the places easy to read. */
+  const names = (target: Map) => target.getStyle().layers.find(({ type }) => type === "symbol")?.id;
+
   const hasRain = $derived(!!rain);
   $effect(() => {
     if (!map || !ready || !hasRain) return;
@@ -307,7 +352,11 @@
         id: "rain",
         source: "rain",
         type: "raster",
-        paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 },
+        paint: {
+          "raster-resampling": "nearest",
+          "raster-fade-duration": 0,
+          ...untrack(() => rainPaint(isDark)),
+        },
       },
       "others",
     );
@@ -332,8 +381,7 @@
     target.addSource("shadows", { type: "canvas", canvas, coordinates, animate: false });
     target.addLayer(
       { id: "shadows", source: "shadows", type: "raster", paint: { "raster-fade-duration": 0 } },
-      // Below the names of the places, which stay easy to read.
-      target.getStyle().layers.find(({ type }) => type === "symbol")?.id,
+      names(target),
     );
     return () => {
       if (!target.getSource("shadows")) return; // The map is gone.
@@ -346,6 +394,14 @@
     const source = map.getSource<CanvasSource>("shadows");
     source?.play(); // Takes the new picture from the canvas once.
     source?.pause();
+  });
+  $effect(() => {
+    if (!map || !ready || !hasRain) return;
+    void canvas; // The rain is above the shadows.
+    for (const [name, value] of Object.entries(rainPaint(isDark)))
+      map.setPaintProperty("rain", name as "raster-hue-rotate", value);
+    // Light names can't be read through light rain.
+    map.moveLayer("rain", isDark ? names(map) : "others");
   });
 
   $effect(() => {
@@ -420,7 +476,9 @@
     const target = map;
     const Pin = MarkerClass;
     const pins = [start, end].flatMap((place) =>
-      place ? [new Pin({ color: OUTLINE }).setLngLat(place.position).addTo(target)] : [],
+      place
+        ? [new Pin({ color: isDark ? PLATE : OUTLINE }).setLngLat(place.position).addTo(target)]
+        : [],
     );
     return () => pins.forEach((pin) => pin.remove());
   });
@@ -543,7 +601,34 @@
   }
 
   .map :global(.maplibregl-ctrl-attrib a) {
-    color: #201515;
+    color: inherit;
     text-decoration: underline;
+  }
+
+  :global([data-theme$="dark"]) .map {
+    & :global(.maplibregl-ctrl-group),
+    & :global(.maplibregl-ctrl.maplibregl-ctrl-attrib),
+    & :global(.maplibregl-popup-content) {
+      background: var(--canvas);
+      color: var(--ink);
+    }
+
+    & :global(.maplibregl-ctrl-group button span) {
+      filter: invert(1);
+    }
+
+    /* The tip is the border towards the text. */
+    & :global([class*="popup-anchor-top"] .maplibregl-popup-tip) {
+      border-bottom-color: var(--canvas);
+    }
+    & :global([class*="popup-anchor-bottom"] .maplibregl-popup-tip) {
+      border-top-color: var(--canvas);
+    }
+    & :global(.maplibregl-popup-anchor-left .maplibregl-popup-tip) {
+      border-right-color: var(--canvas);
+    }
+    & :global(.maplibregl-popup-anchor-right .maplibregl-popup-tip) {
+      border-left-color: var(--canvas);
+    }
   }
 </style>
