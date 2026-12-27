@@ -85,6 +85,13 @@
     font-variant-numeric: tabular-nums;
   }
 
+  /* On a low screen, the handle of the panel is in front of it. */
+  @media (width >= 40rem) and (height <= 30rem) {
+    .card {
+      padding-left: var(--space-6);
+    }
+  }
+
   ul {
     display: flex;
     flex-wrap: wrap;
