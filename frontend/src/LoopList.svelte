@@ -31,6 +31,7 @@
     onfurther,
     selected,
     onopen,
+    onpoint,
   }: {
     found: Suggestions;
     busy: boolean;
@@ -47,7 +48,12 @@
     /** The one on the map. */
     selected: Loop | null;
     onopen: (loop: Loop) => void;
+    /** With the mouse or the keyboard, before opening it. */
+    onpoint: (loop: Loop | null) => void;
   } = $props();
+
+  // A card that goes away doesn't always say that the mouse left.
+  $effect(() => () => onpoint(null));
 
   const said = $derived.by(() => {
     const { isBusy, count, added, problem } = making;
@@ -209,6 +215,10 @@
           class={["choice", { mapped: hasMaps }]}
           aria-current={selected?.id === loop.id}
           onclick={() => onopen(loop)}
+          onmouseenter={() => onpoint(loop)}
+          onmouseleave={() => onpoint(null)}
+          onfocus={() => onpoint(loop)}
+          onblur={() => onpoint(null)}
         >
           <span class="title">
             <span class="heading-sm">{loop.name}</span>
