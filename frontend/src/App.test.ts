@@ -2948,6 +2948,7 @@ test("QR17: only the finger that holds the handle moves it, and only while it is
   await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 510 });
   await fireEvent.pointerDown(handle(), { buttons: 1, clientX: 40 }); // Another finger
   await fireEvent.pointerMove(handle(), { buttons: 1, clientX: 610 });
+  expect(panel()).toContain("500px");
   await fireEvent.pointerUp(handle());
   await fireEvent.pointerMove(handle(), { ...FINGER, clientX: 530 });
   expect(panel()).toContain("520px");
