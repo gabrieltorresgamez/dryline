@@ -10,7 +10,11 @@ import { fromLink, type Shared, toLink } from "./link";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
-let onMap: { pointed: Loop | null; onselect?: (loop: Loop) => void }; // What the map is told
+let onMap: {
+  pointed: Loop | null;
+  onselect?: (loop: Loop) => void;
+  onpick: (position: [number, number]) => boolean;
+}; // What the map is told
 vi.mock("./RideMap.svelte", async (original) => {
   const { default: RideMap } = await original<{ default: (...all: unknown[]) => unknown }>();
   return { default: (at: unknown, props: typeof onMap) => RideMap(at, (onMap = props)) };
@@ -2385,12 +2389,16 @@ test("FR29: settings can be deleted without any saved ride", async () => {
   render(App);
   expect(screen.queryByRole("button", { name: "Delete everything", hidden: true })).toBeNull();
   await chooseZurich();
+  const leave = () => screen.getByLabelText<HTMLInputElement>("Leave at").value;
+  const usual = leave();
+  await fireEvent.change(screen.getByLabelText("Leave at"), { target: { value: "05:15" } });
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
   expect(localStorage).toHaveLength(0);
   expect(screen.queryByRole("button", { name: "Delete everything", hidden: true })).toBeNull();
+  expect(leave()).toBe(usual); // Not the times of before
 });
 
 test("FR43: warns if the ride begins before sunrise", async () => {
@@ -2485,9 +2493,172 @@ test("FR20: updating a shared ride uses its own roads and breaks, not those of a
 const UPDATE = "On the way? Update from here";
 const SPECIAL = ["Fewer options", "Open a GPX file", "Weather in numbers", "Expand"];
 
+const TITLE = "Find a motorcycle ride that fits your day";
+const EXAMPLE = "See an example from Zürich";
+const isWelcomed = () =>
+  !!screen.queryByRole("button", { name: EXAMPLE }) &&
+  !screen.queryByRole("button", { name: "Find loops" });
+
+/** The app after a reload. */
+function reload() {
+  cleanup();
+  render(App);
+}
+
+test("FR55: the first visit says what the app is for, until the rider plans a ride", async () => {
+  localStorage.clear();
+  render(App);
+  expect(isWelcomed()).toBe(true);
+  expect(screen.getAllByRole("heading", { level: 1 }).map(text)).toEqual([TITLE]);
+  expect(asked).toHaveLength(0);
+  reload(); // Only looking at it doesn't close it.
+  expect(isWelcomed()).toBe(true);
+  await fireEvent.click(screen.getByRole("button", { name: "Plan a ride" }));
+  expect(isWelcomed()).toBe(false);
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("start"));
+  expect(screen.getAllByRole("heading", { level: 1 })).toHaveLength(1);
+  reload();
+  expect(isWelcomed()).toBe(false);
+  expect(screen.queryByRole("radio", { name: "A to B" })).toBeNull(); // Still the simple view (FR52)
+});
+
+test("FR55: the example is a normal search for tomorrow, and changes no settings", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-28T10:10+01:00") });
+  localStorage.clear();
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  const [example] = sent("/api/suggestions");
+  expect(example).toMatchObject({ date: "2026-12-29", end: null, break_minutes: null });
+  expect(example).toMatchObject({ leave: "08:00", back: "16:30" });
+  expect(example.start).toEqual({ lon: 8.5402, lat: 47.3782 });
+  expect(text(document.querySelector(".summary")!)).toContain("Zürich main station");
+  expect(Object.keys(localStorage)).toEqual(["dryline-view"]);
+  // It can be changed like an own search.
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(isWelcomed()).toBe(false);
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(2));
+  expect(sent("/api/suggestions")[1]).toEqual(example);
+  reload();
+  expect(isWelcomed()).toBe(false);
+  expect(screen.queryByRole("radio", { name: "A to B" })).toBeNull(); // Still the simple view (FR52)
+});
+
+test("FR55, QR9: if the example fails, it says why, and the form can be used", async () => {
+  localStorage.clear();
+  answers["/api/suggestions"] = () => Promise.reject(new TypeError("offline"));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(isWelcomed()).toBe(false);
+  expect(screen.getByRole("button", { name: "Find loops" })).toBeTruthy();
+});
+
+test.each([
+  ["dryline-preferences", '{"riding":300}'],
+  ["dryline-view", '"simple"'],
+])("FR55: whoever has %s already doesn't see the welcome", (key, value) => {
+  localStorage.clear();
+  localStorage.setItem(key, value);
+  render(App);
+  expect(isWelcomed()).toBe(false);
+});
+
+test("FR55: whoever has rides already doesn't see the welcome", async () => {
+  await saveAndReturn();
+  localStorage.removeItem("dryline-view");
+  localStorage.removeItem("dryline-preferences");
+  reload();
+  expect(isWelcomed()).toBe(false);
+});
+
+test("FR55: a shared ride opens directly, and planning an own one shows the welcome", async () => {
+  localStorage.clear();
+  answerOwnRides();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  render(App);
+  expect(isWelcomed()).toBe(false);
+  await screen.findByRole("heading", { name: "Sunday ride" });
+  await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
+  expect(isWelcomed()).toBe(true);
+  await vi.waitFor(() => expect(text(document.activeElement!)).toBe(TITLE));
+});
+
+test("FR55: an example that comes too late doesn't close the welcome", async () => {
+  localStorage.clear();
+  answerOwnRides();
+  let arrive = () => {};
+  answers["/api/suggestions"] = () =>
+    new Promise((done) => (arrive = () => done(Response.json(FOUND))));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: EXAMPLE }));
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(1));
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  await fireEvent(window, new HashChangeEvent("hashchange"));
+  await screen.findByRole("heading", { name: "Sunday ride" });
+  await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
+  arrive();
+  await new Promise((done) => setTimeout(done, 20));
+  expect(isWelcomed()).toBe(true);
+  expect(text(document.activeElement!)).toBe(TITLE);
+});
+
+test("FR55: a tap on the map sets the start and closes the welcome", async () => {
+  localStorage.clear();
+  render(App);
+  await vi.waitFor(() => expect(onMap?.onpick([8.5, 47.4])).toBe(true));
+  await tick();
+  expect(isWelcomed()).toBe(false);
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe(
+    "Position on the map",
+  );
+});
+
+test("FR55, QR6: deleting everything while the welcome is open keeps the focus on it", async () => {
+  localStorage.clear();
+  answerOwnRides();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  render(App);
+  await screen.findByText(/Dry all the way/); // Now the ride is kept.
+  await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
+  const isOnTitle = () => expect(text(document.activeElement!)).toBe(TITLE);
+  await vi.waitFor(isOnTitle);
+  (document.activeElement as HTMLElement).blur(); // The rider goes to the settings.
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  await vi.waitFor(isOnTitle);
+});
+
+test("FR55, FR29: after everything was deleted, the next visit is like the first", async () => {
+  await saveAndReturn();
+  reload();
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  expect(isWelcomed()).toBe(false); // Nothing changes under the rider's hands.
+  reload();
+  expect(isWelcomed()).toBe(true);
+});
+
+test("FR55: where nothing can be saved, each visit shows the welcome, and it closes", async () => {
+  localStorage.clear();
+  const refuse = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("no", "SecurityError");
+  });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Plan a ride" }));
+  expect(isWelcomed()).toBe(false);
+  reload();
+  expect(isWelcomed()).toBe(true);
+  refuse.mockRestore();
+});
+
 test("FR52, QR5: new riders start with the simple view, and find loops without opening anything", async () => {
   localStorage.clear();
-  await findLoops();
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "Plan a ride" }));
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   expect(screen.queryByRole("radio", { name: "A to B" })).toBeNull();
   expect(screen.queryByLabelText("Breaks")).toBeNull();
   await screen.findByRole("heading", { name: "One loop fits your day" });

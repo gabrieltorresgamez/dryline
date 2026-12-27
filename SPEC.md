@@ -44,6 +44,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR49 | Must | Routes stay within Switzerland. If a start location or imported route lies outside the covered area, the app says so. |
 | FR48 | Could | In a later version, routes can go up to about 50 km beyond the Swiss border. |
 | FR52 | Should | The user can switch between a simple and a full view, and the choice is kept on the device. The simple view shows only the start, date, times, longest riding time, round trips, the suggested rides with their reason, the map, the weather along the ride, and sharing, saving, and GPX export. New users start with it, and people who already have saved rides or settings with the full view. Both views give the same rides for the same entries, open shared and saved rides completely, and show the same warnings, confirmations, data age, and safety notice. The simple view names settings that aren't at their default and offers to reset them. Switching keeps what was entered. |
+| FR55 | Should | On the first visit, the app says what it is for before it shows the form, and offers an example with real rides and the current forecast. Once closed, this doesn't appear again on that device. Shared rides open directly, without it. |
 
 ### Fuel and breaks
 

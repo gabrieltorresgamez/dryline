@@ -18,7 +18,7 @@
     type Waypoint,
   } from "./api";
   import Export from "./Export.svelte";
-  import { nextDaylight } from "./daylight";
+  import { nextDaylight, tomorrow } from "./daylight";
   import { dayName, duration, minutesLater, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
@@ -37,10 +37,12 @@
     addHeights,
     bikeOf,
     drop,
+    DEFAULT_PREFERENCES,
     dropEverything,
     keepPanel,
     loadPanel,
     fuelOf,
+    isFirstVisit,
     isKept,
     keep,
     keepPreferences,
@@ -61,6 +63,7 @@
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
+  import Welcome from "./Welcome.svelte";
   import WaypointEditor from "./WaypointEditor.svelte";
   import { aged, clock, dayAndClock, partAt } from "./weather";
 
@@ -77,6 +80,8 @@
   let hasPreferences = $state(isKept());
   /** Fewer options, never fewer warnings (FR52). */
   let isSimple = $state(loadView());
+  /** Says what Dryline is for, in place of the form (FR55). */
+  let isWelcome = $state(isFirstVisit());
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
   let rain = $state.raw<RainPicture | null>(null);
@@ -273,6 +278,21 @@
     return { from: Date.parse(parts[0]!.earliest), to: Date.parse(parts.at(-1)!.latest) };
   });
 
+  function closeWelcome() {
+    isWelcome = false;
+    keepView(isSimple); // From now on, it isn't the first visit.
+  }
+
+  /** A normal search. Nothing of it is kept as the rider's own settings. */
+  async function showExample() {
+    keepView(isSimple);
+    const start = { name: "Zürich main station", position: [8.5402, 47.3782] as Position };
+    const { riding, roads, limits } = DEFAULT_PREFERENCES;
+    const { date, leave, back } = tomorrow();
+    const times = { date, leave, back, maxRidingMinutes: riding, breakMinutes: null };
+    await find({ start, end: null, ...times, roads, limits, fuel: null });
+  }
+
   function setEnd(place: Start | null) {
     end = place;
     isOneWay = place !== null;
@@ -440,7 +460,7 @@
     showView(loadView());
     window.applyTheme();
     void dropMaps([]);
-    if (view === "form") void focus("ride");
+    if (view === "form") void focus(isWelcome ? "welcome-title" : "ride");
   }
 
   const LOST = "Your location isn't available. Tap the map where you are.";
@@ -539,9 +559,16 @@
         ride = asked;
         suggestions = found;
         view = "loops";
+        if (isWelcome) {
+          // The example, as if the rider had entered it, so that it can be changed.
+          ({ start, date } = asked);
+          entries = { ...entries, leave: asked.leave, back: asked.back };
+          isWelcome = false;
+        }
         void makeMore(asked);
       },
     );
+    if (!worked) isWelcome = false; // An answer that came too late leaves it open.
     // The button lost the focus while it was disabled.
     await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
   }
@@ -763,7 +790,7 @@
     found = null;
     selected = null;
     sharing = false;
-    void focus("ride");
+    void focus(isWelcome ? "welcome-title" : "ride");
   }
 
   async function openLink() {
@@ -827,6 +854,7 @@
       return needed !== null;
     }
     if (!busy) {
+      if (isWelcome) closeWelcome();
       if (aim === "end") end = place;
       else start = place;
     }
@@ -1064,17 +1092,29 @@
   {/snippet}
 
   <main>
-    <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
+    {#if view !== "form" || !isWelcome}
+      <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
+    {/if}
     <div class="side" inert={isMapOnTop} bind:offsetWidth={sideWidth}>
       <div class="scroll">
         <div class={["panel", view]}>
           <!-- Hidden instead of removed, so your entries stay. -->
-          <div hidden={view !== "form" || !rides.length}>
+          {#if view === "form" && isWelcome}
+            <Welcome
+              {busy}
+              onplan={() => {
+                closeWelcome();
+                void focus("start");
+              }}
+              onexample={showExample}
+            />
+          {/if}
+          <div hidden={view !== "form" || isWelcome || !rides.length}>
             {#if rides.length}
               <SavedRides {rides} limits={entries.limits} onopen={openSaved} ondelete={forget} />
             {/if}
           </div>
-          <div hidden={view !== "form"}>
+          <div hidden={view !== "form" || isWelcome}>
             <RideForm
               bind:start
               bind:end
