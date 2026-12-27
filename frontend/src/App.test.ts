@@ -1640,6 +1640,16 @@ test("FR50: Google gets the ride only after a notice, which says that the start 
   );
 });
 
+test("FR18, FR50: a danger comes before the notice about Google, and a caution after it", async () => {
+  withForecast({}, { ice: true, temperature: -2 });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Traffic in Google Maps" }));
+  expect(text(screen.getByRole("dialog"))).toMatch(
+    /Ice possible.*Google gets this route.*Google may choose other roads.*Pass status unknown/,
+  );
+});
+
 test("FR50: the notice also comes before a ride that has no warnings", async () => {
   const opened = vi.fn();
   vi.stubGlobal("open", opened);

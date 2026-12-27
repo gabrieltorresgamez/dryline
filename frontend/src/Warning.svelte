@@ -30,6 +30,11 @@
     background: var(--danger);
   }
 
+  /* The orange of the ring is too weak on yellow. */
+  .warning :global(:focus-visible) {
+    outline-color: var(--ink);
+  }
+
   .text {
     display: grid;
     flex: 1;
