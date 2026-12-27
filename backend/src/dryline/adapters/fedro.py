@@ -32,6 +32,7 @@ from dryline.adapters.answers import (
     read_limited,
 )
 from dryline.core.closures import Closure, Disruption, DisruptionKind
+from dryline.core.content import distance_metres
 from dryline.core.routing import Point
 
 logger = logging.getLogger(__name__)
@@ -75,6 +76,7 @@ MAX_FEED_UNPACKED_BYTES = 30 * 1024 * 1024
 MAX_TABLE_ZIP_BYTES = 10 * 1024 * 1024
 MAX_TABLE_MEMBER_BYTES = 20 * 1024 * 1024
 MAX_CHAIN_STEPS = 200
+MAX_LINE_METRES = 30_000.0  # Two points farther apart aren't one stretch of road.
 _CHUNK_SIZE = 64 * 1024
 
 _CLOSURE_TYPES = frozenset({"roadClosed", "closedPermanentlyForTheWinter", "carriagewayClosures"})
@@ -457,8 +459,12 @@ def _extract_locations(group: ET.Element) -> tuple[_ParsedLoc, ...]:
             p_from = _parse_point_coords(_child(el, "from"))
             p_to = _parse_point_coords(_child(el, "to"))
             if p_from is not None and p_to is not None:
-                pts = (p_from,) if p_from == p_to else (p_from, p_to)
-                found.append(_CoordsLoc(points=pts))
+                if p_from == p_to:
+                    found.append(_CoordsLoc(points=(p_from,)))
+                elif distance_metres(p_from, p_to) > MAX_LINE_METRES:
+                    found += [_CoordsLoc(points=(p_from,)), _CoordsLoc(points=(p_to,))]
+                else:
+                    found.append(_CoordsLoc(points=(p_from, p_to)))
             elif p_from is not None:
                 found.append(_CoordsLoc(points=(p_from,)))
             elif p_to is not None:
