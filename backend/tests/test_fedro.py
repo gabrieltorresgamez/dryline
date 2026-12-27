@@ -349,6 +349,8 @@ def test_fr21_tpeg_point_and_linear_coordinates() -> None:
     [
         # 189 km apart, so one of them is wrong. "middle" is on the straight line.
         ((6.90, 46.60), (9.36, 46.80), {"start", "end"}),
+        # 53 km apart, longer than any pass road.
+        ((7.78, 46.70), (8.48, 46.70), {"middle"}),
         # 9 km apart: one stretch of road, with a pass on it.
         ((8.07, 46.70), (8.19, 46.70), {"middle"}),
     ],
