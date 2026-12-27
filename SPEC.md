@@ -32,7 +32,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | ID | Priority | Requirement |
 |---|---|---|
 | FR1 | Must | The user can enter a start location, date, time window, maximum riding time, and planned breaks. Without breaks entered, the app uses a default and shows it. |
-| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. The riding time is 85–100% of the maximum, and the whole ride, including breaks, fits the time window. |
+| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. It suggests at least 5 clearly different ones where the roads allow it, and more on request. At least one uses 85–100% of the maximum riding time if possible, and others can be shorter, down to about half. Each ride, including breaks, fits the time window. |
 | FR3 | Must | The system suggests curated loops, including the ride there and back, if they fit the time window. |
 | FR4 | Must | The user can add, move, and remove waypoints. |
 | FR5 | Should | The user can plan a route from A to B. |

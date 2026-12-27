@@ -2,18 +2,21 @@
   export interface Making {
     isBusy: boolean;
     count: number;
+    /** How many the last search added to a list that was already there. */
+    added?: number;
     problem: string;
   }
 </script>
 
 <script lang="ts">
-  import type { Loop, Suggestions } from "./api";
+  import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
   import { duration, isLink, kilometres, longDate } from "./format";
   import Sources from "./Sources.svelte";
   import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
   import { onCard } from "./warnings";
+  import { tick } from "svelte";
   import { clock, outlook } from "./weather";
 
   let {
@@ -23,6 +26,7 @@
     isOneWay,
     isRest = false,
     onunknown,
+    onfurther,
     selected,
     onopen,
   }: {
@@ -35,13 +39,15 @@
     /** The first one that Dryline didn't make is the rest of a ride that has begun. */
     isRest?: boolean;
     onunknown: () => void;
+    onfurther: () => Promise<void>;
     /** The one on the map. */
     selected: Loop | null;
     onopen: (loop: Loop) => void;
   } = $props();
 
   const said = $derived.by(() => {
-    const { isBusy, count, problem } = making;
+    const { isBusy, count, added, problem } = making;
+    if (added !== undefined) return ""; // Said at the end of the list, where the button is
     if (isRest) {
       const plan = found.loops.find((loop) => loop.id === "rest")!;
       if (!isTrouble(plan)) return "Nothing on it needs your attention. Stay on your ride.";
@@ -64,6 +70,32 @@
     return "Dryline found no good round trip for your start and times. Try other times, or another start.";
   });
 
+  const added = $derived.by(() => {
+    const { isBusy, added, problem } = making;
+    if (added === undefined || problem) return "";
+    if (isBusy) return "This takes a few seconds.";
+    if (!added) return "Dryline found no more loops for your start and times.";
+    return `${added} more ${added > 1 ? "loops are" : "loop is"} in the list, marked “New”. The best weather comes first.`;
+  });
+  const canAdd = $derived(
+    !isOneWay &&
+      !isRest &&
+      making.count > 0 &&
+      (making.added === undefined
+        ? !making.isBusy
+        : making.isBusy || making.added > 0 || !!making.problem) &&
+      found.loops.length <= MOST_SHOWN,
+  );
+  let end = $state<HTMLElement>();
+
+  async function addMore() {
+    if (making.isBusy) return;
+    await onfurther();
+    await tick();
+    end?.scrollIntoView({ block: "center" }); // The new cards moved it away.
+    if (!canAdd) end?.focus(); // The button is gone.
+  }
+
   /** The label on each card says it too. */
   const isObvious = $derived(!isRest && !making.isBusy && making.count > 0);
   const MOST = 3; // Warnings on a card. The ride itself names all of them.
@@ -71,6 +103,13 @@
   const what = $derived(isOneWay ? "ride" : "loop");
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
 </script>
+
+{#snippet trouble()}
+  <p class="problem" role="alert">
+    Dryline couldn't make {making.added === undefined ? "" : "more "}{what}s for your start and
+    times. {making.problem}
+  </p>
+{/snippet}
 
 <section aria-labelledby="loops-title">
   <h2 id="loops-title" tabindex="-1">
@@ -84,10 +123,8 @@
   </h2>
 
   <p role="status" class={{ hidden: !said || isObvious }}>{said}</p>
-  {#if making.problem}
-    <p class="problem" role="alert">
-      Dryline couldn't make {what}s for your start and times. {making.problem}
-    </p>
+  {#if making.problem && making.added === undefined}
+    {@render trouble()}
   {/if}
   {#if isOneWay}
     {#if found.shortest}
@@ -177,6 +214,7 @@
           <span class="row meta-small">
             {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
             <Tag {loop} />
+            {#if loop.isNew}<span class="new label">New</span>{/if}
           </span>
           <span class="meta-small">
             {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(loop)}
@@ -200,6 +238,15 @@
       </li>
     {/each}
   </ul>
+  {#if making.problem && making.added !== undefined}
+    {@render trouble()}
+  {/if}
+  <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
+  {#if canAdd}
+    <button type="button" class="control" aria-disabled={making.isBusy} onclick={addMore}>
+      {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
+    </button>
+  {/if}
   <Sources {found} loops={found.loops} />
 </section>
 
@@ -272,6 +319,13 @@
     stroke: currentColor;
     stroke-width: 1.5;
     stroke-linejoin: round;
+  }
+
+  .new {
+    padding: 0.125rem var(--space-2);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius-sm);
+    font-weight: 600;
   }
 
   .dangers {

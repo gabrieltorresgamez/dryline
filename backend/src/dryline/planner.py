@@ -9,7 +9,7 @@ from dryline.core.area import Area
 from dryline.core.closures import Closure, Closures, Disruption, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
 from dryline.core.fuel import RoutePlace, places_along, without_detour
-from dryline.core.generating import generate, riding_quality
+from dryline.core.generating import Shown, generate, riding_quality
 from dryline.core.judging import (
     DEFAULT_LIMITS,
     Assessment,
@@ -22,7 +22,7 @@ from dryline.core.judging import (
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, follow, own_ride
-from dryline.core.places import Place, Station, spread
+from dryline.core.places import Place, Station, Town, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
 from dryline.core.sun import Horizon, advantage, with_sun
@@ -99,15 +99,17 @@ class Generator(Protocol):
         /,
         *,
         is_hurried: bool,
+        shown: tuple[Shown, ...] = (),
     ) -> Suggestions: ...
 
 
 class HereGenerator:
     """In this process."""
 
-    def __init__(self, router: Engine, height: Height) -> None:
+    def __init__(self, router: Engine, height: Height, towns: Sequence[Town] = ()) -> None:
         self._router = router
         self._height = height
+        self._towns = towns
 
     def __call__(
         self,
@@ -119,6 +121,7 @@ class HereGenerator:
         roads: Roads,
         *,
         is_hurried: bool,
+        shown: tuple[Shown, ...] = (),
     ) -> Suggestions:
         return generate(
             ride,
@@ -129,6 +132,8 @@ class HereGenerator:
             preferring(self._router, roads),
             self._height,
             is_hurried=is_hurried,
+            towns=self._towns,
+            shown=shown,
         )
 
 
@@ -229,13 +234,25 @@ class Planner:
         roads: Roads = USUAL_ROADS,
         *,
         is_hurried: bool = False,
+        shown: tuple[Shown, ...] = (),
     ) -> Found:
-        """Rides made for this rider (FR2, FR5). Takes longer than the curated ones."""
+        """Rides made for this rider (FR2, FR5), other ones than those that are shown already.
+
+        Takes longer than the curated ones.
+        """
         self._check_area([ride.start, *([ride.end] if ride.end else [])])
+        self._check_area([stop for one in shown for stop in one.stops])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
         found = self._generator(
-            ride, passes, known, closures, self._road_places, roads, is_hurried=is_hurried
+            ride,
+            passes,
+            known,
+            closures,
+            self._road_places,
+            roads,
+            is_hurried=is_hurried,
+            shown=shown,
         )
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
