@@ -18,9 +18,9 @@ from dryline.core.content import (
 )
 from dryline.core.generating import (
     CALCULATED,
-    HOPELESS,
-    HURRIED_HOPELESS,
+    HARD_CALCULATED,
     MOST_STOPS,
+    NO_EASY_ONE,
     WANTED,
     Shown,
     _Guess,
@@ -110,7 +110,7 @@ def search(
     closures: Sequence[Closure] = (),
     router: StraightRoads | None = None,
     height: Height = lambda _: 400.0,
-    is_hurried: bool = False,
+    others_waiting: int = 0,
     end: Point | None = None,
     shown: Sequence[Shown] = (),
 ) -> Suggestions:
@@ -125,7 +125,7 @@ def search(
         STATIONS,
         router or StraightRoads(),
         height,
-        is_hurried=is_hurried,
+        others_waiting=others_waiting,
         shown=shown,
     )
 
@@ -290,10 +290,10 @@ def test_qr2_calculates_only_a_few_loops() -> None:
     make(5, router=easy)
     make(5, router=hard)
     assert easy.asked <= CALCULATED * (MOST_STOPS + 1)
-    assert hard.asked <= HOPELESS * (MOST_STOPS + 1)
+    assert hard.asked <= HARD_CALCULATED * (MOST_STOPS + 1)
     hurried = RoadsOverTheStart()
-    make(5, router=hurried, is_hurried=True)
-    assert hurried.asked <= HURRIED_HOPELESS * (MOST_STOPS + 1)
+    make(5, router=hurried, others_waiting=1)
+    assert hurried.asked <= NO_EASY_ONE * (MOST_STOPS + 1)
     for roads in (easy, hard):
         assert len(set(roads.ways)) == roads.asked  # Never the same way twice
 
@@ -523,7 +523,7 @@ def test_fr5_fr21_fr22_no_way_to_the_end_uses_a_closed_or_unknown_pass(
 
 
 def test_fr5_in_a_hurry_there_is_still_more_than_the_direct_way() -> None:
-    assert len(make(4, end=END, is_hurried=True)) == 2
+    assert len(make(4, end=END, others_waiting=1)) == 2
 
 
 def test_fr5_other_ways_say_where_they_lead() -> None:
