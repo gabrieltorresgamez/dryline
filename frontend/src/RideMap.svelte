@@ -215,7 +215,12 @@
         source,
         type: "line",
         layout: round,
-        paint: { "line-color": color, "line-width": width },
+        paint: {
+          "line-color": color,
+          "line-width": width,
+          "line-opacity": 0,
+          "line-opacity-transition": { duration: 400, delay: 0 },
+        },
       });
     line("others", "others", OTHER, 3);
     line("route-outline", "route", OUTLINE, 8);
@@ -223,7 +228,10 @@
     // Above the chosen one, or it would have gaps where both use the same road.
     line("offered-outline", "others", PLATE, 10);
     line("offered", "others", OUTLINE, 6);
-    for (const id of OFFERED) target.setFilter(id, ["==", ["get", "id"], ""]);
+    for (const id of OFFERED) {
+      target.setFilter(id, ["==", ["get", "id"], ""]);
+      target.setPaintProperty(id, "line-opacity", 1); // Under the mouse, there is no time to fade.
+    }
     target.addSource("places", { type: "geojson", data: empty });
     for (const kind of SIGNS) target.addImage(kind, sign(kind), { pixelRatio: 2 });
     target.addLayer({
@@ -460,17 +468,29 @@
 
   $effect(() => {
     if (!map || !ready) return;
+    const target = map;
     const current = selected;
-    map
-      .getSource<GeoJSONSource>("others")!
-      .setData(lines(loops.filter((loop) => loop !== current)));
-    map.getSource<GeoJSONSource>("route")!.setData(lines(current ? [current] : []));
-    if (!current) return;
+    const others = loops.filter((loop) => loop !== current);
+    const drawn = [
+      map.getSource<GeoJSONSource>("others")!.setData(lines(others)),
+      map.getSource<GeoJSONSource>("route")!.setData(lines(current ? [current] : [])),
+    ];
+    let isOver = false;
+    // The first rides appear softly, once they are ready. Later ones replace them at once.
+    const fade = (opacity: number) => {
+      for (const id of ["others", "route-outline", "route"])
+        if (!isOver) target.setPaintProperty(id, "line-opacity", opacity);
+    };
+    if (current || others.length) void Promise.allSettled(drawn).then(() => fade(1));
+    else fade(0);
+    const stop = () => void (isOver = true);
+    if (!current) return stop;
     const before = isMoved;
     isMoved = true; // One fit is enough if the size changes now.
     map.resize(); // The elevation below it may have just appeared.
     isMoved = before;
     fit(true);
+    return stop;
   });
 
   $effect(() => {

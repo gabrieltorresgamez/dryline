@@ -90,6 +90,8 @@
   let wantsPlaces = $state<boolean | null>(null);
   /** The size of the chart below the map. */
   let dock = $state<Dock>("compact");
+  /** In px, once there was one. The next one takes the same space. */
+  let chartHeight = $state(0);
   // There is room for the heights and the weather below the map.
   const isWide = new MediaQuery("(width >= 60rem) and (height > 30rem)");
   // The map is beside the panel. The same as in the styles below.
@@ -601,7 +603,8 @@
       making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
       if (!suggestions) return;
       const now = Date.now();
-      const before = kept().map((loop) => ({ ...loop, isNew: false }));
+      // The last ones that were added stay marked if there are no others.
+      const before = kept().map((loop) => (more ? { ...loop, isNew: false } : loop));
       const fresh = made.loops.map((loop) => ({ ...loop, isNew: isFurther }));
       // The direct way can be what is left of the ride anyway.
       const isNew = (loop: Loop) =>
@@ -613,6 +616,7 @@
         aged({ ...suggestions, loops: before }, now),
         aged(others, now),
         asked,
+        isFurther,
       );
       if (view !== "loops") return;
       found = suggestions;
@@ -910,7 +914,7 @@
 <svelte:window bind:innerWidth={windowWidth} onhashchange={openLink} onpopstate={mapClosed} />
 
 {#snippet charts(loop: Loop)}
-  <div class="charts">
+  <div class="charts" bind:offsetHeight={chartHeight}>
     {#if isWide.current || !isSide.current}
       <RideChart {loop} {isSimple} bind:share bind:dock onheights={keepHeights} />
     {:else}
@@ -1384,6 +1388,14 @@
       <!-- On a phone also before the map is opened, because a kept ride needs its heights. -->
       {#if selected && (isWide.current || (!isSide.current && hasChart))}
         {@render charts(selected)}
+      {:else if !selected && isWide.current && (busy || making.isBusy)}
+        <!-- Otherwise the map would shrink when the first ride arrives. -->
+        <div
+          class="charts"
+          style:height={dock !== "compact" && chartHeight ? `${chartHeight}px` : null}
+        >
+          <div class="kept"></div>
+        </div>
       {/if}
     </div>
   </main>
@@ -1591,7 +1603,36 @@
   }
 
   .charts {
+    container: charts / inline-size;
+    flex: none;
     border-top: 1px solid var(--hairline);
+  }
+
+  .kept {
+    height: var(--chart-compact);
+  }
+
+  /* As high as the compact chart gets with rain and every sign explained, for each width. */
+  .charts > :global(*) {
+    --chart-compact: 22.75rem;
+  }
+
+  @container charts (width >= 37rem) {
+    .charts > :global(*) {
+      --chart-compact: 20.125rem;
+    }
+  }
+
+  @container charts (width >= 53rem) {
+    .charts > :global(*) {
+      --chart-compact: 16.5rem;
+    }
+  }
+
+  @container charts (width >= 64rem) {
+    .charts > :global(*) {
+      --chart-compact: 15.5rem;
+    }
   }
 
   .about {

@@ -307,17 +307,26 @@ export async function makeLoops(
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
 }
 
-/** Both in one list, the best weather first (FR14). */
-export function together(picked: Suggestions, made: Suggestions, ride: Ride): Suggestions {
+/** Both in one list, the best weather first (FR14). Further ones come after those already shown. */
+export function together(
+  picked: Suggestions,
+  made: Suggestions,
+  ride: Ride,
+  isFurther = false,
+): Suggestions {
   if (!picked.loops.length && ride.end) return made;
+  const ranked = (loops: Loop[]) =>
+    loops.toSorted((a, b) => {
+      const i = a.forecast.rank.findIndex((value, i) => value !== b.forecast.rank[i]);
+      return i < 0 ? 0 : a.forecast.rank[i]! - b.forecast.rank[i]!;
+    });
   const checked = [made.closures_checked];
   if (!picked.is_partial) checked.push(picked.closures_checked);
   return {
     ...picked,
-    loops: [...picked.loops, ...made.loops].sort((a, b) => {
-      const i = a.forecast.rank.findIndex((value, i) => value !== b.forecast.rank[i]);
-      return i < 0 ? 0 : a.forecast.rank[i]! - b.forecast.rank[i]!;
-    }),
+    loops: isFurther
+      ? [...picked.loops, ...ranked(made.loops)]
+      : ranked([...picked.loops, ...made.loops]),
     avoids_unknown: made.avoids_unknown,
     available: picked.available + made.available,
     closures_checked: checked.includes(null) ? null : checked.sort()[0]!,
