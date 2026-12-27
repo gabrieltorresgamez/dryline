@@ -87,6 +87,30 @@
     background: rgb(32 21 21 / 60%);
   }
 
+  /* Only when it opens. It closes at once. */
+  dialog[open],
+  dialog[open]::backdrop {
+    transition:
+      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
+      scale 200ms cubic-bezier(0.23, 1, 0.32, 1);
+
+    @starting-style {
+      opacity: 0;
+    }
+  }
+
+  dialog[open] {
+    @starting-style {
+      scale: 0.98;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    dialog[open] {
+      transition-property: opacity;
+    }
+  }
+
   .warnings {
     display: grid;
     gap: var(--space-4);
