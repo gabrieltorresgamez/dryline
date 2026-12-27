@@ -470,7 +470,7 @@
   .compact {
     --high: 3.75rem;
 
-    min-height: var(--chart-compact); /* The same with and without rain */
+    min-height: var(--chart-compact); /* The same for every ride. Set around it. */
     padding-bottom: var(--space-2);
   }
 

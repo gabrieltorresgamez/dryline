@@ -1390,7 +1390,12 @@
         {@render charts(selected)}
       {:else if !selected && isWide.current && (busy || making.isBusy)}
         <!-- Otherwise the map would shrink when the first ride arrives. -->
-        <div class="charts kept" style:height={chartHeight ? `${chartHeight}px` : null}></div>
+        <div
+          class="charts"
+          style:height={dock !== "compact" && chartHeight ? `${chartHeight}px` : null}
+        >
+          <div class="kept"></div>
+        </div>
       {/if}
     </div>
   </main>
@@ -1598,12 +1603,36 @@
   }
 
   .charts {
+    container: charts / inline-size;
+    flex: none;
     border-top: 1px solid var(--hairline);
   }
 
   .kept {
-    flex: none;
-    height: calc(var(--chart-compact) + 1px);
+    height: var(--chart-compact);
+  }
+
+  /* As high as the compact chart gets with rain and every sign explained, for each width. */
+  .charts > :global(*) {
+    --chart-compact: 22.75rem;
+  }
+
+  @container charts (width >= 37rem) {
+    .charts > :global(*) {
+      --chart-compact: 20.125rem;
+    }
+  }
+
+  @container charts (width >= 53rem) {
+    .charts > :global(*) {
+      --chart-compact: 16.5rem;
+    }
+  }
+
+  @container charts (width >= 64rem) {
+    .charts > :global(*) {
+      --chart-compact: 15.5rem;
+    }
   }
 
   .about {
