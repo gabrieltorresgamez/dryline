@@ -12,14 +12,16 @@ afterEach(() => {
 test("FR53, QR18: the label says what is missing, follows the clock after a sleep, and nothing stays once it is off", async () => {
   vi.useFakeTimers({ now: new Date("2027-07-03T08:00:00Z"), toFake: ["Date"] });
   const asked: number[] = [];
+  const dark: boolean[] = [];
   let answer = () => {};
   vi.stubGlobal(
     "Worker",
     class {
       onmessage?: (event: unknown) => void;
       postMessage(data: unknown) {
-        if (typeof data !== "number") return;
-        asked.push(data);
+        if (!Array.isArray(data)) return;
+        asked.push(data[0]);
+        dark.push(data[1]);
         answer = () => this.onmessage?.({ data: new Uint8ClampedArray(4) });
       }
       terminate() {}
@@ -52,6 +54,16 @@ test("FR53, QR18: the label says what is missing, follows the clock after a slee
   await label("Now, 10:00. Shadows: without trees or buildings. Hatched, farther out: unknown.");
   expect(drawn).toHaveBeenCalledOnce();
   expect(picture).not.toBeNull();
+  // Another theme while the worker is busy with the next picture
+  expect(dark).toEqual([false]);
+  document.documentElement.dataset.theme = "dark";
+  await vi.waitFor(() => expect(dark).toEqual([false, true]));
+  document.documentElement.dataset.theme = "light";
+  await new Promise((resolve) => setTimeout(resolve));
+  answer();
+  await vi.waitFor(() => expect(dark).toEqual([false, true, false]));
+  answer();
+  asked.length = 1; // The times count again from here.
   // The phone sleeps for five hours.
   vi.setSystemTime(new Date("2027-07-03T13:00:00Z"));
   await fireEvent(document, new Event("visibilitychange"));

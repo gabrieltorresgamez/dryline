@@ -2646,8 +2646,8 @@ test("FR53: the shadows are for the arrival at the place that the rider points a
     class {
       onmessage?: (event: unknown) => void;
       postMessage(data: unknown) {
-        if (typeof data !== "number") return;
-        asked.push(data);
+        if (!Array.isArray(data)) return;
+        asked.push(data[0]);
         answer = () => this.onmessage?.({ data: null }); // Night, because jsdom has no canvas.
       }
       terminate() {}
