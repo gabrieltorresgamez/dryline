@@ -195,3 +195,4 @@ def test_qr2_fr21_only_looking_at_near_parts_of_the_way_gives_the_same_distances
             one = Pass("one", "One", place)
             assert bool(passes_on(line, {"one": one})) == (exact <= 300)
     assert min(counted.values()) > 50
+    assert passes_on([], PASSES) == ()
