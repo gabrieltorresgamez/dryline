@@ -104,6 +104,11 @@ label {
   font: var(--text-meta);
 }
 
+/* With its own look, iOS makes these wider than their place: it forces content-box on them. */
+.control:is([type="date"], [type="time"]) {
+  appearance: none;
+}
+
 .control::placeholder {
   color: var(--ink-muted);
   opacity: 1;
