@@ -1,5 +1,7 @@
 import gzip
 import itertools
+import math
+import random
 import re
 import threading
 import time
@@ -23,7 +25,15 @@ from dryline.adapters.rain import NO_FORECAST, RainHour
 from dryline.content import ContentError
 from dryline.core.area import Area
 from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
-from dryline.core.content import Content, Loop, Pass, PassStatus, Waypoint, distance_metres
+from dryline.core.content import (
+    Content,
+    Loop,
+    Pass,
+    PassStatus,
+    Waypoint,
+    distance_metres,
+    distance_to_line_metres,
+)
 from dryline.core.generating import Shown
 from dryline.core.judging import Spot, Weather
 from dryline.core.places import Place, Station
@@ -33,7 +43,7 @@ from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import USUAL_ROADS, Found, Planner
-from dryline.web import GENERATED_AT_ONCE, MOST_WAITING, _part, create_app
+from dryline.web import GENERATED_AT_ONCE, MOST_WAITING, _part, _thin, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
@@ -1381,3 +1391,21 @@ def test_c7_fr43_only_the_hours_of_the_ride_and_the_day_before_have_to_be_the_ne
         for key in ("leave", "back")
     )
     assert (first, last) == (leave - timedelta(hours=24), back + timedelta(minutes=45))
+
+
+def test_qr2_a_thinner_line_is_never_more_than_a_metre_off() -> None:
+    chance = random.Random(1)
+    bends = [
+        (i / 5000, math.sin(i / 40) / 300 + chance.uniform(-1, 1) / 200_000) for i in range(900)
+    ]
+    line = [(round(8.5 + x, 5), round(47 + y, 5)) for x, y in bends]
+    for one in (line, [*line, *reversed(line[:-1])]):  # Also there and back on the same road
+        thin = _thin(one)
+        assert len(thin) < len(one) / 2
+        assert (thin[0], thin[-1]) == (one[0], one[-1])
+        steps = iter(one)
+        assert all(point in steps for point in thin)  # In the same order
+        kept = [Point(*point) for point in thin]
+        assert max(distance_to_line_metres(Point(*point), kept) for point in one) <= 1.01
+    for short in ([], line[:1], line[:2]):
+        assert _thin(short) == short

@@ -6,8 +6,10 @@ const PATIENCE = 4000; // With bad reception, a saved answer now is better than 
 
 addEventListener("install", (event) => {
   // No skipWaiting: an open page still needs the files of its own version.
-  // Past the cache of the browser, or an old page could end up beside new files.
-  const files = ["/", ...FILES].map((file) => new Request(file, { cache: "reload" }));
+  // Past the cache of the browser, or an old page could end up beside new files. Those in /assets/
+  // get another name when they change, so the browser's copy is as good.
+  const cache = (file) => (file.startsWith("/assets/") ? "default" : "reload");
+  const files = ["/", ...FILES].map((file) => new Request(file, { cache: cache(file) }));
   event.waitUntil(caches.open(APP).then((cache) => cache.addAll(files)));
 });
 
