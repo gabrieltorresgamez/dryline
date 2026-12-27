@@ -316,7 +316,8 @@ def generate(
     for number in range(most_calculated):
         if not guesses or len(found) >= enough or (end and found and number >= CALCULATED):
             break
-        if not end and not found and number == NO_EASY_ONE:
+        # Later answers often fail at first because the loops are like those shown.
+        if not end and not found and number == NO_EASY_ONE and (is_hurried or not shown):
             if is_hurried:
                 break
             is_hard = True
@@ -326,7 +327,7 @@ def generate(
                 learned.take(road)
             aims = (1.0,)
         if (not end and found and roads.asked >= most_routes) or (
-            is_hard and number >= HARD_CALCULATED
+            is_hard and not found and number >= HARD_CALCULATED
         ):
             break
         needs_full = needs_full and number < FULL_CALCULATED
