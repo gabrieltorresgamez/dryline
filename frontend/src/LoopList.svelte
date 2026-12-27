@@ -314,6 +314,11 @@
     overflow: hidden;
   }
 
+  /* The map would cover half of the line. The border and the background are enough. */
+  .choice.mapped[aria-current="true"] {
+    box-shadow: none;
+  }
+
   .credit {
     color: var(--ink-muted);
   }
