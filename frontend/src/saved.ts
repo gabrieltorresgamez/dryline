@@ -128,7 +128,7 @@ export const keepPanel = (width: number) => write(PANEL, width);
 /** The width that the rider chose for the panel, in px. */
 export function loadPanel(): number | null {
   const kept = read<unknown>(PANEL, null);
-  return typeof kept === "number" ? kept : null;
+  return typeof kept === "number" && Number.isFinite(kept) && kept > 0 ? kept : null;
 }
 
 /** The same stops and roads are the same ride, also on another day. */

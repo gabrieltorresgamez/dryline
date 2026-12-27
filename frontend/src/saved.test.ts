@@ -73,8 +73,10 @@ test("without room, nothing that was saved before is lost", () => {
 test("FR29: damaged data and settings of an older version don't stop the app", () => {
   localStorage.setItem("dryline-rides", "{broken");
   localStorage.setItem("dryline-preferences", '{"leave":"07:00","limits":{"rain":1}}');
-  localStorage.setItem("dryline-panel", '"wide"');
-  expect(loadPanel()).toBeNull();
+  for (const width of ['"wide"', "0", "-5", "1e999"]) {
+    localStorage.setItem("dryline-panel", width);
+    expect(loadPanel()).toBeNull();
+  }
   expect(loadRides()).toEqual([]);
   expect(loadPreferences()).toEqual({
     ...DEFAULT_PREFERENCES,
