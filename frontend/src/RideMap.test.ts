@@ -20,6 +20,8 @@ const painted: Record<string, unknown> = {};
 const below: Record<string, string> = {};
 const signs: Record<string, unknown> = {};
 const filters: Record<string, unknown> = {};
+/** Until the lines are ready to be drawn. */
+let drawing = Promise.resolve();
 vi.mock("maplibre-gl", () => {
   class Map {
     touchZoomRotate = { disableRotation: () => {} };
@@ -56,7 +58,10 @@ vi.mock("maplibre-gl", () => {
         play: () => plays.push(this.sources[id]),
         pause() {},
         updateImage: ({ url }: { url: string }) => updates.push(url),
-        setData: (data: (typeof shown)[string]) => (shown[id] = data),
+        setData: (data: (typeof shown)[string]) => {
+          shown[id] = data;
+          return drawing;
+        },
       };
     }
     addControl() {}
@@ -347,4 +352,14 @@ test("QR6: the first rides appear softly on the map", async () => {
   await vi.waitFor(() => expect(now()).toEqual([1, 1]));
   await rerender({ loops: [], selected: null });
   expect(now()).toEqual([0, 0]);
+
+  let finish = () => {};
+  drawing = new Promise((done) => (finish = done));
+  await rerender({ loops: [RIDE], selected: RIDE });
+  expect(now()).toEqual([0, 0]); // The lines aren't there yet.
+  await rerender({ loops: [], selected: null });
+  finish();
+  await new Promise((done) => setTimeout(done));
+  expect(now()).toEqual([0, 0]); // Too late
+  drawing = Promise.resolve();
 });
