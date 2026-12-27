@@ -14,7 +14,7 @@
   import { follow } from "./along";
   import type { Loop, Position, RainPicture, Start, Waypoint } from "./api";
   import { OUTLINE, ROUTE } from "./cardmap";
-  import { mapTheme, rainPaint, themed } from "./darkmap.svelte";
+  import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
@@ -118,7 +118,7 @@
           style: MAP_STYLE,
           // MapLibre asks again when it gets the graphics back, then with the layers from below.
           transformStyle: (_, style) =>
-            theme ? withoutWeather(style) : (theme = themed(style)).first(),
+            theme ? withoutWeather(style) : (theme = themed(calm(style))).first(),
           bounds: SWITZERLAND,
           fitBoundsOptions: { padding: 8 },
           attributionControl: false,
