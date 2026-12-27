@@ -89,11 +89,16 @@ export function darkColours(layers: LayerSpecification[]) {
   }
 }
 
-/** Without the red and pink lines for railways and between cantons, which distract from the route. */
+/** Without railways, the red signs of stations, and borders of cantons, which distract from the route. */
 export function calm(style: StyleSpecification): StyleSpecification {
   const layers = style.layers
     .filter(({ id }) => !id.includes("public_transport"))
     .map((layer) => {
+      if (layer.type === "symbol") {
+        // The names stay, because they help to find the way.
+        const layout = JSON.stringify(layer.layout ?? {}).replace(/"(dot|square)_red"/g, '""');
+        return { ...layer, layout: JSON.parse(layout) };
+      }
       // Not with a filter: two kinds of them can't be mixed, and swisstopo uses both.
       const shown = /^boundary/.test(layer.id)
         ? ["match", ["get", "admin_level"], 2, 1, 0]

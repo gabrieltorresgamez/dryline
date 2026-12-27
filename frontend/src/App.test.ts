@@ -904,7 +904,7 @@ test("QR9: says when there is no forecast at all, and shows no empty table", asy
 test("QR18: the panel never says that there is no rain if a part is missing", async () => {
   withForecast({ outlook: "unknown", has_gaps: true }, { is_complete: false });
   await findLoops();
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Place along the ride" });
   expect(cell("Rain")).toBe("not fully known");
   expect(screen.getByText("Gaps in the forecast")).toBeTruthy();
   expect(screen.getByText(/, gaps/)).toBeTruthy();
@@ -1139,15 +1139,20 @@ test("FR24: the place is gone with the ride, and its text stays while the chart 
   answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [LOOP, other] });
   await findLoops();
   await screen.findByRole("heading", { name: "2 loops fit your day" });
-  const choose = () => fireEvent.input(screen.getByRole("slider"), { target: { value: "50" } });
+  const choose = () =>
+    fireEvent.input(screen.getByRole("slider", { name: "Place along the ride" }), {
+      target: { value: "50" },
+    });
   await choose();
   await fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
-  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.queryByRole("slider", { name: "Place along the ride" })).toBeNull();
   expect(screen.getByText(/^50 km, 793 m · Rain 0\.0 mm\/h/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: /Ricken/ }));
   await vi.waitFor(() => expect(screen.queryByText(/^50 km, /)).toBeNull());
   await fireEvent.click(screen.getByRole("button", { name: "Compact" }));
-  expect(screen.getByRole("slider").getAttribute("aria-valuetext")).toBe("None chosen");
+  expect(
+    screen.getByRole("slider", { name: "Place along the ride" }).getAttribute("aria-valuetext"),
+  ).toBe("None chosen");
 });
 
 test("FR24: dragging the chart open on a ride without a forecast doesn't open the next one", async () => {
@@ -1181,7 +1186,9 @@ test("FR24: the numbers and the chart show the same place", async () => {
   }));
   withForecast({ parts });
   await findLoops();
-  const slider = await screen.findByRole<HTMLInputElement>("slider");
+  const slider = await screen.findByRole<HTMLInputElement>("slider", {
+    name: "Place along the ride",
+  });
   const numbers = screen.getByRole("button", { name: "Weather in numbers" });
   expect(numbers.getAttribute("aria-expanded")).toBe("false");
   await fireEvent.click(numbers); // Makes room for them
@@ -1206,7 +1213,7 @@ test("FR24: on a phone, the place is gone with the chart, and with the ride", as
   isDesktop = false;
   await findLoops();
   await openLoop();
-  const slider = () => screen.getByRole("slider");
+  const slider = () => screen.getByRole("slider", { name: "Place along the ride" });
   await fireEvent.input(slider(), { target: { value: "50" } });
   expect(screen.getByText("50 km")).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
@@ -1217,7 +1224,7 @@ test("FR24: on a phone, the place is gone with the chart, and with the ride", as
 test("QR9, QR18: a ride without any forecast part says that the weather is unknown", async () => {
   withForecast({ outlook: "unknown", has_gaps: true, fetched: null, parts: [] });
   await findLoops();
-  const place = await screen.findByRole("slider");
+  const place = await screen.findByRole("slider", { name: "Place along the ride" });
   const weather = () => ["Arrival", "Rain", "Temp", "Wind / Gusts", "Sky"].map(cell);
   expect(weather()).toEqual(Array(5).fill("unknown"));
   await fireEvent.input(place, { target: { value: "50" } });
@@ -1892,7 +1899,7 @@ test("QR18: an old forecast within the limits is no longer within them", () => {
 test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
   withForecast({ outlook: "over", over: ["cold"] }, { temperature: 2 });
   await findLoops();
-  await screen.findByRole("slider");
+  await screen.findByRole("slider", { name: "Place along the ride" });
   expect(cell("Rain")).toBe("0.0 mm/h (up to 10%)");
   expect(cell("Temp")).toBe("2 to 12 °C");
 });
@@ -2075,9 +2082,9 @@ test("QR17, QR21: on a phone, the map only opens when the rider asks for it", as
   await chooseZurich();
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   await screen.findByRole("heading", { name: "One loop fits your day" });
-  expect(screen.queryByRole("slider")).toBeNull();
+  expect(screen.queryByRole("slider", { name: "Place along the ride" })).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "Show map & weather" }));
-  expect(screen.getByRole("slider")).toBeTruthy();
+  expect(screen.getByRole("slider", { name: "Place along the ride" })).toBeTruthy();
   history.back(); // As with the button of the phone
   await vi.waitFor(() => expect(isOpen()).toBe(false));
   expect(screen.getByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
@@ -2867,7 +2874,7 @@ test("QR17: pulled far to the left or clicked, the panel hides, and comes back a
   expect([panel(), isHidden()]).toEqual(["clamp(320px, 450px, 640px)", false]);
 });
 
-test("QR6: the panel works with keys and with the slider in the settings", async () => {
+test("QR6: the panel works with keys, and its width is deleted with everything else", async () => {
   vi.spyOn(HTMLElement.prototype, "offsetWidth", "get").mockReturnValue(416);
   render(App);
   await tick();
@@ -2887,10 +2894,7 @@ test("QR6: the panel works with keys and with the slider in the settings", async
   expect(isHidden()).toBe(true);
   await fireEvent.click(handle());
   expect(isHidden()).toBe(false);
-  const slider = screen.getByLabelText("Panel width");
-  await fireEvent.input(slider, { target: { value: "600" } });
-  expect(panel()).toContain("600px");
-  expect(localStorage.getItem("dryline-panel")).toBe("600");
+  expect(localStorage.getItem("dryline-panel")).toBe("490");
   for (const name of ["Delete everything", "Yes, delete it all"])
     await fireEvent.click(screen.getByRole("button", { name, hidden: true }));
   expect(panel()).toBeNull();
@@ -2920,6 +2924,24 @@ test("QR6, QR18: the hidden panel says what is behind it, and opens for everythi
   fail();
   expect(await screen.findByRole("alert")).toBeTruthy();
   expect(isHidden()).toBe(false);
+});
+
+test("QR18: the hidden panel opens when the rider chooses another ride on the map", async () => {
+  const other = { ...LOOP, id: "other", name: "Other" };
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [LOOP, other] });
+  await findLoops();
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+  await vi.waitFor(() => expect(screen.queryByText(/Looking for more/)).toBeNull());
+  for (const [open, next] of [
+    [false, other],
+    [true, LOOP],
+  ] as const) {
+    if (open) await fireEvent.click(document.getElementById("open-other")!);
+    await fireEvent.click(handle());
+    expect(isHidden()).toBe(true);
+    onMap.onselect!(next);
+    await vi.waitFor(() => expect(isHidden()).toBe(false));
+  }
 });
 
 test("QR18: the hidden panel opens when the search ends, and for an error that comes late", async () => {
@@ -3003,9 +3025,22 @@ test("QR18: the hidden panel opens for an error while sharing, which another rid
   expect(screen.queryByRole("alert")).toBeNull();
 });
 
-test("QR17: a phone held upright has no handle and no slider", async () => {
+test("FR1, QR6: a slider sets the longest riding time, from 2 to 12 hours in half hours", async () => {
+  render(App);
+  const slider = screen.getByRole<HTMLInputElement>("slider", { name: "Ride at most" });
+  expect([slider.min, slider.max, slider.step, slider.value]).toEqual(["120", "720", "30", "360"]);
+  expect(slider.getAttribute("aria-valuetext")).toBe("6 h");
+  await fireEvent.input(slider, { target: { value: "450" } });
+  expect(slider.getAttribute("aria-valuetext")).toBe("7 h 30 min");
+  expect(screen.getByText("7 h 30 min")).toBeTruthy();
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(1));
+  expect(sent("/api/suggestions").at(-1)).toMatchObject({ max_riding_minutes: 450 });
+});
+
+test("QR17: a phone held upright has no handle", async () => {
   isDesktop = false;
   render(App);
   expect(screen.queryByRole("button", { name: "Hide panel" })).toBeNull();
-  expect(screen.queryByLabelText("Panel width")).toBeNull();
 });

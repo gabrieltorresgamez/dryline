@@ -96,7 +96,7 @@ test("FR24: the map has no railways and no borders between cantons, but the one 
     "l1_public_transport",
     "l2_public_transport_aerialway",
   ]);
-  const changed = left.filter((one) => !LAYERS.includes(one));
+  const changed = left.filter((one) => one.type === "line" && !LAYERS.includes(one));
   const national = ["match", ["get", "admin_level"], 2, 1, 0];
   const noRailway = ["match", ["get", "class"], ["rail", "transit"], 0, 1];
   expect(
@@ -107,6 +107,20 @@ test("FR24: the map has no railways and no borders between cantons, but the one 
     ["l1_fill", noRailway],
     ["l2_fill", noRailway],
   ]);
+});
+
+test("FR24: the map has no red signs of stations, but still their names and all other signs", () => {
+  const signs = (layers: LayerSpecification[]) =>
+    layers.flatMap(({ id, layout }) =>
+      id.startsWith("poi_") ? [layout as Record<string, unknown>] : [],
+    );
+  const before = signs(LAYERS);
+  const after = signs(calm(style(LAYERS)).layers);
+  expect(JSON.stringify(before)).toMatch(/"dot_red".*"square_red"/);
+  expect(JSON.stringify(after)).not.toContain("red");
+  for (const sign of ["camping_grey", "hospital_grey", "castle_grey", "dot_blue"])
+    expect(JSON.stringify(after)).toContain(sign);
+  expect(after.map((one) => one["text-field"])).toEqual(before.map((one) => one["text-field"]));
 });
 
 test("QR6: the first picture has the colours of the theme already", async () => {
