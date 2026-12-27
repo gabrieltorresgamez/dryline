@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
 import App from "./App.svelte";
-import Radar from "./Radar.svelte";
+import Rain from "./Rain.svelte";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
@@ -128,7 +128,7 @@ const PROFILE = [
 
 const text = (element: Element) => element.textContent.replace(/\s+/g, " ");
 
-let answers: Record<string, (body: string) => Response | Promise<Response>>;
+let answers: Record<string, (body: string, url: string) => Response | Promise<Response>>;
 let asked: { url: string; body: string }[];
 let isDesktop: boolean;
 let comeClose: (() => void)[]; // One for each small map
@@ -175,7 +175,7 @@ beforeEach(() => {
   vi.stubGlobal("fetch", async (url: string, options?: RequestInit) => {
     if (url !== "/api/host") asked.push({ url, body: String(options?.body) }); // Asked at the start.
     const name = Object.keys(answers).find((part) => url.includes(part))!;
-    return answers[name]!(String(options?.body));
+    return answers[name]!(String(options?.body), url);
   });
 });
 
@@ -1547,10 +1547,10 @@ test("Gate 4, FR35: no shared link or file contains the start", async () => {
 test("FR28: a meeting point that is only reached after midnight is refused", async () => {
   answerOwnRides();
   const shared = answers["/api/shared-stops"]!;
-  answers["/api/shared-stops"] = (body) =>
+  answers["/api/shared-stops"] = (body, url) =>
     JSON.parse(body).meeting
       ? Response.json({ proposed: [], stops: SHARED_LINE, seconds_to_meeting: 14 * 3600 })
-      : shared(body);
+      : shared(body, url);
   await findLoops();
   await openLoop();
   await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
@@ -1958,7 +1958,7 @@ test("FR8, FR9, FR10: with the range of the bike, the ride says where to fill up
   expect(all).toContain("60 km: Picnic site");
   // On the map too, without asking for them.
   expect(
-    screen.getByRole("button", { name: /^Fuel and rest \(\d\)$/, pressed: true }),
+    screen.getByRole("button", { name: /^Fuel and rest stops \(\d\)$/, pressed: true }),
   ).toBeTruthy();
 
   cleanup();
@@ -2077,33 +2077,33 @@ test("FR19, QR18: the radar says when it was measured, and when that is old", as
   answers["/api/radar"] = radarFrom(5);
   render(App);
   expect(asked.some(({ url }) => url === "/api/radar")).toBe(false); // Only on request.
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
-  await screen.findByText(/^Measured \d\d:\d\d\.$/);
-  expect(document.body.textContent).toMatch(/0\.1.*10.*No data/);
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  await screen.findByText(/^Rain: measured \d\d:\d\d\.$/);
+  expect(document.body.textContent).toMatch(/0\.1.*10.*Unknown/);
   await new Promise((done) => setTimeout(done, 50));
   expect(asked.filter(({ url }) => url === "/api/radar")).toHaveLength(1);
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
-  expect(document.body.textContent).not.toContain("Measured");
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  expect(document.body.textContent).not.toContain("measured");
 
   answers["/api/radar"] = radarFrom(21);
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
-  await screen.findByText(/^Old radar image, measured/);
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  await screen.findByText(/^Rain: old radar image, measured/);
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
 
   answers["/api/radar"] = radarFrom(5, true); // The clock of the phone is behind.
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
-  await screen.findByText(/^Old radar image, measured/);
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  await screen.findByText(/^Rain: old radar image, measured/);
 });
 
 test("QR9, QR18: without a current radar image, the app says so", async () => {
   answers["/api/radar"] = () => new Response(null, { status: 503 });
   render(App);
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
-  await screen.findByText("The rain radar isn't available right now.");
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  await screen.findByText("Rain: the radar isn't available right now.");
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
   answers["/api/radar"] = radarFrom(61);
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
-  await screen.findByText("The rain radar isn't available right now.");
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  await screen.findByText("Rain: the radar isn't available right now.");
 });
 
 /** A ride for today, and the rider is on its way to the Klausen. */
@@ -2391,7 +2391,7 @@ test("FR20: updating a shared ride uses its own roads and breaks, not those of a
 });
 
 const UPDATE = "On the way? Update from here";
-const SPECIAL = ["Fewer options", "Open a GPX file", "Weather in numbers", "Expand", "Rain radar"];
+const SPECIAL = ["Fewer options", "Open a GPX file", "Weather in numbers", "Expand"];
 
 test("FR52, QR5: new riders start with the simple view, and find loops without opening anything", async () => {
   localStorage.clear();
@@ -2405,6 +2405,7 @@ test("FR52, QR5: new riders start with the simple view, and find loops without o
     expect(screen.queryByText(name), name).toBeNull();
     expect(screen.queryByRole("button", { name }), name).toBeNull();
   }
+  expect(screen.queryByRole("button", { name: "Rain" })).toBeNull();
   for (const name of ["Share", "Save GPX", "Save on this device"])
     expect(screen.getByRole("button", { name })).toBeTruthy();
   // Their first search kept settings, but that doesn't make them experts.
@@ -2518,19 +2519,19 @@ test("FR52, QR18: what only the full view can control doesn't stay behind", asyn
     });
   render(App);
   await chooseZurich();
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
-  await screen.findByText(/^Measured/);
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  await screen.findByText(/^Rain: measured/);
   await fireEvent.click(screen.getByRole("radio", { name: "A to B" }));
   await fireEvent.input(screen.getByRole("combobox", { name: "Destination" }), {
     target: { value: "Bern, Bundes" },
   });
   await fewer();
-  expect(screen.queryByText(/^Measured/)).toBeNull();
+  expect(screen.queryByText(/^Rain: measured/)).toBeNull();
   expect(screen.queryByRole("combobox", { name: "Destination" })).toBeNull();
   // A tap on the map now means the start.
   expect(screen.getByText("Or tap the map.").id).toBe("start-help");
   await fireEvent.click(document.getElementById("options")!);
-  expect(screen.getByRole("button", { name: "Rain radar", pressed: false })).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Rain", pressed: false })).toBeTruthy();
   const typed = screen.getByRole<HTMLInputElement>("combobox", { name: "Destination" });
   expect(typed.value).toBe("Bern, Bundes"); // Also what wasn't chosen yet
 });
@@ -2610,7 +2611,7 @@ test("FR53: the shadows are for the arrival at the place that the rider points a
   // The rider is gone before the picture is ready. Its label still says what it shows.
   await fireEvent.blur(place);
   answer();
-  expect(await screen.findByText("Your arrival, around 11:30, Sat 3 Jul.")).toBeTruthy();
+  expect(await screen.findByText("Arrival around 11:30, Sat 3 Jul.")).toBeTruthy();
   await vi.waitFor(() => expect(asked).toHaveLength(3));
   // Nothing of it stays in the simple view.
   await fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);
@@ -2628,22 +2629,93 @@ test("FR53, QR9: without the heights, the app says so and everything else works"
   answers["/api/heights"] = () => new Response("", { status: 503 });
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Mountain shadows" }));
-  expect(await screen.findByText("The mountain shadows aren't available right now.")).toBeTruthy();
+  expect(await screen.findByText("Shadows: not available right now.")).toBeTruthy();
+});
+
+/** One picture for each hour that was asked for. Its content is the hour. */
+const forecastOf = (states: Record<string, string> = {}) =>
+  (answers["/api/rain-forecast"] = (_: unknown, url: string) => {
+    const query = new URL(url, "http://dryline").searchParams;
+    const hours = [];
+    for (
+      let at = Date.parse(query.get("from")!);
+      at <= Date.parse(query.get("to")!);
+      at += 3600_000
+    ) {
+      const start = new Date(at).toISOString();
+      hours.push({ start, state: states[start.slice(11, 13)] ?? "new", image: start });
+    }
+    return Response.json({ hours, corners: [], steps: [{ from: 0.1, colour: "#a9c4e8" }] });
+  });
+
+test("FR54: the rain is the forecast for the arrival at the place that the rider points at, otherwise the radar", async () => {
+  answers["/api/radar"] = radarFrom(5);
+  forecastOf();
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Rain" }));
+  await screen.findByText(/^Rain: measured/);
+  expect(screen.getByText(/^Now, \d\d:\d\d\.$/)).toBeTruthy();
+  const place = screen.getByRole("slider", { name: "Place along the ride" });
+  await fireEvent.input(place, { target: { value: "50" } }); // 10:30 to 12:30
+  expect(await screen.findByText("Rain: forecast for 11:00–12:00.")).toBeTruthy();
+  expect(screen.getByText("Arrival around 11:30, Sat 3 Jul.")).toBeTruthy();
+  await fireEvent.blur(place);
+  expect(await screen.findByText(/^Rain: measured/)).toBeTruthy();
+});
+
+test("FR54, QR18: an hour without a forecast is never the radar, and an old one says so", async () => {
+  answers["/api/radar"] = radarFrom(5);
+  forecastOf({ "09": "unknown" });
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Rain" }));
+  const point = (value: string) =>
+    fireEvent.input(screen.getByRole("slider", { name: "Place along the ride" }), {
+      target: { value },
+    });
+  await point("50");
+  expect(await screen.findByText("Rain: no forecast for 11:00–12:00.")).toBeTruthy();
+  expect(screen.queryByText(/measured/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  forecastOf({ "09": "old" });
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  expect(await screen.findByText("Rain: old forecast for 11:00–12:00.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  answers["/api/rain-forecast"] = () => new Response(null, { status: 503 });
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  expect(await screen.findByText("Rain: the forecast isn't available right now.")).toBeTruthy();
+});
+
+test("FR54, QR11: the server gets the time of the whole ride once, not the place", async () => {
+  answers["/api/radar"] = radarFrom(5);
+  forecastOf();
+  await findLoops();
+  await fireEvent.click(await screen.findByRole("button", { name: "Rain" }));
+  const place = screen.getByRole("slider", { name: "Place along the ride" });
+  for (const value of ["10", "50", "90"]) await fireEvent.input(place, { target: { value } });
+  await screen.findByText(/^Rain: forecast for/);
+  const urls = asked.map(({ url }) => url).filter((url) => url.startsWith("/api/rain-forecast"));
+  expect(urls).toHaveLength(1);
+  expect(urls[0]).toMatch(/^[^?]+\?from=2027-07-03T\d\d:00:00.000Z&to=2027-07-03T\d\d:00:00.000Z$/);
 });
 
 test("FR52, QR18: a radar image that arrives after its switch is gone doesn't appear", async () => {
   let answer = (_: Response) => {};
   answers["/api/radar"] = () => new Promise<Response>((resolve) => (answer = resolve)) as never;
   const images: unknown[] = [];
-  const { unmount } = render(Radar, {
-    get image() {
+  const { unmount } = render(Rain, {
+    get picture() {
       return null;
     },
-    set image(value) {
+    set picture(value) {
       images.push(value);
     },
+    told: "",
+    steps: [],
+    time: Date.now(),
+    isArrival: false,
+    ride: null,
   });
-  await fireEvent.click(screen.getByRole("button", { name: "Rain radar" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
   await tick();
   unmount();
   images.length = 0;
