@@ -335,6 +335,41 @@ def test_fr2_a_dead_end_can_go_on_beyond_the_next_stop() -> None:
     assert _dead_ends(steps) == pytest.approx(11_400, abs=300)
 
 
+def test_fr2_a_dead_end_is_found_although_it_ends_in_a_loop_or_a_fork() -> None:
+    junction, village = Point(8.5, 47.0), Point(8.58, 47.0)  # 6 km
+    one, two = Point(8.59, 47.005), Point(8.59, 46.995)
+    corner = Point(8.5, 47.2)
+    into = [*between(START, junction), *between(junction, village)[1:]]
+    away = [*between(village, junction), *between(junction, corner)[1:]]
+    home = _steps(between(corner, START))
+    around = [
+        _steps([*into, *between(village, one)[1:]]),
+        _steps(between(one, two)),
+        _steps([*between(two, village), *away[1:]]),
+        home,
+    ]
+    assert _dead_ends(around) == pytest.approx(6100, abs=500)
+    for metres, branches in ((700, 0), (2000, 4000)):
+        north = metres / 111_195
+        up, down = (Point(village.lon, village.lat + n) for n in (north, -north))
+        fork = [
+            _steps([*into, *between(village, up)[1:]]),
+            _steps([*between(up, village), *between(village, down)[1:]]),
+            _steps([*between(down, village), *away[1:]]),
+            home,
+        ]
+        assert _dead_ends(fork) == pytest.approx(6100 + branches, abs=900)
+    # The same road to and from a long loop isn't a dead end.
+    far = Point(8.8, 47.1)
+    long = [
+        _steps([*into, *between(village, far)[1:]]),
+        _steps(between(far, Point(8.8, 46.9))),
+        _steps([*between(Point(8.8, 46.9), village), *away[1:]]),
+        home,
+    ]
+    assert _dead_ends(long) == 0
+
+
 class SideValleys(StraightRoads):
     """Every place is at the end of its own road, of a length that the test chooses."""
 
@@ -368,6 +403,29 @@ def test_fr2_the_shortest_dead_ends_fill_the_list_first() -> None:
     found = [one.dead_end_metres for one in make(5, router=Mixed(0))]
     assert found == sorted(found)
     assert found
+
+
+class ValleysToTheWest(SideValleys):
+    """Only places this far west of a line are at the end of their own road, of 3 km."""
+
+    def __init__(self, line: float) -> None:
+        super().__init__(3000)
+        self.line = START.lon + line
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        ends = [
+            one if one == START or one.lon >= self.line else Point(one.lon, one.lat + self.north)
+            for one in (a, b)
+        ]
+        return [*between(a, ends[0]), *between(*ends)[1:], *between(ends[1], b)[1:]]
+
+
+def test_fr2_dead_ends_found_while_others_wait_dont_take_the_place_of_better_loops() -> None:
+    # The shortest come first, also those found last.
+    found = [one.dead_end_metres for one in make(3, router=ValleysToTheWest(0), others_waiting=10)]
+    assert len(found) == WANTED
+    assert found == sorted(found)
+    assert len(make(4, router=ValleysToTheWest(0.3), others_waiting=10)) == WANTED
 
 
 def test_fr2_rides_over_open_passes_and_names_them() -> None:

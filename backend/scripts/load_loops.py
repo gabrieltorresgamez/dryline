@@ -102,7 +102,8 @@ def dead_ends(line: list[tuple[float, float]]) -> float:
     """The metres of all places where the ride turns and goes back at least 1 km on the same road.
 
     Measured in another way than the app does it: from every place, not only from the stops. The
-    way back may be up to 60 m beside the way there, and up to 300 m longer or shorter.
+    way back may be up to 60 m beside the way there, and up to 300 m longer or shorter. It misses
+    those that end in a small loop, which the app counts too.
     """
     east, north = 111_195 * math.cos(math.radians(line[0][1])), 111_195
     spots: list[tuple[float, float]] = []
