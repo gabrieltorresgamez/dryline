@@ -8,7 +8,7 @@
   const NEAR = "300px"; // About one card before it comes into sight
   let width = $state(0);
   let isNear = $state(false);
-  let isMissing = $state(false);
+  let missing = $state(""); // The address that failed
   const map = $derived(width ? cardMap(line, width, HEIGHT) : null);
 
   /** Only the areas that the rider gets to see are asked for. */
@@ -35,8 +35,9 @@
   {@attach watch}
 >
   {#if map}
-    {#if isNear && !isMissing}
-      <img src={map.url} alt="" onerror={() => (isMissing = true)} />
+    {#if isNear && missing !== map.url}
+      <!-- Otherwise the old picture stays under the new ride until the next one is there. -->
+      {#key map.url}<img src={map.url} alt="" onerror={() => (missing = map.url)} />{/key}
     {/if}
     <svg viewBox="0 0 {width} {HEIGHT}" aria-hidden="true">
       <polyline points={map.points} stroke={OUTLINE} stroke-width="6" />
