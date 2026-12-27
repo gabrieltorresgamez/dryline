@@ -46,6 +46,7 @@ from dryline.core.fuel import (
     is_open_during,
     plan,
 )
+from dryline.core.generating import Shown
 from dryline.core.judging import (
     Assessment,
     Excess,
@@ -76,7 +77,8 @@ RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
 SWITZERLAND = ZoneInfo("Europe/Zurich")
-GENERATED_AT_ONCE = 2  # Leaves a thread for everything that must answer quickly (QR2).
+GENERATED_AT_ONCE = 3  # A fourth thread is for everything that must answer quickly (QR2).
+MOST_SHOWN = 40  # Loops in one list. The page asks for no more either.
 MOST_WAITING = 20  # More would wait longer than a rider does.
 WEATHER_STEPS = 24  # Along the route, for the screen
 type PlacesAlong = Callable[[Sequence[Leg]], Sequence[RoutePlace]]
@@ -170,6 +172,17 @@ class SuggestionRequest(BaseModel):
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
     fuel: FuelRequest | None = None
+
+
+class ShownRequest(BaseModel):
+    name: Annotated[str, Field(max_length=300)]
+    stops: Annotated[list[Position], Field(max_length=MAX_STOPS)]  # Between start and end
+
+
+class GeneratedRequest(SuggestionRequest):
+    """With the loops that the rider sees already, so that the answer has others (FR2)."""
+
+    shown: Annotated[list[ShownRequest], Field(max_length=MOST_SHOWN)] = []
 
 
 class OwnRideRequest(BaseModel):
@@ -715,7 +728,7 @@ def create_app(
     planner: Planner | None = None
     stop = threading.Event()
     # Routes get their own three threads. On the 40 web threads, memory grew to 1.6 GB.
-    pool = ThreadPoolExecutor(3, thread_name_prefix="route")
+    pool = ThreadPoolExecutor(GENERATED_AT_ONCE + 1, thread_name_prefix="route")
     generating = asyncio.Semaphore(GENERATED_AT_ONCE)
     waiting = 0  # For generated loops, with the ones being calculated
 
@@ -1002,11 +1015,15 @@ def create_app(
         return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
     @app.post("/api/generated", response_model=SuggestionAnswer)
-    async def generated(request: SuggestionRequest, connection: Request) -> Response:
+    async def generated(request: GeneratedRequest, connection: Request) -> Response:
         """Loops made for this ride. Separate, because the curated ones are ready sooner (QR2)."""
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         ride, leave, back, now = asked(request)
+        shown = tuple(
+            Shown(one.name, tuple(Point(stop.lon, stop.lat) for stop in one.stops))
+            for one in request.shown
+        )
         nonlocal waiting
         if waiting >= MOST_WAITING:
             raise HTTPException(503, "Many riders are searching right now. Try again in a minute.")
@@ -1022,6 +1039,7 @@ def create_app(
                         leave,
                         request.roads.roads,
                         is_hurried=waiting > GENERATED_AT_ONCE,
+                        shown=shown,
                     )
                 )
         finally:

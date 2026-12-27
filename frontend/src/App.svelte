@@ -427,7 +427,7 @@
           sharing = false;
           leaveTrip = null;
           ({ view, isOpen, own, ride, found, selected, suggestions, loaded, making } = whole);
-          if (making.isBusy) void makeMore(ride!); // It was stopped by the update.
+          if (making.isBusy) void makeMore(ride!, making.added !== undefined); // It was stopped by the update.
           age();
           void focus(
             view === "loops" && !isOpen
@@ -462,31 +462,44 @@
     making = { isBusy: false, count: 0, problem: "" };
   }
 
-  /** Adds them to the list once they are ready, also while the rider looks at something else. */
-  async function makeMore(asked: Ride) {
+  /**
+   * Adds them to the list once they are ready, also while the rider looks at something else.
+   * Further ones come on top of those made before.
+   */
+  async function makeMore(asked: Ride, isFurther = false) {
     search.abort(); // Otherwise the server would still calculate the loops before.
     const current = (search = new AbortController());
-    making = { isBusy: true, count: 0, problem: "" };
+    // Otherwise those made before, without unknown passes, are replaced.
+    const kept = () => suggestions?.loops.filter((loop) => isFurther || !loop.isGenerated) ?? [];
+    const count = kept().filter((loop) => loop.isGenerated).length;
+    const added = isFurther ? 0 : undefined;
+    making = { isBusy: true, count, added, problem: "" };
     try {
-      const made = await makeLoops(asked, current.signal);
+      const made = await makeLoops(asked, asked.end ? [] : kept(), current.signal);
       if (current.signal.aborted) return;
-      making = { isBusy: false, count: made.loops.length, problem: "" };
+      const more = made.loops.length;
+      making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
       if (!suggestions) return;
       const now = Date.now();
-      // Those made before, without unknown passes, are replaced.
-      const before = suggestions.loops.filter((loop) => !loop.isGenerated);
+      const before = kept().map((loop) => ({ ...loop, isNew: false }));
+      const fresh = made.loops.map((loop) => ({ ...loop, isNew: isFurther }));
       // The direct way can be what is left of the ride anyway.
       const isNew = (loop: Loop) =>
         loop.id !== "direct" || !before.some((one) => Math.abs(one.metres - loop.metres) < 200);
-      const added = leaveTrip ? { ...made, loops: made.loops.filter(isNew) } : made;
-      suggestions = together(aged({ ...suggestions, loops: before }, now), aged(added, now), asked);
+      const others = { ...made, loops: leaveTrip ? fresh.filter(isNew) : fresh };
+      suggestions = together(
+        aged({ ...suggestions, loops: before }, now),
+        aged(others, now),
+        asked,
+      );
       if (view !== "loops") return;
       found = suggestions;
       const same = found.loops.find((loop) => loop.id === selected?.id);
       selected = same ?? found.loops[0] ?? null;
       if (!same && isOpen) void closeLoop("loops-title"); // Not another one in its place.
     } catch (error) {
-      if (!current.signal.aborted) making = { isBusy: false, count: 0, problem: message(error) };
+      if (current.signal.aborted) return;
+      making = { isBusy: false, count, added, problem: message(error) };
     }
   }
   let opened = 0;
@@ -1029,6 +1042,7 @@
                 if (leaveTrip) void makeMore((ride = next));
                 else void find(next);
               }}
+              onfurther={() => makeMore(ride!, true)}
               {selected}
               onopen={openLoop}
             />

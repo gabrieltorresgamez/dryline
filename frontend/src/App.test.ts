@@ -133,6 +133,7 @@ let asked: { url: string; body: string }[];
 let isDesktop: boolean;
 
 beforeEach(() => {
+  Element.prototype.scrollIntoView = () => {}; // jsdom has none.
   localStorage.clear();
   localStorage.setItem("dryline-view", '"full"');
   window.applyTheme = () => {};
@@ -315,7 +316,38 @@ test("FR2, QR2: loops made for the ride join the others later, the best weather 
   const loops = screen.getAllByRole("button", { name: /riding/ });
   expect(loops.map((loop) => loop.getAttribute("aria-current"))).toEqual(["false", "true"]);
   expect(text(loops[0]!)).toContain("Round trip over Ricken");
-  expect(sent("/api/generated")).toEqual(sent("/api/suggestions"));
+  const curated = { name: LOOP.name, stops: LOOP.waypoints.map(({ lon, lat }) => ({ lon, lat })) };
+  expect(sent("/api/generated")).toEqual([{ ...sent("/api/suggestions")[0], shown: [curated] }]);
+});
+
+test("FR2: the rider can ask for more loops until there are no more", async () => {
+  const further = [2, 3].map((i) => ({ ...MADE, id: `generated-1-${i}`, name: `Loop ${i}` }));
+  answers["/api/suggestions"] = () => Response.json(NONE);
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  await findLoops();
+  const more = await screen.findByRole("button", { name: "Show 5 more" });
+  expect(screen.queryByText("New")).toBeNull();
+
+  answers["/api/generated"] = () => Response.json({}, { status: 500 });
+  await fireEvent.click(more);
+  await screen.findByText(/couldn't make more loops/);
+  expect(screen.getByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: further });
+  await fireEvent.click(more);
+  await screen.findByRole("heading", { name: "3 loops fit your day" });
+  expect(screen.getByText(/2 more loops are in the list/)).toBeTruthy();
+  expect(screen.getAllByText("New")).toHaveLength(2);
+  expect(screen.getByRole("button", { name: /Ricken/, current: true })).toBeTruthy();
+
+  answers["/api/generated"] = () => Response.json(NONE);
+  await fireEvent.click(more);
+  const none = await screen.findByText(/found no more loops/);
+  await vi.waitFor(() => expect(document.activeElement).toBe(none));
+  expect(screen.queryByRole("button", { name: "Show 5 more" })).toBeNull();
+  expect(screen.getByRole("heading", { name: "3 loops fit your day" })).toBeTruthy();
+  const shown = sent("/api/generated").map((asked) => asked.shown.length);
+  expect(shown).toEqual([0, 1, 1, 3]);
 });
 
 test("FR2: without loops picked by hand, the made ones appear alone", async () => {

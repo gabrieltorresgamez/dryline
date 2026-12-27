@@ -98,7 +98,9 @@ def test_c13_build_extracts_places_without_private_or_duplicates(built_package: 
     # access=private and access=no skipped
     assert "Private Depot" not in by_name
     assert "Closed Rest" not in by_name
-    assert len(places) == 4
+    # For the names of loops (FR2)
+    assert by_name["Musterdorf"]["kind"] == "village"
+    assert len(places) == 5
 
 
 def test_c13_build_tiles_are_routable_by_motorcycle(built_package: Path) -> None:
