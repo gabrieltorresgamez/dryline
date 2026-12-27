@@ -645,11 +645,11 @@ def test_c11_full_vs_incremental_timing_overlap_50min_fallback_24h_full_and_rate
     assert [c.line for c in adapter.current] == [(P101,)]
 
     # 2. The next round: incremental fetch, from a little before the last success.
-    assert adapter._next_wait_seconds() == 240
-    clock.advance(240)
+    assert adapter._next_wait_seconds() == 180
+    clock.advance(180)
     adapter.refresh()
     assert len(seen_headers) == 2
-    assert seen_headers[1]["If-Modified-Since"] == "Sat, 26 Dec 2026 07:59:30 GMT"
+    assert seen_headers[1]["If-Modified-Since"] == "Sat, 26 Dec 2026 07:58:10 GMT"
     # Empty incremental update keeps existing closures.
     assert [c.line for c in adapter.current] == [(P101,)]
 
@@ -707,7 +707,8 @@ def test_c11_fr21_changes_are_asked_for_at_most_5_minutes_back_and_none_is_skipp
     last_success = asked[0][0]
     for number, (at, since) in enumerate(asked[1:], start=2):
         if since:
-            assert since < last_success  # Both overlap, also after failed requests.
+            # Also after failed requests, and if our clock is more than a minute ahead of FEDRO's
+            assert last_success - since > timedelta(minutes=1)
             if number - 1 not in failing:
                 assert at - since <= timedelta(minutes=5)
         if number not in failing:
