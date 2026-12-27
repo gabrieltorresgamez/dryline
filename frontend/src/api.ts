@@ -293,7 +293,7 @@ export async function makeLoops(
 ): Promise<Suggestions> {
   const others = shown.map(({ name, waypoints }) => ({
     name,
-    stops: waypoints.map(({ lon, lat }) => ({ lon, lat })),
+    stops: waypoints.map(({ lon, lat }) => ({ lon: +lon.toFixed(6), lat: +lat.toFixed(6) })),
   }));
   const found = await post<Suggestions>(
     "/api/generated",

@@ -91,6 +91,7 @@
   async function addMore() {
     if (making.isBusy) return;
     await onfurther();
+    if (making.added === undefined) return; // Another search has replaced this one.
     await tick();
     end?.scrollIntoView({ block: "center" }); // The new cards moved it away.
     if (!canAdd) end?.focus(); // The button is gone.

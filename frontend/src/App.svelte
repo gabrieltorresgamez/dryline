@@ -6,6 +6,7 @@
     legalNotice,
     type Loop,
     makeLoops,
+    MOST_SHOWN,
     message,
     type Position,
     type RadarImage,
@@ -475,7 +476,11 @@
     const added = isFurther ? 0 : undefined;
     making = { isBusy: true, count, added, problem: "" };
     try {
-      const made = await makeLoops(asked, asked.end ? [] : kept(), current.signal);
+      const made = await makeLoops(
+        asked,
+        asked.end ? [] : kept().slice(0, MOST_SHOWN),
+        current.signal,
+      );
       if (current.signal.aborted) return;
       const more = made.loops.length;
       making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
@@ -486,6 +491,8 @@
       // The direct way can be what is left of the ride anyway.
       const isNew = (loop: Loop) =>
         loop.id !== "direct" || !before.some((one) => Math.abs(one.metres - loop.metres) < 200);
+      // A further search doesn't always meet the same unknown roads.
+      made.avoids_unknown ||= isFurther && suggestions.avoids_unknown;
       const others = { ...made, loops: leaveTrip ? fresh.filter(isNew) : fresh };
       suggestions = together(
         aged({ ...suggestions, loops: before }, now),

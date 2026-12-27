@@ -301,8 +301,11 @@ def generate(
             direct.append(_Found(one, cells, math.inf))
             tried.add(guess.key)
             guesses.pop(guess.key, None)
-    taken = [_steps_of([ride.start, *one.stops, ride.end or ride.start], router) for one in shown]
-    for road in taken:
+    roads_shown = [
+        _steps_of([ride.start, *one.stops, ride.end or ride.start], router) for one in shown
+    ]
+    taken = [(road, _wide(road)) for road in roads_shown]
+    for road, _ in taken:
         learned.take(road)
     needs_full = not end and len(shown) < WANTED  # Later answers don't need one any more.
     for number in range(most_calculated):
@@ -340,13 +343,13 @@ def generate(
         if needs_full and not is_full and len(found) == enough - 1:
             continue
         road = [step for its in steps for step in its]  # What it rides twice counts twice.
-        if not end and not all(_is_different(road, other) for other in taken):
+        if not end and not _is_different(road, taken):
             continue
         if one := ready(best, parts, f"generated-{len(shown)}-{number}"):
             found.append(_Found(one, cells, riding_quality(one) - 4 * repeated))
             needs_full = needs_full and not is_full
             if not end:
-                taken.append(road)
+                taken.append((road, _wide(road)))
                 learned.take(road)
     chosen = _different(direct + found) if end else [one.suggestion for one in found]
     names = {one.name for one in shown}
@@ -789,9 +792,15 @@ def _steps_of(stops: Sequence[Point], router: Router) -> list[_Cell]:
         return []
 
 
-def _is_different(road: Sequence[_Cell], other: Sequence[_Cell]) -> bool:
-    """Whether less than half of each is on the roads of the other."""
-    return all(_same(a, _wide(b)) < MOST_SAME for a, b in ((road, other), (other, road)))
+def _is_different(
+    road: Sequence[_Cell], taken: Sequence[tuple[Sequence[_Cell], Set[_Cell]]]
+) -> bool:
+    """Whether it shares less than half with each of the others, and they with it."""
+    wide = _wide(road)
+    return all(
+        _same(road, around) < MOST_SAME and _same(other, wide) < MOST_SAME
+        for other, around in taken
+    )
 
 
 def _same(cells: Collection[_Cell], wide: Set[_Cell]) -> float:
