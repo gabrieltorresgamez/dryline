@@ -9,7 +9,7 @@ import random
 from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
-from itertools import combinations, count, groupby, pairwise
+from itertools import accumulate, combinations, count, groupby, pairwise
 
 from dryline.core.closures import Closure, on_the_way, ridden_places
 from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, distance_metres, passes_on
@@ -33,7 +33,7 @@ DESCRIPTION = "Made by Dryline for your start and times. Nobody has checked thes
 GUESSES = 1500
 CALCULATED = 10  # Ways to another place. Each one takes about as long as five usual routes.
 MOST_CALCULATED = 30  # If none of those was good
-MOST_LOOPS_CALCULATED = 120  # Round trips, until enough are different
+MOST_LOOPS_CALCULATED = 160  # Round trips, until enough are different
 MOST_ROUTES = 400  # For one search. A few starts would need even more.
 HURRIED_ROUTES = 300  # Shared by the riders who search or wait
 NO_EASY_ONE = 15  # Tries until it starts again, also with ways around closed passes
@@ -48,6 +48,11 @@ HURRIED_RISK = 0.3  # Ways around passes take the most time, but some starts nee
 RISKY_DETOUR = 1.05  # Of the straight line, if it led over the pass
 CLOSEST = 16  # Places that can replace a stop
 LEAST_SPUR = 500.0  # Metres into a stop and back out on the same road
+DEAD_END = 1000.0  # From here on, the loop only fills a list that would be too short.
+FILLING = 0.75  # From this part of the routes or tries on, it looks for more such loops if needed.
+DRIFT = 3  # Steps by which the way out can be ahead of the way in, or behind it
+TURN = 10  # Steps to turn beyond the stop
+GAP = 3  # Steps on other roads that don't end the same road, such as one-way ones in a village
 CHANGES = 5  # Of those, tried for each stop
 USED = 5.0  # How much a loop counts less if all of its ways are in another one
 LOCAL = 2.0  # How much more the pace around a place counts than that of the whole area
@@ -291,6 +296,7 @@ def generate(
     tried: set[frozenset[int]] = set()
     found: list[_Found] = []
     direct: list[_Found] = []
+    spare: list[tuple[list[_Cell], _Found]] = []  # With a dead end
     if end and (way := roads.along((0, end))):
         guess = _Guess((0, end), 0, ROUNDEST)
         if one := ready(guess, [way], "direct"):
@@ -311,13 +317,25 @@ def generate(
     taken = [(road, _wide(road)) for road in roads_shown]
     for road, _ in taken:
         learned.take(road)
-    is_hard = False
+
+    def fill() -> list[tuple[list[_Cell], _Found]]:
+        """As many as are missing, those with the shortest dead ends first."""
+        chosen: list[tuple[list[_Cell], _Found]] = []
+        others = list(taken)
+        for road, other in sorted(spare, key=lambda one: one[1].suggestion.dead_end_metres):
+            if len(found) + len(chosen) < enough and _is_different(road, others):
+                chosen.append((road, other))
+                others.append((road, _wide(road)))
+        return chosen
+
+    is_hard = is_filling = False
     needs_full = not end and len(shown) < WANTED  # Later answers don't need one any more.
     for number in range(most_calculated):
         if not guesses or len(found) >= enough or (end and found and number >= CALCULATED):
             break
         # Later answers often fail at first because the loops are like those shown.
-        if not end and not found and number == NO_EASY_ONE and (is_hurried or not shown):
+        has_any = bool(found or spare)
+        if not end and not has_any and number == NO_EASY_ONE and (is_hurried or not shown):
             if is_hurried:
                 break
             is_hard = True
@@ -326,10 +344,21 @@ def generate(
             for road, _ in taken:
                 learned.take(road)
             aims = (1.0,)
-        if (not end and found and roads.asked >= most_routes) or (
-            is_hard and not found and number >= HARD_CALCULATED
+        if (not end and has_any and roads.asked >= most_routes) or (
+            is_hard and not has_any and number >= HARD_CALCULATED
         ):
             break
+        if (
+            spare
+            and not is_filling
+            and (roads.asked >= FILLING * most_routes or number >= FILLING * most_calculated)
+            and len(found) + len(fill()) < enough
+        ):
+            is_filling = True
+            for road, other in fill():
+                found.append(other)
+                taken.append((road, _wide(road)))
+                learned.take(road)
         needs_full = needs_full and number < FULL_CALCULATED
         # Until there is one that uses the whole time, every second try is for it.
         turn = 0 if needs_full and number % 2 == 0 else number % len(aims)
@@ -361,11 +390,20 @@ def generate(
         if not end and not _is_different(road, taken):
             continue
         if one := ready(best, parts, f"generated-{len(shown)}-{number}"):
+            if not end and (
+                metres := _dead_ends([_steps(leg.line) for its in parts for leg in its])
+            ):
+                one = replace(one, dead_end_metres=metres)
+                if not is_filling:
+                    spare.append((road, _Found(one, cells, 0.0)))
+                    continue
             found.append(_Found(one, cells, riding_quality(one) - 4 * repeated))
             needs_full = needs_full and not is_full
             if not end:
                 taken.append((road, _wide(road)))
                 learned.take(road)
+    if not is_filling:
+        found += [other for _, other in fill()]
     chosen = _different(direct + found) if end else [one.suggestion for one in found]
     names = {one.name for one in shown}
     made = []
@@ -565,11 +603,7 @@ def _straightened(
     order = list(guess.order)
     metres = [0.0] * len(order)
     for number, (into, out) in enumerate(pairwise(steps), start=1):
-        same = 0
-        for a, b in zip(reversed(into), out, strict=False):
-            if abs(a[0] - b[0]) > 1 or abs(a[1] - b[1]) > 1:
-                break
-            same += 1
+        same = _same_road(into[::-1], out)
         if same * STEP_METRES < LEAST_SPUR:
             continue
         line = legs[number].line
@@ -587,6 +621,53 @@ def _straightened(
         left = max(0.0, 1 - (metres[number] + metres[number + 1]) / length)
         learned.hours[order[number], order[number + 1]] = leg.seconds / 3600 * left
     return _Guess(tuple(order), sum(0 < i < first_other for i in order), guess.roundness)
+
+
+def _same_road(back: Sequence[_Cell], out: Sequence[_Cell]) -> int:
+    """For how many steps the way out of a stop uses the road of the way in, seen from the stop.
+
+    The ride can also turn a little beyond the stop, on its way in or out.
+    """
+    turns = range(min(TURN, len(back), len(out)))
+    return max((_same_from(back, out, *one) for i in turns for one in ((i, 0), (0, i))), default=0)
+
+
+def _same_from(back: Sequence[_Cell], out: Sequence[_Cell], there: int, same: int) -> int:
+    """After this many steps on both ways. Their steps drift apart, because both ways are never
+    drawn exactly the same.
+    """
+    for number in range(same + 1, len(out) + 1):
+        if number - same > GAP + 1:
+            break
+        x, y = out[number - 1]
+        about = there + number - same
+        close = [
+            i
+            for i in range(max(1, about - DRIFT), min(len(back), about + DRIFT) + 1)
+            if abs(back[i - 1][0] - x) <= 1 and abs(back[i - 1][1] - y) <= 1
+        ]
+        if close:
+            there, same = min(close, key=lambda i: abs(i - about)), number
+    return min(there, same)
+
+
+def _dead_ends(steps: Sequence[list[_Cell]]) -> float:
+    """The metres of all long dead ends of a round trip, one way.
+
+    From each stop, it looks beyond the stops before and after, which can be on the same road.
+    """
+    road = [cell for its in steps for cell in its]
+    turns = accumulate(len(its) for its in steps[:-1])
+    total = longest = before = 0
+    for turn in turns:
+        length = _same_road(road[:turn][::-1], road[turn:])
+        if length * STEP_METRES < DEAD_END:
+            continue
+        if turn - before > TURN:
+            longest = 0  # Otherwise it is the same dead end, with two stops.
+        total += max(0, length - longest)
+        longest, before = max(length, longest), turn
+    return total * STEP_METRES
 
 
 def _index_along(line: Sequence[Point], metres: float) -> int:

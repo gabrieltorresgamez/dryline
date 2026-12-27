@@ -220,6 +220,8 @@ def _ride(
             last.model_dump(),
         ],
     }
+    if loop.dead_end_metres:
+        found["dead_end"] = f"{kilometres(loop.dead_end_metres)} there and back on the same road"
     if loop.draft:
         found["draft"] = "Not approved yet"
     if loop.disruptions:

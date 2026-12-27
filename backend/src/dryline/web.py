@@ -429,6 +429,7 @@ class LoopAnswer(BaseModel):
     metres: float
     riding_seconds: float
     break_seconds: float
+    dead_end_metres: float = 0.0  # Into places and back out on the same road, one way
     passes: list[PassAnswer]
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
@@ -623,6 +624,7 @@ def _loop_answer(
         metres=metres,
         riding_seconds=found.riding.total_seconds(),
         break_seconds=found.breaks.total_seconds(),
+        dead_end_metres=found.dead_end_metres,
         passes=[_pass_answer(name, ranked) for name in found.passes],
         unknown_heights=[
             HighPlaceAnswer(metres=spot.metres, height=spot.height)
