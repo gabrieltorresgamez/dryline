@@ -16,7 +16,8 @@
   import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
-  import { onCard } from "./warnings";
+  import WarningIcon from "./WarningIcon.svelte";
+  import { levelOf, onCard } from "./warnings";
   import { tick } from "svelte";
   import { clock, outlook } from "./weather";
 
@@ -243,12 +244,10 @@
           {#if hasMaps}<span class="picture"><CardMap line={loop.line} /></span>{/if}
           {#if shown.length}
             <span class="dangers label">
-              {#each shown as danger (danger)}
-                <span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2v1" />
-                  </svg>
-                  {danger}
+              {#each shown as { title, name } (title)}
+                <span class={levelOf(title)}>
+                  <WarningIcon level={levelOf(title)} />
+                  {name}
                 </span>
               {/each}
               {#if more}
@@ -376,26 +375,34 @@
   }
 
   .dangers {
+    --icon: 1.25rem;
     display: flex;
     flex-wrap: wrap;
     gap: 0.375rem;
   }
 
-  .dangers .rest {
-    padding-left: var(--space-2);
-    border-color: var(--border);
-  }
-
-  .dangers span {
+  .dangers > span {
+    position: relative;
     display: flex;
     gap: 0.25rem;
     align-items: center;
     min-width: 0;
     padding: 0.125rem var(--space-2) 0.125rem 0.25rem;
-    border: 1px solid var(--ink);
+    border: 1px solid var(--caution-line);
     border-radius: var(--radius-sm);
-    background: var(--canvas);
+    background: var(--caution);
     font-weight: 600;
+  }
+
+  .dangers > .danger {
+    border-color: var(--danger-line);
+    background: var(--danger);
+  }
+
+  .dangers > .rest {
+    padding-left: var(--space-2);
+    border-color: var(--border);
+    background: var(--canvas);
   }
 
   @media (hover: hover) and (pointer: fine) {
