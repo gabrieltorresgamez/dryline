@@ -2,7 +2,7 @@ import random
 from collections.abc import Sequence
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise, permutations
-from typing import Any
+from typing import Any, ClassVar
 
 import pytest
 
@@ -39,7 +39,7 @@ from dryline.core.generating import (
 from dryline.core.judging import Height
 from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions
-from dryline.core.routing import Leg, NoRouteError, Point
+from dryline.core.routing import Leg, NoRouteError, Point, TooLongError
 
 DAY = date(2027, 7, 3)
 HOUR = timedelta(hours=1)
@@ -191,6 +191,27 @@ def test_fr2_more_loops_are_different_from_those_shown_and_have_other_names() ->
         assert shared(one, other) < 0.5
     assert len({one.loop.name for one in every}) == len(every)
     assert len({one.loop.id for one in every}) == len(every)
+
+
+def test_qr26_loops_that_are_shown_can_not_use_up_the_memory(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    class Counting(GridRoads):
+        routes: ClassVar[list[tuple[Point, ...]]] = []
+
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            self.routes.append(tuple(stops))
+            return super().route(stops, avoid)
+
+    stop = Point(START.lon + 0.3, START.lat + 0.2)
+    shown = tuple(Shown(f"Loop {i}", (stop,)) for i in range(40))
+    monkeypatch.setattr("dryline.core.generating.MOST_SHOWN_STEPS", 2000)  # 200 km
+    assert make(3, router=Counting(), shown=shown)
+    assert 2 <= Counting.routes.count((START, stop, START)) <= 5
+
+    long = Shown("Long", (Point(6.2, 46.2), Point(9.4, 47.4)) * 3)
+    with pytest.raises(TooLongError):
+        make(3, router=GridRoads(), shown=(long,))
 
 
 def test_fr2_names_say_places_on_the_way_and_are_used_once() -> None:

@@ -28,7 +28,16 @@ from dryline.adapters.valhalla import (
     _build_config,
 )
 from dryline.core.own import MAX_STOPS
-from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
+from dryline.core.routing import (
+    Engine,
+    Leg,
+    NoRouteError,
+    Point,
+    Roads,
+    Router,
+    RoutingError,
+    TooLongError,
+)
 from dryline.mappackage.build import build_package
 
 P0 = Point(lon=FIXTURE_LOOP_POINTS[0][0], lat=FIXTURE_LOOP_POINTS[0][1])
@@ -318,6 +327,29 @@ def test_qr26_config_keeps_memory_low_and_allows_what_the_request_needs(tiles_pa
 def test_long_tours_are_not_refused(tiles_path: Path) -> None:
     # The default is 500 km in straight lines, less than Geneva to St. Gallen and back.
     assert _build_config(tiles_path)["service_limits"]["motorcycle"]["max_distance"] >= 5e6
+
+
+@pytest.mark.parametrize("has_a_gap", [False, True])
+def test_qr26_a_ride_that_is_only_long_by_road_is_refused(
+    router: ValhallaRouter, monkeypatch: pytest.MonkeyPatch, has_a_gap: bool
+) -> None:
+    """Also if each part is calculated on its own, because one needs an unpaved road."""
+    whole = router.route([P0, P1, P2])
+    if has_a_gap:
+        ask = router._ask
+
+        def with_gap(actor: Any, stops: Any, *more: Any, **options: Any) -> tuple[Leg, ...]:
+            if len(stops) > 2:
+                raise NoRouteError
+            return ask(actor, stops, *more, **options)
+
+        monkeypatch.setattr(router, "_ask", with_gap)
+    metres = sum(leg.metres for leg in whole)
+    monkeypatch.setattr("dryline.adapters.valhalla.MOST_ROAD_METRES", metres + 1)
+    assert router.route([P0, P1, P2]) == whole
+    monkeypatch.setattr("dryline.adapters.valhalla.MOST_ROAD_METRES", metres - 1)
+    with pytest.raises(TooLongError):
+        router.route([P0, P1, P2])
 
 
 def test_fr8_a_ride_with_the_most_stops_is_not_refused(router: ValhallaRouter) -> None:
