@@ -94,6 +94,7 @@
 
   onMount(async () => {
     title.focus();
+    problem = ""; // Of the ride that was shared before
     try {
       proposed = await meetingPoints(whole);
       if (!choice) choice = proposed.length && !proposed[0]!.is_close ? "0" : "";

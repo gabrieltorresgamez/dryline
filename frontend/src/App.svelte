@@ -103,9 +103,10 @@
     return `${selected.name}, ${count} ${count === 1 ? "warning" : "warnings"}`;
   });
   const NARROWEST = 320;
+  const STANDARD = 416; // As the styles have it
   let windowWidth = $state(0);
-  /** Longer lines are hard to read, and the map needs half of the window. */
-  const widest = $derived(Math.max(NARROWEST, Math.min(640, Math.floor(windowWidth / 2))));
+  /** Longer lines are hard to read, and the map needs half of the window, if it has that at first. */
+  const widest = $derived(Math.max(STANDARD, Math.min(640, Math.floor(windowWidth / 2))));
   /** In px, once the rider chose one. */
   let panelWidth = $state(loadPanel());
   let sideWidth = $state(0);
@@ -114,14 +115,15 @@
   let isPulled = false;
 
   function grabEdge(event: PointerEvent & { currentTarget: HTMLElement }) {
-    if (event.button) return;
+    if (event.button || !event.isPrimary) return;
     event.currentTarget.setPointerCapture(event.pointerId);
     grip = event.clientX - event.currentTarget.getBoundingClientRect().left;
     isPulled = false;
   }
 
   function pullEdge(event: PointerEvent) {
-    if (grip === null) return;
+    // Another finger, or the end was never told, because the phone was turned.
+    if (grip === null || !event.isPrimary || !event.buttons) return;
     const width = event.clientX - grip;
     if (!isPulled && Math.abs(width - (isPanelHidden ? 0 : sideWidth)) < 4) return; // Only a click
     isPulled = true;
@@ -129,8 +131,10 @@
     if (!hidesPanel) resizePanel(width);
   }
 
-  function releaseEdge() {
+  function releaseEdge(event: PointerEvent) {
+    if (!event.isPrimary) return;
     if (isPulled && !hidesPanel) keepPanel(panelWidth!);
+    else if (isPulled) panelWidth = loadPanel(); // On its way out, it became the narrowest.
     grip = null;
   }
 
@@ -140,7 +144,8 @@
 
   function edgeKey(event: KeyboardEvent) {
     const step = { ArrowLeft: -32, ArrowRight: 32 }[event.key];
-    if (!step || isPanelHidden) return;
+    // With another key, it is for the browser, such as the way back.
+    if (!step || isPanelHidden || event.altKey || event.ctrlKey || event.metaKey) return;
     event.preventDefault();
     resizePanel(Math.min(panelWidth ?? sideWidth, widest) + step);
     keepPanel(panelWidth!);
@@ -191,7 +196,7 @@
 
   // Only the panel says what is new, or what went wrong.
   $effect(() => {
-    void [view, isOpen, sharing, busy, making, problem, shareProblem, told];
+    void [view, isOpen, sharing, busy, making, found, problem, shareProblem, told];
     hidesPanel = false;
   });
 
@@ -892,7 +897,7 @@
         hasAny={rides.length > 0 || hasPreferences || panelWidth !== null}
         {isSimple}
         onview={setView}
-        width={isSide.current && widest > NARROWEST ? sideWidth : null}
+        width={isSide.current ? sideWidth : null}
         narrowest={NARROWEST}
         {widest}
         onwidth={(width) => {
