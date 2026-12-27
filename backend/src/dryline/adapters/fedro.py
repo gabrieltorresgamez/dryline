@@ -76,7 +76,7 @@ MAX_FEED_UNPACKED_BYTES = 30 * 1024 * 1024
 MAX_TABLE_ZIP_BYTES = 10 * 1024 * 1024
 MAX_TABLE_MEMBER_BYTES = 20 * 1024 * 1024
 MAX_CHAIN_STEPS = 200
-MAX_LINE_METRES = 30_000.0  # Two points farther apart aren't one stretch of road.
+MAX_LINE_METRES = 60_000.0  # Two points farther apart aren't one stretch of road.
 _CHUNK_SIZE = 64 * 1024
 
 _CLOSURE_TYPES = frozenset({"roadClosed", "closedPermanentlyForTheWinter", "carriagewayClosures"})
