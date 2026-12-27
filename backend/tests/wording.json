@@ -1100,10 +1100,6 @@
       "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
       "warnings": [
         {
-          "title": "Fuel may not last",
-          "text": "No fuel station that may be open is in reach with your reserve: from 101 to 150 km; from 160 to 180 km. Look for one off your way before that."
-        },
-        {
           "title": "Closed",
           "text": "Klausen, as of 1 July 2027; Pragel, as of 31 May 2027. Your stops leave no way around it."
         },
@@ -1116,12 +1112,16 @@
           "text": "Furka, Susten. Check that the road is open before you leave."
         },
         {
+          "title": "Possible closure on the way",
+          "text": "The Federal Roads Office reports 3 roads closed on or near your way, around 10 km, 99 km from the start. Check before you leave. Last change: 2 July 2027."
+        },
+        {
           "title": "High road with unknown status",
           "text": "Dryline doesn't know whether the road is open here: 1779 m, 45 km from the start. Check before you leave."
         },
         {
-          "title": "Possible closure on the way",
-          "text": "The Federal Roads Office reports 3 roads closed on or near your way, around 10 km, 99 km from the start. Check before you leave. Last change: 2 July 2027."
+          "title": "Fuel may not last",
+          "text": "No fuel station that may be open is in reach with your reserve: from 101 to 150 km; from 160 to 180 km. Look for one off your way before that."
         }
       ]
     },
