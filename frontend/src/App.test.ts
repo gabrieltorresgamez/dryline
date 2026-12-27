@@ -371,7 +371,12 @@ test("FR2, FR22: a search for more keeps the warning, and another search can rep
   await screen.findByRole("heading", { name: "2 loops fit your day" });
   expect(screen.getByText(/avoids some passes and high roads near you/)).toBeTruthy();
 
-  answers["/api/generated"] = () => new Promise(() => {});
+  const { fetch } = window;
+  vi.stubGlobal("fetch", (url: string, options?: RequestInit) =>
+    url === "/api/generated"
+      ? new Promise((_, stop) => options!.signal!.addEventListener("abort", stop))
+      : fetch(url, options),
+  );
   await fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
   await fireEvent.click(screen.getByRole("button", { name: "Use them anyway" }));
   await screen.findByRole("heading", { name: "Looking for loops…" });
