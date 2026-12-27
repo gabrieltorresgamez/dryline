@@ -212,13 +212,14 @@ async function openLoop() {
 }
 
 test("FR1, FR3: sends the ride details and lists the loops that fit", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-28T10:10+01:00") });
   await findLoops();
   expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
   const { body } = asked.find(({ url }) => url === "/api/suggestions")!;
   expect(JSON.parse(body)).toMatchObject({
     start: { lon: 8.54, lat: 47.38 },
-    leave: "09:00",
-    back: "17:00",
+    leave: "11:00",
+    back: "16:30",
     max_riding_minutes: 360,
     break_minutes: null,
   });
@@ -1451,6 +1452,7 @@ const sent = (path: string) =>
   asked.filter(({ url }) => url === path).map(({ body }) => JSON.parse(body));
 
 test("FR4: waypoints can be moved, removed, and added", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-28T10:10+01:00") });
   answerOwnRides();
   await findLoops();
   await openLoop();
@@ -1464,8 +1466,8 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
       { lon: 8.75, lat: 47.13 },
       { lon: 8.54, lat: 47.38 },
     ],
-    leave: "09:00",
-    back: "17:00",
+    leave: "11:00",
+    back: "16:30",
   });
   expect(screen.getByText("Klausen is now waypoint 1.")).toBeTruthy();
   expect(await screen.findByRole("heading", { name: "Klausen, changed" })).toBeTruthy();
@@ -1973,15 +1975,21 @@ test("FR29: a ride and then everything can be deleted, after asking once", async
   expect(screen.queryByRole("heading", { name: "Your rides" })).toBeNull();
 });
 
-test("FR29: the entries are there again the next time, but not the start", async () => {
+test("FR1, FR29: the settings are there again the next time, but not the start and times", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-28T10:10+01:00") });
+  localStorage.setItem("dryline-preferences", '{"leave":"07:15","back":"12:00","riding":300}');
+  const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
+  const all = () => ["Date", "Leave at", "Back by", "Ride at most"].map(value);
   render(App);
+  expect(all()).toEqual(["2026-12-28", "11:00", "16:30", "300"]); // Without the times of before
   await chooseZurich();
   await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "07:15" } });
+  await fireEvent.input(screen.getByLabelText("Ride at most"), { target: { value: "240" } });
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   await screen.findByRole("heading", { name: "One loop fits your day" });
   cleanup();
   render(App);
-  expect(screen.getByLabelText<HTMLInputElement>("Leave at").value).toBe("07:15");
+  expect(all()).toEqual(["2026-12-28", "11:00", "16:30", "240"]);
   expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe("");
   expect(JSON.stringify(localStorage)).not.toContain("Zürich");
 });

@@ -71,8 +71,8 @@
     </div>
   {:else}
     <p>
-      No rides or entries are kept yet. Your first search saves your times, limits, and bike in this
-      browser.
+      No rides or entries are kept yet. Your first search saves your longest riding time, limits,
+      and bike in this browser.
     </p>
   {/if}
 </div>
