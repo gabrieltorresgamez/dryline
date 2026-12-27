@@ -348,17 +348,14 @@ def generate(
             is_hard and not has_any and number >= HARD_CALCULATED
         ):
             break
-        if (
-            spare
-            and not is_filling
-            and (roads.asked >= FILLING * most_routes or number >= FILLING * most_calculated)
-            and len(found) + len(fill()) < enough
-        ):
-            is_filling = True
-            for road, other in fill():
-                found.append(other)
-                taken.append((road, _wide(road)))
-                learned.take(road)
+        if spare and (roads.asked >= FILLING * most_routes or number >= FILLING * most_calculated):
+            filling = fill()
+            if is_filling and len(found) + len(filling) >= enough:
+                break
+            if not is_filling and len(found) + len(filling) < enough:
+                is_filling = True
+                for road, _ in filling:
+                    learned.take(road)  # Looks for others, but a clean loop can still replace it.
         needs_full = needs_full and number < FULL_CALCULATED
         # Until there is one that uses the whole time, every second try is for it.
         turn = 0 if needs_full and number % 2 == 0 else number % len(aims)
@@ -394,16 +391,16 @@ def generate(
                 metres := _dead_ends([_steps(leg.line) for its in parts for leg in its])
             ):
                 one = replace(one, dead_end_metres=metres)
-                if not is_filling:
-                    spare.append((road, _Found(one, cells, 0.0)))
-                    continue
+                spare.append((road, _Found(one, cells, 0.0)))
+                if is_filling:
+                    learned.take(road)
+                continue
             found.append(_Found(one, cells, riding_quality(one) - 4 * repeated))
             needs_full = needs_full and not is_full
             if not end:
                 taken.append((road, _wide(road)))
                 learned.take(road)
-    if not is_filling:
-        found += [other for _, other in fill()]
+    found += [other for _, other in fill()]
     chosen = _different(direct + found) if end else [one.suggestion for one in found]
     names = {one.name for one in shown}
     made = []
@@ -654,20 +651,39 @@ def _same_from(back: Sequence[_Cell], out: Sequence[_Cell], there: int, same: in
 def _dead_ends(steps: Sequence[list[_Cell]]) -> float:
     """The metres of all long dead ends of a round trip, one way.
 
-    From each stop, it looks beyond the stops before and after, which can be on the same road.
+    At its end, a dead end can have a small loop or several branches, which are not longer than
+    the road there. Without a stop in between, it is only a road with narrow bends.
     """
     road = [cell for its in steps for cell in its]
-    turns = accumulate(len(its) for its in steps[:-1])
-    total = longest = before = 0
-    for turn in turns:
-        length = _same_road(road[:turn][::-1], road[turn:])
-        if length * STEP_METRES < DEAD_END:
-            continue
-        if turn - before > TURN:
-            longest = 0  # Otherwise it is the same dead end, with two stops.
-        total += max(0, length - longest)
-        longest, before = max(length, longest), turn
-    return total * STEP_METRES
+    back = road[::-1]
+    stops = list(accumulate(len(its) for its in steps[:-1]))
+    at: dict[_Cell, list[int]] = {}
+    for i, cell in enumerate(road):
+        at.setdefault(cell, []).append(i)
+    found: list[tuple[int, int]] = []  # Where the way back begins, and for how many steps
+
+    def longest(out: int) -> int:
+        """The longest way back that begins here."""
+        stop = max((one for one in stops if one <= out), default=0)
+        x, y = road[out]
+        around = (at.get((x + i, y + j), ()) for i in (-1, 0, 1) for j in (-1, 0, 1))
+        most = 0
+        for into in (one for its in around for one in its if one < stop):
+            same = _same_from(back[len(road) - 1 - into :], road[out:], 0, 0)
+            beyond = out - into - 2 * sum(length for begin, length in found if begin > into)
+            if beyond <= max(2 * TURN, same):
+                most = max(most, same)
+        return most
+
+    out = 0
+    while out < len(road):
+        if longest(out) * STEP_METRES >= DEAD_END:
+            nearby = range(out, min(out + TURN, len(road)))
+            length, out = max((longest(one), one) for one in nearby)
+            found.append((out, length))
+            out += length
+        out += 1
+    return sum(length for _, length in found) * STEP_METRES
 
 
 def _index_along(line: Sequence[Point], metres: float) -> int:
