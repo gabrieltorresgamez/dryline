@@ -62,7 +62,7 @@ def own_ride(
         avoid += closed
         try:
             found = _described(ride, router.route(ride.stops, avoid), passes, closures)
-        except NoRouteError:
+        except (NoRouteError, TooLongError):
             return first
     return first if _closed_places(*found, passes) else found
 

@@ -15,6 +15,7 @@ from dryline.core.closures import Closure, on_the_way, ridden_places
 from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, distance_metres, passes_on
 from dryline.core.judging import Height, may_be_high, spots, unknown_heights
 from dryline.core.near import Nearby
+from dryline.core.own import check_length
 from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions, default_breaks
 from dryline.core.routing import Leg, NoRouteError, Point, Router
@@ -70,6 +71,7 @@ TOWN_METRES = 400.0  # From the way to the middle of a town in its name
 HOME_METRES = 5_000.0  # Towns closer to the start say little.
 
 STEP_METRES = 100.0
+MOST_SHOWN_STEPS = 150_000  # 15,000 km, or 40 rides of 8 hours. They need the most memory.
 CELL_METRES = 75.0
 NORTH = 111_195 / CELL_METRES  # Squares per degree
 EAST = NORTH * 0.6845  # At 46.8 degrees, the middle of Switzerland
@@ -311,9 +313,13 @@ def generate(
             direct.append(_Found(one, cells, math.inf))
             tried.add(guess.key)
             guesses.pop(guess.key, None)
-    roads_shown = [
-        _steps_of([ride.start, *one.stops, ride.end or ride.start], router) for one in shown
-    ]
+    roads_shown: list[list[_Cell]] = []
+    steps_left = MOST_SHOWN_STEPS
+    for one in shown:
+        if steps_left <= 0:
+            break  # A new loop can then be like one of the others.
+        roads_shown.append(_steps_of([ride.start, *one.stops, ride.end or ride.start], router))
+        steps_left -= len(roads_shown[-1])
     taken = [(road, _wide(road)) for road in roads_shown]
     for road, _ in taken:
         learned.take(road)
@@ -904,6 +910,7 @@ def _name(
 
 def _steps_of(stops: Sequence[Point], router: Router) -> list[_Cell]:
     """Nothing if there is no way any more. Then it can't be found again either."""
+    check_length(stops)
     try:
         return _steps(_line(router.route(stops)))
     except NoRouteError:
