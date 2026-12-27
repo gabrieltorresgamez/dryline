@@ -1,4 +1,5 @@
 import asyncio
+import re
 from ipaddress import ip_network
 from pathlib import Path
 
@@ -231,4 +232,18 @@ def test_c10_only_files_that_never_change_are_kept(tmp_path: Path) -> None:
     assert "immutable" in kept.pop("/assets/index-abc.js")
     assert set(kept.values()) == {"no-cache"}
     assert page.headers["X-Content-Type-Options"] == "nosniff"
-    assert page.headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+
+
+def test_qr12_the_page_contacts_only_the_server_and_swisstopo(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text("x")
+    with TestClient(create_app(tmp_path, FakeRouter)) as client:  # type: ignore[arg-type]
+        headers = client.get("/").headers
+    assert headers["Referrer-Policy"] == "no-referrer"
+    policy = dict(rule.split(" ", 1) for rule in headers["Content-Security-Policy"].split("; "))
+    assert policy["default-src"] == "'self'"  # So for scripts and styles too
+    assert policy["frame-ancestors"] == "'none'"
+    assert not {"script-src", "style-src", "worker-src"} & policy.keys()
+    for source in " ".join(policy.values()).split():
+        assert source in ("'self'", "'none'", "data:") or re.fullmatch(
+            r"https://(api3|wms|vectortiles[0-4]?)\.geo\.admin\.ch", source
+        )
