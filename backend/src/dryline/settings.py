@@ -58,6 +58,9 @@ class Settings:
         ):
             if address and not address.startswith(("https://", "http://")):
                 raise SettingsError(f"{name} must start with https:// or http://")
+        if url and re.match(r"https?://[^/?#]*@", url):
+            # Errors about the download can show the address in the log.
+            raise SettingsError("MAP_PACKAGE_URL can't contain a user name or password")
         if public_url and not re.fullmatch(r"https?://[^/?#@\s\"'<>&\\]+/?", public_url):
             raise SettingsError(
                 "PUBLIC_URL must be without a path, such as https://dryline.example"

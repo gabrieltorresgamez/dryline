@@ -33,6 +33,14 @@ class Roads:
     unpaved: bool = False
 
 
+MOST_STRAIGHT_METRES = 1_000_000.0  # Between the stops of one ride, as the crow flies
+MOST_ROAD_METRES = 2_500_000.0  # In the mountains, 15 km can be 270 km by road.
+
+
+class TooLongError(Exception):
+    """The ride is longer than any day allows, and would need too much memory (QR26)."""
+
+
 class NoRouteError(Exception):
     """No road connects the stops, or a stop is too far from any road."""
 

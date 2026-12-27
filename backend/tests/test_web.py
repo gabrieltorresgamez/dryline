@@ -43,7 +43,7 @@ from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import USUAL_ROADS, Found, Planner
-from dryline.web import GENERATED_AT_ONCE, MOST_WAITING, _part, _thin, create_app
+from dryline.web import GENERATED_AT_ONCE, MOST_WAITING, TOO_LONG, _part, _thin, create_app
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
@@ -1025,6 +1025,24 @@ def test_fr49_rides_and_tracks_outside_are_refused(tmp_path: Path) -> None:
                 422,
                 True,
             )
+
+
+def test_qr14_a_ride_that_is_too_long_gets_a_clear_message(tmp_path: Path) -> None:
+    ends = ([8.1, 46.6], [8.8, 47.0], [9.4, 47.5])  # 140 km, and then back again
+    fits, long = places(*ends * 2), places(*ends * 5)
+    with TestClient(an_app(tmp_path, FakeRouter)) as app:
+        for path, body in (
+            ("/api/route", {}),
+            ("/api/rides", {"date": "2027-07-03", "leave": "10:10"}),
+            ("/api/days", {"days": ["2027-07-03"], "leave": "09:00", "back": "17:00"}),
+            ("/api/shared-stops", {"meeting": places([8.4, 46.8])[0], **DAY}),
+        ):
+            assert post(app, path, {**body, "stops": fits}).status_code == 200, path
+            answer = post(app, path, {**body, "stops": long})
+            assert (answer.status_code, answer.json()["detail"]) == (422, TOO_LONG), path
+        assert post(app, "/api/tracks", {"points": ends * 2}).status_code == 200
+        answer = post(app, "/api/tracks", {"points": ends * 5})
+        assert (answer.status_code, answer.json()["detail"]) == (422, TOO_LONG)
 
 
 def test_fr25_qr14_a_track_becomes_stops_and_is_limited(tmp_path: Path) -> None:
