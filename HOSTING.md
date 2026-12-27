@@ -96,6 +96,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 | `REQUESTS_PER_MINUTE` | `60` | Searches that one address may send per minute. Four run at once, and more wait. `0` means no limit |
 | `WEATHER_CALLS_PER_DAY` | `9000` | Your share of the 10,000 free calls a day to Open-Meteo. `0` turns the forecast off |
 | `RADAR` | `true` | Fetches the MeteoSwiss rain radar every five minutes. `false` turns it off |
+| `RAIN_FORECAST` | `true` | Fetches the MeteoSwiss rain forecast for the map, about 0.9 GB a day, and 190 MB after each start. `false` turns it off |
 | `FEDRO_TOKEN` | none | Token for the list of closed roads. Without it, closed roads aren't checked |
 | `CONTENT_REPOSITORY` | this project | Git repository with the loops and pass statuses. Empty: only those in the image |
 | `CONTENT_BRANCH` | `main` | Branch of that repository |

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/svelte";
 import { afterEach, expect, test, vi } from "vitest";
-import Shadows, { type Shadows as Picture } from "./Shadows.svelte";
+import Overlays from "./Overlays.svelte";
+import type { Shadows as Picture } from "./Shadows.svelte";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -28,8 +29,10 @@ test("FR53, QR18: the label says what is missing, follows the clock after a slee
   const drawn = vi.fn();
   HTMLCanvasElement.prototype.getContext = (() => ({ putImageData: drawn })) as never;
   let picture: Picture | null = null;
-  render(Shadows, {
+  render(Overlays, {
     arrival: null,
+    ride: null,
+    rain: null,
     get shadows() {
       return picture;
     },
@@ -45,7 +48,7 @@ test("FR53, QR18: the label says what is missing, follows the clock after a slee
     vi.waitFor(() =>
       expect(document.querySelector(".card")!.textContent!.replace(/\s+/g, " ")).toContain(text),
     );
-  await label("Now, 10:00. Without trees and buildings. Hatched and farther out: unknown.");
+  await label("Now, 10:00. Shadows: without trees or buildings. Hatched, farther out: unknown.");
   expect(drawn).toHaveBeenCalledOnce();
   expect(picture).not.toBeNull();
   // The phone sleeps for five hours.
@@ -54,6 +57,12 @@ test("FR53, QR18: the label says what is missing, follows the clock after a slee
   await vi.waitFor(() => expect(asked).toHaveLength(2));
   answer();
   await label("Now, 15:00.");
+  // With the rain, the time is there once.
+  vi.stubGlobal("fetch", async () =>
+    Response.json({ measured: "2027-07-03T12:55:00Z", is_old: false, corners: [], steps: [] }),
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Rain" }));
+  await label("Now, 15:00. Rain: measured 14:55. Shadows: without");
   await fireEvent.click(button);
   expect(picture).toBeNull();
   answer(); // Too late

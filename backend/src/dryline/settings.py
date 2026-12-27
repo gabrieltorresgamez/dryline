@@ -35,6 +35,7 @@ class Settings:
     requests_per_minute: int
     trusted_proxies: tuple[Network, ...]
     radar: bool
+    rain_forecast: bool
     mcp_calls_per_hour: int
     public_url: str
 
@@ -78,6 +79,9 @@ class Settings:
         radar = env.get("RADAR") or "true"
         if radar not in ("true", "false"):
             raise SettingsError("RADAR must be true or false")
+        rain_forecast = env.get("RAIN_FORECAST") or "true"
+        if rain_forecast not in ("true", "false"):
+            raise SettingsError("RAIN_FORECAST must be true or false")
         weather_calls = env.get("WEATHER_CALLS_PER_DAY") or "9000"
         if not weather_calls.isdecimal() or not 0 <= int(weather_calls) <= 10000:
             raise SettingsError("WEATHER_CALLS_PER_DAY must be a number from 0 to 10000")
@@ -116,6 +120,7 @@ class Settings:
             requests_per_minute=int(requests),
             trusted_proxies=proxies,
             radar=radar == "true",
+            rain_forecast=rain_forecast == "true",
             mcp_calls_per_hour=int(mcp_calls),
             public_url=public_url,
         )
