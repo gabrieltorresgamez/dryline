@@ -100,7 +100,7 @@ All settings are environment variables, for example `--env PORT=9000`. Every one
 | `FEDRO_TOKEN` | none | Token for the list of closed roads. Without it, closed roads aren't checked |
 | `CONTENT_REPOSITORY` | this project | Git repository with the loops and pass statuses. Empty: only those in the image |
 | `CONTENT_BRANCH` | `main` | Branch of that repository |
-| `MAP_PACKAGE_URL` | none | Address of a `manifest.json`, if the map package should be downloaded |
+| `MAP_PACKAGE_URL` | none | Address of a `manifest.json`, if the map package should be downloaded. It can't contain a user name or password |
 | `SOURCE_URL` | this project | Link to the source code. If you change the code, the licence (AGPL-3.0) requires a link to your version |
 | `PUBLIC_URL` | none | The address of your instance without a path, such as `https://dryline.example`. Needed for chatbots, and for the picture that chat apps show next to a link |
 | `MCP_CALLS_PER_HOUR` | `0` | Lets chatbots use Dryline, with this many questions an hour from all of them together. `0` turns it off |

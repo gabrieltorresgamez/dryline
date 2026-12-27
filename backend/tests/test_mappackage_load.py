@@ -7,6 +7,7 @@ import json
 import os
 import shutil
 import threading
+import urllib.request
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -15,7 +16,7 @@ from typing import Any
 
 import pytest
 
-from dryline.mappackage.load import ensure_package
+from dryline.mappackage.load import _SafeRedirectHandler, ensure_package
 from dryline.mappackage.manifest import MapPackageError
 
 ResponseFn = Callable[[str], tuple[int, dict[str, str], bytes]]
@@ -360,6 +361,17 @@ def test_qr20_files_resolved_relative_to_given_url_not_redirect_target(tmp_path:
     with _serve(redirecting) as base:
         pkg = ensure_package(tmp_path, f"{base}/release/manifest.json", retry_delays=(0.0, 0.0))
     assert (pkg / "tiles.tar").read_bytes() == payload["tiles.tar"]
+
+
+def test_qr20_an_encrypted_download_never_goes_on_unencrypted() -> None:
+    def redirected(url: str, to: str) -> urllib.request.Request | None:
+        request = urllib.request.Request(url)
+        return _SafeRedirectHandler().redirect_request(request, None, 302, "", {}, to)
+
+    with pytest.raises(MapPackageError, match="https to http"):
+        redirected("https://example.org/a", "http://example.org/b")
+    for url, to in (("https", "https"), ("http", "http"), ("http", "https")):
+        assert redirected(f"{url}://example.org/a", f"{to}://example.org/b")
 
 
 def test_qr20_insufficient_disk_space_is_refused(
