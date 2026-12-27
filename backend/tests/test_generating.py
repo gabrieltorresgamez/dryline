@@ -19,6 +19,7 @@ from dryline.core.content import (
 from dryline.core.generating import (
     CALCULATED,
     HARD_CALCULATED,
+    HURRIED_ROUTES,
     MOST_STOPS,
     NO_EASY_ONE,
     WANTED,
@@ -98,6 +99,15 @@ class RoadsOverTheStart(StraightRoads):
 
     def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
         return [*between(a, START), *between(START, b)[1:]]
+
+
+class RoadsToTheWest(StraightRoads):
+    """No roads east of the start, like at a border."""
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        if max(a.lon, b.lon) > START.lon + 0.01:
+            raise NoRouteError
+        return super().way(a, b, avoid)
 
 
 def search(
@@ -296,6 +306,25 @@ def test_qr2_calculates_only_a_few_loops() -> None:
     assert hurried.asked <= NO_EASY_ONE * (MOST_STOPS + 1)
     for roads in (easy, hard):
         assert len(set(roads.ways)) == roads.asked  # Never the same way twice
+
+
+def test_fr2_if_nothing_is_found_soon_it_also_looks_beside_closed_passes() -> None:
+    # Nearly every way that exists leads around a closed pass, and those are tried last at first.
+    passes = [one for one in ring(CLOSED) if one[0].lon < START.lon - 0.1]
+    assert len(make(5, passes, router=RoadsToTheWest())) == WANTED
+
+
+def test_qr3_the_more_riders_wait_the_fewer_routes_are_asked() -> None:
+    asked = []
+    for others_waiting in (0, 1, 10):
+        router = RoadsToTheWest()
+        assert make(7, router=router, others_waiting=others_waiting)
+        asked.append(router.asked)
+    # The limit is checked before each loop, so the last one can go over it.
+    one_loop = 2 * (MOST_STOPS + 1)
+    assert asked[0] > HURRIED_ROUTES // 4 + one_loop
+    assert HURRIED_ROUTES // 13 + one_loop < asked[1] <= HURRIED_ROUTES // 4 + one_loop
+    assert asked[2] <= HURRIED_ROUTES // 13 + one_loop
 
 
 def test_qr2_the_quick_search_finds_the_best_guess() -> None:
