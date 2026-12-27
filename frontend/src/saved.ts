@@ -123,8 +123,12 @@ export const keepView = (isSimple: boolean) => write(VIEW, isSimple ? "simple" :
  * there was a choice has the full view. */
 export function loadView(): boolean {
   const kept = read<string | null>(VIEW, null);
-  return kept === null ? !isKept() && !loadRides().length : kept === "simple";
+  return kept === null ? isFirstVisit() : kept === "simple";
 }
+
+/** Whoever closed the welcome or searched has a view, and those before had settings or rides (FR55). */
+export const isFirstVisit = () =>
+  read<string | null>(VIEW, null) === null && !isKept() && !loadRides().length;
 
 export const keepPanel = (width: number) => write(PANEL, width);
 
