@@ -18,7 +18,8 @@
     type Waypoint,
   } from "./api";
   import Export from "./Export.svelte";
-  import { dayName, duration, minutesLater, nextSaturday, swissDate } from "./format";
+  import { nextDaylight } from "./daylight";
+  import { dayName, duration, minutesLater, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
@@ -68,8 +69,9 @@
   let end = $state<Start | null>(null);
   let isOneWay = $state(false);
   let aim = $state<"start" | "end">("start");
-  let date = $state(nextSaturday(new Date()));
-  let entries = $state(loadPreferences());
+  const { date: firstDate, ...firstTimes } = nextDaylight();
+  let date = $state(firstDate);
+  let entries = $state({ ...loadPreferences(), ...firstTimes });
   /** The rides on this device. */
   let rides = $state.raw(loadRides());
   let hasPreferences = $state(isKept());
@@ -432,7 +434,9 @@
     rides = [];
     hasPreferences = false;
     panelWidth = null;
-    entries = loadPreferences();
+    const { date: day, ...times } = nextDaylight();
+    date = day;
+    entries = { ...loadPreferences(), ...times };
     showView(loadView());
     window.applyTheme();
     void dropMaps([]);
