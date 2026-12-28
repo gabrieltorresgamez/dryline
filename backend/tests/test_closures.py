@@ -1,3 +1,5 @@
+import math
+import random
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
@@ -17,7 +19,16 @@ from dryline.core.closures import (
     on_the_way,
     statuses,
 )
-from dryline.core.content import KnownStatus, Pass, PassStatus, distance_metres
+from dryline.core.content import (
+    KnownStatus,
+    Pass,
+    PassStatus,
+    distance_metres,
+    distance_to_line_metres,
+    metres_if_near,
+    parts_of,
+    passes_on,
+)
 from dryline.core.routing import Point
 
 NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
@@ -154,3 +165,34 @@ def test_fr23_disruptions_on_the_ride_in_order_and_each_only_once() -> None:
         ("works", round(distance_metres(VALLEY, TOP))),
         ("works", round(distance_metres(VALLEY, TOP) + distance_metres(TOP, OTHER_VALLEY))),
     ]
+
+
+def test_qr2_fr21_only_looking_at_near_parts_of_the_way_gives_the_same_distances() -> None:
+    """Up to 700 m, where they count. The places are all around a way of more than one part."""
+    chance = random.Random(153)
+    way = [Point(8.5, 47.0)]
+    for i in range(400):
+        turn = i / 40
+        lon = way[-1].lon + 0.0015 * math.cos(turn) + chance.uniform(-0.001, 0.001)
+        way.append(Point(lon, way[-1].lat + 0.001 * math.sin(turn) + chance.uniform(-0.001, 0.001)))
+    counted = {150: 0, 300: 0, 700: 0}
+    for count in (1, 2, 64, 65, 66, 129, 401):
+        line = way[:count]
+        parts = parts_of(line)
+        for i in range(600):
+            near = chance.choice(line)
+            # Every other one is close to where the distances begin or end to count.
+            metres = chance.choice([*counted]) + chance.uniform(-5, 5) if i % 2 else 2000.0
+            turn, away = chance.uniform(0, 2 * math.pi), metres * chance.uniform(0.98, 1) / 111_195
+            place = Point(
+                near.lon + away * math.cos(turn) / math.cos(math.radians(near.lat)),
+                near.lat + away * math.sin(turn),
+            )
+            exact, found = distance_to_line_metres(place, line), metres_if_near(place, parts)
+            assert found == exact or (exact > 700 and found > 700)
+            for limit in counted:
+                counted[limit] += abs(exact - limit) < 20
+            one = Pass("one", "One", place)
+            assert bool(passes_on(line, {"one": one})) == (exact <= 300)
+    assert min(counted.values()) > 50
+    assert passes_on([], PASSES) == ()
