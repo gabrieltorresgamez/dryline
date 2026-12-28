@@ -42,7 +42,10 @@ function withoutExpired(found: Suggestions, today: string): Suggestions {
 }
 
 /** Counts from when it was last known to be the newest, not from when it was fetched. */
-export function isOld({ is_old, checked, fetched }: Forecast, now = Date.now()): boolean {
+export function isOld(
+  { is_old, checked, fetched }: Pick<Forecast, "is_old" | "checked" | "fetched">,
+  now = Date.now(),
+): boolean {
   const known = checked ?? fetched;
   return is_old || (!!known && now - Date.parse(known) > OLD_AFTER);
 }

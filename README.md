@@ -6,7 +6,7 @@ Dryline suggests motorcycle rides in Switzerland by how good the roads are to ri
 
 *The weather in these pictures is made up.*
 
-Enter a start, a date, and your times, and Dryline suggests round trips with the reason for each one, the weather along the way, what to take with you, and warnings. Dangers such as closed roads, ice, or thunderstorms are red and come first, and everything else to check is yellow. You can share a ride, save it, or load it into your navigation device as GPX.
+Enter a start, a date, and your times, and Dryline suggests round trips with the reason for each one, the weather along the way, what to take with you, and warnings. A bar above them shows which of the next 5 days is best for these rides. Dangers such as closed roads, ice, or thunderstorms are red and come first, and everything else to check is yellow. You can share a ride, save it, or load it into your navigation device as GPX.
 
 It starts with a simple view. **More options** adds your own weather limits, rides from A to B, stops, fuel stations, rain and mountain shadows on the map, and more. Both views give the same rides and the same warnings.
 

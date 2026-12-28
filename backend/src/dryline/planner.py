@@ -1,8 +1,9 @@
 """Brings the map data and the curated loops together for the entrances (web and MCP)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from functools import cache
 from typing import Protocol
 
 from dryline.core.area import Area
@@ -79,6 +80,10 @@ class Ranked:
     disruptions: tuple[Disruption, ...]  # Everywhere, and at any time
 
 
+def is_closed(ride: Suggestion, known: Mapping[str, KnownStatus]) -> bool:
+    return ride.closed_road is not None or any(known[one].state == "closed" for one in ride.passes)
+
+
 def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[float, ...]:
     """Lower is better (FR14). Missing data never counts as good weather, whatever comes first."""
     # The sun only decides between rides that are equal in everything else (FR15, FR18).
@@ -141,6 +146,31 @@ class HereGenerator:
 
 def preferring(router: Engine, roads: Roads) -> Router:
     return router if roads == USUAL_ROADS else router.preferring(roads)
+
+
+def within(found: Found, room: timedelta) -> Found:
+    """Without the rides that take longer."""
+    kept = [
+        pair
+        for pair in zip(found.suggestions.fitting, found.places, strict=True)
+        if pair[0].riding + pair[0].breaks <= room
+    ]
+    fitting = tuple(one for one, _ in kept)
+    return replace(
+        found,
+        suggestions=replace(found.suggestions, fitting=fitting),
+        places=tuple(its for _, its in kept),
+    )
+
+
+class _Remembering:
+    """Calculates each route only once, for the same rides on several days."""
+
+    def __init__(self, router: Router) -> None:
+        self._route = cache(router.route)
+
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        return self._route(tuple(stops), tuple(avoid))
 
 
 class Planner:
@@ -268,12 +298,31 @@ class Planner:
 
     def own(self, ride: OwnRide, roads: Roads = USUAL_ROADS) -> Found:
         """One ride with the rider's own stops."""
-        self._check_area(ride.stops)
+        return self.own_on_days([[ride]], roads)[0]
+
+    def own_on_days(
+        self, days: Sequence[Sequence[OwnRide]], roads: Roads = USUAL_ROADS
+    ) -> list[Found]:
+        """The rides of each day (FR30, FR56). Their ids are their places in the list."""
         passes = self._shown.content.passes
         checked = self._closures.checked
-        one, known = own_ride(ride, passes, self._closures.current, self._router(roads))
-        only = Suggestions((one,), (), (), ())
-        return Found(only, (spots(one.legs, self._height),), passes, known, checked)
+        closures = self._closures.current
+        router = _Remembering(self._router(roads))
+        spots_of = cache(lambda legs: spots(legs, self._height))
+        found = []
+        for rides in days:
+            for ride in rides:
+                self._check_area(ride.stops)
+            ones: list[Suggestion] = []
+            known: dict[str, KnownStatus] = {}
+            for i, ride in enumerate(rides):
+                one, known = own_ride(ride, passes, closures, router)
+                ones.append(replace(one, loop=replace(one.loop, id=str(i))))
+            places = tuple(spots_of(one.legs) for one in ones)
+            found.append(
+                Found(Suggestions(tuple(ones), (), (), ()), places, passes, known, checked)
+            )
+        return found
 
     def pass_statuses(
         self, day: date, start: datetime, end: datetime
@@ -368,8 +417,13 @@ class Planner:
             if self._horizon:
                 best = with_sun(best, forecasts, self._horizon)
             assessed.append((one, replace(best, wet=wet_road(best.weather, forecasts))))
-        # Equal weather keeps their order: the longest or the best first.
-        assessed.sort(key=lambda pair: rank_of(pair[0], pair[1], limits))
+        # Equal weather keeps their order: the longest or the best first. Closed rides come last.
+        assessed.sort(
+            key=lambda pair: (
+                is_closed(pair[0], found.statuses),
+                *rank_of(pair[0], pair[1], limits),
+            )
+        )
         return Ranked(
             tuple(assessed),
             found.suggestions,

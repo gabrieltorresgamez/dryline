@@ -1,9 +1,17 @@
 import { tick } from "svelte";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
+import {
+  type DayOutlook,
+  DEFAULT_ROADS,
+  type Forecast,
+  type Loop,
+  type Part,
+  type Suggestions,
+} from "./api";
 import App from "./App.svelte";
 import Rain from "./Rain.svelte";
+import { noOutlook } from "./days";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
@@ -244,6 +252,105 @@ test("FR59: a ride says what to take, and that it is only a suggestion", async (
   await openLoop();
   expect(await screen.findByRole("heading", { name: "Take with you" })).toBeTruthy();
   expect(document.body.textContent).toMatch(/Only a suggestion.*full protective gear/s);
+});
+
+const NOON = Date.parse("2027-07-03T10:00Z"); // 12:00 in Switzerland
+const DAYS = ["03", "04", "05", "06", "07"].map((day) => `2027-07-${day}`);
+const bar = () => within(screen.getByRole("group", { name: /best of these rides/ }));
+const cells = () => bar().getAllByRole<HTMLButtonElement>("button").map(text);
+
+/** The search is for Saturday 3 July, with one loop picked by hand and one made. */
+async function findOnSaturday(date = DAYS[0]!) {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: date } });
+  await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "13:00" } });
+  await fireEvent.input(screen.getByLabelText("Back by"), { target: { value: "20:00" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+}
+
+const onDay = (date: string, changes: Partial<DayOutlook> = {}): DayOutlook => ({
+  ...noOutlook(date),
+  outlook: "dry",
+  checked: new Date(NOON).toISOString(),
+  ...changes,
+});
+
+test("FR56: the bar rates the next 5 days, and a tap shows the same rides on that day", async () => {
+  answers["/api/days"] = () =>
+    Response.json([
+      onDay(DAYS[1]!),
+      onDay(DAYS[2]!, { warnings: ["ice"] }),
+      onDay(DAYS[3]!, { outlook: "over", over: ["rain"] }),
+      onDay(DAYS[4]!, { outlook: "unknown" }),
+    ]);
+  await findOnSaturday();
+  await vi.waitFor(() => expect(cells()[1]).toBe("Sun 4 Dry"));
+  expect(cells()).toEqual([
+    "Sat 3 Too late",
+    "Sun 4 Dry",
+    "Mon 5 Danger: Ice possible",
+    "Tue 6 Rain",
+    "Wed 7 Unknown",
+  ]);
+  const [asked] = sent("/api/days");
+  expect(asked.days).toEqual(DAYS);
+  expect(asked.rides).toHaveLength(2);
+  expect(asked.rides[0][0]).toEqual({ lon: 8.54, lat: 47.38 });
+
+  // The one made by Dryline is better on Monday. The other one is closed.
+  const closed = LOOP.passes.map((pass) => ({ ...pass, status: "closed" as const }));
+  const plain = { name: "Your ride", description: "", waypoints: [] };
+  answers["/api/day"] = () =>
+    Response.json({
+      ...FOUND,
+      loops: [
+        { ...MADE, ...plain, id: "1", isGenerated: undefined },
+        { ...LOOP, ...plain, id: "0", passes: closed },
+      ],
+    });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await vi.waitFor(() =>
+    expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Mon 5"),
+  );
+  expect(sent("/api/day")[0]).toMatchObject({ date: DAYS[2], rides: asked.rides });
+  const [first, second] = screen.getAllByRole("button", { name: /Details/ });
+  expect(text(first!)).toContain("Round trip over Ricken");
+  expect(text(first!)).toContain("Generated");
+  expect(text(second!)).toContain("Klausen");
+  expect(text(second!)).toContain("Danger: Closed: Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Date").value).toBe(DAYS[2]);
+});
+
+test("FR56, QR18: without an answer the days are unknown, and the list stays as it was", async () => {
+  await findOnSaturday();
+  await vi.waitFor(() => expect(cells()[0]).toBe("Sat 3 Unknown"));
+  expect(cells()[4]).toBe("Wed 7 Unknown");
+  answers["/api/day"] = () => Response.json({ detail: "Not now." }, { status: 503 });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Not now.");
+  expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Sat 3");
+  expect(screen.getAllByRole("button", { name: /Details/ })).toHaveLength(2);
+});
+
+test("FR56: beyond the forecast, the app says when to check again", async () => {
+  answers["/api/days"] = () => Response.json(DAYS.map((date) => onDay(date)));
+  answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] });
+  await findOnSaturday("2027-07-17");
+  expect(document.body.textContent).toMatch(/Sat 17 July:\s+no forecast before 13 July\./);
+  expect(sent("/api/days")).toEqual([]);
+  await fireEvent.click(await screen.findByRole("button", { name: "Show the next 5 days" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe(`day-${DAYS[0]}`));
+  expect(cells()[0]).toBe("Sat 3 Dry");
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  // On another day, both are compared again.
+  await fireEvent.click(bar().getByRole("button", { name: /Sun 4/ }));
+  await vi.waitFor(() => expect(sent("/api/day")).toHaveLength(2));
+  expect(sent("/api/day")[1].rides).toHaveLength(2);
 });
 
 test("QR6, QR19: the list names the dangers of each ride, and a ride opens on its own", async () => {

@@ -44,7 +44,7 @@
       const { own, ride: asked } = ride.plan!;
       const stops = allStops(own, asked.start).map((stop): Position => stop.position);
       try {
-        const found = (await daysOf(stops, { ...asked, limits }, days)).filter(
+        const found = (await daysOf([stops], { ...asked, limits }, days)).filter(
           (day) => !day.is_closed && (day.outlook === "dry" || day.outlook === "within"),
         );
         good = [...good, ...found.map((day) => ({ ride, day }))];
