@@ -187,14 +187,14 @@ Classified by the ISO/IEC 25010:2023 product quality model.
       | HTTP/JSON                       | MCP
       v                                 v
 +--------------- one container ----------------+
-|  Web API                      MCP endpoint   |
-|        \                       /             |
-|         Planning core (no I/O)               |
-|  routes | arrival windows | ranking | fuel   |
-|                    |                         |
-|         Ports, one adapter per source        |
+|  Web API <------------------- MCP endpoint   |
+|  |      \                                    |
+|  |       Planning core (no I/O)              |
+|  |  routes | arrival windows | ranking | fuel|
+|  |                 |                         |
+|  |      Ports, one adapter per source        |
 +----------------------------------------------+
-  routing | weather | radar | passes | content
+  radar | routing | weather | passes | content
 ```
 
 ### Communication rules
