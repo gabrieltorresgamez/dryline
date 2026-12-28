@@ -1,0 +1,45 @@
+name: Start the app
+description: With the map from the cache, within 2 GB. Its first requests read the map from the disk.
+
+inputs:
+  map-key:
+    description: The key of the map package in the cache
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/cache/restore@v6
+      with:
+        path: data/map
+        key: ${{ inputs.map-key }}
+        fail-on-cache-miss: true
+    - run: docker build --tag dryline .
+      shell: bash
+    - name: Start with one command, and download the map package (QR20, QR24)
+      env:
+        CONTENT_REPOSITORY: https://github.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}
+        CONTENT_BRANCH: ${{ github.head_ref || github.ref_name }}
+      shell: bash
+      run: |
+        python3 -m http.server 8001 --directory data/map > /dev/null 2>&1 &
+        echo $! > server.pid
+        docker run --detach --name dryline --env CONTENT_REPOSITORY --env CONTENT_BRANCH --env REQUESTS_PER_MINUTE=0 \
+          --env MCP_CALLS_PER_HOUR=60 --env PUBLIC_URL=http://localhost:8000 --memory=2g --memory-swap=2g --publish 8000:8000 \
+          --add-host=host.docker.internal:host-gateway \
+          --env MAP_PACKAGE_URL=http://host.docker.internal:8001/manifest.json dryline
+        timeout 30 sh -c 'until curl -fs localhost:8000/api/health; do sleep 0.5; done'
+        timeout 180 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
+        curl -fs localhost:8000/ | grep -q "<title>Dryline: motorcycle rides"
+        curl -fs localhost:8000/ | grep -q 'content="http://localhost:8000/og-image.png"'
+        test "$(docker exec dryline id -u)" != 0
+    - name: Start again without the download address answering (QR20)
+      shell: bash
+      run: |
+        kill "$(cat server.pid)"
+        docker stop dryline
+        test "$(docker inspect --format '{{.State.ExitCode}}' dryline)" != 137 # Not killed.
+        # Otherwise the map stays in memory from the download, and doesn't count towards the 2 GB.
+        sync && echo 3 | sudo tee /proc/sys/vm/drop_caches > /dev/null
+        docker start dryline
+        timeout 60 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
