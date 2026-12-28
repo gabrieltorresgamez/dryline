@@ -2,7 +2,7 @@
 
 Dryline suggests motorcycle rides in Switzerland by how good the roads are to ride, and whether you stay dry. It is free, has no accounts, and stores nothing about you.
 
-<img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/b4c1a02a9c961b5bdb0100c069bddc0a4ea848378c49697fa3ab20bd842d3446/readme/desktop.png" width="71%" alt="A round trip from Zürich over Bürersteig, Benkerjoch, and Sattel on a map, with its warnings, its heights, and the weather at one place"> <img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/b4c1a02a9c961b5bdb0100c069bddc0a4ea848378c49697fa3ab20bd842d3446/readme/phone.png" width="25%" alt="The suggested rides as a list on a phone, each with a small map, its weather, and its warnings">
+<img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/f6d5f5355318a4187dac1d39ff413715ca4db8fdda5df9704570b617485ef367/readme/desktop.png" width="71%" alt="A round trip from Zürich over Benkerjoch, Schafmatt, and Sattel on a map, with its warnings, its heights, and the weather at one place"> <img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/f6d5f5355318a4187dac1d39ff413715ca4db8fdda5df9704570b617485ef367/readme/phone.png" width="25%" alt="The suggested rides on a phone: the next 5 days, and the best ride with a small map, its times, its weather, and its warnings">
 
 *The weather in these pictures is made up.*
 

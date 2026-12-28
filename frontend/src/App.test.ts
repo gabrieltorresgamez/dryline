@@ -227,6 +227,10 @@ async function findLoops() {
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
 }
 
+/** The four of an open ride. */
+const numbers = () =>
+  [...document.querySelectorAll(".facts dl > div")].map((one) => text(one).trim());
+
 /** Opens the ride that is on the map. */
 async function openLoop() {
   await fireEvent.click(await screen.findByRole("button", { name: /Details/, current: true }));
@@ -245,12 +249,17 @@ test("FR1, FR3: sends the ride details and lists the loops that fit", async () =
     break_minutes: null,
   });
   const loop = screen.getByRole("button", { name: /Klausen/, current: true });
-  expect(text(loop)).toContain("200 km, 4 h 30 min riding");
-  expect(text(loop)).toContain("10:30 to around 15:45");
+  expect(text(loop)).toContain("4 h 30 min riding, 200 km");
+  expect(text(loop)).toContain("10:30 – to around 15:45"); // The dash is only for the eye.
   await fireEvent.click(loop);
   const { textContent } = document.body;
-  expect(textContent).toMatch(/200 km, 4 h 30 min riding,\s+45 min breaks/);
-  expect(textContent).toMatch(/Best departure\s+10:30, back around\s+15:45/);
+  expect(numbers()).toEqual([
+    "Best start 10:30",
+    "Back around 15:45",
+    "Riding 4 h 30 min",
+    "Distance 200 km",
+  ]);
+  expect(textContent).toContain("With 45 min of breaks.");
 });
 
 test("FR59: a ride says what to take, and that it is only a suggestion", async () => {
@@ -263,12 +272,38 @@ test("FR59: a ride says what to take, and that it is only a suggestion", async (
 test("FR60: the full view says how often the forecast was right, and that it isn't for a ride", async () => {
   await findLoops();
   await openLoop();
-  const title = await screen.findByRole("heading", { name: "Can I trust this forecast?" });
-  const card = title.closest("section")!.textContent;
+  const row = (await screen.findByText("Can I trust this forecast?")).closest("summary")!;
+  expect(text(row)).toContain("right 95 of 100 times at one place, less often for a whole ride");
+  const { open, textContent: card } = row.closest("details")!;
+  expect(open).toBe(false);
   expect(card).toMatch(/95 of 100\s+days stayed dry at one place/);
   expect(card).toMatch(/April to October 2026, 9 to 17, 44 weather stations/);
   expect(card).toMatch(/A ride passes many places, so its chance is lower/);
   expect(card).toMatch(/Open-Meteo.*MeteoSwiss/s);
+});
+
+test("FR18, QR18: a ride starts with its numbers and all warnings, dangers first", async () => {
+  const icy = { ...FORECAST, parts: [{ ...PART, ice: true, temperature: 1 }] };
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, forecast: icy }], closures_checked: null });
+  isDesktop = false;
+  await findLoops();
+  await openLoop();
+  const order = [
+    screen.getByText("Best start"),
+    screen.getByText("Ice possible."),
+    screen.getByText("Pass status unknown."),
+    screen.getByText("No list of closed roads."),
+    screen.getByRole("button", { name: "Save GPX file" }),
+    screen.getByRole("heading", { name: "Take with you" }),
+    screen.getByText("Can I trust this forecast?"),
+    // Always in sight on a phone, so last for the keyboard.
+    screen.getByRole("button", { name: "Map & weather" }),
+    screen.getByRole("button", { name: "Share" }),
+  ];
+  for (const [i, one] of order.slice(1).entries())
+    expect(isAfter(one, order[i]!), String(i)).toBe(true);
+  expect(cell("Arrival")).toBe("latest 12:30"); // Not when the rider is probably back (FR12)
 });
 
 test("FR60, FR52: no card in the simple view or without a forecast", async () => {
@@ -361,8 +396,9 @@ test("FR56: the bar rates the next 5 days, and a tap shows the same rides on tha
   expect(asked.rides[0][0]).toEqual({ lon: 8.54, lat: 47.38 });
   const [first, second] = screen.getAllByRole("button", { name: /Details/ });
   expect(text(first!)).toContain("Round trip over Ricken");
-  expect(text(first!)).toContain("Generated");
+  expect(text(first!)).toContain("Made by Dryline.");
   expect(text(second!)).toContain("Klausen");
+  expect(text(second!)).toContain("Picked by hand");
   expect(text(second!)).toContain("Danger: Closed: Klausen");
   await fireEvent.click(screen.getByRole("button", { name: "Change" }));
   expect(screen.getByLabelText<HTMLInputElement>("Date").value).toBe(DAYS[2]);
@@ -642,7 +678,7 @@ test("QR9: a ride that is replaced while it is open leads back to the list", asy
 
 test("FR1: shows the default for breaks", () => {
   render(App);
-  expect(screen.getByText(/Automatic: 15 min/)).toBeTruthy();
+  expect(screen.getByText("Breaks: 15 min every 1.5 h")).toBeTruthy();
 });
 
 test("QR18: names every pass that isn't known to be open", async () => {
@@ -754,10 +790,55 @@ test("FR2, FR22: a search for more keeps the warning, and another search can rep
 /** The cards and what holds the place for others, from the top. */
 const inList = () =>
   [...document.querySelectorAll("#loops-title ~ ul > li")].map((item) =>
-    item.matches("[aria-hidden]") ? "…" : item.querySelector(".heading-sm")!.textContent,
+    item.matches("[aria-hidden]") ? "…" : item.querySelector(".heading-sm")!.textContent.trim(),
   );
 const isAfter = (one: Element, other: Element) =>
   !!(other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING);
+/** With a finger or the mouse. For the browser, a click without a count comes from the keyboard. */
+const tap = (card: Element) => fireEvent.click(card, { detail: 1 });
+
+test("FR14: a tap right after the order changed opens nothing, but the keyboard does", async () => {
+  const again = { ...LOOP, id: "other", name: "Other" };
+  let arrive = (_: Loop[]) => {};
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, forecast: wetter(0.4) }] });
+  const later = () =>
+    new Promise<Response>((done) => {
+      arrive = (loops) => done(Response.json({ ...FOUND, loops }));
+    });
+  answers["/api/generated"] = later;
+  await findLoops();
+  await screen.findByText("Looking for more loops…");
+  const card = () => screen.getByRole("button", { name: /^Klausen/ });
+  const isOpened = () => screen.queryByRole("heading", { name: "Klausen" }) !== null;
+  const back = () =>
+    fireEvent.click(screen.getByRole("button", { name: /^(All|Back to the list)/ }));
+  await tap(card()); // Nothing has moved yet.
+  expect(isOpened()).toBe(true);
+  await back();
+
+  arrive([MADE]);
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+  expect(inList()).toEqual(["Round trip over Ricken", "Klausen"]);
+  await tap(card());
+  expect(isOpened()).toBe(false);
+  expect(card().hasAttribute("disabled")).toBe(false);
+  await fireEvent.click(card()); // From the keyboard
+  expect(isOpened()).toBe(true);
+  await back();
+  await new Promise((done) => setTimeout(done, 600));
+  await tap(card());
+  expect(isOpened()).toBe(true);
+  await back();
+
+  // Further ones come at the end, so nothing moves.
+  await fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+  arrive([{ ...again, isGenerated: true }]);
+  await screen.findByRole("heading", { name: "3 loops fit your day" });
+  await tap(card());
+  expect(isOpened()).toBe(true);
+});
+
 const wetter = (rain: number): Forecast => ({
   ...FORECAST,
   outlook: "over",
@@ -946,7 +1027,7 @@ test("FR2: a made loop says how far it goes there and back on the same road", as
   expect(text(card)).toContain("6 km there and back on the same road.");
   await fireEvent.click(card);
   await screen.findByRole("heading", { name: MADE.name });
-  expect(screen.getByText("6 km there and back on the same road.")).toBeTruthy();
+  expect(screen.getByText(/6 km there and back on the same road\.$/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: /All 2 loops/ }));
   expect(screen.getAllByText("6 km there and back on the same road.")).toHaveLength(1);
 });
@@ -959,11 +1040,11 @@ test("FR2: made loops arrive in the list while the rider changes another one", a
     });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
   arrive();
   await new Promise((done) => setTimeout(done, 50));
   expect(screen.getByRole("heading", { name: "Waypoints" })).toBeTruthy();
-  await fireEvent.click(screen.getByRole("button", { name: "Back to the loops" }));
+  await fireEvent.click(screen.getByRole("button", { name: "All loops" }));
   expect(await screen.findByRole("heading", { name: "2 loops fit your day" })).toBeTruthy();
 });
 
@@ -993,7 +1074,7 @@ test("FR35, C3: the stops of a made loop count as private, and need no credit", 
   await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(1));
   const { stops } = sent("/api/shared-stops")[0];
   expect(stops.map((stop: { is_public: boolean }) => stop.is_public)).not.toContain(true);
-  await fireEvent.click(screen.getByRole("button", { name: "Save GPX" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Save GPX file" }));
   expect(saved).toHaveLength(1);
   expect(await saved[0]!.text()).not.toContain("CC BY-SA 4.0");
 });
@@ -1026,7 +1107,7 @@ test("QR19: a high road that nobody knows has to be confirmed before the export"
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [high] });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
   expect(saved).toHaveLength(0);
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
   expect(text(dialog)).toContain("High road with unknown status");
@@ -1258,11 +1339,10 @@ function withForecast(changes: Partial<Forecast>, worst: Partial<Part> = {}) {
 
 test("FR14: gives the reason, with the chance of rain", async () => {
   await findLoops();
-  expect(
-    await screen.findByText(
-      /^10:30 to around 15:45\. Dry all the way, with up to 10% chance of rain\. 11 °C at the highest point\.$/,
-    ),
-  ).toBeTruthy();
+  const reason = "Dry, up to 10% chance of rain, 11 °C at the top.";
+  expect(await screen.findByText(reason)).toBeTruthy();
+  await openLoop();
+  expect(screen.getByText(/^Dry all the way, with up to 10% chance of rain\./)).toBeTruthy();
 });
 
 test("FR15: marks rain as over the limit, with amount, chance, and time", async () => {
@@ -1282,7 +1362,7 @@ test("QR18: a missing forecast is never shown as dry", async () => {
   withForecast({ outlook: "unknown", has_gaps: true }, { rain: null, is_complete: false });
   await findLoops();
   expect(await screen.findByText(/Part of the forecast is missing, so it may rain/)).toBeTruthy();
-  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.queryByText(/^Dry[ ,]/)).toBeNull();
   expect(screen.getAllByRole("cell", { name: "unknown", hidden: true })).toHaveLength(1);
   expect(cell("Rain")).toBe("not fully known");
 });
@@ -1392,13 +1472,13 @@ test("QR18: the panel never says that there is no rain if a part is missing", as
 test("QR18: a forecast that gets old while the page is open is no longer dry", async () => {
   withForecast({ fetched: new Date().toISOString() });
   await findLoops();
-  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  expect(await screen.findByText(/^Dry[ ,]/)).toBeTruthy();
   const later = Date.now() + 3 * 60 * 60 * 1000 + 60_000;
   const clock = vi.spyOn(Date, "now").mockReturnValue(later);
   await fireEvent(document, new Event("visibilitychange"));
   clock.mockRestore();
   expect(await screen.findByText(/The forecast is old, so it may rain/)).toBeTruthy();
-  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.queryByText(/^Dry[ ,]/)).toBeNull();
   expect(document.querySelector(".notes")!.textContent).toBe("Old forecast");
   await openLoop();
   expect(screen.getByText("Old forecast.")).toBeTruthy();
@@ -1407,9 +1487,7 @@ test("QR18: a forecast that gets old while the page is open is no longer dry", a
 test("FR15: says when the chance of rain is unknown", async () => {
   withForecast({}, { rain_probability: null });
   await findLoops();
-  expect(
-    await screen.findByText(/Dry all the way, but the chance of rain is unknown/),
-  ).toBeTruthy();
+  expect(await screen.findByText(/^Dry, but the chance of rain is unknown, /)).toBeTruthy();
 });
 
 test("FR24, FR15, QR18: the chart tells what is known about each place on the ride", async () => {
@@ -1798,7 +1876,7 @@ test("QR19: a ride with warnings is saved only after they are confirmed", async 
   withForecast({}, { ice: true, temperature: -2 });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
   expect(saved).toHaveLength(0);
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
   expect(text(dialog)).toMatch(/Danger: Ice possible.*Pass status unknown/);
@@ -1807,7 +1885,7 @@ test("QR19: a ride with warnings is saved only after they are confirmed", async 
   expect(dialog.querySelectorAll(".warning.caution svg.caution")).toHaveLength(1);
   await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(saved).toHaveLength(0);
-  await fireEvent.click(screen.getByRole("button", { name: "Save GPX" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Save GPX file" }));
   await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
   expect(saved).toHaveLength(1);
 });
@@ -1818,7 +1896,7 @@ test("FR25: a ride without warnings is saved at once", async () => {
     Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
   expect(saved).toHaveLength(1);
   expect(saved[0]!.type).toBe("application/gpx+xml");
 });
@@ -1848,7 +1926,7 @@ test("QR19: a forecast that gets old just before or during the question is confi
   withForecast({ fetched: new Date().toISOString() }, { ice: true, temperature: -2 });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
   expect(document.activeElement?.id).toBe("save-title");
   expect(text(dialog)).not.toContain("Old forecast");
@@ -1875,7 +1953,8 @@ test("QR9: says when closed roads aren't checked, and names the source when they
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   expect(await screen.findByText("No list of closed roads.")).toBeTruthy();
   await openLoop();
-  expect(line()).toContain("Closures unknown");
+  expect(screen.getByText("No list of closed roads.")).toBeTruthy();
+  expect(screen.queryByText(/Closures/)).toBeNull(); // The warning says it.
 });
 
 test("QR18, QR19: an old list of closed roads and the place of a closure are named", async () => {
@@ -1934,7 +2013,7 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
   answerOwnRides();
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
   await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
   expect(sent("/api/rides")[0]).toMatchObject({
@@ -1948,7 +2027,7 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
     back: "16:30",
   });
   expect(screen.getByText("Klausen is now waypoint 1.")).toBeTruthy();
-  expect(await screen.findByRole("heading", { name: "Klausen, changed" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
   await vi.waitFor(() =>
     expect(document.activeElement?.getAttribute("aria-label")).toBe(
       "Move waypoint 1, Klausen down",
@@ -1961,8 +2040,26 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
   });
   await fireEvent.click(await screen.findByRole("option", { name: "Zürich (ZH)" }));
   await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(4));
-  await fireEvent.click(screen.getByRole("button", { name: "Back to the loops" }));
+  await fireEvent.click(screen.getByRole("button", { name: "All loops" }));
   expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+});
+
+test("FR4, FR18, QR6: a new warning is below the waypoints, and is announced", async () => {
+  answerOwnRides({ ...LOOP, passes: [{ ...OPEN, status: "closed" }] });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
+  const title = screen.getByRole("heading", { name: "Klausen" });
+  await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
+  const news = await screen.findByText(/^Calculated again\. New warnings: Closed, Klausen\.$/);
+  expect(news.getAttribute("role")).toBe("status");
+  const warning = screen.getByText("Closed.").closest("p")!;
+  const waypoints = screen.getByRole("heading", { name: "Waypoints" });
+  expect(waypoints.compareDocumentPosition(warning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // A longer name could need another line, which would move the waypoints.
+  expect(title.textContent).toBe("Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Einsiedeln up" }));
+  expect(await screen.findByText("Calculated again. No new warnings.")).toBeTruthy();
 });
 
 test("FR4: a change that no road allows is taken back", async () => {
@@ -1970,7 +2067,7 @@ test("FR4: a change that no road allows is taken back", async () => {
     Response.json({ detail: "No road connects these places." }, { status: 422 });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
   await fireEvent.click(screen.getByRole("button", { name: "Remove waypoint 2, Klausen" }));
   expect((await screen.findByRole("alert")).textContent).toContain("No road connects");
   expect(screen.getByRole("button", { name: "Remove waypoint 2, Klausen" })).toBeTruthy();
@@ -1986,7 +2083,7 @@ test("FR21: an own ride over a closed pass or road is clearly marked", async () 
   });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
   await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
   expect(text((await screen.findByText("Closed.")).closest("p")!)).toContain("Klausen, as of");
   expect(text(screen.getByText("Closed road.").closest("p")!)).toContain("42 km");
@@ -2005,7 +2102,7 @@ test("FR25: a GPX file becomes a ride", async () => {
   await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
   expect(await screen.findByRole("heading", { name: "My day" })).toBeTruthy();
   expect(JSON.stringify(asked)).not.toContain("My day"); // The name stays in the browser.
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
   expect(screen.getByText(/For your ride “My day”/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(2));
@@ -2030,7 +2127,7 @@ test("FR5: after an opened round trip, a tap on the map sets the start again", a
   const points = round.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   const file = new File([`<gpx><trk>${points.join("")}</trk></gpx>`], "a.gpx");
   await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
-  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change times" }));
   await fireEvent.click(screen.getByRole("button", { name: "Find loops instead" }));
   expect(screen.getByRole<HTMLInputElement>("radio", { name: "Round trip" }).checked).toBe(true);
   expect(target()).toBe("start-help");
@@ -2078,6 +2175,41 @@ test("Gate 4, FR35: no shared link or file contains the start", async () => {
   for (const all of [JSON.stringify(shared), content]) {
     expect(all).not.toMatch(/8\.54|47\.38|Zürich/);
   }
+});
+
+test("FR27, FR35: the panel says what is missing before a ride can be shared", async () => {
+  withChur();
+  answerOwnRides();
+  answers["/api/shared-stops"] = (body) => {
+    const proposed = JSON.parse(body).meeting ? [] : [NEAR];
+    return Response.json({ proposed, stops: SHARED_LINE, seconds_to_meeting: 600 });
+  };
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [DIRECT] });
+  vi.stubGlobal("navigator", { share: async () => {} });
+  render(App);
+  await chooseZurich();
+  await chooseDestination();
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send link" });
+  expect(send.className).toContain("primary");
+  expect(screen.getByRole("button", { name: "Copy link" }).className).toContain("control");
+  const missing = await screen.findByText("Choose where you meet and where the ride ends first.");
+  expect(missing.getAttribute("role")).toBe("status");
+  expect(send.disabled).toBe(true);
+  // It is close to the start, so only the rider chooses it.
+  const near = screen.getByRole<HTMLInputElement>("radio", { name: /Avia/ });
+  expect(near.checked).toBe(false);
+  await fireEvent.click(near);
+  expect(missing.textContent).toBe("Choose where the ride ends first.");
+  expect(document.body.textContent).toContain("once it knows both places");
+  await fireEvent.input(screen.getByRole("combobox", { name: "Public end point" }), {
+    target: { value: "Chur" },
+  });
+  await fireEvent.click(await screen.findByRole("option", { name: "Chur (GR)" }));
+  await vi.waitFor(() => expect(send.disabled).toBe(false));
+  expect(missing.textContent).toMatch(/^Others see: /);
 });
 
 test("FR28: a meeting point that is only reached after midnight is refused", async () => {
@@ -2169,7 +2301,7 @@ test("FR27: a shared link shows the ride with its current forecast and warnings"
   answerOwnRides();
   location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
   render(App);
-  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  expect(await screen.findByText(/^Dry[ ,]/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Sunday ride" })).toBeTruthy();
   expect(text(screen.getByText("Meet at Shell").closest("p")!)).toContain(
     "3 Jul, leaving at 10:15",
@@ -2201,11 +2333,11 @@ test("QR18: after new times, the old loops can't come back under the new date", 
   answerOwnRides();
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Change waypoints" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
-  expect(await screen.findByRole("button", { name: "Find loops instead" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Back to the loops" })).toBeNull();
+  expect(await screen.findByRole("button", { name: "Find loops" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "All loops" })).toBeNull();
 });
 
 test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't kept", async () => {
@@ -2217,7 +2349,7 @@ test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't
   await findLoops();
   await fireEvent.click(await screen.findByRole("button", { name: "Show them anyway" }));
   await openLoop();
-  await fireEvent.click(screen.getByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
   arrive();
   await new Promise((done) => setTimeout(done, 50));
   expect(screen.getByRole("heading", { name: "Waypoints" })).toBeTruthy();
@@ -2225,7 +2357,7 @@ test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't
   answers["/api/rides"] = () => new Promise(() => {});
   await fireEvent.click(screen.getByRole("button", { name: "Remove waypoint 2, Klausen" }));
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Share" }).disabled).toBe(true);
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
   answerOwnRides();
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
   await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(4));
@@ -2261,8 +2393,8 @@ test("FR5: a destination gives rides that end there, not loops", async () => {
   // Changing it keeps the end.
   answers["/api/rides"] = () => Response.json({ ...FOUND, loops: [DIRECT] });
   await openLoop();
-  expect(document.body.textContent).toMatch(/Best departure\s+[\d:]+, there around/);
-  await fireEvent.click(screen.getByRole("button", { name: "Change waypoints" }));
+  expect(numbers()[1]).toMatch(/^There around \d\d:\d\d$/);
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
   await fireEvent.click(screen.getAllByRole("button", { name: /^Remove/ })[0]!);
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
   expect(sent("/api/rides")[0].stops.at(-1)).toEqual({ lon: 9.53, lat: 46.85 });
@@ -2338,7 +2470,7 @@ test("FR17: rain within the limits is never called dry, and every broken limit i
   expect(
     await screen.findByText(/Within your limits: rain from around 10:30, up to 0.4 mm\/h \(71%\)/),
   ).toBeTruthy();
-  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.queryByText(/^Dry[ ,]/)).toBeNull();
 });
 
 test("FR17: cold and gusts over a limit are named, with the rain that is fine", async () => {
@@ -2358,7 +2490,7 @@ test("QR18: a forecast gets old 3 hours after it was last known to be the newest
   const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
   withForecast({ fetched: ago(7), checked: ago(2.9) });
   await findLoops();
-  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  expect(await screen.findByText(/^Dry[ ,]/)).toBeTruthy();
   await openLoop();
   expect(screen.queryByText("Old forecast.")).toBeNull();
   const newest = text(screen.getByText(/· Clos/));
@@ -2417,8 +2549,15 @@ test("FR29, FR46: a saved ride opens without a network, with its age and its war
   await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
   expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
   expect(await screen.findByText(/This is how the ride was on/)).toBeTruthy();
+  // As any other ride, with what is old and its warnings first, until the rider edits it.
+  const waypoints = () => screen.queryByRole("heading", { name: "Waypoints" });
+  expect(waypoints()).toBeNull();
   expect(screen.getByText("Pass status unknown.")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("can't be reached");
+  expect((await screen.findByRole("alert")).textContent).toContain("can't be reached");
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
+  expect(waypoints()).toBeTruthy();
+  const old = screen.getByText(/This is how the ride was on/);
+  expect(waypoints()!.compareDocumentPosition(old)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
 });
 
 test("FR30: names the days on which a favourite meets the limits, with what to check", async () => {
@@ -2436,21 +2575,32 @@ test("FR30: names the days on which a favourite meets the limits, with what to c
   expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
   const days = screen.getAllByRole("button", { name: /leave \d\d:\d\d/ });
   expect(days).toHaveLength(2);
-  expect(screen.getByText(/ice possible, pass status unknown/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /ice possible, pass status unknown/ })).toBeTruthy();
   expect(sent("/api/days")[0].days).toEqual([0, 1, 2, 3, 4].map(inDays));
   await fireEvent.click(days[1]!);
   await vi.waitFor(() => expect(sent("/api/rides")[0]?.date).toBe(inDays(4)));
   await vi.waitFor(() => expect(screen.queryByText(/This is how the ride was/)).toBeNull());
 });
 
+test("FR4, QR6: a saved ride that is calculated again says only what is really new", async () => {
+  await saveAndReturn();
+  const passes = [{ ...LOOP.passes[0]!, name: "Pragel" }, ...LOOP.passes];
+  answers["/api/rides"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, passes }] });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  const news = await screen.findByText(/^Calculated again\. /);
+  expect(news.textContent).toBe("Calculated again. New warnings: Pass status unknown, Pragel.");
+});
+
 test("FR29: a ride and then everything can be deleted, after asking once", async () => {
   await saveAndReturn();
   render(App);
+  expect(screen.getByRole("region", { name: "Your rides" })).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   expect(localStorage.getItem("dryline-rides")).toContain("Klausen");
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
   expect(localStorage).toHaveLength(0);
-  expect(screen.queryByRole("heading", { name: "Your rides" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Your rides" })).toBeNull();
 });
 
 test("FR1, FR29: the settings are there again the next time, but not the start and times", async () => {
@@ -2569,7 +2719,7 @@ test("QR17, QR21: on a phone, the map only opens when the rider asks for it", as
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   await screen.findByRole("heading", { name: "One loop fits your day" });
   expect(screen.queryByRole("slider", { name: "Place along the ride" })).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: "Show map & weather" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Map & weather" }));
   expect(screen.getByRole("slider", { name: "Place along the ride" })).toBeTruthy();
   history.back(); // As with the button of the phone
   await vi.waitFor(() => expect(isOpen()).toBe(false));
@@ -2912,6 +3062,81 @@ test("FR20: going back to the list ends the update of a ride, also while the pla
   expect(screen.queryByText(/Tap the map where you are/)).toBeNull();
 });
 
+const savedRow = () => text(document.getElementById("saved-title")!).trim();
+
+test("FR30, QR18: the closed row names the next good day of all rides, or says that there is none", async () => {
+  await saveAndReturn();
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  const other = { ...ride, id: "second", name: "Round trip over Ibergeregg" };
+  localStorage.setItem("dryline-rides", JSON.stringify([ride, other]));
+  let answered = 0;
+  const days = [[outlookOn(3)], [outlookOn(1), outlookOn(2)]];
+  answers["/api/days"] = () => Response.json(days[answered++]);
+  render(App);
+  expect(savedRow()).toBe("Your rides (2) Checking the next 5 days…");
+  const date = new Date(`${inDays(1)}T12:00`);
+  const name = date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric" });
+  await vi.waitFor(() => expect(savedRow()).toBe(`Your rides (2) ${name}: Ibergeregg`));
+  cleanup();
+  answers["/api/days"] = () => Response.json([outlookOn(1, { outlook: "over" })]);
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("None meets your limits"));
+  for (const failure of [Response.json({}, { status: 500 }), new TypeError("offline")]) {
+    cleanup();
+    answered = 0;
+    answers["/api/days"] = () =>
+      answered++
+        ? failure instanceof Response
+          ? failure
+          : Promise.reject(failure)
+        : Response.json([]);
+    render(App);
+    await vi.waitFor(() => expect(savedRow()).toContain("can't be checked right now"));
+  }
+});
+
+test("FR30, QR18: the closed row says none is good only if that is known of all rides", async () => {
+  await saveAndReturn();
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  const over = outlookOn(1, { outlook: "over" });
+  answers["/api/days"] = () => Response.json([over, outlookOn(2, { outlook: "unknown" })]);
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("can't be checked right now"));
+  cleanup();
+  // One that was only opened isn't checked.
+  answers["/api/days"] = () => Response.json([over]);
+  const opened = { ...ride, id: "second", isFavourite: false };
+  localStorage.setItem("dryline-rides", JSON.stringify([ride, opened]));
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toBe("Your rides (2) On this device"));
+  cleanup();
+  // And only for the limits that were checked.
+  localStorage.setItem("dryline-rides", JSON.stringify([ride]));
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("None meets your limits"));
+  const rain = screen.getByLabelText<HTMLSelectElement>("Most rain");
+  const other = [...rain.options].find(({ selected }) => !selected)!;
+  await fireEvent.change(rain, { target: { value: other.value } });
+  expect(savedRow()).toBe("Your rides (1) On this device");
+});
+
+test("FR30, FR18: what to check first is announced with the good day", async () => {
+  await saveAndReturn();
+  answers["/api/days"] = () => Response.json([outlookOn(1, { warnings: ["ice", "storm"] })]);
+  render(App);
+  const said = await screen.findByText(/^Meets your weather limits: /);
+  expect(said.textContent).toContain("Check first: ice possible, thunderstorm possible");
+});
+
+test("FR1: breaks that aren't automatic are named in their closed row", async () => {
+  render(App);
+  const row = () => text(screen.getByText("Breaks, roads, and weather limits").parentElement!);
+  expect(row()).toContain("curvy roads, no rain");
+  await fireEvent.change(screen.getByLabelText("Breaks"), { target: { value: "45" } });
+  expect(row()).toContain("45 min of breaks");
+  expect(screen.queryByText(/^Breaks: 15 min/)).toBeNull();
+});
+
 test("FR30: one favourite that can't be checked doesn't stop the others", async () => {
   await saveAndReturn();
   const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
@@ -3105,7 +3330,7 @@ test("FR55, QR6: deleting everything while the welcome is open keeps the focus o
   answerOwnRides();
   location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
   render(App);
-  await screen.findByText(/Dry all the way/); // Now the ride is kept.
+  await screen.findByText(/^Dry[ ,]/); // Now the ride is kept.
   await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
   const isOnTitle = () => expect(text(document.activeElement!)).toBe(TITLE);
   await vi.waitFor(isOnTitle);
@@ -3149,12 +3374,12 @@ test("FR52, QR5: new riders start with the simple view, and find loops without o
   await screen.findByRole("heading", { name: "One loop fits your day" });
   await openLoop();
   await vi.waitFor(() => expect(asked.some(({ url }) => url.includes("profile"))).toBe(true));
-  for (const name of [...SPECIAL, "Change waypoints", "Traffic in Google Maps", UPDATE]) {
+  for (const name of [...SPECIAL, "Edit waypoints", "Traffic in Google Maps", UPDATE]) {
     expect(screen.queryByText(name), name).toBeNull();
     expect(screen.queryByRole("button", { name }), name).toBeNull();
   }
   expect(screen.queryByRole("button", { name: "Rain" })).toBeNull();
-  for (const name of ["Share", "Save GPX", "Save on this device"])
+  for (const name of ["Share", "Save GPX file", "Save on this device"])
     expect(screen.getByRole("button", { name })).toBeTruthy();
   // Their first search kept settings, but that doesn't make them experts.
   cleanup();
@@ -3242,19 +3467,20 @@ test("FR52, QR18, QR19: the simple view leaves out options, but no danger", asyn
   const full = titles();
   expect(full).toEqual(expect.arrayContaining(["Roadworks", "Traffic jam", "Disruption"]));
   expect(screen.getByText(/Fuel stations and rest stops/)).toBeTruthy();
-  const more = screen.getAllByRole("button", { name: "Fewer options", hidden: true });
-  await fireEvent.click(more[0]!); // In the settings, so the ride stays open.
+  await fewer(); // In the settings, so the ride stays open.
   expect(titles()).toEqual(full.filter((title) => !/works|jam/.test(title)));
   expect(titles().join()).toMatch(/Ice possible.*Pass status unknown/);
   expect(titles().join()).toMatch(/Old forecast/i);
   expect(screen.queryByText(/Fuel stations and rest stops/)).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: "Save GPX" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Save GPX file" }));
   expect(await screen.findByRole("dialog")).toBeTruthy(); // The question before saving
 });
 
+const isSimpleView = () =>
+  screen.getByRole<HTMLInputElement>("radio", { name: "Simple", hidden: true }).checked;
+
 /** The switch in the settings, which works beside every screen. */
-const fewer = () =>
-  fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);
+const fewer = () => fireEvent.click(screen.getByRole("radio", { name: "Simple", hidden: true }));
 
 test("FR52, QR18: what only the full view can control doesn't stay behind", async () => {
   answers["/api/radar"] = () =>
@@ -3287,7 +3513,7 @@ test("FR52, QR18: what only the full view can control doesn't stay behind", asyn
 test("FR52: an own ride opens in the simple view, without the waypoints and Google Maps", async () => {
   await findLoops();
   await openLoop();
-  await fireEvent.click(screen.getByRole("button", { name: "Change waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
   await screen.findByRole("combobox", { name: "Add a waypoint" });
   await fewer();
   expect(screen.queryByRole("combobox", { name: "Add a waypoint" })).toBeNull();
@@ -3306,7 +3532,7 @@ test("FR52: beside a ride, the simple view names what that ride was made with", 
   await screen.findByRole("heading", { name: "One loop fits your day" });
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
-  expect(screen.getAllByRole("button", { name: "More options", hidden: true })).not.toHaveLength(0);
+  expect(isSimpleView()).toBe(true);
   expect(text(document.querySelector(".summary")!)).toContain("Also set: motorways");
 });
 
@@ -3362,7 +3588,7 @@ test("FR53: the shadows are for the arrival at the place that the rider points a
   expect(await screen.findByText("Arrival around 11:30, Sat 3 Jul.")).toBeTruthy();
   await vi.waitFor(() => expect(asked).toHaveLength(3));
   // Nothing of it stays in the simple view.
-  await fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);
+  await fewer();
   expect(screen.queryByRole("button", { name: "Mountain shadows" })).toBeNull();
 });
 
@@ -3718,17 +3944,21 @@ test("FR58: a stamp stays in its place until the view changes, and is kept on th
   await openPassport();
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("passport-title"));
   expect(screen.queryByRole("heading", { name: "One loop fits your day" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Copy my passport link" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Keep a copy" })).toBeNull(); // Nothing to copy yet
+  const map = screen.getByRole("img", { name: /^Map of Switzerland. 0 of/ });
   await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
   await fireEvent.click(stamp("Flüela"));
   expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("true");
   expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  expect(map.getAttribute("aria-label")).toContain("1 of");
+  expect(map.querySelectorAll("circle.ridden")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Copy my passport link" })).toBeTruthy();
   expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual(["flueela"]);
   await fireEvent.click(stamp("Flüela"));
   expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual([]);
   await fireEvent.click(stamp("Flüela"));
 
-  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden" }));
   await fireEvent.click(stamp("Flüela"));
   expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("false");
   await fireEvent.click(stamp("Flüela"));
@@ -3736,8 +3966,6 @@ test("FR58: a stamp stays in its place until the view changes, and is kept on th
   await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
   expect(screen.queryByRole("button", { name: "Flüela" })).toBeNull();
   expect(document.body.textContent).toContain("You have already ridden Flüela.");
-  await fireEvent.click(screen.getByRole("radio", { name: "Map" }));
-  expect(screen.getByRole("img", { name: /Map of Switzerland. 1 of/ })).toBeTruthy();
 
   // Nothing else has changed.
   await fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -3983,7 +4211,7 @@ test("FR58, QR18: a link's message brings back the hidden panel, and is gone aft
   expect(await screen.findByRole("button", { name: "Hide panel" })).toBeTruthy();
   location.hash = toPassportLink(["albula"], "").slice(1);
   expect(await screen.findByText(/1 pass added/)).toBeTruthy();
-  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden" }));
   await fireEvent.click(stamp("Albula"));
   expect(screen.queryByText(/1 pass added/)).toBeNull();
 });

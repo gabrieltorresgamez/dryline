@@ -24,15 +24,14 @@
   let {
     loop,
     isSimple,
-    isOpen = $bindable(false),
   }: {
     loop: Loop;
     /** Only where to fill up, if the rider has entered a range. */
     isSimple: boolean;
-    isOpen?: boolean;
   } = $props();
 
   const fill = $derived(loop.fuel?.stops.map((i) => loop.places[i]!) ?? []);
+  const hasFuel = $derived(loop.places.some(({ kind }) => kind === "fuel"));
 </script>
 
 {#if loop.fuel}
@@ -53,25 +52,32 @@
   </div>
 {/if}
 {#if loop.places.length && !isSimple}
-  <details bind:open={isOpen}>
-    <summary id="stops">Fuel stations and rest stops ({loop.places.length})</summary>
-    <!-- Focusable, because a keyboard has to be able to scroll it. -->
-    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-    <div class="scroll" role="region" aria-label="Fuel stations and rest stops" tabindex="0">
-      <ul>
-        {#each loop.places as place, i (i)}
-          <li>
-            {kilometres(place.metres)}: {place.name}
-            <span class="meta-small">
-              {[place.name !== KINDS[place.kind] && KINDS[place.kind], hours(place)]
-                .filter(Boolean)
-                .join(". ")}
-            </span>
-          </li>
-        {/each}
-      </ul>
+  <details class="fold">
+    <summary id="stops">
+      <span>Fuel stations and rest stops</span>
+      <span class="meta-small now">
+        {loop.places.length} along the way{hasFuel ? "" : ", but no fuel station is known"}
+      </span>
+    </summary>
+    <div class="fields">
+      <!-- Focusable, because a keyboard has to be able to scroll it. -->
+      <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+      <div class="scroll" role="region" aria-label="Fuel stations and rest stops" tabindex="0">
+        <ul>
+          {#each loop.places as place, i (i)}
+            <li>
+              {kilometres(place.metres)}: {place.name}
+              <span class="meta-small">
+                {[place.name !== KINDS[place.kind] && KINDS[place.kind], hours(place)]
+                  .filter(Boolean)
+                  .join(". ")}
+              </span>
+            </li>
+          {/each}
+        </ul>
+      </div>
+      <p class="meta-small">From OpenStreetMap, close to the road. Some can be missing or gone.</p>
     </div>
-    <p class="meta-small">From OpenStreetMap, close to the road. Some can be missing or gone.</p>
   </details>
 {/if}
 
@@ -100,8 +106,7 @@
   }
 
   li,
-  p,
-  summary {
+  p {
     font: var(--text-meta);
     overflow-wrap: anywhere;
   }
@@ -115,16 +120,8 @@
     font: var(--text-meta-small);
   }
 
-  summary {
-    display: flex;
-    align-items: center;
-    min-height: var(--control-height);
-    cursor: pointer;
-  }
-
   .scroll {
     max-height: 16rem;
-    margin-bottom: var(--space-3);
     overflow: auto;
   }
 </style>

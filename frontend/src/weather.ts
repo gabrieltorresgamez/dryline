@@ -216,9 +216,7 @@ export function readoutOf({ forecast: { parts, has_gaps, is_old } }: Loop): Read
     parts.length > 0 &&
     ([temperatures, winds, gusts].some(({ length }) => length < parts.length) || skies.has(null));
   return {
-    arrival: parts.length
-      ? `${clock(parts[0]!.earliest)}–${clock(parts.at(-1)!.latest)}`
-      : "unknown",
+    arrival: parts.length ? `latest ${clock(parts.at(-1)!.latest)}` : "unknown",
     rain: parts.some((part) => part.rain)
       ? mostRain(parts, has_gaps)
       : !isKnown(parts)
@@ -262,13 +260,17 @@ export function chanceOf(parts: Part[]): string {
   return `with ${most ? "up to " : ""}${most}% chance of rain`;
 }
 
-/** One sentence that gives the reason for the order (FR14, FR15). */
-export function outlook({ forecast }: Loop): string {
+/** One sentence that gives the reason for the order (FR14, FR15). Shorter on a card. */
+export function outlook({ forecast }: Loop, isOnCard = false): string {
   const { parts, top_temperature: top, is_beyond: beyond } = forecast;
-  const atTheTop = top === null ? "" : ` ${degrees(top)} at the highest point.`;
+  const highest = isOnCard ? "top" : "highest point";
+  const atTheTop = top === null ? "" : ` ${degrees(top)} at the ${highest}.`;
   const until = forecast.shadow_from;
   const after = until ? ` until around ${clock(until)}, then in mountain shadow` : "";
   const sunny = forecast.is_sunny ? ` Mostly sunny${after}.` : "";
+  if (forecast.outlook === "dry" && isOnCard) {
+    return `Dry, ${chanceOf(parts).replace("with ", "")}${atTheTop ? `,${atTheTop}` : "."}${sunny}`;
+  }
   if (forecast.outlook === "dry") {
     return `Dry all the way, ${chanceOf(parts)}.${atTheTop}${sunny}`;
   }
