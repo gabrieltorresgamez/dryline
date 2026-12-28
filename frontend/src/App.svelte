@@ -70,7 +70,6 @@
   import type { Shadows as ShadowPicture } from "./Shadows.svelte";
   import Share from "./Share.svelte";
   import Settings from "./Settings.svelte";
-  import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
   import { surprise } from "./surprise";
   import { warnings } from "./warnings";
@@ -191,7 +190,6 @@
   let covered = $state(0);
   let actionsHeight = $state(0);
   let layersHeight = $state(48);
-  let showsStops = $state(false);
   let told = $state("");
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
@@ -1218,21 +1216,6 @@
     {/if}
   {/snippet}
 
-  {#snippet stopsLink(loop: Loop)}
-    {#if isWide.current && !isSimple && loop.places.length}
-      <button
-        type="button"
-        class="quiet"
-        onclick={() => {
-          showsStops = true;
-          void focus("stops");
-        }}
-      >
-        Fuel & rest ({loop.places.length})
-      </button>
-    {/if}
-  {/snippet}
-
   {#snippet sharePanel(loop: Loop, planned: Own)}
     {#if sharing && ride}
       <Share
@@ -1250,24 +1233,28 @@
     {/if}
   {/snippet}
 
+  {#snippet shareButton()}
+    {#if !sharing}
+      <button
+        id="share"
+        type="button"
+        class="primary"
+        disabled={busy}
+        onclick={() => {
+          if (problem === LOST) problem = ""; // Now a tap means the meeting point.
+          sharing = true;
+        }}
+      >
+        Share
+      </button>
+    {/if}
+  {/snippet}
+
   {#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
     {#if ride}
       <div class="actions" bind:offsetHeight={actionsHeight}>
         <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
-        {#if !sharing}
-          <button
-            id="share"
-            type="button"
-            class="primary"
-            disabled={busy}
-            onclick={() => {
-              if (problem === LOST) problem = ""; // Now a tap means the meeting point.
-              sharing = true;
-            }}
-          >
-            Share
-          </button>
-        {/if}
+        {#if isSide.current}{@render shareButton()}{/if}
         <div class="more">
           <Export
             {loop}
@@ -1280,16 +1267,15 @@
             <button
               type="button"
               class="control"
-              aria-label="Change waypoints"
+              aria-label="Edit waypoints"
               onclick={() => edit(loop)}
             >
-              Waypoints
+              Edit
             </button>
           {/if}
         </div>
         <div class="links">
           {#if !sharing && !isSimple}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
-          {@render stopsLink(loop)}
           {@render updating(planned, loop, ride.date)}
         </div>
       </div>
@@ -1311,7 +1297,6 @@
         {#if !isSimple}
           <GoogleMaps {loop} roads={plan.roads} meeting={plan.meeting} look="quiet" />
         {/if}
-        {@render stopsLink(loop)}
         {@render updating(ownOfShared(plan), loop, plan.date)}
       </div>
     </div>
@@ -1419,7 +1404,6 @@
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
               </p>
-              <Tag loop={selected} />
               <div class="facts">
                 <LoopFacts
                   loop={selected}
@@ -1428,7 +1412,7 @@
                 />
               </div>
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-              <LoopDetails loop={selected} {isSimple} bind:showsStops>
+              <LoopDetails {found} loop={selected} {isSimple}>
                 {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
                 {@render sharePanel(selected, ownOf(selected))}
                 {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
@@ -1495,7 +1479,7 @@
                   {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
                 </p>
               {/if}
-              <LoopDetails loop={selected} {isSimple} bind:showsStops>
+              <LoopDetails {found} loop={selected} {isSimple}>
                 {#if !isWide.current}{@render rideActions(selected, own, false)}{/if}
                 {@render sharePanel(selected, own)}
                 {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
@@ -1533,7 +1517,7 @@
                 <div class="facts">
                   <LoopFacts loop={selected} isFixed isOneWay={shared.end !== null} />
                 </div>
-                <LoopDetails loop={selected} {isSimple} bind:showsStops>
+                <LoopDetails {found} loop={selected} {isSimple}>
                   {#if !isWide.current}{@render sharedActions(selected, shared)}{/if}
                   {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
                 </LoopDetails>
@@ -1588,6 +1572,7 @@
           <button id="show-map" type="button" class="control" onclick={openMap}>
             Map & weather
           </button>
+          {#if isOpen || view === "own"}{@render shareButton()}{/if}
         </div>
       {/if}
     </div>
@@ -2016,6 +2001,7 @@
     z-index: 1;
     bottom: 0;
     display: flex;
+    flex-wrap: wrap; /* With large text */
     gap: var(--space-3);
     padding: var(--space-2) var(--gutter);
     border-top: 1px solid var(--hairline);
