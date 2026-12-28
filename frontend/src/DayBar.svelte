@@ -29,7 +29,7 @@
   const cells = $derived(
     days.map((date) => {
       const day = found?.find((one) => one.date === date);
-      const look = day ? lookOf(day) : { look: null, word: found ? "Too late" : "" };
+      const look = day ? lookOf(day) : { look: null, word: found ? "No ride" : "" };
       return { date, ...look, isOff: !day || isWaiting };
     }),
   );

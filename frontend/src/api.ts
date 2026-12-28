@@ -386,7 +386,7 @@ const several = (rides: Position[][], ride: Ride) => ({
   limits: ride.limits,
 });
 
-/** The best of these rides on each day. Days without time for any of them are left out. */
+/** The best of these rides on each day. Days that have too little time left are left out. */
 export const daysOf = (
   rides: Position[][],
   ride: Ride,
@@ -397,7 +397,7 @@ export const daysOf = (
 /** The server compares no more rides. */
 const MOST_COMPARED = 50;
 
-export const stopsOf = (loops: Loop[], { start, end }: Ride): Position[][] =>
+const stopsOf = (loops: Loop[], { start, end }: Ride): Position[][] =>
   loops
     .slice(0, MOST_COMPARED)
     .map(({ waypoints }) => [
@@ -406,10 +406,25 @@ export const stopsOf = (loops: Loop[], { start, end }: Ride): Position[][] =>
       (end ?? start).position,
     ]);
 
-/** The same loops on another day, the best first. Without those that no longer fit into today. */
+/** With the rules of a search, because a detour or an old status can leave out a loop (FR56). */
+const ofSearch = (loops: Loop[], ride: Ride) => ({
+  ...several(stopsOf(loops, ride), ride),
+  max_riding_minutes: ride.maxRidingMinutes,
+  include_unknown: ride.includeUnknown ?? false,
+});
+
+/** The best of these loops on each day. Days that none of them fits are left out. */
+export const loopDays = (
+  loops: Loop[],
+  ride: Ride,
+  days: string[],
+  signal?: AbortSignal,
+): Promise<DayOutlook[]> => post("/api/days", { ...ofSearch(loops, ride), days }, signal);
+
+/** The same loops on another day, the best first. Without those that don't fit it. */
 export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
   const { date, fuel } = ride;
-  const body = { ...several(stopsOf(loops, ride), ride), date, fuel };
+  const body = { ...ofSearch(loops, ride), date, fuel };
   const found = await post<Suggestions>("/api/day", body);
   const same = found.loops.map((loop) => {
     const before = loops[Number(loop.id)]!;

@@ -81,7 +81,7 @@ from dryline.limits import (
     RateLimit,
 )
 from dryline.mappackage.manifest import MapPackageError
-from dryline.planner import Found, OutsideError, Planner, Ranked, is_closed, rank_of, within
+from dryline.planner import Found, OutsideError, Planner, Ranked, fitting, is_closed, rank_of
 from dryline.settings import DEFAULT_SOURCE_URL
 
 if TYPE_CHECKING:
@@ -220,7 +220,11 @@ class OwnRideRequest(BaseModel):
 
 
 class SeveralRequest(BaseModel):
-    """Rides with the same times, each with its start and end."""
+    """Rides with the same times, each with its start and end.
+
+    With a longest riding time, they have to fit like in a search (FR2, FR22). Otherwise only
+    today, if it has begun.
+    """
 
     rides: Annotated[
         list[Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]],
@@ -228,7 +232,9 @@ class SeveralRequest(BaseModel):
     ]
     leave: LocalTime
     back: LocalTime
+    max_riding_minutes: Annotated[int, Field(ge=1, le=1440)] | None = None
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+    include_unknown: bool = True
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
 
@@ -1007,7 +1013,7 @@ def create_app(
     async def on_days(
         planner: Planner, request: SeveralRequest, days: Iterable[date]
     ) -> list[tuple[date, Found, datetime, datetime, datetime]]:
-        """Each day with its rides and its times. Days without time for any ride are left out."""
+        """Each day with its rides and its times. Days that are over are left out."""
         if request.back <= request.leave:
             raise HTTPException(422, "The time to be back must be after the time you leave.")
         left = []
@@ -1023,15 +1029,18 @@ def create_app(
         all_found = await in_pool(partial(planner.own_on_days, asked, request.roads.roads))
         answer = []
         for (day, leave, back, now), found in zip(left, all_found, strict=True):
-            if leave > in_utc(day, request.leave):  # Too little can be left of today.
-                found = within(found, back - leave)
-            if found.places:
-                answer.append((day, found, leave, back, now))
+            if request.max_riding_minutes:
+                longest = timedelta(minutes=request.max_riding_minutes)
+                unknown = request.include_unknown
+                found = fitting(found, back - leave, longest, include_unknown=unknown)
+            elif leave > in_utc(day, request.leave):  # Too little can be left of today.
+                found = fitting(found, back - leave)
+            answer.append((day, found, leave, back, now))
         return answer
 
     @app.post("/api/days")
     async def days(request: DaysRequest) -> list[DayAnswer]:
-        """The outlook of the best ride on several days."""
+        """The outlook of the best ride on several days. Days without a ride are left out."""
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         limits = request.limits.limits
@@ -1042,6 +1051,7 @@ def create_app(
         return [
             await asyncio.to_thread(best, *one)
             for one in await on_days(planner, request, request.days)
+            if one[1].places
         ]
 
     @app.post("/api/day", response_model=SuggestionAnswer)
@@ -1050,10 +1060,9 @@ def create_app(
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         times(request.date, request.leave, request.back)  # Says what is wrong with them.
-        found = await on_days(planner, request, [request.date])
-        if not found:
-            raise HTTPException(422, "Too little is left of this day for these rides.")
-        ((_, rides, leave, back, now),) = found
+        ((_, rides, leave, back, now),) = await on_days(planner, request, [request.date])
+        if not rides.places:
+            raise HTTPException(422, "None of these rides fits this day.")
         return await asyncio.to_thread(rank, planner, rides, leave, back, now, request)
 
     @app.post(TRACK_PATH)
