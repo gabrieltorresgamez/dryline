@@ -82,7 +82,9 @@
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
     if (isOneWay && !found.loops.length) return "";
     if (count) {
-      const which = found.loops.length > count ? `${count} of them` : count > 1 ? "them" : "it";
+      const here = found.loops.filter((loop) => loop.isGenerated).length;
+      if (!here) return ""; // They don't fit this day.
+      const which = found.loops.length > here ? `${here} of them` : here > 1 ? "them" : "it";
       return `Dryline made ${which} for your start and times.`;
     }
     if (problem) return "";

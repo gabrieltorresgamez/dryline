@@ -51,6 +51,12 @@ export function isOld(
 }
 
 /** The page can stay open for hours. Gives back the same object as long as nothing got old. */
+/**
+ * Behind the good ones, like on the server.
+ * The sun of an old forecast doesn't count either. It comes last and is below 0.
+ */
+export const agedRank = (rank: number[]) => rank.with(0, 1).with(-1, Math.max(rank.at(-1)!, 0));
+
 export function aged(before: Suggestions, now: number): Suggestions {
   const found = withoutExpired(before, swissDate(now));
   const { closures_checked: checked } = found;
@@ -65,9 +71,7 @@ export function aged(before: Suggestions, now: number): Suggestions {
       ...loop.forecast,
       is_old: true,
       outlook: isGood ? ("unknown" as const) : outlook,
-      // Behind the good ones, like on the server.
-      // The sun of an old forecast doesn't count either. It comes last and is below 0.
-      rank: isGood ? rank.with(0, 1).with(-1, Math.max(rank.at(-1)!, 0)) : rank,
+      rank: isGood ? agedRank(rank) : rank,
     };
     return { ...loop, forecast };
   });

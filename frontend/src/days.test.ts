@@ -51,4 +51,10 @@ test("FR56, QR18: the better ride of two answers counts, and a missing answer is
   expect(bestOf(days, [{ ...good, is_closed: true }], [wet])).toEqual([wet]);
   expect(bestOf(days, [wet], null)).toEqual([wet, noOutlook(days[1]!)]);
   expect(bestOf(days, [], [])).toEqual([]);
+
+  const checked = new Date().toISOString();
+  const old = { ...good, checked: new Date(Date.now() - 4 * 36e5).toISOString() };
+  const fresh = { ...DRY, checked, rank: [0, 3, 0, 0, 0] };
+  expect(bestOf(days, [old], [fresh])).toEqual([fresh]);
+  expect(bestOf(days, [old], [{ ...wet, checked }])[0]!.outlook).toBe("unknown");
 });

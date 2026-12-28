@@ -1,5 +1,14 @@
 <script lang="ts">
-  import score from "./forecast-score.json";
+  import result from "./forecast-score.json";
+
+  interface Score {
+    first: string;
+    last: string;
+    stations: number;
+    days: number;
+    dry: number;
+  }
+  const score: Score | null = result;
 
   const month = (date: string, year?: "numeric") =>
     new Date(`${date}T12:00Z`).toLocaleDateString("en-GB", { month: "long", year });
