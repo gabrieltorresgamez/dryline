@@ -3,6 +3,7 @@
   import { type Copy, readCopy } from "./copy";
   import { save } from "./gpx";
   import { everything } from "./saved";
+  import ThemeSelect from "./ThemeSelect.svelte";
 
   let {
     hasAny,
@@ -23,6 +24,8 @@
   let isSure = $state(false);
   let told = $state("");
   let problem = $state("");
+  /** Deleting everything also resets the colours, so they are read again. */
+  let closed = $state(0);
   let panel: HTMLElement;
 
   function deleteAll() {
@@ -63,23 +66,29 @@
   bind:this={panel}
   role="group"
   aria-label="Settings"
-  ontoggle={() => {
+  ontoggle={({ newState }) => {
+    if (newState === "closed") closed++;
     isSure = false;
     told = problem = "";
   }}
 >
-  <h2 class="heading-sm">{isSimple ? "Simple view" : "Full view"}</h2>
-  <p>
-    {isSimple
-      ? "The full view adds, for example, your own weather limits, rides from A to B, and fuel stations."
-      : "The simple view has fewer options. The rides and their warnings are the same."}
-  </p>
-  <button type="button" class="control" onclick={() => onview(!isSimple)}>
-    {isSimple ? "More options" : "Fewer options"}
-  </button>
+  <h2 class="heading-sm">Options</h2>
+  <div class="segments" role="radiogroup" aria-label="Options">
+    <label>
+      <input type="radio" name="view" checked={isSimple} onchange={() => onview(true)} />
+      <span>Simple</span>
+    </label>
+    <label>
+      <input type="radio" name="view" checked={!isSimple} onchange={() => onview(false)} />
+      <span>All</span>
+    </label>
+  </div>
+  <p>The rides and their warnings are the same in both.</p>
+  <h2 class="heading-sm">Colours</h2>
+  {#key closed}<ThemeSelect />{/key}
   <h2 class="heading-sm">On this device</h2>
   {#if hasAny}
-    <p>Your rides, passes, and settings are only kept in this browser. Nobody else has a copy.</p>
+    <p>Your rides, passes, and settings are only kept in this browser.</p>
     <div class="actions">
       <button
         type="button"
@@ -93,10 +102,7 @@
       </button>
     </div>
   {:else}
-    <p>
-      No rides or entries are kept yet. Your first search saves your longest riding time, limits,
-      and bike in this browser.
-    </p>
+    <p>No rides or entries are kept yet.</p>
   {/if}
   <input
     id="copy"
@@ -107,7 +113,7 @@
     onchange={load}
   />
   <label for="copy" class="control">Load a saved copy</label>
-  <p id="copy-help">It adds its rides and passes to yours, and brings its settings.</p>
+  <p id="copy-help">It adds its rides and passes, and replaces your settings.</p>
   <p role="status" class={{ hidden: !told }}>{told}</p>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 </div>
@@ -171,7 +177,11 @@
     margin-bottom: 0;
   }
 
-  label {
+  h2 + :global(div) {
+    margin-top: var(--space-2);
+  }
+
+  label[for] {
     display: flex;
     align-items: center;
     width: fit-content;

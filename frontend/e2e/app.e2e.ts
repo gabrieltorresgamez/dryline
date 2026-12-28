@@ -198,3 +198,42 @@ test("fr58 stamps with the keyboard, and their link on another device", async ({
   await device.close();
   expect([...wrong, ...alsoWrong]).toEqual([]);
 });
+
+test("qr6 fr52 the colours and the view are in the settings, and are kept", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings" });
+  const simple = page.getByRole("radio", { name: "Simple" });
+  const all = page.getByRole("radio", { name: "All" });
+  const colours = page.getByLabel("Theme");
+  const open = async () => {
+    await settings.focus();
+    await page.keyboard.press("Enter");
+    await expect(simple).toBeVisible();
+  };
+  await open();
+  await checkAccessibility(page, "settings");
+  await simple.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(all).toBeChecked();
+  await expect(all).toBeFocused();
+  await colours.selectOption("dark");
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await open();
+  await expect(all).toBeChecked();
+  await expect(colours).toHaveValue("dark");
+
+  await page.evaluate(() => localStorage.setItem("dryline-passport", '["furka"]'));
+  await page.reload();
+  await open();
+  await page.getByRole("button", { name: "Delete everything" }).press("Enter");
+  await page.getByRole("button", { name: "Yes, delete it all" }).press("Enter");
+  await expect(simple).toBeHidden();
+  await open();
+  await expect(simple).toBeChecked();
+  await expect(colours).toHaveValue("auto");
+  expect(wrong).toEqual([]);
+});
