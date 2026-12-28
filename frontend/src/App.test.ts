@@ -353,6 +353,64 @@ test("FR56: beyond the forecast, the app says when to check again", async () => 
   expect(sent("/api/day")[1].rides).toHaveLength(2);
 });
 
+test("FR57, QR19: a surprise is one good ride, with another one, and the form as it was", async () => {
+  const third = { ...MADE, id: "third", name: "Third" };
+  const icy = { ...FORECAST, parts: [{ ...PART, ice: true }] };
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(FORECAST.fetched!) });
+  answers["/api/generated"] = () =>
+    Response.json({ ...FOUND, loops: [MADE, { ...third, forecast: icy }] });
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  const names = [LOOP.name, MADE.name];
+  const seen: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const title = await vi.waitFor(() => {
+      const found = document.activeElement!;
+      expect(found.id).toBe("loop-title");
+      expect(found.textContent).not.toBe(seen.at(-1));
+      return found.textContent;
+    });
+    seen.push(title);
+    expect(screen.queryByRole("button", { name: /^All/ })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Another one" }));
+  }
+  expect([...new Set(seen)].sort()).toEqual(names.sort());
+  expect(sent("/api/suggestions")).toHaveLength(1);
+  await fireEvent.click(screen.getByRole("button", { name: "Back to the form" }));
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toContain(
+    "Zürich",
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(await screen.findByRole("heading", { name: "3 loops fit your day" })).toBeTruthy();
+});
+
+test("FR57: without a good ride, the app says so and shows the list", async () => {
+  withForecast({ outlook: "over", over: ["rain"] }, { rain: 3 });
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  const title = await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(document.body.textContent).toContain("No surprise this time");
+  await vi.waitFor(() => expect(document.activeElement).toBe(title));
+});
+
+test("FR57: whoever leaves while the surprise is on its way doesn't get it", async () => {
+  let arrive = (_: Response) => {};
+  answers["/api/generated"] = () => new Promise<Response>((done) => (arrive = done));
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  await screen.findByRole("heading", { name: "Looking for your ride…" });
+  expect(screen.queryByText("Klausen")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  arrive(Response.json({ ...FOUND, loops: [MADE] }));
+  await tick();
+  await tick();
+  expect(screen.queryByRole("button", { name: "Another one" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Surprise me" })).toBeTruthy();
+});
+
 test("QR6, QR19: the list names the dangers of each ride, and a ride opens on its own", async () => {
   const icy: Forecast = { ...FORECAST, parts: [{ ...PART, ice: true, temperature: 1 }] };
   answers["/api/suggestions"] = () =>

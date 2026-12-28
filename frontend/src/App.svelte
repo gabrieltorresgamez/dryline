@@ -65,6 +65,7 @@
   import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
+  import { goodOnes, surprise } from "./surprise";
   import { warnings } from "./warnings";
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
@@ -568,7 +569,24 @@
     if (worked) await focus("loops-title");
   }
 
-  async function find(asked: Ride) {
+  /** The ids of the random rides so far. null: the rider sees the list (FR57). */
+  let surprises = $state.raw<string[] | null>(null);
+  let hasNoSurprise = $state(false);
+  const isSurprise = $derived(surprises !== null && leaveTrip === null);
+
+  function showSurprise() {
+    const loop = surprise(found!.loops, surprises!);
+    if (loop) {
+      surprises = [...surprises!, loop.id];
+      void closeLoop(); // What is open belongs to the one before.
+      return openLoop(loop);
+    }
+    surprises = null;
+    hasNoSurprise = found!.loops.length > 0; // Otherwise the list says why there is none.
+    void focus("loops-title");
+  }
+
+  async function find(asked: Ride, wantsSurprise = false) {
     const from = view;
     const worked = await show(
       () => findLoops(asked),
@@ -577,6 +595,8 @@
         suggestions = found;
         week = { days: nextDays(asked.date, asked.back), found: null };
         dayProblem = "";
+        surprises = wantsSurprise ? [] : null;
+        hasNoSurprise = false;
         view = "loops";
         if (isWelcome) {
           // The example, as if the rider had entered it, so that it can be changed.
@@ -584,7 +604,11 @@
           entries = { ...entries, leave: asked.leave, back: asked.back };
           isWelcome = false;
         }
-        void makeMore(asked);
+        const none = surprises;
+        if (none) selected = null;
+        void makeMore(asked).then(() => {
+          if (none && none === surprises && ride === asked) showSurprise(); // Still wanted
+        });
       },
     );
     if (!worked) isWelcome = false; // An answer that came too late leaves it open.
@@ -673,6 +697,7 @@
       () => {
         ride = asked;
         date = day;
+        hasNoSurprise = false;
         // The others were left out by the search, on any day.
         const { loops, closures_checked, closures_old } = found!;
         found = suggestions = { ...suggestions!, loops, closures_checked, closures_old };
@@ -778,6 +803,7 @@
   }
 
   function edit(loop: Loop) {
+    surprises = null;
     run++; // A late answer must not close the editor.
     told = "";
     busy = false;
@@ -858,6 +884,7 @@
   }
 
   function backToForm() {
+    surprises = null;
     leaveTrip = null;
     listener = null;
     if (busy && view === "own") own = working; // The last change isn't checked yet.
@@ -1211,11 +1238,11 @@
               {isSimple}
               onview={setView}
               own={own?.name ?? null}
-              onsubmit={(asked) => {
+              onsubmit={(asked, isSurprise) => {
                 if (keepPreferences(entries)) hasPreferences = true;
                 keepView(isSimple); // As above
                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
-                void (own ? update(asked) : find(asked));
+                void (own ? update(asked) : find(asked, isSurprise));
               }}
               onfile={open}
               onloops={() => {
@@ -1227,12 +1254,30 @@
           </div>
           {#if view === "loops" && ride && found && isOpen && selected}
             <section class="ride" aria-labelledby="loop-title">
-              <button type="button" class="control back" onclick={() => closeLoop()}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
-                {found.loops.length > 1
-                  ? `All ${found.loops.length} ${ride.end ? "rides" : "loops"}`
-                  : "Back to the list"}
-              </button>
+              {#if isSurprise}
+                <div class="surprise">
+                  <button type="button" class="control back" onclick={backToForm}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M19 12H5m6-6-6 6 6 6" />
+                    </svg>
+                    Back to the form
+                  </button>
+                  {#if goodOnes(found.loops).length > 1}
+                    <button type="button" class="control" onclick={showSurprise}>
+                      Another one
+                    </button>
+                  {/if}
+                </div>
+              {:else}
+                <button type="button" class="control back" onclick={() => closeLoop()}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19 12H5m6-6-6 6 6 6" />
+                  </svg>
+                  {found.loops.length > 1
+                    ? `All ${found.loops.length} ${ride.end ? "rides" : "loops"}`
+                    : "Back to the list"}
+                </button>
+              {/if}
               <h2 id="loop-title" tabindex="-1">{selected.name}</h2>
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
@@ -1254,8 +1299,20 @@
               <Sources {found} loops={[selected]} />
               {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
             </section>
+          {:else if view === "loops" && ride && isSurprise}
+            {@render summary()}
+            <section class="ride" aria-labelledby="loops-title">
+              <h2 id="loops-title" tabindex="-1">Looking for your ride…</h2>
+              <p role="status">This takes a few seconds.</p>
+            </section>
           {:else if view === "loops" && ride && found}
             {@render summary()}
+            {#if hasNoSurprise}
+              <p role="status">
+                No surprise this time: no loop is sure to meet your weather limits without a danger.
+                Here are all of them.
+              </p>
+            {/if}
             <LoopList
               {found}
               {busy}
@@ -1439,7 +1496,7 @@
         {#if isSide.current || wasMapOpen}<RideMap
             start={marked}
             end={markedEnd}
-            loops={found?.loops ?? []}
+            loops={isSurprise ? (isOpen && selected ? [selected] : []) : (found?.loops ?? [])}
             {selected}
             {pointed}
             {rain}
@@ -1575,6 +1632,12 @@
     display: flex;
     flex-wrap: wrap;
     column-gap: var(--space-5);
+  }
+
+  .surprise {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
   .back {
