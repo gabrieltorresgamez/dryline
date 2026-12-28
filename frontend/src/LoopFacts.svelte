@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Loop } from "./api";
   import { duration, kilometres } from "./format";
-  import { clock, outlook } from "./weather";
+  import { clock } from "./weather";
 
   let {
     loop,
@@ -33,13 +33,6 @@
     <dd>{kilometres(loop.metres)}</dd>
   </div>
 </dl>
-<p>{outlook(loop)}</p>
-<p>
-  {loop.break_seconds ? `With ${duration(loop.break_seconds)} of breaks.` : "Without breaks."}
-  {#if loop.dead_end_metres}
-    {kilometres(loop.dead_end_metres)} there and back on the same road.
-  {/if}
-</p>
 
 <style>
   /* In one row, and below each other with large text. */
@@ -51,13 +44,9 @@
     margin: 0;
   }
 
-  dt,
-  p {
-    font: var(--text-meta-small);
-  }
-
   dt {
     color: var(--ink-muted);
+    font: var(--text-meta-small);
     font-size: 0.8125rem; /* All four fit beside each other on a small phone. */
   }
 
