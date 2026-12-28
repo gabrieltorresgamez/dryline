@@ -62,6 +62,7 @@
   let ready = $state.raw<{ loop: Loop; stops: Position[] } | null>(null);
   let busy = $state(false);
   let done = $state("");
+  const canSend = "share" in navigator;
   let shownLink = $state("");
   let title: HTMLElement;
   let run = 0;
@@ -90,6 +91,21 @@
         location.origin + location.pathname,
       ),
   );
+
+  const hasLink = $derived(!!link && link.length <= MAX_LINK);
+  /** What the buttons still need, and then what the others get. */
+  const progress = $derived.by(() => {
+    if (!searched) return "";
+    if (!meeting && isOneWay && !end) return "Choose where you meet and where the ride ends first.";
+    if (!meeting) return "Choose where you meet first.";
+    if (isOneWay && !end) return "Choose where the ride ends first.";
+    if (problem) return "";
+    if (!ready || !link) return busy ? "Preparing the ride for the others…" : "";
+    if (link.length > MAX_LINK)
+      return "This ride is too long for a link. Share the GPX file instead.";
+    const { metres, riding_seconds, forecast } = ready.loop;
+    return `Others see: ${kilometres(metres)}, ${duration(riding_seconds)} riding, ${end ? "there" : "back"} around ${clock(forecast.back)}.`;
+  });
 
   onMount(async () => {
     title.focus();
@@ -199,24 +215,29 @@
 </script>
 
 <section aria-labelledby="sharing-title">
-  <h3 id="sharing-title" class="heading-sm" tabindex="-1" bind:this={title}>Share this ride</h3>
+  <div class="top">
+    <h3 id="sharing-title" class="heading-sm" tabindex="-1" bind:this={title}>Share this ride</h3>
+    <button type="button" class="control" onclick={onclose}>Close</button>
+  </div>
   <p>Others see the ride from the meeting point on. Your own start is never shared.</p>
 
   <fieldset>
     <legend>Where do you meet?</legend>
-    {#if !searched}
-      <p role="status">Looking for fuel stations…</p>
-    {:else if !proposed.length && !problem}
-      <p>No fuel station was found.</p>
-    {/if}
-    {#each proposed as station, i (i)}
-      <label class="choice">
-        <input type="radio" name="meeting" value={String(i)} bind:group={choice} />
-        <span>
-          {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km from your start
-        </span>
-      </label>
-    {/each}
+    <div class="stations">
+      {#if !searched}
+        <p role="status">Looking for fuel stations…</p>
+      {:else if !proposed.length && !problem}
+        <p>No fuel station was found.</p>
+      {/if}
+      {#each proposed as station, i (i)}
+        <label class="choice">
+          <input type="radio" name="meeting" value={String(i)} bind:group={choice} />
+          <span>
+            {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km from your start
+          </span>
+        </label>
+      {/each}
+    </div>
     <label class="choice">
       <input type="radio" name="meeting" value="other" bind:group={choice} />
       <span>Another place</span>
@@ -234,63 +255,60 @@
     </div>
   {/if}
 
-  {#if meeting && seconds !== null}
-    <div>
-      <label for="meeting-time">Leave the meeting point at</label>
-      <input
-        id="meeting-time"
-        class="control"
-        type="time"
-        aria-describedby="home-time"
-        bind:value={time}
-        onchange={changeTime}
-      />
-      <p id="home-time" class="meta-small">
-        It takes {duration(seconds)} to get there, so leave your start by
-        {minutesLater(time, -Math.ceil(seconds / 60))}. This isn't shared.
-      </p>
-    </div>
-  {/if}
+  <div>
+    <label for="meeting-time">Leave the meeting point at</label>
+    <input
+      id="meeting-time"
+      class="control"
+      type="time"
+      aria-describedby="home-time"
+      disabled={!meeting || seconds === null}
+      bind:value={time}
+      onchange={changeTime}
+    />
+    <p id="home-time" class="meta-small">
+      {#if meeting && seconds !== null && time}
+        It's {duration(seconds)} away, so leave your start by
+        {minutesLater(time, -Math.ceil(seconds / 60))}. Not shared.
+      {:else}
+        Dryline fills this in once it knows where you meet.
+      {/if}
+    </p>
+  </div>
   <div>
     <label for="ride-name">Name that others see</label>
     <input id="ride-name" class="control" type="text" maxlength="80" bind:value={name} />
   </div>
 
-  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-  {#if ready}
-    <p>
-      Others see: {kilometres(ready.loop.metres)}, {duration(ready.loop.riding_seconds)} riding, {end
-        ? "there"
-        : "back"} around {clock(ready.loop.forecast.back)}.
-    </p>
-  {/if}
-  {#if link && link.length > MAX_LINK}
-    <p>This ride is too long for a link. Share the GPX file instead.</p>
-  {/if}
+  <p class="progress" role="status">{progress}</p>
 
   <Confirm loop={ready?.loop ?? null} verb="share">
     {#snippet children(ask)}
       <div class="actions">
-        {#if !link || link.length <= MAX_LINK}
-          {#if "share" in navigator}
-            <button type="button" class="control" disabled={!link} onclick={() => ask(send)}>
-              Send link
-            </button>
-          {/if}
-          <button type="button" class="control" disabled={!link} onclick={() => ask(copy)}>
-            {busy ? "Preparing…" : "Copy link"}
+        {#if canSend}
+          <button type="button" class="primary" disabled={!hasLink} onclick={() => ask(send)}>
+            Send link
           </button>
         {/if}
+        <button
+          type="button"
+          class={canSend ? "control" : "primary"}
+          disabled={!hasLink}
+          onclick={() => ask(copy)}
+        >
+          Copy link
+        </button>
         <button type="button" class="control" disabled={!ready} onclick={() => ask(saveFile)}>
           Save shared GPX
         </button>
         {#if !isSimple}
           <GoogleMaps loop={ready?.loop ?? null} roads={ride.roads} meeting={meeting?.name} />
         {/if}
-        <button type="button" class="control" onclick={onclose}>Close</button>
       </div>
     {/snippet}
   </Confirm>
+  <!-- Below the buttons, so that they stay where they are. -->
+  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
   <p role="status">{done}</p>
   {#if shownLink}
     <div>
@@ -316,8 +334,34 @@
     border-radius: var(--radius-sm);
   }
 
+  .top {
+    display: flex;
+    gap: var(--space-3);
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Room for what arrives later, so that nothing below it moves: three stations and two lines. */
+  .stations {
+    display: grid;
+    gap: var(--space-2);
+    align-content: start;
+    min-height: calc(3 * max(var(--control-height), 2lh) + 2 * var(--space-2));
+    font: var(--text-meta);
+  }
+
+  #meeting-time:disabled {
+    border-color: var(--hairline);
+    color: var(--ink-muted);
+  }
+
+  .progress,
+  #home-time {
+    min-height: 2lh;
+  }
+
   /* Not hidden while empty, because screen readers would then miss the message. */
-  [role="status"]:empty {
+  [role="status"]:not(.progress):empty {
     margin-top: calc(-1 * var(--space-4));
   }
 
@@ -380,5 +424,13 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-3);
+  }
+
+  .primary {
+    flex: 1 0 100%;
+  }
+
+  .primary:disabled {
+    cursor: default;
   }
 </style>
