@@ -1,0 +1,987 @@
+diff --git a/frontend/src/App.svelte b/frontend/src/App.svelte
+index effb650..3cdfc89 100644
+--- a/frontend/src/App.svelte
++++ b/frontend/src/App.svelte
+@@ -70,12 +70,10 @@
+   import type { Shadows as ShadowPicture } from "./Shadows.svelte";
+   import Share from "./Share.svelte";
+   import Settings from "./Settings.svelte";
+-  import Tag from "./Tag.svelte";
+   import Sources from "./Sources.svelte";
+   import { surprise } from "./surprise";
+   import { warnings } from "./warnings";
+   import type { Height } from "./swisstopo";
+-  import ThemeSelect from "./ThemeSelect.svelte";
+   import { ahead, isTrouble, rest, whereAmI } from "./trip";
+   import Welcome from "./Welcome.svelte";
+   import WaypointEditor from "./WaypointEditor.svelte";
+@@ -1154,6 +1152,7 @@
+         <svg viewBox="0 0 24 24" aria-hidden="true">
+           <path d="M5 3h12a2 2 0 0 1 2 2v16H5ZM8 16l4-7 4 7Z" />
+         </svg>
++        Passes
+       </button>
+       <Settings
+         hasAny={rides.length > 0 || stamps.length > 0 || hasPreferences || panelWidth !== null}
+@@ -1162,7 +1161,6 @@
+         ondeleteall={forgetEverything}
+         oncopy={addSaved}
+       />
+-      <ThemeSelect />
+     </div>
+   </header>
+ 
+@@ -1219,21 +1217,6 @@
+     {/if}
+   {/snippet}
+ 
+-  {#snippet stopsLink(loop: Loop)}
+-    {#if isWide.current && !isSimple && loop.places.length}
+-      <button
+-        type="button"
+-        class="quiet"
+-        onclick={() => {
+-          showsStops = true;
+-          void focus("stops");
+-        }}
+-      >
+-        Fuel & rest ({loop.places.length})
+-      </button>
+-    {/if}
+-  {/snippet}
+-
+   {#snippet sharePanel(loop: Loop, planned: Own)}
+     {#if sharing && ride}
+       <Share
+@@ -1255,7 +1238,7 @@
+     {#if ride}
+       <div class="actions" bind:offsetHeight={actionsHeight}>
+         <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
+-        {#if !sharing}
++        {#if !sharing && isSide.current}
+           <button
+             id="share"
+             type="button"
+@@ -1284,13 +1267,12 @@
+               aria-label="Change waypoints"
+               onclick={() => edit(loop)}
+             >
+-              Waypoints
++              Edit
+             </button>
+           {/if}
+         </div>
+         <div class="links">
+           {#if !sharing && !isSimple}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
+-          {@render stopsLink(loop)}
+           {@render updating(planned, loop, ride.date)}
+         </div>
+       </div>
+@@ -1312,7 +1294,6 @@
+         {#if !isSimple}
+           <GoogleMaps {loop} roads={plan.roads} meeting={plan.meeting} look="quiet" />
+         {/if}
+-        {@render stopsLink(loop)}
+         {@render updating(ownOfShared(plan), loop, plan.date)}
+       </div>
+     </div>
+@@ -1420,7 +1401,6 @@
+               <p class="meta-small">
+                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
+               </p>
+-              <Tag loop={selected} />
+               <div class="facts">
+                 <LoopFacts
+                   loop={selected}
+@@ -1429,12 +1409,13 @@
+                 />
+               </div>
+               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
++              <Sources {found} loops={[selected]} part="warning" />
+               <LoopDetails loop={selected} {isSimple} bind:showsStops>
+                 {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
+                 {@render sharePanel(selected, ownOf(selected))}
+                 {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
+               </LoopDetails>
+-              <Sources {found} loops={[selected]} />
++              <Sources {found} loops={[selected]} part="line" />
+               {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
+             </section>
+           {:else if view === "loops" && ride && isSurprise}
+@@ -1481,8 +1462,14 @@
+ 
+             {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+           {:else if view === "own" && own && ride && found && selected}
+-            {@render summary()}
+             <section class="ride" aria-labelledby="own-title" aria-busy={busy}>
++              <div class="surprise">
++                <button type="button" class="control back" onclick={backToLoops}>
++                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
++                  {suggestions ? `All ${ride.end ? "rides" : "loops"}` : "Find loops"}
++                </button>
++                <button type="button" class="control" onclick={backToForm}>Change times</button>
++              </div>
+               <h2 id="own-title" tabindex="-1">{own.name}</h2>
+               {@render lastSeen()}
+               {#each own.notes as note (note)}<p>{note}</p>{/each}
+@@ -1496,11 +1483,6 @@
+                   {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
+                 </p>
+               {/if}
+-              <LoopDetails loop={selected} {isSimple} bind:showsStops>
+-                {#if !isWide.current}{@render rideActions(selected, own, false)}{/if}
+-                {@render sharePanel(selected, own)}
+-                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
+-              </LoopDetails>
+               {#if !sharing && !isSimple}
+                 <WaypointEditor
+                   {own}
+@@ -1510,10 +1492,13 @@
+                   listen={(next) => (listener = next)}
+                 />
+               {/if}
+-              <button type="button" class="control" onclick={backToLoops}>
+-                {suggestions ? `Back to the ${ride.end ? "rides" : "loops"}` : "Find loops instead"}
+-              </button>
+-              <Sources {found} loops={[selected]} />
++              <Sources {found} loops={[selected]} part="warning" />
++              <LoopDetails loop={selected} {isSimple} bind:showsStops>
++                {#if !isWide.current}{@render rideActions(selected, own, false)}{/if}
++                {@render sharePanel(selected, own)}
++                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
++              </LoopDetails>
++              <Sources {found} loops={[selected]} part="line" />
+               {#if isWide.current}{@render rideActions(selected, own, false)}{/if}
+             </section>
+           {:else if view === "shared"}
+@@ -1534,7 +1519,8 @@
+                 <div class="facts">
+                   <LoopFacts loop={selected} isFixed isOneWay={shared.end !== null} />
+                 </div>
+-                <LoopDetails loop={selected} {isSimple} bind:showsStops>
++                <Sources {found} loops={[selected]} part="warning" />
++              <LoopDetails loop={selected} {isSimple} bind:showsStops>
+                   {#if !isWide.current}{@render sharedActions(selected, shared)}{/if}
+                   {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
+                 </LoopDetails>
+@@ -1542,7 +1528,7 @@
+                 <button type="button" class="control" onclick={openLink}>Try again</button>
+               {/if}
+               <button type="button" class="control" onclick={leaveLink}>Plan your own ride</button>
+-              {#if found && selected}<Sources {found} loops={[selected]} />{/if}
++              {#if found && selected}<Sources {found} loops={[selected]} part="line" />{/if}
+               {#if isWide.current && shared && selected}
+                 {@render sharedActions(selected, shared)}
+               {/if}
+@@ -1585,9 +1571,14 @@
+         </details>
+       </div>
+       {#if !isSide.current && view !== "form" && selected && !isPassport}
+-        <button id="show-map" type="button" class="control show-map" onclick={openMap}>
+-          Show map & weather
+-        </button>
++        <div class="dock">
++          <button id="show-map" type="button" class="control show-map" onclick={openMap}>
++            Map & weather
++          </button>
++          {#if (isOpen || view === "own") && !sharing}
++            <button id="share" type="button" class="primary" disabled={busy} onclick={() => { if (problem === LOST) problem = ""; sharing = true; }}>Share</button>
++          {/if}
++        </div>
+       {/if}
+     </div>
+     <div class={["view", { open: isMapOpen }]}>
+@@ -1724,10 +1715,9 @@
+   }
+ 
+   #passport {
+-    display: grid;
+-    place-items: center;
+-    width: var(--control-height);
+-    padding: 0;
++    display: flex;
++    gap: var(--space-2);
++    align-items: center;
+   }
+ 
+   #passport svg {
+@@ -2010,17 +2000,24 @@
+     font-weight: 600;
+   }
+ 
+-  .show-map {
++  .dock {
+     position: var(--go-position);
+     z-index: 1;
+-    bottom: var(--space-4);
+-    display: block;
+-    margin: var(--space-4) auto;
+-    padding-inline: var(--space-5);
++    bottom: 0;
++    display: flex;
++    gap: var(--space-3);
++    margin-top: var(--space-4);
++    padding: var(--space-2) var(--gutter);
++    border-top: 1px solid var(--hairline);
++    background: var(--canvas);
++  }
++
++  .dock button {
++    flex: 1;
++  }
++
++  .show-map {
+     border-color: var(--ink);
+-    background: var(--ink);
+-    box-shadow: var(--elevation-2);
+-    color: var(--canvas);
+   }
+ 
+   .view .charts {
+diff --git a/frontend/src/Export.svelte b/frontend/src/Export.svelte
+index 430e1a0..becedd3 100644
+--- a/frontend/src/Export.svelte
++++ b/frontend/src/Export.svelte
+@@ -27,7 +27,7 @@
+       class={isMain ? "primary" : "control"}
+       onclick={() => ask(() => save(fileName(loop, date), gpx(loop, way, isFromLoop)))}
+     >
+-      {isMain ? "Save as GPX" : "Save GPX"}
++      {isMain ? "Save as GPX" : "GPX file"}
+     </button>
+   {/snippet}
+ </Confirm>
+diff --git a/frontend/src/ForecastScore.svelte b/frontend/src/ForecastScore.svelte
+index 8bfe3f0..73ce2d6 100644
+--- a/frontend/src/ForecastScore.svelte
++++ b/frontend/src/ForecastScore.svelte
+@@ -17,11 +17,10 @@
+ 
+ <!-- Without a result from backend/scripts/forecast_score.py, the file holds null. -->
+ {#if score}
+-  <section aria-labelledby="score-title">
+-    <h3 id="score-title" class="heading-sm">Can I trust this forecast?</h3>
+-    <p class="share">{share} of 100</p>
+-    <p>days stayed dry at one place when the forecast said so the day before.</p>
+-    <div class="bar" aria-hidden="true"><div style:width="{share}%"></div></div>
++  <details class="fold">
++    <summary><span>Can I trust this forecast?</span><span class="meta-small now">{share} of 100 dry forecasts were right</span></summary>
++    <div class="fields">
++    <p>So many days stayed dry at one place when the forecast said so the day before.</p>
+     <p class="muted">
+       {month(score.first)} to {month(score.last, "numeric")}, 9 to 17, {score.stations} weather stations.
+       A ride passes many places, so its chance is lower.
+@@ -30,38 +29,15 @@
+       Old forecasts from <a href="https://open-meteo.com/">Open-Meteo</a>, measured rain from
+       <a href="https://www.meteoswiss.admin.ch/">MeteoSwiss stations</a>.
+     </p>
+-  </section>
++    </div>
++  </details>
+ {/if}
+ 
+ <style>
+-  section {
+-    display: grid;
+-    gap: var(--space-2);
+-    padding: var(--space-3);
+-    border: 1px solid var(--border);
+-    border-radius: var(--radius-sm);
+-  }
+-
+   p {
+     font: var(--text-meta-small);
+   }
+ 
+-  .share {
+-    font: var(--text-section);
+-  }
+-
+-  .bar {
+-    height: 0.5rem;
+-    border: 1px solid var(--ink);
+-    border-radius: var(--radius-sm);
+-    overflow: hidden;
+-  }
+-
+-  .bar div {
+-    height: 100%;
+-    background: var(--ink);
+-  }
+-
+   .muted {
+     color: var(--ink-muted);
+   }
+diff --git a/frontend/src/LoopDetails.svelte b/frontend/src/LoopDetails.svelte
+index 96be054..4249552 100644
+--- a/frontend/src/LoopDetails.svelte
++++ b/frontend/src/LoopDetails.svelte
+@@ -20,18 +20,15 @@
+   const known = $derived(loop.passes.filter((pass) => pass.status !== "unknown" && pass.source));
+ </script>
+ 
+-{#if loop.description}
+-  <p>{loop.description}</p>
+-{/if}
+ {#if dangers.length}
+-  <div>
++  <div class="all">
+     {#each dangers as warning (warning.title)}
+       <Warning title={warning.title}>{warning.text}</Warning>
+     {/each}
+   </div>
+ {/if}
+-<Take {loop} />
+ {@render children?.()}
++<Take {loop} />
+ {#if !isSimple && loop.forecast.fetched}<ForecastScore />{/if}
+ {#each known as pass (pass.name)}
+   <p class="meta-small">
+@@ -43,9 +40,11 @@
+   </p>
+ {/each}
+ <Disruptions {loop} {isSimple} />
++{#if loop.description}<p class="meta-small">{loop.description}</p>{/if}
+ <Stops {loop} {isSimple} bind:isOpen={showsStops} />
+ 
+ <style>
++  .all { display: grid; gap: 2px; }
+   p {
+     font: var(--text-meta);
+   }
+diff --git a/frontend/src/LoopFacts.svelte b/frontend/src/LoopFacts.svelte
+index 8d0b134..393f2e7 100644
+--- a/frontend/src/LoopFacts.svelte
++++ b/frontend/src/LoopFacts.svelte
+@@ -3,42 +3,24 @@
+   import { duration, kilometres } from "./format";
+   import { clock, outlook } from "./weather";
+ 
+-  let {
+-    loop,
+-    isFixed = false,
+-    isOneWay = false,
+-  }: {
+-    loop: Loop;
+-    /** Others are waiting, so there is no better time to leave. */
+-    isFixed?: boolean;
+-    isOneWay?: boolean;
+-  } = $props();
++  let { loop, isFixed = false, isOneWay = false }: { loop: Loop; isFixed?: boolean; isOneWay?: boolean } = $props();
+ </script>
+ 
+-<!-- Spans, because this can be inside a button. -->
+-<span class="facts meta-small">
+-  {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding,
+-  {loop.break_seconds ? `${duration(loop.break_seconds)} breaks` : "no breaks"}.
+-</span>
+-{#if loop.dead_end_metres}
+-  <span class="meta-small">
+-    {kilometres(loop.dead_end_metres)} there and back on the same road.
+-  </span>
+-{/if}
+-<span class="meta-small">
+-  {isFixed || loop.forecast.outlook === "unknown" ? "Leave" : "Best departure"}
+-  {clock(loop.forecast.departure)}, {isOneWay ? "there" : "back"} around
+-  {clock(loop.forecast.back)}.
+-</span>
+-<span class="meta-small">{outlook(loop)}</span>
++<dl>
++  <div><dt>{isFixed || loop.forecast.outlook === "unknown" ? "Leave" : "Best start"}</dt><dd>{clock(loop.forecast.departure)}</dd></div>
++  <div><dt>{isOneWay ? "There" : "Back"} around</dt><dd>{clock(loop.forecast.back)}</dd></div>
++  <div><dt>Riding</dt><dd>{duration(loop.riding_seconds)}</dd></div>
++  <div><dt>Distance</dt><dd>{kilometres(loop.metres)}</dd></div>
++</dl>
++<p>
++  {outlook(loop)}
++  {loop.break_seconds ? `With ${duration(loop.break_seconds)} of breaks.` : "Without breaks."}
++  {#if loop.dead_end_metres}{kilometres(loop.dead_end_metres)} there and back on the same road.{/if}
++</p>
+ 
+ <style>
+-  span {
+-    display: block;
+-  }
+-
+-  .facts {
+-    color: var(--ink-muted);
+-    font-variant-numeric: tabular-nums;
+-  }
++  dl { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: var(--space-2); margin: 0; }
++  dt { font: var(--text-meta-small); font-size: 0.8125rem; color: var(--ink-muted); }
++  dd { margin: 0; font: var(--text-meta); font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
++  p { font: var(--text-meta-small); }
+ </style>
+diff --git a/frontend/src/LoopList.svelte b/frontend/src/LoopList.svelte
+index 01e906f..f3c03b4 100644
+--- a/frontend/src/LoopList.svelte
++++ b/frontend/src/LoopList.svelte
+@@ -148,6 +148,9 @@
+     // Not Svelte's own delay, which waits for a busy page while the map is drawn.
+     return { duration, css: (t: number) => `opacity: ${Math.max(0, (t * duration - wait) / 220)}` };
+   }
++  const isCompact = hasMaps && new URLSearchParams(location.search).get("card") === "compact";
++  const short = (name: string) => name.replace(/^Round trip (over|through) /, "");
++  const say = (loop: Loop) => outlook(loop).replace(/^Dry all the way, with /, "Dry, ").replace(/\. (−?[\d.]+ °C) at the highest point\./, ", $1 at the top").replace(/(at the top) /, "$1. ").replace(/ °C/g, "\u00a0°C");
+   const firstNew = $derived(
+     Math.max(
+       0,
+@@ -227,7 +230,7 @@
+         <button
+           id="open-{loop.id}"
+           type="button"
+-          class={["choice", { mapped: hasMaps }]}
++          class={["choice", { mapped: hasMaps, compact: isCompact }]}
+           aria-current={selected?.id === loop.id}
+           onclick={() => onopen(loop)}
+           onmousemove={() => (pointed = loop)}
+@@ -235,23 +238,21 @@
+           onfocus={() => (pointed = loop)}
+           onblur={() => leave(loop)}
+         >
+-          <span class="content" in:appear={i - firstNew}>
++          <span class={["content", { compact: isCompact }]} in:appear={i - firstNew}>
+             <span class="title">
+-              <span class="heading-sm">{loop.name}</span>
++              <span class="heading-sm">{short(loop.name)}</span>
+               <svg viewBox="0 0 24 24" role="img" aria-label="Details">
+                 <path d="M5 12h14m-6-6 6 6-6 6" />
+               </svg>
+             </span>
+             <span class="row meta-small">
+-              {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
+-              <Tag {loop} />
+-              {#if loop.isNew}<span class="new label">New</span>{/if}
+-            </span>
+-            <span class="meta-small">
+-              {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(
+-                loop,
+-              )}
++              <b class="when">{clock(loop.forecast.departure)}–{clock(loop.forecast.back)}</b> <span>{duration(loop.riding_seconds)} riding, {kilometres(loop.metres)}</span>
+             </span>
++            <span class="meta-small">{say(loop)}</span>
++            {#if !loop.isGenerated || loop.isNew || loop.draft}
++              <span class="row">{#if loop.isNew}<span class="new label">New</span>{/if}
++              {#if !loop.isGenerated}<Tag {loop} />{/if}</span>
++            {/if}
+             {#if loop.dead_end_metres}
+               <span class="meta-small">
+                 {kilometres(loop.dead_end_metres)} there and back on the same road.
+@@ -426,6 +427,12 @@
+     box-shadow: none;
+   }
+ 
++  .content.compact { grid-template-columns: 5.75rem minmax(0, 1fr); column-gap: var(--space-3); align-content: start; }
++  .content.compact > * { grid-column: 2; }
++  .content.compact > .picture { grid-column: 1; grid-row: 1 / span 6; order: 0; margin: calc(-1 * var(--space-3)) 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3)); }
++  .content.compact > .picture :global(*) { height: 100%; }
++  .content.compact .title svg { display: none; }
++
+   .credit {
+     color: var(--ink-muted);
+   }
+diff --git a/frontend/src/Passport.svelte b/frontend/src/Passport.svelte
+index e698533..9cf1d2b 100644
+--- a/frontend/src/Passport.svelte
++++ b/frontend/src/Passport.svelte
+@@ -21,7 +21,7 @@
+   } = $props();
+ 
+   const FEW = 12;
+-  const VIEWS = ["To ride", "Ridden", "Map"] as const;
++  const VIEWS = ["To ride", "Ridden"] as const;
+ 
+   const isRidden = ({ id }: Pass) => stamps.includes(id);
+   const ridden = $derived(byName.filter(isRidden));
+@@ -93,22 +93,6 @@
+   </div>
+   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+ 
+-  <div class="segments" role="radiogroup" aria-label="Show">
+-    {#each VIEWS as name (name)}
+-      <label>
+-        <input type="radio" name="passes" value={name} bind:group={view} onchange={change} />
+-        <span>
+-          {name}{name === "To ride"
+-            ? ` (${PASSES.length - ridden.length})`
+-            : name === "Ridden"
+-              ? ` (${ridden.length})`
+-              : ""}
+-        </span>
+-      </label>
+-    {/each}
+-  </div>
+-
+-  {#if view === "Map"}
+     <figure>
+       <svg
+         class="map"
+@@ -122,12 +106,23 @@
+         {/each}
+       </svg>
+       <figcaption class="muted">
+-        Filled: ridden. Empty: still to come. Map: <a href="https://www.swisstopo.admin.ch">
++        Filled: ridden. Map: <a href="https://www.swisstopo.admin.ch">
+           © swisstopo
+         </a>
+       </figcaption>
+     </figure>
+-  {:else}
++  <div class="segments" role="radiogroup" aria-label="Show">
++    {#each VIEWS as name (name)}
++      <label>
++        <input type="radio" name="passes" value={name} bind:group={view} onchange={change} />
++        <span>
++          {name}
++        </span>
++      </label>
++    {/each}
++  </div>
++
++  {#if true}
+     {#if view === "To ride" && passes.length}
+       <label class="find">
+         <span class="hidden">Find a pass</span>
+@@ -174,12 +169,11 @@
+           : "You have ridden all of them."}
+       </p>
+     {/if}
+-    <p class="muted">A stamp says nothing about whether the pass is open.</p>
++    <p class="muted">A stamp doesn't mean that the pass is open.</p>
+   {/if}
+ 
+-  <div class="copy">
+-    <h2 class="heading-sm">Keep a copy</h2>
+-    <p>Your passes are only on this device. A link holds them all, and opening it adds them.</p>
++  <div class="copy" hidden={!ridden.length}>
++    <p class="muted">Your passes are only on this device. The link keeps a copy.</p>
+     {#if ridden.length}
+       <button type="button" class="control" onclick={copy}>Copy my passport link</button>
+     {/if}
+diff --git a/frontend/src/Preferences.svelte b/frontend/src/Preferences.svelte
+index cce3015..929f77b 100644
+--- a/frontend/src/Preferences.svelte
++++ b/frontend/src/Preferences.svelte
+@@ -20,11 +20,14 @@
+ 
+ <script lang="ts">
+   import Select from "./Select.svelte";
++  import { duration } from "./format";
+ 
+   let {
+     roads = $bindable(),
+     limits = $bindable(),
++    breaks = $bindable(),
+   }: {
++    breaks: string;
+     roads: Roads;
+     limits: Limits;
+   } = $props();
+@@ -32,12 +35,22 @@
+ 
+ <details class="fold">
+   <summary>
+-    <span>Roads and weather limits</span>
++    <span>Breaks, roads, and weather limits</span>
+     <span class="meta-small now">
+-      {changes(roads, limits).join(", ") || "curvy roads, no rain"}
++      {[breaks !== "auto" && (breaks === "0" ? "no breaks" : `${duration(+breaks * 60)} of breaks`), ...changes(roads, limits)].filter(Boolean).join(", ") || "curvy roads, no rain"}
+     </span>
+   </summary>
+   <div class="fields">
++      <div>
++        <label for="breaks">Breaks</label>
++        <Select id="breaks" bind:value={breaks}>
++          <option value="auto">Automatic</option>
++          <option value="0">None</option>
++          {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
++            <option value={String(minutes)}>{duration(minutes * 60)}</option>
++          {/each}
++        </Select>
++      </div>
+     <div>
+       <label for="curves">Curves</label>
+       <Select id="curves" bind:value={roads.curviness}>
+diff --git a/frontend/src/RideForm.svelte b/frontend/src/RideForm.svelte
+index eb9da77..48c8254 100644
+--- a/frontend/src/RideForm.svelte
++++ b/frontend/src/RideForm.svelte
+@@ -30,7 +30,6 @@
+ <script lang="ts">
+   import { tick } from "svelte";
+   import type { Ride, Start } from "./api";
+-  import Select from "./Select.svelte";
+   import PlaceField from "./PlaceField.svelte";
+ 
+   let {
+@@ -240,34 +239,20 @@
+         bind:value={entries.riding}
+       />
+     </div>
+-    {#if !isSimple}
+-      <div>
+-        <label for="breaks">Breaks</label>
+-        <Select id="breaks" bind:value={entries.breaks}>
+-          <option value="auto">Automatic</option>
+-          <option value="0">None</option>
+-          {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
+-            <option value={String(minutes)}>{duration(minutes * 60)}</option>
+-          {/each}
+-        </Select>
+-      </div>
+-    {/if}
+     <div class="extras">
+       {#if isSimple && others.length}
+         <p class="meta-small">Also set: {others.join(", ")}.</p>
+         <button type="button" class="control" onclick={reset}>Reset</button>
+       {/if}
+       {#if entries.breaks === "auto"}
+-        <p class="meta-small">
+-          {isSimple ? "Breaks:" : "Automatic:"} 15 min for each 1 h 30 min of riding.
+-        </p>
++        <p class="meta-small">+ 15 min break every 1.5 h</p>
+       {/if}
+       <button id="options" type="button" class="quiet" onclick={() => onview(!isSimple)}>
+         {isSimple ? "More options" : "Fewer options"}
+       </button>
+     </div>
+     {#if !isSimple}
+-      <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
++      <Preferences bind:roads={entries.roads} bind:limits={entries.limits} bind:breaks={entries.breaks} />
+       <Fuel bind:bike={entries.bike} />
+     {/if}
+     {#if !own && !isSimple}
+@@ -281,7 +266,7 @@
+           onchange={open}
+         />
+         <label for="file" class="control">Open a GPX file</label>
+-        <p id="file-help" class="meta-small help">It gets the way there and back.</p>
++        <p id="file-help" class="meta-small help">Dryline adds the way there and back.</p>
+       </div>
+     {/if}
+     <!-- Always in sight, also while the fields above are scrolled. -->
+diff --git a/frontend/src/SavedRides.svelte b/frontend/src/SavedRides.svelte
+index ea1633c..079b3ab 100644
+--- a/frontend/src/SavedRides.svelte
++++ b/frontend/src/SavedRides.svelte
+@@ -32,6 +32,7 @@
+     closure: "possible closure on the way",
+   };
+ 
++  let isChecked = $state(false);
+   let good = $state.raw<{ ride: Saved; day: DayOutlook }[]>([]);
+ 
+   /** Favourites that meet the rider's limits on one of the next days (FR30). */
+@@ -53,6 +54,7 @@
+         if (!(error instanceof ApiError) || !error.status) return;
+       }
+     }
++    isChecked = true;
+   });
+ 
+   const dayOf = (date: string) =>
+@@ -69,24 +71,28 @@
+ </script>
+ 
+ <section aria-labelledby="saved-title">
+-  <h2 id="saved-title" class="heading-sm" tabindex="-1">Your rides</h2>
+-  {#each suggestions as { ride, days } (ride.id)}
+-    <div class="good">
+-      <p><strong>{ride.name}</strong> meets your weather limits soon:</p>
+-      {#each days.slice(0, MOST_DAYS) as day (day.date)}
+-        <button type="button" class="control ride" onclick={() => onopen(ride, day.date)}>
+-          <span>{dayOf(day.date)}, leave {clock(day.departure)}</span>
+-          {#if day.warnings.length}
+-            <span class="meta-small">
+-              Check first: {day.warnings.map((name) => NAMES[name]).join(", ")}
+-            </span>
+-          {/if}
+-        </button>
+-      {/each}
+-    </div>
+-  {/each}
+-  <details open={!navigator.onLine}>
+-    <summary>On this device ({rides.length})</summary>
++  <h2 id="saved-title" class="hidden" tabindex="-1">Your rides</h2>
++  <details class="fold" open={!navigator.onLine}>
++    <summary>
++      <span>Your rides ({rides.length})</span>
++      <span class="meta-small now line">
++        {suggestions[0]
++          ? `${dayOf(suggestions[0].days[0]!.date)}: ${suggestions[0].ride.name.replace(/^Round trip (over|through) /, "")}`
++          : isChecked ? "None meets your limits in the next 5 days" : "Checking the next 5 days…"}
++      </span>
++    </summary>
++    <div class="fields">
++    {#each suggestions as { ride, days } (ride.id)}
++      <div class="good">
++        <p><strong>{ride.name}</strong> meets your weather limits soon:</p>
++        {#each days.slice(0, MOST_DAYS) as day (day.date)}
++          <button type="button" class="control ride" onclick={() => onopen(ride, day.date)}>
++            <span>{dayOf(day.date)}, leave {clock(day.departure)}</span>
++            {#if day.warnings.length}<span class="meta-small">Check first: {day.warnings.map((name) => NAMES[name]).join(", ")}</span>{/if}
++          </button>
++        {/each}
++      </div>
++    {/each}
+     <ul>
+       {#each rides as ride (ride.id)}
+         <li>
+@@ -107,6 +113,7 @@
+         </li>
+       {/each}
+     </ul>
++    </div>
+   </details>
+ </section>
+ 
+@@ -119,8 +126,8 @@
+   }
+ 
+   section {
+-    margin-bottom: var(--space-6);
+-    padding-bottom: var(--space-5);
++    gap: 0;
++    padding-bottom: 0;
+     border-bottom: 1px solid var(--hairline);
+   }
+ 
+@@ -129,22 +136,13 @@
+   }
+ 
+   .good {
+-    padding: var(--space-3);
+-    border: 1px solid var(--border);
+-    border-radius: var(--radius-sm);
+   }
+ 
+   .meta-small {
+     color: var(--ink-muted);
+   }
+ 
+-  summary {
+-    display: list-item;
+-    min-height: var(--control-height);
+-    padding: var(--space-3) 0;
+-    font: var(--text-meta);
+-    cursor: pointer;
+-  }
++  .line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+ 
+   ul {
+     margin: 0;
+diff --git a/frontend/src/Settings.svelte b/frontend/src/Settings.svelte
+index e858ef5..2d6a040 100644
+--- a/frontend/src/Settings.svelte
++++ b/frontend/src/Settings.svelte
+@@ -3,6 +3,7 @@
+   import { type Copy, readCopy } from "./copy";
+   import { save } from "./gpx";
+   import { everything } from "./saved";
++  import ThemeSelect from "./ThemeSelect.svelte";
+ 
+   let {
+     hasAny,
+@@ -68,18 +69,17 @@
+     told = problem = "";
+   }}
+ >
+-  <h2 class="heading-sm">{isSimple ? "Simple view" : "Full view"}</h2>
+-  <p>
+-    {isSimple
+-      ? "The full view adds, for example, your own weather limits, rides from A to B, and fuel stations."
+-      : "The simple view has fewer options. The rides and their warnings are the same."}
+-  </p>
+-  <button type="button" class="control" onclick={() => onview(!isSimple)}>
+-    {isSimple ? "More options" : "Fewer options"}
+-  </button>
++  <h2 class="heading-sm">Options</h2>
++  <div class="segments" role="radiogroup" aria-label="Options">
++    <label><input type="radio" name="view" checked={isSimple} onchange={() => onview(true)} /><span>Simple</span></label>
++    <label><input type="radio" name="view" checked={!isSimple} onchange={() => onview(false)} /><span>All</span></label>
++  </div>
++  <p class="hint">Rides and warnings are the same in both.</p>
++  <h2 class="heading-sm">Colours</h2>
++  <ThemeSelect />
+   <h2 class="heading-sm">On this device</h2>
+   {#if hasAny}
+-    <p>Your rides, passes, and settings are only kept in this browser. Nobody else has a copy.</p>
++    <p>Rides, passes, and settings are only in this browser.</p>
+     <div class="actions">
+       <button
+         type="button"
+@@ -93,10 +93,7 @@
+       </button>
+     </div>
+   {:else}
+-    <p>
+-      No rides or entries are kept yet. Your first search saves your longest riding time, limits,
+-      and bike in this browser.
+-    </p>
++    <p>Nothing is kept yet.</p>
+   {/if}
+   <input
+     id="copy"
+@@ -107,7 +104,7 @@
+     onchange={load}
+   />
+   <label for="copy" class="control">Load a saved copy</label>
+-  <p id="copy-help">It adds its rides and passes to yours, and brings its settings.</p>
++  <p id="copy-help">Adds to what you have, and brings its settings.</p>
+   <p role="status" class={{ hidden: !told }}>{told}</p>
+   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+ </div>
+@@ -158,6 +155,16 @@
+     }
+   }
+ 
++  .segments,
++  .segments label {
++    margin: 0;
++    width: auto;
++  }
++  .segments label { display: grid; }
++  .segments { margin-top: var(--space-2); }
++  .hint { margin-block: var(--space-2) 0; color: var(--ink-muted); }
++  h2 + :global(div) { margin-top: var(--space-2); }
++
+   h2 ~ h2 {
+     margin-top: var(--space-5);
+   }
+diff --git a/frontend/src/Sources.svelte b/frontend/src/Sources.svelte
+index 749894f..af8e63f 100644
+--- a/frontend/src/Sources.svelte
++++ b/frontend/src/Sources.svelte
+@@ -7,7 +7,9 @@
+   let {
+     found,
+     loops,
++    part = "all",
+   }: {
++    part?: "all" | "warning" | "line";
+     found: Suggestions;
+     /** Those on the screen. The oldest forecast counts. */
+     loops: Loop[];
+@@ -20,7 +22,7 @@
+     swissDate(Date.parse(iso)) === swissDate() ? clock(iso) : dayAndClock(iso);
+ </script>
+ 
+-{#if found.closures_checked && found.closures_old}
++{#if part === "line"}{:else if found.closures_checked && found.closures_old}
+   <Warning title="Old list of closed roads">
+     It is from {dayAndClock(found.closures_checked)}. A road on your way can have been closed since
+     then.
+@@ -30,14 +32,14 @@
+     It isn't available right now, so a road on your way can be closed.
+   </Warning>
+ {/if}
+-{#if loops.length}
++{#if loops.length && part !== "warning"}
+   <p class="meta-small">
+     {#if fetched}
+       Forecast {when(fetched)}{checked && when(checked) !== when(fetched)
+         ? `, still the newest at ${when(checked)}`
+         : ""} (<a href="https://open-meteo.com/">Open-Meteo</a>)
+     {:else}No forecast{/if}
+-    · {found.closures_checked ? `Closures ${when(found.closures_checked)}` : "Closures unknown"}
++    {found.closures_checked ? `· Closures ${when(found.closures_checked)}` : ""}
+   </p>
+ {/if}
+ 
+diff --git a/frontend/src/Stops.svelte b/frontend/src/Stops.svelte
+index 9a28809..acdb6a6 100644
+--- a/frontend/src/Stops.svelte
++++ b/frontend/src/Stops.svelte
+@@ -53,8 +53,9 @@
+   </div>
+ {/if}
+ {#if loop.places.length && !isSimple}
+-  <details bind:open={isOpen}>
+-    <summary id="stops">Fuel stations and rest stops ({loop.places.length})</summary>
++  <details class="fold" bind:open={isOpen}>
++    <summary id="stops"><span>Fuel stations and rest stops</span><span class="meta-small now">{loop.places.length} along the way</span></summary>
++    <div class="fields">
+     <!-- Focusable, because a keyboard has to be able to scroll it. -->
+     <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+     <div class="scroll" role="region" aria-label="Fuel stations and rest stops" tabindex="0">
+@@ -72,6 +73,7 @@
+       </ul>
+     </div>
+     <p class="meta-small">From OpenStreetMap, close to the road. Some can be missing or gone.</p>
++    </div>
+   </details>
+ {/if}
+ 
+@@ -115,13 +117,6 @@
+     font: var(--text-meta-small);
+   }
+ 
+-  summary {
+-    display: flex;
+-    align-items: center;
+-    min-height: var(--control-height);
+-    cursor: pointer;
+-  }
+-
+   .scroll {
+     max-height: 16rem;
+     margin-bottom: var(--space-3);
+diff --git a/frontend/src/Tag.svelte b/frontend/src/Tag.svelte
+index 785508a..178476f 100644
+--- a/frontend/src/Tag.svelte
++++ b/frontend/src/Tag.svelte
+@@ -5,7 +5,7 @@
+ 
+   /** The rest of a ride that has begun is neither. */
+   const origin = $derived(
+-    loop.isGenerated ? "Generated" : loop.id.startsWith("rest") ? "" : "Curated",
++    loop.isGenerated ? "Generated" : loop.id.startsWith("rest") ? "" : "Picked by hand",
+   );
+ </script>
+ 
+diff --git a/frontend/src/Take.svelte b/frontend/src/Take.svelte
+index 422dabc..6793232 100644
+--- a/frontend/src/Take.svelte
++++ b/frontend/src/Take.svelte
+@@ -27,8 +27,7 @@
+     {/each}
+   </ul>
+   <p class="meta-small">
+-    Only a suggestion from the forecast, on top of your full protective gear. You decide what you
+-    need.
++    A suggestion, on top of your full protective gear.
+   </p>
+ </section>
+ 
+@@ -42,26 +41,23 @@
+     display: grid;
+     grid-template-columns: repeat(
+       auto-fit,
+-      minmax(min(6rem, 100%), 1fr)
++      minmax(min(8.5rem, 100%), 1fr)
+     ); /* Fewer with large text */
+     gap: var(--space-2);
+-    min-height: 6.5rem; /* At normal text size, always the same. */
+     margin: 0;
+     padding: 0;
+     list-style: none;
+   }
+ 
+   li {
+-    display: grid;
+-    align-content: center;
+-    justify-items: center;
+-    gap: 0.25rem;
+-    padding: 0.25rem;
++    display: flex;
++    align-items: center;
++    gap: var(--space-2);
++    padding: var(--space-2);
+     border-radius: var(--radius-sm);
+     background: var(--canvas-soft);
+     font: var(--text-meta-small);
+     font-weight: 600;
+-    text-align: center;
+   }
+ 
+   :global([data-theme^="hc"]) li {
