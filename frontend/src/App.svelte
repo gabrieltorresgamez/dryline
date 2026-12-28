@@ -645,8 +645,10 @@
     /** The bar, with the days of the new loops. */
     const rate = (...more: Suggestions["best_days"][]) => {
       if (!rated.length) return;
-      const found = bestOf(rated, isFurther ? week.found : left.best_days, ...more);
-      week = { days: rated, found: agedDays(found) };
+      week = {
+        days: rated,
+        found: bestOf(rated, isFurther ? week.found : left.best_days, ...more),
+      };
     };
     try {
       const made = await makeLoops(
@@ -693,15 +695,19 @@
   /** Beyond the forecast, there is nothing to ask for. */
   const ratedOf = (asked: Ride, days: string[]) => (days.includes(asked.date) ? days : []);
 
+  let dayRun = 0;
+
   /** The same loops on another day. */
   async function showDay(day: string): Promise<boolean> {
     dayProblem = "";
     if (day === ride!.date) {
-      run++; // Another day that is still loading isn't wanted any more.
+      if (!busy || run !== dayRun) return true;
+      run++; // The other day that is still loading isn't wanted any more.
       busy = false;
       return true;
     }
     const asked = { ...ride!, date: day };
+    dayRun = run + 1;
     const worked = await show(
       () => loopsOn(all, asked),
       () => {
