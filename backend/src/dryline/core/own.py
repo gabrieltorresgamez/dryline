@@ -1,6 +1,6 @@
 """Rides that the rider makes: from changed waypoints, or from a GPX file (FR4, FR25)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import pairwise
@@ -28,6 +28,8 @@ from dryline.core.routing import (
 MAX_STOPS = 50
 MOST_ROUTES = 300  # For one track. Day rides need up to 150.
 FOLLOW_METRES = 100.0
+# In straight lines, for all rides of one request. 45 rides of 8 hours have about 10,000 km.
+MOST_TOTAL_METRES = 12_000_000.0
 WAYS_AROUND = 6  # A way around one closure can lead to the next.
 
 
@@ -173,6 +175,12 @@ def _parts_off(track: Sequence[Point], line: Sequence[Point]) -> list[tuple[int,
 
 def check_length(stops: Sequence[Point]) -> None:
     if _length(stops) > MOST_STRAIGHT_METRES:
+        raise TooLongError
+
+
+def check_total(rides: Iterable[Sequence[Point]]) -> None:
+    """Long rides need much memory, and so do many of them at once (QR26)."""
+    if sum(_length(stops) for stops in rides) > MOST_TOTAL_METRES:
         raise TooLongError
 
 
