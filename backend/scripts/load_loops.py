@@ -7,7 +7,8 @@ The day is beyond the forecast, so the weather isn't part of this, and neither a
 
 python backend/scripts/load_loops.py http://localhost:8000 --seconds 60 --per-second 2
 
-With --only, one of the two parts.
+With --only, one of the two parts. With --routes-per-second from load_routes.py, 3 at a time, a slow
+machine isn't mistaken for a slow app.
 """
 
 import argparse
@@ -40,6 +41,8 @@ MOST_REPEATED = 0.25
 MOST_SHARED = 0.5
 CURATED_SECONDS = 3.0
 GENERATED_SECONDS = 10.0
+USUAL_ROUTES = 31  # Per second. In #205, GitHub's machines had 28 to 30, or 32 to 43.
+LEAST_ROUTES = 20  # No machine was that slow, so it is the app.
 
 
 def ask(host: str, path: str, ride: dict[str, object]) -> tuple[list[dict[str, object]], float]:
@@ -265,12 +268,28 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
     return results[0], results[1]
 
 
+def judge(
+    curated: float, generated: float, tolerance: float = 1, routes: float | None = None
+) -> str:
+    """What to say about a slow machine. Stops if the app is too slow."""
+    if routes is not None and routes < LEAST_ROUTES:
+        raise SystemExit(f"too slow: only {routes:g} routes per second")
+    if curated > CURATED_SECONDS * tolerance:
+        raise SystemExit("too slow")
+    if generated <= GENERATED_SECONDS * tolerance:
+        return ""
+    if routes is None or routes >= USUAL_ROUTES:
+        raise SystemExit("too slow")
+    return f"Slow machine, {routes:g} routes per second: generated searches not judged"
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--per-second", type=float, default=2)
     parser.add_argument("--tolerance", type=float, default=1, help="times the limits of QR2")
+    parser.add_argument("--routes-per-second", type=float)
     parser.add_argument("--only", choices=("searches", "riders"))
     args = parser.parse_args()
     host = urlsplit(args.url).netloc
@@ -285,8 +304,8 @@ def main() -> None:
         raise SystemExit("too few good loops")
     if any(with_enough < ENOUGH_WANTED for _, with_enough, _ in found):
         raise SystemExit(f"too few rides with {WANTED} loops")
-    if curated > CURATED_SECONDS * args.tolerance or generated > GENERATED_SECONDS * args.tolerance:
-        raise SystemExit("too slow")
+    if said := judge(curated, generated, args.tolerance, args.routes_per_second):
+        print(said)
 
 
 if __name__ == "__main__":
