@@ -57,9 +57,6 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@v10.4.2
-        with:
-          version: "0.14.0"
       - id: month
         run: echo "month=$(date +%Y-%m)" >> "$GITHUB_OUTPUT"
       - id: map
@@ -91,6 +88,11 @@ jobs:
         with:
           path: data/osm
           key: ${{ steps.osm.outputs.cache-primary-key }}
+      # Only then, or it would save an almost empty cache of packages for the other jobs.
+      - if: steps.map.outputs.cache-hit != 'true'
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.14.0"
       - name: Build the map package within 4 GB (QR26)
         if: steps.map.outputs.cache-hit != 'true'
         run: |
@@ -160,10 +162,6 @@ jobs:
       - uses: ./.github/actions/start
         with:
           map-key: ${{ needs.map.outputs.key }}
-      - name: Calculate the track of every loop (FR32)
-        run: |
-          cd backend && uv sync --locked
-          uv run --locked python -m dryline.content ../content --tiles ../data/map/tiles.tar
       - name: Suggest a loop from Zürich within 3 seconds (QR2, FR3)
         run: |
           curl -fs --max-time 3 localhost:8000/api/suggestions -H 'Content-Type: application/json' -d '{
@@ -179,6 +177,10 @@ jobs:
               "start": {"lon": 8.5402, "lat": 47.3782}, "date": "'"$(date -d '+30 days' +%F)"'",
               "leave": "09:00", "back": "17:00", "max_riding_minutes": 360, "include_unknown": true}}}}' > chatbot.json
           jq --exit-status '.result.content[0].text | fromjson | .rides[0].warnings | length > 0' chatbot.json
+      - name: Calculate the track of every loop (FR32)
+        run: |
+          cd backend && uv sync --locked
+          uv run --locked python -m dryline.content ../content --tiles ../data/map/tiles.tar
       - uses: actions/setup-node@v7
         with:
           node-version: 24
