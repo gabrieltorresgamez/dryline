@@ -14,12 +14,12 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Literal
 from zoneinfo import ZoneInfo
 
-from fastapi import FastAPI, HTTPException, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import AfterValidator, BaseModel, Field, model_validator
+from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
 from starlette.routing import Route
 from starlette.types import Scope
 
@@ -30,6 +30,7 @@ from dryline.adapters.radar import (
     is_radar_expired,
     is_radar_old,
 )
+from dryline.adapters.rain import HOUR, NO_FORECAST, RainSource
 from dryline.content import ContentError
 from dryline.core.closures import (
     Closure,
@@ -46,6 +47,7 @@ from dryline.core.fuel import (
     is_open_during,
     plan,
 )
+from dryline.core.generating import Shown
 from dryline.core.judging import (
     Assessment,
     Excess,
@@ -56,13 +58,28 @@ from dryline.core.judging import (
     unknown_heights,
 )
 from dryline.core.meeting import NothingLeftError, Stop, TooCloseError
-from dryline.core.own import MAX_STOPS, OwnRide
+from dryline.core.own import MAX_STOPS, OwnRide, check_length
 from dryline.core.places import PlaceKind
 from dryline.core.planning import Ride, Suggestion
-from dryline.core.routing import Curviness, Leg, NoRouteError, Point, Roads, Router
+from dryline.core.routing import (
+    Curviness,
+    Leg,
+    NoRouteError,
+    Point,
+    Roads,
+    Router,
+    TooLongError,
+)
 from dryline.core.sun import Look, look_of, mean, mostly_sunny
 from dryline.core.weather import strongest
-from dryline.limits import TRACK_PATH, AnswerHeaders, LimitRequests, Network, RateLimit
+from dryline.limits import (
+    RAIN_PATH,
+    TRACK_PATH,
+    AnswerHeaders,
+    LimitRequests,
+    Network,
+    RateLimit,
+)
 from dryline.mappackage.manifest import MapPackageError
 from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
 from dryline.settings import DEFAULT_SOURCE_URL
@@ -76,11 +93,16 @@ RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
 SWITZERLAND = ZoneInfo("Europe/Zurich")
-GENERATED_AT_ONCE = 2  # Leaves a thread for everything that must answer quickly (QR2).
+MOST_RAIN_HOURS = 72  # More than any ride
+GENERATED_AT_ONCE = 3  # A fourth thread is for everything that must answer quickly (QR2).
+MANY_SEARCHING = "Many riders are searching right now. Try again in a minute."
+MOST_SHOWN = 40  # Loops in one list. The page asks for no more either.
 MOST_WAITING = 20  # More would wait longer than a rider does.
+MOST_OFF_METRES = 1.0  # Of the line on the screen. GPX files and saved rides add 3 m to it.
 WEATHER_STEPS = 24  # Along the route, for the screen
 type PlacesAlong = Callable[[Sequence[Leg]], Sequence[RoutePlace]]
 type DayWarning = Literal["ice", "storm", "gusts", "wet", "dark", "unknown", "closure"]
+TOO_LONG = "This ride is too long for one day. Leave out some stops, or split it."
 STILL_LOADING = "The map data is still loading. Try again in a moment."
 
 
@@ -172,6 +194,17 @@ class SuggestionRequest(BaseModel):
     fuel: FuelRequest | None = None
 
 
+class ShownRequest(BaseModel):
+    name: Annotated[str, Field(max_length=300)]
+    stops: Annotated[list[Position], Field(max_length=MAX_STOPS)]  # Between start and end
+
+
+class GeneratedRequest(SuggestionRequest):
+    """With the loops that the rider sees already, so that the answer has others (FR2)."""
+
+    shown: Annotated[list[ShownRequest], Field(max_length=MOST_SHOWN)] = []
+
+
 class OwnRideRequest(BaseModel):
     """The rider's own stops, with the start and the end."""
 
@@ -259,10 +292,33 @@ class RadarStepAnswer(BaseModel):
     colour: str
 
 
+RADAR_LEGEND = [
+    RadarStepAnswer(from_mm_h=step.from_mm_h, colour=step.colour) for step in RADAR_STEPS
+]
+
+
+def as_url(png: bytes) -> str:
+    return "data:image/png;base64," + b64encode(png).decode()
+
+
 class RadarAnswer(BaseModel):
     measured: datetime
     is_old: bool
     image: str  # With its content, so that it always belongs to this time.
+    corners: list[list[float]]
+    steps: list[RadarStepAnswer]
+
+
+class RainHourAnswer(BaseModel):
+    start: datetime
+    state: Literal["new", "old", "unknown"]
+    run: datetime | None  # When the forecast began. null: unknown
+    checked: datetime | None  # When that was last known to be the newest
+    image: str  # Hatched if the rain is unknown
+
+
+class RainForecastAnswer(BaseModel):
+    hours: list[RainHourAnswer]
     corners: list[list[float]]
     steps: list[RadarStepAnswer]
 
@@ -338,6 +394,7 @@ class ForecastAnswer(BaseModel):
     has_gaps: bool
     is_beyond: bool  # At least the end of the ride is too far ahead (FR44)
     fetched: datetime | None  # The oldest part
+    checked: datetime | None  # When every part was last known to be the newest
     top_height: float | None
     top_temperature: float | None
     parts: list[WeatherAnswer]
@@ -389,6 +446,7 @@ class LoopAnswer(BaseModel):
     metres: float
     riding_seconds: float
     break_seconds: float
+    dead_end_metres: float = 0.0  # Into places and back out on the same road, one way
     passes: list[PassAnswer]
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
@@ -488,6 +546,7 @@ def _forecast_answer(
         has_gaps=found.has_gaps,
         is_beyond=weather[-1].latest > end,
         fetched=min((one.fetched for one in weather if one.fetched), default=None),
+        checked=min((one.checked for one in weather if one.checked), default=None),
         top_height=top.spot.height,
         top_temperature=top.temperature,
         parts=[_part(part) for part in parts],
@@ -519,6 +578,40 @@ def _closure_answer(closure: Closure, line: Sequence[Point]) -> PossibleClosureA
         updated=closure.updated,
         is_part_time=closure.is_part_time,
     )
+
+
+def _thin(
+    line: Sequence[tuple[float, float]], most: float = MOST_OFF_METRES
+) -> list[tuple[float, float]]:
+    """Without the points that are at most this far off the line between those that stay
+    (Douglas-Peucker, like `thin` in gpx.ts).
+    """
+    if not line:
+        return []
+    east = 111_195 * math.cos(math.radians(line[0][1]))
+    flat = [(lon * east, lat * 111_195) for lon, lat in line]
+    keep = {0, len(line) - 1}
+    parts = [(0, len(line) - 1)]
+    while parts:
+        first, last = parts.pop()
+        ax, ay = flat[first]
+        dx, dy = flat[last][0] - ax, flat[last][1] - ay
+        square = dx * dx + dy * dy or 1.0
+        farthest, far = 0, most * most
+        for i in range(first + 1, last):
+            px, py = flat[i][0] - ax, flat[i][1] - ay
+            along = (px * dx + py * dy) / square
+            if along > 0:
+                along = min(along, 1.0)
+                px -= along * dx
+                py -= along * dy
+            off = px * px + py * py
+            if off > far:
+                farthest, far = i, off
+        if farthest:
+            keep.add(farthest)
+            parts += [(first, farthest), (farthest, last)]
+    return [line[i] for i in sorted(keep)]
 
 
 def _loop_answer(
@@ -582,6 +675,7 @@ def _loop_answer(
         metres=metres,
         riding_seconds=found.riding.total_seconds(),
         break_seconds=found.breaks.total_seconds(),
+        dead_end_metres=found.dead_end_metres,
         passes=[_pass_answer(name, ranked) for name in found.passes],
         unknown_heights=[
             HighPlaceAnswer(metres=spot.metres, height=spot.height)
@@ -618,7 +712,7 @@ def _loop_answer(
         ),
         places=place_answers,
         fuel=fuel_answer,
-        line=line,
+        line=_thin(line),
     )
 
 
@@ -674,8 +768,8 @@ def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
     states = [one.status for one in loop.passes]
     weather = forecast.weather
     warnings: dict[DayWarning, bool] = {
-        "ice": any(one.is_ice_possible for one in weather),
         "storm": any(one.thunderstorm for one in weather),
+        "ice": any(one.is_ice_possible for one in weather),
         "gusts": any(one.has_strong_gusts for one in weather),
         "wet": loop.forecast.wet is not None,  # Also if nobody knows
         "dark": bool(loop.forecast.sunset or loop.forecast.sunrise),
@@ -706,6 +800,7 @@ def create_app(
     requests_per_minute: int = 0,
     trusted_proxies: Sequence[Network] = (),
     radar: RadarSource | None = None,
+    rain: RainSource | None = None,
     mcp_calls_per_hour: int = 0,
     public_url: str = "",
     retry_seconds: float = RETRY_SECONDS,
@@ -714,8 +809,8 @@ def create_app(
     """Answers at once, and loads the map data in the background, which can take minutes."""
     planner: Planner | None = None
     stop = threading.Event()
-    # Routes get their own three threads. On the 40 web threads, memory grew to 1.6 GB.
-    pool = ThreadPoolExecutor(3, thread_name_prefix="route")
+    # Routes get their own few threads. On the 40 web threads, memory grew to 1.6 GB.
+    pool = ThreadPoolExecutor(GENERATED_AT_ONCE + 1, thread_name_prefix="route")
     generating = asyncio.Semaphore(GENERATED_AT_ONCE)
     waiting = 0  # For generated loops, with the ones being calculated
 
@@ -764,7 +859,7 @@ def create_app(
         redoc_url=None,
         openapi_url="/api/openapi.json",
     )
-    app.add_middleware(GZipMiddleware)
+    app.add_middleware(GZipMiddleware, compresslevel=6)  # 9 takes 7 times as long.
     app.add_middleware(LimitRequests, limit=RateLimit(requests_per_minute), trusted=trusted_proxies)
     app.add_middleware(AnswerHeaders)
 
@@ -787,7 +882,10 @@ def create_app(
 
     def calculate(router: Router, stops: list[Point]) -> Response:
         try:
+            check_length(stops)
             legs = router.route(stops)
+        except TooLongError:
+            raise HTTPException(422, TOO_LONG) from None
         except NoRouteError:
             raise HTTPException(422, "No road connects these places.") from None
         answer = RouteAnswer(
@@ -822,6 +920,8 @@ def create_app(
             raise HTTPException(
                 422, "Part of this is outside Switzerland. Dryline only covers Switzerland."
             ) from None
+        except TooLongError:
+            raise HTTPException(422, TOO_LONG) from None
         except NoRouteError:
             raise HTTPException(422, no_road) from None
 
@@ -1002,30 +1102,39 @@ def create_app(
         return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
     @app.post("/api/generated", response_model=SuggestionAnswer)
-    async def generated(request: SuggestionRequest, connection: Request) -> Response:
+    async def generated(request: GeneratedRequest, connection: Request) -> Response:
         """Loops made for this ride. Separate, because the curated ones are ready sooner (QR2)."""
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         ride, leave, back, now = asked(request)
+        shown = tuple(
+            Shown(one.name, tuple(Point(stop.lon, stop.lat) for stop in one.stops))
+            for one in request.shown
+        )
         nonlocal waiting
         if waiting >= MOST_WAITING:
-            raise HTTPException(503, "Many riders are searching right now. Try again in a minute.")
+            raise HTTPException(503, MANY_SEARCHING)
         waiting += 1
         try:
             async with generating:
                 if await connection.is_disconnected():  # The rider has gone on while waiting.
                     return Response(status_code=499)
+                others = max(0, waiting - GENERATED_AT_ONCE)
                 found = await in_pool(
                     partial(
                         planner.generate,
                         ride,
                         leave,
                         request.roads.roads,
-                        is_hurried=waiting > GENERATED_AT_ONCE,
+                        others_waiting=others,
+                        shown=shown,
                     )
                 )
         finally:
             waiting -= 1
+        made = found.suggestions
+        if others and not ride.end and not made.fitting and (shown or not made.avoids_unknown):
+            raise HTTPException(503, MANY_SEARCHING)  # With more time, there can be loops.
         if await connection.is_disconnected():  # Saves the forecast calls.
             return Response(status_code=499)
         return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
@@ -1044,13 +1153,51 @@ def create_app(
         return RadarAnswer(
             measured=snap.measured,
             is_old=is_radar_old(snap.measured, now),
-            image="data:image/png;base64," + b64encode(snap.png).decode(),
+            image=as_url(snap.png),
             corners=[[lon, lat] for lon, lat in RADAR_CORNERS],
-            steps=[
-                RadarStepAnswer(from_mm_h=step.from_mm_h, colour=step.colour)
-                for step in RADAR_STEPS
-            ],
+            steps=RADAR_LEGEND,
         )
+
+    @app.get(RAIN_PATH)
+    async def rain_forecast(
+        response: Response,
+        first: Annotated[AwareDatetime, Query(alias="from")],
+        last: Annotated[AwareDatetime, Query(alias="to")],
+    ) -> RainForecastAnswer:
+        """All hours of a ride at once, so nobody learns which place the rider looks at (QR11)."""
+        if rain is None:
+            raise HTTPException(503, "The rain forecast isn't available right now.")
+        try:
+            start = first.astimezone(UTC).replace(minute=0, second=0, microsecond=0)
+            count = (last - start) // HOUR + 1
+            starts = (
+                [start + i * HOUR for i in range(count)] if 0 < count <= MOST_RAIN_HOURS else []
+            )
+        except OverflowError:
+            starts = []
+        if not starts:
+            raise HTTPException(422, "Choose a shorter time.")
+        known = rain.hours(datetime.now(UTC))
+        hours = []
+        for hour in starts:
+            one = known.get(hour)
+            state: Literal["new", "old", "unknown"] = "unknown"
+            if one:
+                state = "old" if one.is_old else "new"
+            hours.append(
+                RainHourAnswer(
+                    start=hour,
+                    state=state,
+                    run=one.run if one else None,
+                    checked=one.checked if one else None,
+                    image=as_url(one.png if one else NO_FORECAST),
+                )
+            )
+        # An unknown hour can be there in a minute, after the server has started.
+        is_whole = all(hour in known for hour in starts)
+        response.headers["Cache-Control"] = "max-age=300" if is_whole else "no-store"
+        corners = [[lon, lat] for lon, lat in RADAR_CORNERS]
+        return RainForecastAnswer(hours=hours, corners=corners, steps=RADAR_LEGEND)
 
     @app.get("/api/heights")
     async def heights() -> Response:

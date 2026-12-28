@@ -1,10 +1,19 @@
 <script lang="ts">
-  import type { CanvasSource, GeoJSONSource, Map, Marker, Popup } from "maplibre-gl";
-  import "maplibre-gl/dist/maplibre-gl.css";
+  import type {
+    CanvasSource,
+    GeoJSONSource,
+    ImageSource,
+    Map,
+    Marker,
+    Popup,
+    StyleSpecification,
+  } from "maplibre-gl";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
-  import type { Loop, Position, RadarImage, Start, Waypoint } from "./api";
+  import type { Loop, Position, RainPicture, Start, Waypoint } from "./api";
+  import { OUTLINE, ROUTE } from "./cardmap";
+  import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
   import { kilometres } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
@@ -16,7 +25,8 @@
     end = null,
     loops,
     selected,
-    radar = null,
+    pointed = null,
+    rain = null,
     shadows = null,
     hasPlaces = true,
     onlyFill = false,
@@ -31,7 +41,9 @@
     end?: Start | null;
     loops: Loop[];
     selected: Loop | null;
-    radar?: RadarImage | null;
+    /** The one whose card the rider points at in the list. */
+    pointed?: Loop | null;
+    rain?: RainPicture | null;
     shadows?: Shadows | null;
     /** Whether fuel stations and rest stops are shown. */
     hasPlaces?: boolean;
@@ -50,10 +62,11 @@
     onmove?: (index: number, position: Position) => void;
   } = $props();
 
-  // MapLibre takes only plain colours, and the base map is light in every theme.
-  const ROUTE = "#ff4f00";
-  const OUTLINE = "#201515";
   const OTHER = "#605d52";
+  const OTHER_DARK = "#b5ae9f";
+  const PLATE = "#fffefb";
+  const SIGNS = ["fuel", "rest", "fill"];
+  const OFFERED = ["offered-outline", "offered"];
   const SWITZERLAND: [Position, Position] = [
     [5.9, 45.8],
     [10.55, 47.85],
@@ -61,6 +74,11 @@
 
   let container: HTMLDivElement;
   let map = $state.raw<Map>();
+  let theme: ReturnType<typeof themed> | undefined;
+  /** Added while they are wanted, above or below others. */
+  const WEATHER = ["rain", "shadows"];
+  const isDark = $derived(mapTheme.isDark);
+  /** Not while the browser has taken the graphics away, as it may do in the background. */
   let ready = $state(false);
   let missing = $state(false);
   let MarkerClass: typeof Marker | undefined;
@@ -89,7 +107,10 @@
     let created: Map | undefined;
     void (async () => {
       try {
-        const maplibre = await import("maplibre-gl");
+        const [maplibre] = await Promise.all([
+          import("maplibre-gl"),
+          import("maplibre-gl/dist/maplibre-gl.css"), // A phone needs it once the map is opened.
+        ]);
         if (gone) return;
         maplibre.setWorkerUrl(workerUrl);
         MarkerClass = maplibre.Marker;
@@ -97,6 +118,9 @@
         created = new maplibre.Map({
           container,
           style: MAP_STYLE,
+          // MapLibre asks again when it gets the graphics back, then with the layers from below.
+          transformStyle: (_, style) =>
+            theme ? withoutWeather(style) : (theme = themed(calm(style))).first(),
           bounds: SWITZERLAND,
           fitBoundsOptions: { padding: 8 },
           attributionControl: false,
@@ -114,12 +138,14 @@
         );
         created.on("click", ({ lngLat, point }) => {
           if (onpick([lngLat.lng, lngLat.lat])) return;
-          const other = otherAt([lngLat.lng, lngLat.lat], point);
+          const place: Position = [lngLat.lng, lngLat.lat];
+          const chosen = chosenAt(place, point);
+          const other = otherAt(place, point, chosen);
           if (!tell(point) && other) {
             offer(undefined);
             return onselect!(other);
           }
-          look([lngLat.lng, lngLat.lat], point);
+          look(chosen);
           isHovering = false;
         });
         // After a tap here or beside the map, a phone also says that a mouse left. The rider still
@@ -128,8 +154,9 @@
         created.on("mousemove", ({ lngLat, point }) => {
           isHovering = true;
           const place: Position = [lngLat.lng, lngLat.lat];
-          offer(otherAt(place, point), place);
-          look(place, point);
+          const chosen = chosenAt(place, point);
+          offer(otherAt(place, point, chosen), place);
+          look(chosen);
         });
         created.on("mouseout", () => {
           offer(undefined);
@@ -143,8 +170,14 @@
         created.on("resize", () => {
           if (!isMoved) fit(false);
         });
+        created.on("webglcontextlost", () => (ready = false));
         let styled = false;
-        created.on("style.load", () => (styled = true));
+        created.on("style.load", () => {
+          styled = true;
+          if (!map) return;
+          ready = true; // It has the graphics back. Its signs are loaded again too, a little later.
+          created!.once("idle", () => theme!.signs(created!, isDark, SIGNS));
+        });
         // One missing tile is no problem, but a missing style or layer is.
         created.on("error", (event) => {
           const { sourceId, tile } = event as { sourceId?: string; tile?: unknown };
@@ -166,6 +199,15 @@
     };
   });
 
+  /** They are added again once the map is ready, with what is right by then. */
+  const withoutWeather = (style: StyleSpecification): StyleSpecification => ({
+    ...style,
+    sources: Object.fromEntries(
+      Object.entries(style.sources).filter(([id]) => !WEATHER.includes(id)),
+    ),
+    layers: style.layers.filter(({ id }) => !WEATHER.includes(id)),
+  });
+
   function addLayers(target: Map) {
     const empty = { type: "FeatureCollection" as const, features: [] };
     const round = { "line-cap": "round" as const, "line-join": "round" as const };
@@ -176,16 +218,25 @@
         source,
         type: "line",
         layout: round,
-        paint: { "line-color": color, "line-width": width },
+        paint: {
+          "line-color": color,
+          "line-width": width,
+          "line-opacity": 0,
+          "line-opacity-transition": { duration: 400, delay: 0 },
+        },
       });
     line("others", "others", OTHER, 3);
-    line("offered", "others", OUTLINE, 4.5);
-    target.setFilter("offered", ["==", ["get", "id"], ""]);
     line("route-outline", "route", OUTLINE, 8);
     line("route", "route", ROUTE, 4);
+    // Above the chosen one, or it would have gaps where both use the same road.
+    line("offered-outline", "others", PLATE, 10);
+    line("offered", "others", OUTLINE, 6);
+    for (const id of OFFERED) {
+      target.setFilter(id, ["==", ["get", "id"], ""]);
+      target.setPaintProperty(id, "line-opacity", 1); // Under the mouse, there is no time to fade.
+    }
     target.addSource("places", { type: "geojson", data: empty });
-    for (const kind of ["fuel", "rest", "fill"])
-      target.addImage(kind, sign(kind), { pixelRatio: 2 });
+    for (const kind of SIGNS) target.addImage(kind, sign(kind), { pixelRatio: 2 });
     target.addLayer({
       id: "places",
       source: "places",
@@ -203,9 +254,9 @@
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const draw = canvas.getContext("2d")!;
-    const [plate, letter] = kind === "fill" ? [OUTLINE, "#fffefb"] : ["#fffefb", OUTLINE];
+    const [plate, letter] = kind === "fill" ? [OUTLINE, PLATE] : [PLATE, OUTLINE];
     draw.fillStyle = plate;
-    draw.strokeStyle = OUTLINE;
+    draw.strokeStyle = isDark ? letter : OUTLINE;
     draw.lineWidth = 3;
     draw.beginPath();
     draw.roundRect(2, 2, size - 4, size - 4, 8);
@@ -219,6 +270,14 @@
     return draw.getImageData(0, 0, size, size);
   }
 
+  $effect(() => {
+    if (!map || !ready) return;
+    theme!.colours(map, isDark);
+    theme!.signs(map, isDark, SIGNS);
+    for (const kind of SIGNS) map.updateImage(kind, sign(kind));
+    map.setPaintProperty("others", "line-color", isDark ? OTHER_DARK : OTHER);
+  });
+
   type Point = { x: number; y: number };
 
   /** How far a point of the screen is from a ride, in pixels, and where on the ride. */
@@ -228,31 +287,47 @@
     return [Math.hypot(on.x - x, on.y - y), closest];
   }
 
+  /** How far the ride on the screen is from there, and where on it. */
+  const chosenAt = (place: Position, point: Point): [number, number] =>
+    map && way ? near(way, place, point) : [Infinity, 0];
+
   /** The chart shows the same place, if it is on the ride. */
-  function look(place: Position, point: Point) {
+  function look([away, closest]: [number, number]) {
     if (!map || !way) return;
-    const [away, closest] = near(way, place, point);
     share = away <= REACH ? closest : null;
   }
 
   /** The grey ride there. On a road that both use, the ride on the screen comes first. */
-  function otherAt(place: Position, point: Point): Loop | undefined {
+  function otherAt(place: Position, point: Point, [chosen]: [number, number]): Loop | undefined {
     if (!map || !others.length) return;
     const reach = matchMedia("(pointer: coarse)").matches ? REACH : 9;
-    const chosen = way ? near(way, place, point)[0] - 4 : Infinity;
-    let least = Math.min(reach, chosen);
+    let least = Math.min(reach, chosen - 4);
     let found: Loop | undefined;
+    const { x, y } = point;
+    // All four corners, because the rider can turn the map with the keyboard.
+    const corners = [-reach, reach].flatMap((right) =>
+      [-reach, reach].map((down) => map!.unproject([x + right, y + down])),
+    );
+    const [lons, lats] = [corners.map(({ lng }) => lng), corners.map(({ lat }) => lat)];
+    const low: Position = [Math.min(...lons), Math.min(...lats)];
+    const high: Position = [Math.max(...lons), Math.max(...lats)];
     for (const [loop, way] of others) {
+      if (!way.canCross(low, high)) continue;
       const [away] = near(way, place, point);
       if (away < least) [least, found] = [away, loop];
     }
     return found;
   }
 
-  /** Shows which ride a click would choose. */
+  let highlighted = ""; // Setting a filter takes a while, even if it changes nothing.
+
+  /** Shows which ride a click would choose, or else the one that the rider points at in the list. */
   function offer(loop: Loop | undefined, place?: Position) {
-    if (!map || !PopupClass) return;
-    map.setFilter("offered", ["==", ["get", "id"], loop?.id ?? ""]);
+    if (!map || !ready || !PopupClass) return;
+    const next = (loop ?? pointed)?.id ?? "";
+    if (next !== highlighted)
+      for (const id of OFFERED) map.setFilter(id, ["==", ["get", "id"], next], { validate: false });
+    highlighted = next;
     map.getCanvas().style.cursor = loop ? "pointer" : "";
     if (!loop) {
       hint?.remove();
@@ -292,25 +367,39 @@
     return true;
   }
 
+  /** What is below this layer leaves the names of the places easy to read. */
+  const names = (target: Map) => target.getStyle().layers.find(({ type }) => type === "symbol")?.id;
+
+  const hasRain = $derived(!!rain);
   $effect(() => {
-    if (!map || !ready || !radar) return;
+    if (!map || !ready || !hasRain) return;
     const target = map;
-    const { image: url, corners: coordinates } = radar;
-    target.addSource("radar", { type: "image", url, coordinates });
+    const { image: url, corners: coordinates } = untrack(() => rain!);
+    target.addSource("rain", { type: "image", url, coordinates });
     target.addLayer(
       {
-        id: "radar",
-        source: "radar",
+        id: "rain",
+        source: "rain",
         type: "raster",
-        paint: { "raster-resampling": "nearest", "raster-fade-duration": 0 },
+        paint: {
+          "raster-resampling": "nearest",
+          "raster-fade-duration": 0,
+          ...untrack(() => rainPaint(isDark)),
+        },
       },
       "others",
     );
     return () => {
-      if (!target.getSource("radar")) return; // The map is gone.
-      target.removeLayer("radar");
-      target.removeSource("radar");
+      if (!target.getSource("rain")) return; // The map is gone.
+      target.removeLayer("rain");
+      target.removeSource("rain");
     };
+  });
+  // The one before stays until the next is ready, so that the map doesn't flicker.
+  $effect(() => {
+    if (!map || !ready || !rain) return;
+    const { image: url, corners: coordinates } = rain;
+    map.getSource<ImageSource>("rain")?.updateImage({ url, coordinates });
   });
 
   const canvas = $derived(shadows?.canvas);
@@ -321,8 +410,7 @@
     target.addSource("shadows", { type: "canvas", canvas, coordinates, animate: false });
     target.addLayer(
       { id: "shadows", source: "shadows", type: "raster", paint: { "raster-fade-duration": 0 } },
-      // Below the names of the places, which stay easy to read.
-      target.getStyle().layers.find(({ type }) => type === "symbol")?.id,
+      names(target),
     );
     return () => {
       if (!target.getSource("shadows")) return; // The map is gone.
@@ -335,6 +423,14 @@
     const source = map.getSource<CanvasSource>("shadows");
     source?.play(); // Takes the new picture from the canvas once.
     source?.pause();
+  });
+  $effect(() => {
+    if (!map || !ready || !hasRain) return;
+    void canvas; // The rain is above the shadows.
+    for (const [name, value] of Object.entries(rainPaint(isDark)))
+      map.setPaintProperty("rain", name as "raster-hue-rotate", value);
+    // Light names can't be read through light rain.
+    map.moveLayer("rain", isDark ? names(map) : "others");
   });
 
   $effect(() => {
@@ -391,17 +487,29 @@
 
   $effect(() => {
     if (!map || !ready) return;
+    const target = map;
     const current = selected;
-    map
-      .getSource<GeoJSONSource>("others")!
-      .setData(lines(loops.filter((loop) => loop !== current)));
-    map.getSource<GeoJSONSource>("route")!.setData(lines(current ? [current] : []));
-    if (!current) return;
+    const others = loops.filter((loop) => loop !== current);
+    const drawn = [
+      map.getSource<GeoJSONSource>("others")!.setData(lines(others)),
+      map.getSource<GeoJSONSource>("route")!.setData(lines(current ? [current] : [])),
+    ];
+    let isOver = false;
+    // The first rides appear softly, once they are ready. Later ones replace them at once.
+    const fade = (opacity: number) => {
+      for (const id of ["others", "route-outline", "route"])
+        if (!isOver) target.setPaintProperty(id, "line-opacity", opacity);
+    };
+    if (current || others.length) void Promise.allSettled(drawn).then(() => fade(1));
+    else fade(0);
+    const stop = () => void (isOver = true);
+    if (!current) return stop;
     const before = isMoved;
     isMoved = true; // One fit is enough if the size changes now.
     map.resize(); // The elevation below it may have just appeared.
     isMoved = before;
     fit(true);
+    return stop;
   });
 
   $effect(() => {
@@ -409,7 +517,9 @@
     const target = map;
     const Pin = MarkerClass;
     const pins = [start, end].flatMap((place) =>
-      place ? [new Pin({ color: OUTLINE }).setLngLat(place.position).addTo(target)] : [],
+      place
+        ? [new Pin({ color: isDark ? PLATE : OUTLINE }).setLngLat(place.position).addTo(target)]
+        : [],
     );
     return () => pins.forEach((pin) => pin.remove());
   });
@@ -532,7 +642,34 @@
   }
 
   .map :global(.maplibregl-ctrl-attrib a) {
-    color: #201515;
+    color: inherit;
     text-decoration: underline;
+  }
+
+  :global([data-theme$="dark"]) .map {
+    & :global(.maplibregl-ctrl-group),
+    & :global(.maplibregl-ctrl.maplibregl-ctrl-attrib),
+    & :global(.maplibregl-popup-content) {
+      background: var(--canvas);
+      color: var(--ink);
+    }
+
+    & :global(.maplibregl-ctrl-group button span) {
+      filter: invert(1);
+    }
+
+    /* The tip is the border towards the text. */
+    & :global([class*="popup-anchor-top"] .maplibregl-popup-tip) {
+      border-bottom-color: var(--canvas);
+    }
+    & :global([class*="popup-anchor-bottom"] .maplibregl-popup-tip) {
+      border-top-color: var(--canvas);
+    }
+    & :global(.maplibregl-popup-anchor-left .maplibregl-popup-tip) {
+      border-right-color: var(--canvas);
+    }
+    & :global(.maplibregl-popup-anchor-right .maplibregl-popup-tip) {
+      border-left-color: var(--canvas);
+    }
   }
 </style>

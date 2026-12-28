@@ -19,7 +19,6 @@
   import { MAX_LINK, toLink } from "./link";
   import { allStops, type Own } from "./own";
   import PlaceField from "./PlaceField.svelte";
-  import Warning from "./Warning.svelte";
   import { clock } from "./weather";
 
   let {
@@ -28,6 +27,7 @@
     ride,
     isSimple,
     onclose,
+    problem = $bindable(),
     listen,
   }: {
     loop: Loop;
@@ -35,6 +35,8 @@
     ride: Ride;
     isSimple: boolean;
     onclose: () => void;
+    /** What went wrong. The panel opens for it. */
+    problem: string;
     /** Who gets the next place that the rider taps on the map. */
     listen: (listener: ((place: Start) => string | void) | null) => void;
   } = $props();
@@ -59,7 +61,6 @@
   let seconds = $state<number | null>(null);
   let ready = $state.raw<{ loop: Loop; stops: Position[] } | null>(null);
   let busy = $state(false);
-  let problem = $state("");
   let done = $state("");
   let shownLink = $state("");
   let title: HTMLElement;
@@ -92,8 +93,10 @@
 
   onMount(async () => {
     title.focus();
+    problem = ""; // Of the ride that was shared before
     try {
       proposed = await meetingPoints(whole);
+      // Close to the start, it can show where the rider lives, so only the rider chooses that.
       if (!choice) choice = proposed.length && !proposed[0]!.is_close ? "0" : "";
     } catch (error) {
       problem = message(error);
@@ -208,24 +211,11 @@
     {/if}
     {#each proposed as station, i (i)}
       <label class="choice">
-        <input
-          type="radio"
-          name="meeting"
-          value={String(i)}
-          bind:group={choice}
-          aria-describedby={station.is_close ? `close-${i}` : undefined}
-        />
+        <input type="radio" name="meeting" value={String(i)} bind:group={choice} />
         <span>
           {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km from your start
         </span>
       </label>
-      {#if station.is_close}
-        <div id="close-{i}">
-          <Warning title="Close to your start">
-            It is less than 2 km away, so others can guess where you live.
-          </Warning>
-        </div>
-      {/if}
     {/each}
     <label class="choice">
       <input type="radio" name="meeting" value="other" bind:group={choice} />

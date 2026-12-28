@@ -2,13 +2,15 @@
 
 Dryline suggests motorcycle rides in Switzerland by how good the roads are to ride, and whether you stay dry. It is free, has no accounts, and stores nothing about you.
 
-<img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/df7f43e0e1c0b13052486b27b6ce0690eda34f911396c9bef210f5a3d8ca5bd2/readme/desktop.png" width="71%" alt="A round trip from Zürich over Buchenegg, Sattel, and Sattelegg on a map, with its warnings, its heights, and the weather at one place"> <img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/df7f43e0e1c0b13052486b27b6ce0690eda34f911396c9bef210f5a3d8ca5bd2/readme/phone.png" width="25%" alt="The suggested rides as a list on a phone, each with its weather and its warnings">
+<img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/b4c1a02a9c961b5bdb0100c069bddc0a4ea848378c49697fa3ab20bd842d3446/readme/desktop.png" width="71%" alt="A round trip from Zürich over Bürersteig, Benkerjoch, and Sattel on a map, with its warnings, its heights, and the weather at one place"> <img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/b4c1a02a9c961b5bdb0100c069bddc0a4ea848378c49697fa3ab20bd842d3446/readme/phone.png" width="25%" alt="The suggested rides as a list on a phone, each with a small map, its weather, and its warnings">
 
 *The weather in these pictures is made up.*
 
-Enter a start, a date, and your times, and Dryline suggests round trips with the reason for each one, the weather along the way, and warnings, for example about closed passes, ice, or wet roads. You can share a ride, save it, or load it into your navigation device as GPX.
+Enter a start, a date, and your times, and Dryline suggests round trips with the reason for each one, the weather along the way, and warnings. Dangers such as closed roads, ice, or thunderstorms are red and come first, and everything else to check is yellow. You can share a ride, save it, or load it into your navigation device as GPX.
 
-It starts with a simple view. **More options** adds your own weather limits, rides from A to B, stops, fuel stations, the rain radar, mountain shadows on the map, and more. Both views give the same rides and the same warnings.
+It starts with a simple view. **More options** adds your own weather limits, rides from A to B, stops, fuel stations, rain and mountain shadows on the map, and more. Both views give the same rides and the same warnings.
+
+It works on phones and computers, in light, dark, and high contrast. Beside the map, you can drag the edge of the panel to resize it, or hide it to see more of the map.
 
 **This is a beta.** The predicted arrival times haven't been compared with recorded rides yet, and many passes have no current status. Dryline then calls them "unknown", never "open".
 

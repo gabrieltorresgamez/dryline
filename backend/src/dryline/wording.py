@@ -22,6 +22,19 @@ class Notice(NamedTuple):
     text: str
 
 
+# The most urgent first, as in the app. The others come after them.
+URGENT = (
+    "Closed",
+    "Closed road",
+    "Thunderstorm possible",
+    "Ice possible",
+    "Strong gusts",
+    "Pass status unknown",
+    "Possible closure on the way",
+    "High road with unknown status",
+)
+
+
 def _round(value: float) -> int:
     return math.floor(value + 0.5)
 
@@ -257,4 +270,6 @@ def warnings(loop: LoopAnswer) -> list[Notice]:
             f"{places} from the start. Check before you leave. "
             f"Last change: {long_date(max(one.updated for one in closures))}.",
         )
-    return found
+    return sorted(
+        found, key=lambda one: URGENT.index(one.title) if one.title in URGENT else len(URGENT)
+    )

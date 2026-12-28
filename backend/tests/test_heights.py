@@ -169,9 +169,9 @@ def test_fr51_mountains_hide_what_is_behind_them(tmp_path: Path) -> None:
     lon, lat = _lv03_to_wgs84(600_100.0, 199_900.0)
     with HeightReader(path, nodata=NODATA, **grid) as reader:  # type: ignore[arg-type]
         south, east, north = reader.horizon([(lon, lat, 180), (lon, lat, 90), (lon, lat, 0)])
-        assert south == pytest.approx(26.6, abs=0.5)  # 1000 m up in 2 km
-        assert east == pytest.approx(0, abs=0.1)
-        assert north == pytest.approx(0, abs=0.1)
+        assert south == pytest.approx((26.6, -90), abs=0.5)  # 1000 m up in 2 km
+        assert east == pytest.approx((0, -90), abs=0.1)
+        assert north == pytest.approx((0, -90), abs=0.1)
         assert reader.horizon([]) == []
     with HeightReader(
         path,
@@ -179,7 +179,7 @@ def test_fr51_mountains_hide_what_is_behind_them(tmp_path: Path) -> None:
         tunnels={tunnel_key(lon, lat): 480.0},
         **grid,  # type: ignore[arg-type]
     ) as reader:
-        assert reader.horizon([(lon, lat, 90)]) == [90]
+        assert reader.horizon([(lon, lat, 90)]) == [(90, -90)]
 
 
 def test_fr51_a_mountain_in_the_east_only_hides_the_morning(tmp_path: Path) -> None:
@@ -189,21 +189,32 @@ def test_fr51_a_mountain_in_the_east_only_hides_the_morning(tmp_path: Path) -> N
     lon, lat = _lv03_to_wgs84(600_100.0, 199_900.0)
     with HeightReader(path, nodata=NODATA, **grid) as reader:  # type: ignore[arg-type]
         east, west = reader.horizon([(lon, lat, 90), (lon, lat, 270)])
-    assert east == pytest.approx(26.6, abs=1)
-    assert west == pytest.approx(0, abs=0.1)
+    assert east == pytest.approx((26.6, -90), abs=1)
+    assert west == pytest.approx((0, -90), abs=0.1)
 
 
-def test_qr18_missing_heights_close_by_leave_the_horizon_unknown(tmp_path: Path) -> None:
+def test_qr18_behind_missing_heights_the_highest_mountain_could_stand(tmp_path: Path) -> None:
     grid = {"columns": 300, "rows": 300, "west": 570_000.0, "south": 170_000.0, "cell": CELL}
     lon, lat = _lv03_to_wgs84(600_100.0, 199_900.0)
     near = {(150, 170): NODATA}  # 4 km south
     with HeightReader(_wide_grid(tmp_path, near), nodata=NODATA, **grid) as reader:  # type: ignore[arg-type]
         south, east = reader.horizon([(lon, lat, 180), (lon, lat, 90)])
-        assert south is None
-        assert east == pytest.approx(0, abs=0.1)
+        # 4810 m, right behind the last known height 3.8 km away
+        assert south == pytest.approx((0, 48.6), abs=0.1)
+        assert east == pytest.approx((0, -90), abs=0.1)
     far = {(150, 230): NODATA}  # 16 km south
     with HeightReader(_wide_grid(tmp_path, far), nodata=NODATA, **grid) as reader:  # type: ignore[arg-type]
-        assert reader.horizon([(lon, lat, 180)]) == [pytest.approx(0, abs=0.1)]
+        assert reader.horizon([(lon, lat, 180)])[0] == pytest.approx((0, -90), abs=0.1)
+    # A mountain that is known counts too, in front of the gap or behind it.
+    for row in (160, 190):
+        both = near | {(column, row): 1500 for column in range(145, 156)}
+        with HeightReader(_wide_grid(tmp_path, both), nodata=NODATA, **grid) as reader:  # type: ignore[arg-type]
+            ((known, possible),) = reader.horizon([(lon, lat, 180)])
+            assert known > 5
+            assert possible == pytest.approx(48.6, abs=0.1)
+    here = {(150, 150): NODATA}
+    with HeightReader(_wide_grid(tmp_path, here), nodata=NODATA, **grid) as reader:  # type: ignore[arg-type]
+        assert reader.horizon([(lon, lat, 180)])[0][1] == 90  # Its own height is missing.
 
 
 def test_fr53_the_whole_grid_is_packed_for_the_browser(tmp_path: Path) -> None:

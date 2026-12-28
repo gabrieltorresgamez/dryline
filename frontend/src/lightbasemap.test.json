@@ -1,0 +1,786 @@
+{
+  "name": "lightbasemap_v1.19.0",
+  "layers": [
+    {
+      "id": "background",
+      "type": "background",
+      "paint": { "background-color": "rgba(252, 252, 252, 1)" }
+    },
+    {
+      "id": "hillshade_grey",
+      "type": "fill",
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "luminosity"],
+          -15,
+          "rgb(200,210,213)",
+          -14,
+          "rgb(203,213,216)",
+          -13,
+          "rgb(207,215,218)",
+          -12,
+          "rgb(210,218,221)",
+          -11,
+          "rgb(213,221,224)",
+          -10,
+          "rgb(217,224,226)",
+          -9,
+          "rgb(220,227,229)",
+          -8,
+          "rgb(224,230,231)",
+          -7,
+          "rgb(227,232,234)",
+          -6,
+          "rgb(231,235,237)",
+          -5,
+          "rgb(234,238,239)",
+          -4,
+          "rgb(238,241,242)",
+          -3,
+          "rgb(241,244,245)",
+          -2,
+          "rgb(245,247,247)",
+          -1,
+          "rgb(248,249,250)",
+          "rgb(252, 252, 252)"
+        ]
+      }
+    },
+    { "id": "hillshade_yellow", "type": "fill", "paint": { "fill-color": "rgba(255, 217, 5, 1)" } },
+    { "id": "scree_z17", "type": "fill", "paint": {} },
+    { "id": "scree_z15", "type": "fill", "paint": {} },
+    { "id": "scree_z13", "type": "fill", "paint": {} },
+    { "id": "scree_z11", "type": "fill", "paint": {} },
+    {
+      "id": "contour_line",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "match",
+          ["get", "class"],
+          ["ice", "water"],
+          "rgb(0,136,208)",
+          ["scree"],
+          "rgb(0,0,0)",
+          "rgb(191,138,64)"
+        ]
+      }
+    },
+    {
+      "id": "landcover",
+      "type": "fill",
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "class"],
+          ["forest", "wood"],
+          "rgb(186, 210, 172)",
+          ["ice", "glacier"],
+          "rgb(205, 232, 244)",
+          "wetland",
+          "rgb(204, 229, 245)",
+          "sand",
+          "rgb(240, 218, 188)",
+          "rgb(215, 224, 209)"
+        ]
+      }
+    },
+    { "id": "landcover_casing", "type": "line", "paint": { "line-color": "rgb(186, 199, 172)" } },
+    {
+      "id": "landuse",
+      "type": "fill",
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "class"],
+          ["pitch"],
+          "rgb(224,234,221)",
+          ["landfill", "quarry"],
+          "rgb(240, 218, 188)",
+          ["cemetery", "zoo"],
+          "rgb(215, 224, 209)",
+          ["parking"],
+          "rgb(255, 255, 255)",
+          "rgb(215, 224, 209)"
+        ]
+      }
+    },
+    {
+      "id": "landuse_outline",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "match",
+          ["get", "class"],
+          ["pitch"],
+          "rgb(130, 130, 130)",
+          "rgba(186, 199, 172, 1)"
+        ]
+      }
+    },
+    {
+      "id": "water_line_intermittent",
+      "type": "line",
+      "paint": { "line-color": "rgba(48, 48, 48, 1)" }
+    },
+    {
+      "id": "water_line",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "interpolate",
+          ["linear"],
+          ["zoom"],
+          10,
+          "rgba(138, 195, 229, 1)",
+          16,
+          [
+            "match",
+            ["get", "class"],
+            ["river", "canal"],
+            "rgba(160, 205, 236, 1)",
+            "rgba(140, 185, 226, 1)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "water",
+      "type": "fill",
+      "paint": {
+        "fill-color": [
+          "interpolate",
+          ["exponential", 1.5],
+          ["zoom"],
+          4,
+          "rgb(209, 228, 240)",
+          10,
+          "rgb(199, 224, 245)"
+        ]
+      }
+    },
+    {
+      "id": "hachure",
+      "type": "fill",
+      "paint": {
+        "fill-color": ["match", ["get", "class"], 1, "rgba(32, 32, 32, 1)", "hsl(203, 60%, 46%)"]
+      }
+    },
+    { "id": "contour_line_blue", "type": "line", "paint": { "line-color": "rgb(0,136,208)" } },
+    { "id": "water_outline", "type": "line", "paint": { "line-color": "rgba(133, 189, 224, 1)" } },
+    { "id": "pattern_landcover", "type": "fill", "paint": {} },
+    { "id": "park", "type": "line", "paint": { "line-color": "rgba(171, 197, 159, 1)" } },
+    {
+      "id": "boundary_disputed",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [6, "hsl(300, 55%, 80%)"],
+            [9, "hsl(315, 40%, 85%)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "boundary",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [6, "hsl(300, 55%, 80%)"],
+            [9, "hsl(315, 40%, 85%)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "tunnel_public_transport",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [7, "rgba(255, 50, 50, 1)"],
+            [15, "rgba(255, 80, 80, 1)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "tunnel_road",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [6, "rgba(170, 170, 170, 1)"],
+            [11, "rgba(130, 130, 130, 1)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "tunnel_pedestrian",
+      "type": "line",
+      "paint": { "line-color": "rgba(140, 140, 140, 1)" }
+    },
+    { "id": "construct_line", "type": "line", "paint": { "line-color": "hsl(220, 10%, 67%)" } },
+    {
+      "id": "construct",
+      "type": "fill",
+      "paint": {
+        "fill-color": [
+          "interpolate",
+          ["exponential", 1],
+          ["zoom"],
+          13,
+          ["match", ["get", "class"], "weir", "hsl(220, 10%, 82%)", "hsl(220, 10%, 86%)"],
+          17,
+          [
+            "match",
+            ["get", "class"],
+            "weir",
+            "hsl(220, 10%, 75%)",
+            "dam",
+            "hsl(220, 10%, 82%)",
+            "hsl(220, 10%, 86%)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aeroway_polygon_casing",
+      "type": "line",
+      "paint": { "line-color": "rgb(190, 190, 190)" }
+    },
+    {
+      "id": "road_via_ferrata_trail",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [15, "rgba(20, 20, 20, 1)"],
+            [18, "rgba(90, 90, 90, 1)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "building_ln",
+      "type": "line",
+      "paint": {
+        "line-color": ["match", ["get", "class"], "weir", "rgb(20, 136, 205)", "rgb(130, 130, 130)"]
+      }
+    },
+    {
+      "id": "road_path_footway_ferry",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "match",
+          ["get", "class"],
+          ["ferry", "car_ferry"],
+          "rgba(105, 187, 218, 1)",
+          "rgba(115, 115, 115, 1)"
+        ]
+      }
+    },
+    {
+      "id": "road_casing",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "interpolate",
+          ["exponential", 1.7],
+          ["zoom"],
+          9,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(170, 136, 30)",
+            "rgb(80, 80, 80)"
+          ],
+          15,
+          ["match", ["get", "class"], ["motorway", "trunk"], "rgb(139, 107, 63)", "rgb(90, 90, 90)"]
+        ]
+      }
+    },
+    {
+      "id": "landuse_parking",
+      "type": "fill",
+      "paint": { "fill-color": "rgba(255, 255, 255, 1)" }
+    },
+    {
+      "id": "landuse_parking_outline",
+      "type": "line",
+      "paint": { "line-color": "rgba(130, 130, 130, 1)" }
+    },
+    {
+      "id": "road_fill",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "interpolate",
+          ["exponential", 1],
+          ["zoom"],
+          9,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(255,230,160)",
+            "rgb(255,255,255)"
+          ],
+          15,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(255, 224, 138)",
+            "rgb(255,255,255)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "aeroway_polygon_fill",
+      "type": "fill",
+      "paint": {
+        "fill-color": [
+          "match",
+          ["get", "class"],
+          ["runway_grass"],
+          "rgb(224,234,221)",
+          "rgb(255, 255, 255)"
+        ]
+      }
+    },
+    {
+      "id": "public_transport",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [7, "rgba(255, 50, 50, 1)"],
+            [15, "rgba(255, 80, 80, 1)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "building",
+      "type": "fill",
+      "paint": {
+        "fill-color": {
+          "stops": [
+            [13, "hsl(220, 10%, 82%)"],
+            [17, "hsl(220, 10%, 75%)"]
+          ]
+        }
+      }
+    },
+    { "id": "building_casing", "type": "line", "paint": { "line-color": "hsl(220, 10%, 67%)" } },
+    {
+      "id": "l1_road_casing",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "interpolate",
+          ["exponential", 1.7],
+          ["zoom"],
+          9,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(170, 136, 30)",
+            "rgb(80, 80, 80)"
+          ],
+          15,
+          ["match", ["get", "class"], ["motorway", "trunk"], "rgb(139, 107, 63)", "rgb(90, 90, 90)"]
+        ]
+      }
+    },
+    {
+      "id": "l1_fill",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "interpolate",
+          ["exponential", 1],
+          ["zoom"],
+          9,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(255,230,160)",
+            ["rail", "path", "track", "footway"],
+            ["match", ["get", "subclass"], "funicular", "rgba(243,243,246,0)", "rgb(243,243,246)"],
+            "rgb(255,255,255)",
+            "rgb(243,243,246)",
+            "rgb(255,255,255)"
+          ],
+          15,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(255, 224, 138)",
+            ["rail", "path", "track", "footway"],
+            ["match", ["get", "subclass"], "funicular", "rgba(243,243,246,0)", "rgb(243,243,246)"],
+            "rgb(255,255,255)"
+          ]
+        ]
+      }
+    },
+    { "id": "l1_2_pedestrian", "type": "line", "paint": { "line-color": "rgb(90, 90, 90)" } },
+    {
+      "id": "l1_public_transport",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [7, "rgba(255, 50, 50, 1)"],
+            [15, "rgba(255, 80, 80, 1)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "l2_road_casing",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "interpolate",
+          ["exponential", 1.7],
+          ["zoom"],
+          9,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(170, 136, 30)",
+            "rgb(80, 80, 80)"
+          ],
+          15,
+          ["match", ["get", "class"], ["motorway", "trunk"], "rgb(139, 107, 63)", "rgb(90, 90, 90)"]
+        ]
+      }
+    },
+    {
+      "id": "l2_fill",
+      "type": "line",
+      "paint": {
+        "line-color": [
+          "interpolate",
+          ["exponential", 1],
+          ["zoom"],
+          9,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(255,230,160)",
+            ["rail", "path", "track", "footway"],
+            ["match", ["get", "subclass"], "funicular", "rgba(243,243,246,0)", "rgb(243,243,246)"],
+            "rgb(255,255,255)",
+            "rgb(243,243,246)",
+            "rgb(255,255,255)"
+          ],
+          15,
+          [
+            "match",
+            ["get", "class"],
+            ["motorway", "trunk"],
+            "rgb(255, 224, 138)",
+            ["rail", "path", "track", "footway"],
+            ["match", ["get", "subclass"], "funicular", "rgba(243,243,246,0)", "rgb(243,243,246)"],
+            "rgb(255,255,255)"
+          ]
+        ]
+      }
+    },
+    {
+      "id": "l2_public_transport_aerialway",
+      "type": "line",
+      "paint": {
+        "line-color": {
+          "stops": [
+            [7, "rgba(255, 50, 50, 1)"],
+            [15, "rgba(255, 80, 80, 1)"]
+          ]
+        }
+      }
+    },
+    {
+      "id": "contour_line_pt",
+      "type": "symbol",
+      "paint": {
+        "text-color": [
+          "match",
+          ["get", "class"],
+          "scree",
+          "rgb(110, 110, 110)",
+          "land",
+          "rgb(179, 136, 77)",
+          "water",
+          "rgb(47, 134, 188)",
+          "ice",
+          "rgb(80, 123, 149)",
+          "rgb(110, 110, 110)"
+        ],
+        "text-halo-color": [
+          "match",
+          ["get", "class"],
+          ["ice", "water"],
+          "rgb(215, 243, 255)",
+          "rgba(238, 238, 238, 0.9)"
+        ]
+      }
+    },
+    {
+      "id": "spot_elevation",
+      "type": "symbol",
+      "paint": {
+        "text-color": [
+          "match",
+          ["get", "class"],
+          ["lake_spot_depth", "lake_elevation"],
+          "rgb(47, 134, 188)",
+          "rgba(80, 80, 80, 1)"
+        ],
+        "text-halo-color": [
+          "match",
+          ["get", "class"],
+          ["lake_spot_depth", "lake_elevation"],
+          "rgb(199, 224, 245)",
+          "rgba(242, 242, 242, 0.6)"
+        ]
+      }
+    },
+    {
+      "id": "transportation_label",
+      "type": "symbol",
+      "paint": {
+        "text-color": [
+          "match",
+          ["get", "class"],
+          ["rail", "transit", "cable_car", "gondola", "chair_lift"],
+          "rgba(255, 50, 50, 1)",
+          ["ferry", "car_ferry"],
+          "rgb(47, 134, 188)",
+          "rgba(60, 60, 70, 1)"
+        ],
+        "text-halo-color": [
+          "match",
+          ["get", "class"],
+          ["rail", "transit", "cable_car", "gondola", "chair_lift", "motorway", "trunk"],
+          "rgba(255, 255, 255, 0.6)",
+          "rgba(255, 255, 255, 0.8)"
+        ]
+      }
+    },
+    {
+      "id": "road_number",
+      "type": "symbol",
+      "paint": { "text-color": "rgba(64, 64, 64, 1)", "text-halo-color": "rgba(0, 0, 0, 0)" }
+    },
+    {
+      "id": "area_name_glacier_point_label",
+      "type": "symbol",
+      "paint": { "text-color": "rgb(47, 134, 188)", "text-halo-color": "rgba(242, 242, 242, 0.6)" }
+    },
+    {
+      "id": "area_name_glacier_line_label",
+      "type": "symbol",
+      "paint": { "text-color": "rgb(47, 134, 188)", "text-halo-color": "rgba(242, 242, 242, 0.6)" }
+    },
+    {
+      "id": "poi_rank2",
+      "type": "symbol",
+      "paint": {
+        "text-color": [
+          "match",
+          ["get", "subclass"],
+          ["ferry", "car_ferry", "ferry_terminal"],
+          "rgb(47, 134, 188)",
+          [
+            "funicular_stop",
+            "halt",
+            "tram_stop",
+            "bus_stop",
+            "cable_car_station",
+            "gondola_station",
+            "chair_lift_station",
+            "aerialway_station",
+            "elevator",
+            "subway_entrance",
+            "subway_stop"
+          ],
+          "rgba(255, 50, 50, 1)",
+          ["weir", "waterfall"],
+          "rgb(47, 134, 188)",
+          "rgba(48, 48, 48, 1)"
+        ],
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      },
+      "layout": {
+        "icon-image": [
+          "match",
+          ["get", "subclass"],
+          [
+            "aerialway_station",
+            "bus_stop",
+            "cable_car_station",
+            "chair_lift_station",
+            "elevator",
+            "funicular_stop",
+            "gondola_station",
+            "halt",
+            "subway_entrance",
+            "subway_stop",
+            "tram_stop"
+          ],
+          "dot_red",
+          ["camp_site", "caravan_site"],
+          "camping_grey",
+          ["car_ferry", "ferry", "ferry_terminal"],
+          "dot_blue",
+          "church_tower",
+          "dot_circle_dark_grey_12",
+          "communications_tower",
+          "communications_tower_grey",
+          ["golf", "golf_course"],
+          "golf_grey",
+          "hospital",
+          "hospital_grey",
+          "observation_tower",
+          "observation_tower_grey",
+          ["survey_point", "surveying_pyramid"],
+          "dot_dark_grey_4",
+          "waterfall",
+          "waterfall_blue",
+          "wind_turbine",
+          "windturbine_grey",
+          ""
+        ],
+        "text-field": ["case", ["has", "name:latin"], ["get", "name:latin"], ""]
+      }
+    },
+    {
+      "id": "peaks_rank2",
+      "type": "symbol",
+      "paint": {
+        "icon-color": "rgba(0, 0, 0, 1)",
+        "text-color": "rgba(48, 48, 48, 1)",
+        "icon-halo-color": "rgba(255, 255, 255, 1)",
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      }
+    },
+    {
+      "id": "place_other",
+      "type": "symbol",
+      "paint": {
+        "text-color": "rgba(64, 64, 64, 1)",
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      }
+    },
+    {
+      "id": "poi_rank1",
+      "type": "symbol",
+      "paint": {
+        "text-color": [
+          "match",
+          ["get", "subclass"],
+          "railway_station",
+          "rgba(255, 50, 50, 1)",
+          ["match", ["get", "class"], "hazard", "rgb(139, 96, 37)", "rgba(48, 48, 48, 1)"]
+        ],
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      },
+      "layout": {
+        "icon-image": [
+          "match",
+          ["get", "subclass"],
+          "railway_station",
+          "square_red",
+          "castle",
+          "castle_grey",
+          ""
+        ],
+        "text-field": ["case", ["has", "name:latin"], ["get", "name:latin"], ""]
+      }
+    },
+    {
+      "id": "aerodrome_label",
+      "type": "symbol",
+      "paint": {
+        "text-color": "rgba(64, 64, 64, 1)",
+        "text-halo-color": "rgba(242, 242, 242, 0.8)"
+      }
+    },
+    {
+      "id": "place_town_village",
+      "type": "symbol",
+      "paint": {
+        "text-color": "rgba(64, 64, 64, 1)",
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      }
+    },
+    {
+      "id": "peaks_rank1",
+      "type": "symbol",
+      "paint": {
+        "icon-color": "rgba(0, 0, 0, 1)",
+        "text-color": "rgba(48, 48, 48, 1)",
+        "icon-halo-color": "rgba(255, 255, 255, 1)",
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      }
+    },
+    {
+      "id": "waterway_line_label",
+      "type": "symbol",
+      "paint": { "text-color": "rgb(47, 134, 188)", "text-halo-color": "rgba(242, 242, 242, 0.6)" }
+    },
+    {
+      "id": "water_name_point_label",
+      "type": "symbol",
+      "paint": { "text-color": "rgb(47, 134, 188)", "text-halo-color": "rgba(242, 242, 242, 0.6)" }
+    },
+    {
+      "id": "park_label",
+      "type": "symbol",
+      "paint": {
+        "text-color": "rgba(70, 130, 25, 0.9)",
+        "text-halo-color": "rgba(255, 255, 255, 0.8)"
+      }
+    },
+    {
+      "id": "area_name_massif_label",
+      "type": "symbol",
+      "paint": {
+        "text-color": "rgba(48, 48, 48, 1)",
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      }
+    },
+    {
+      "id": "place_city",
+      "type": "symbol",
+      "paint": {
+        "text-color": "rgba(64, 64, 64, 1)",
+        "text-halo-color": "rgba(242, 242, 242, 0.6)"
+      }
+    },
+    { "id": "hazard", "type": "fill", "paint": { "fill-color": "rgb(240, 218, 188)" } },
+    {
+      "id": "place_country",
+      "type": "symbol",
+      "paint": {
+        "text-color": "rgba(145, 70, 145, 0.9)",
+        "text-halo-color": "rgba(255, 255, 255, 0.8)"
+      }
+    }
+  ]
+}

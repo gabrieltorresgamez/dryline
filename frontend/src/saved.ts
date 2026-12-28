@@ -19,16 +19,19 @@ export interface Bike {
   reserve: number;
 }
 
-/** What the rider enters besides the places. */
+/** What the rider enters besides the places and times. */
 export interface Preferences {
-  leave: string;
-  back: string;
   riding: number;
   /** "auto", or minutes. */
   breaks: string;
   roads: Roads;
   limits: Limits;
   bike: Bike;
+}
+
+export interface Entries extends Preferences {
+  leave: string;
+  back: string;
 }
 
 /** A ride on this device, as it was last seen. Everything in it can be shown without a network. */
@@ -48,12 +51,11 @@ export interface Saved {
 const RIDES = "dryline-rides";
 const PREFERENCES = "dryline-preferences";
 const VIEW = "dryline-view";
+const PANEL = "dryline-panel";
 const MOST_OPENED = 5;
 const MOST_HEIGHTS = 250;
 
 export const DEFAULT_PREFERENCES: Preferences = {
-  leave: "09:00",
-  back: "17:00",
   riding: 360,
   breaks: "auto",
   roads: DEFAULT_ROADS,
@@ -83,7 +85,8 @@ export const loadRides = () => read<Saved[]>(RIDES, []);
 
 /** With the usual values for what an older version didn't know. */
 export function loadPreferences(): Preferences {
-  const kept = read<Partial<Preferences>>(PREFERENCES, {});
+  // Older versions kept the times too. Now the form starts with the next daylight (FR1).
+  const { leave, back, ...kept } = read<Partial<Entries>>(PREFERENCES, {});
   return {
     ...DEFAULT_PREFERENCES,
     ...kept,
@@ -111,7 +114,8 @@ export const bikeOf = (fuel: FuelRange | null): Bike =>
 /** Whether the rider's settings are on this device. */
 export const isKept = () => read<object | null>(PREFERENCES, null) !== null;
 
-export const keepPreferences = (preferences: Preferences) => write(PREFERENCES, preferences);
+export const keepPreferences = ({ riding, breaks, roads, limits, bike }: Preferences) =>
+  write(PREFERENCES, { riding, breaks, roads, limits, bike } satisfies Preferences);
 
 export const keepView = (isSimple: boolean) => write(VIEW, isSimple ? "simple" : "full");
 
@@ -119,7 +123,19 @@ export const keepView = (isSimple: boolean) => write(VIEW, isSimple ? "simple" :
  * there was a choice has the full view. */
 export function loadView(): boolean {
   const kept = read<string | null>(VIEW, null);
-  return kept === null ? !isKept() && !loadRides().length : kept === "simple";
+  return kept === null ? isFirstVisit() : kept === "simple";
+}
+
+/** Whoever closed the welcome or searched has a view, and those before had settings or rides (FR55). */
+export const isFirstVisit = () =>
+  read<string | null>(VIEW, null) === null && !isKept() && !loadRides().length;
+
+export const keepPanel = (width: number) => write(PANEL, width);
+
+/** The width that the rider chose for the panel, in px. */
+export function loadPanel(): number | null {
+  const kept = read<unknown>(PANEL, null);
+  return typeof kept === "number" && Number.isFinite(kept) && kept > 0 ? kept : null;
 }
 
 /** The same stops and roads are the same ride, also on another day. */
@@ -167,7 +183,7 @@ export function drop(rides: Saved[], id: string): Saved[] {
 
 export function dropEverything(): void {
   try {
-    for (const key of [RIDES, PREFERENCES, VIEW, "theme"]) localStorage.removeItem(key);
+    for (const key of [RIDES, PREFERENCES, VIEW, PANEL, "theme"]) localStorage.removeItem(key);
   } catch {
     // Storage is blocked, so there is nothing.
   }
@@ -175,7 +191,12 @@ export function dropEverything(): void {
 
 export const everything = () =>
   JSON.stringify(
-    { rides: loadRides(), preferences: loadPreferences(), view: loadView() ? "simple" : "full" },
+    {
+      rides: loadRides(),
+      preferences: loadPreferences(),
+      view: loadView() ? "simple" : "full",
+      panel: loadPanel(),
+    },
     null,
     2,
   );
