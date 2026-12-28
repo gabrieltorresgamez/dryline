@@ -10,6 +10,9 @@ export function kilometres(metres: number): string {
   return `${Math.round(metres / 1000)} km`;
 }
 
+/** Without what every loop is called. The ride itself has its full name. */
+export const shortName = (name: string) => name.replace(/^Round trip (over|through) /, "");
+
 export function dayName(date: string): string {
   return new Date(`${date}T12:00`).toLocaleDateString("en-GB", {
     weekday: "short",
