@@ -32,8 +32,10 @@
     closure: "possible closure on the way",
   };
 
+  // svelte-ignore state_referenced_locally
+  const checkedLimits = JSON.stringify(limits);
   const checkable = $derived(rides.filter((one) => one.isFavourite && one.plan));
-  /** The ids of those that got an answer. */
+  /** The ids of those whose days are all known. */
   let checked = $state.raw<string[]>([]);
   let isChecking = $state(true);
   let hasFailed = $state(false);
@@ -49,11 +51,14 @@
       const { own, ride: asked } = ride.plan!;
       const stops = allStops(own, asked.start).map((stop): Position => stop.position);
       try {
-        const found = (await daysOf([stops], { ...asked, limits }, days)).filter(
+        const all = await daysOf([stops], { ...asked, limits }, days);
+        const found = all.filter(
           (day) => !day.is_closed && (day.outlook === "dry" || day.outlook === "within"),
         );
         good = [...good, ...found.map((day) => ({ ride, day }))];
-        checked = [...checked, ride.id];
+        if (all.length && all.every((day) => day.is_closed || day.outlook !== "unknown"))
+          checked = [...checked, ride.id];
+        else hasFailed = true;
       } catch (error) {
         hasFailed = true;
         // Without a network, the rides can still be opened.
@@ -65,6 +70,8 @@
 
   const dayOf = (date: string) =>
     new Date(`${date}T12:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric" });
+  const toCheck = ({ warnings }: DayOutlook) =>
+    warnings.length ? `Check first: ${warnings.map((name) => NAMES[name]).join(", ")}` : "";
   /** Each ride once, with all its good days. */
   const suggestions = $derived(
     rides
@@ -77,23 +84,28 @@
 
   const next = $derived.by(() => {
     const [first] = suggestions
-      .map(({ ride, days }) => ({ ride, date: days[0]!.date }))
-      .sort((a, b) => a.date.localeCompare(b.date));
-    return first ? `${dayOf(first.date)}: ${shortName(first.ride.name)}` : "";
+      .map(({ ride, days }) => ({ ride, day: days[0]! }))
+      .sort((a, b) => a.day.date.localeCompare(b.day.date));
+    if (!first) return null;
+    const { ride, day } = first;
+    return { line: `${dayOf(day.date)}: ${shortName(ride.name)}`, check: toCheck(day) };
   });
   /** One line in every case, so that the form below never moves. */
   const line = $derived.by(() => {
-    if (next) return next;
+    if (next) return next.line;
     if (isChecking) return `Checking the next ${DAYS} days…`;
     // Only if that is known of each one (QR18).
-    if (checkable.length && checkable.every(({ id }) => checked.includes(id)))
+    const isSame = JSON.stringify(limits) === checkedLimits;
+    if (isSame && rides.every(({ id }) => checked.includes(id)))
       return `None meets your limits in the next ${DAYS} days`;
     return hasFailed ? "Their next days can't be checked right now" : "On this device";
   });
 </script>
 
 <section aria-label="Your rides">
-  <p role="status" class="hidden">{next && `Good day for a saved ride: ${next}`}</p>
+  <p role="status" class="hidden">
+    {next && `Meets your weather limits: ${next.line}. ${next.check}`}
+  </p>
   <details class="fold" open={!navigator.onLine}>
     <summary id="saved-title">
       <span>Your rides ({rides.length})</span>
@@ -108,7 +120,7 @@
               <span>{dayOf(day.date)}, leave {clock(day.departure)}</span>
               {#if day.warnings.length}
                 <span class="meta-small">
-                  Check first: {day.warnings.map((name) => NAMES[name]).join(", ")}
+                  {toCheck(day)}
                 </span>
               {/if}
             </button>
