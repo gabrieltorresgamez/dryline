@@ -166,6 +166,7 @@ test("fr58 stamps with the keyboard, and their link on another device", async ({
   browser,
 }) => {
   const wrong = await prepare(page);
+  await watchShifts(page);
   await page.goto("/");
   const passport = page.getByRole("button", { name: "Your passes" });
   await press(page, passport, page.locator("#passport-title"));
@@ -174,19 +175,20 @@ test("fr58 stamps with the keyboard, and their link on another device", async ({
   const furka = page.getByRole("button", { name: "Furka" });
   await page.getByRole("searchbox", { name: "Find a pass" }).fill("furka");
   await furka.focus();
-  const place = await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop);
+  const top = () => furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop);
+  const place = await top();
+  const map = page.getByRole("img", { name: /Map of Switzerland/ });
+  await expect(map.locator(".ridden")).toHaveCount(0);
   await page.keyboard.press("Space");
+  await expect(map.locator(".ridden")).toHaveCount(1);
   await expect(furka).toHaveAttribute("aria-pressed", "true");
   await expect(furka).toBeFocused();
-  expect(await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop)).toBe(place);
+  expect(await top()).toBe(place);
 
   await page.getByRole("radio", { name: "To ride" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(furka).toBeVisible();
   await checkAccessibility(page, "ridden passes");
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("img", { name: /Map of Switzerland/ })).toBeVisible();
-  await checkAccessibility(page, "map of the passes");
 
   const copy = page.getByRole("button", { name: "Copy my passport link" });
   await copy.focus();

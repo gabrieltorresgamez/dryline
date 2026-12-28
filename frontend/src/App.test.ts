@@ -3944,17 +3944,21 @@ test("FR58: a stamp stays in its place until the view changes, and is kept on th
   await openPassport();
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("passport-title"));
   expect(screen.queryByRole("heading", { name: "One loop fits your day" })).toBeNull();
-  expect(screen.queryByRole("button", { name: "Copy my passport link" })).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Keep a copy" })).toBeNull(); // Nothing to copy yet
+  const map = screen.getByRole("img", { name: /^Map of Switzerland. 0 of/ });
   await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
   await fireEvent.click(stamp("Flüela"));
   expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("true");
   expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  expect(map.getAttribute("aria-label")).toContain("1 of");
+  expect(map.querySelectorAll("circle.ridden")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Copy my passport link" })).toBeTruthy();
   expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual(["flueela"]);
   await fireEvent.click(stamp("Flüela"));
   expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual([]);
   await fireEvent.click(stamp("Flüela"));
 
-  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden" }));
   await fireEvent.click(stamp("Flüela"));
   expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("false");
   await fireEvent.click(stamp("Flüela"));
@@ -3962,8 +3966,6 @@ test("FR58: a stamp stays in its place until the view changes, and is kept on th
   await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
   expect(screen.queryByRole("button", { name: "Flüela" })).toBeNull();
   expect(document.body.textContent).toContain("You have already ridden Flüela.");
-  await fireEvent.click(screen.getByRole("radio", { name: "Map" }));
-  expect(screen.getByRole("img", { name: /Map of Switzerland. 1 of/ })).toBeTruthy();
 
   // Nothing else has changed.
   await fireEvent.click(screen.getByRole("button", { name: "Back" }));
@@ -4209,7 +4211,7 @@ test("FR58, QR18: a link's message brings back the hidden panel, and is gone aft
   expect(await screen.findByRole("button", { name: "Hide panel" })).toBeTruthy();
   location.hash = toPassportLink(["albula"], "").slice(1);
   expect(await screen.findByText(/1 pass added/)).toBeTruthy();
-  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden" }));
   await fireEvent.click(stamp("Albula"));
   expect(screen.queryByText(/1 pass added/)).toBeNull();
 });
