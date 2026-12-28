@@ -271,7 +271,7 @@
         It's {duration(seconds)} away, so leave your start by
         {minutesLater(time, -Math.ceil(seconds / 60))}. Not shared.
       {:else}
-        Dryline fills this in once it knows where you meet.
+        Dryline fills this in once it knows {isOneWay ? "both places" : "where you meet"}.
       {/if}
     </p>
   </div>
