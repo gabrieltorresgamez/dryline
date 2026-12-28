@@ -43,7 +43,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR47 | Must | The app states that it is a planning aid, that road signs and actual conditions take precedence, and that it must not be operated while riding. |
 | FR49 | Must | Routes stay within Switzerland. If a start location or imported route lies outside the covered area, the app says so. |
 | FR48 | Could | In a later version, routes can go up to about 50 km beyond the Swiss border. |
-| FR52 | Should | The user can switch between a simple and a full view, and the choice is kept on the device. The simple view shows only the start, date, times, longest riding time, round trips, the suggested rides with their reason, the map, the weather along the ride, and sharing, saving, and GPX export. New users start with it, and people who already have saved rides or settings with the full view. Both views give the same rides for the same entries, open shared and saved rides completely, and show the same warnings, confirmations, data age, and safety notice. The simple view names settings that aren't at their default and offers to reset them. Switching keeps what was entered. |
+| FR52 | Should | The user can switch between a simple and a full view, and the choice is kept on the device. The simple view shows only the start, date, times, longest riding time, round trips, the suggested rides with their reason, the map, the weather along the ride, what to take, and sharing, saving, and GPX export. New users start with it, and people who already have saved rides or settings with the full view. Both views give the same rides for the same entries, open shared and saved rides completely, and show the same warnings, confirmations, data age, and safety notice. The simple view names settings that aren't at their default and offers to reset them. Switching keeps what was entered. The simple view also shows the day bar. The simple view also shows “Surprise me”. The simple view also shows the passport. |
 | FR55 | Should | On the first visit, the app says what it is for before it shows the form, and offers an example with real rides and the current forecast. Once closed, this doesn't appear again on that device. Shared rides open directly, without it. |
 
 ### Fuel and breaks
@@ -71,6 +71,11 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR51 | Should | Between routes with equally good weather, the system prefers the sunnier one. It shows where a route is sunny, cloudy, or in the shadow of mountains, without trees and buildings. Sunshine never outweighs rain, missing data, or warnings. |
 | FR53 | Could | In the full view (FR52), the user can turn on mountain shadows on the map. While the user points at a place on a ride, the map shows the shadows at the estimated arrival there, otherwise those of the current time. It always says which time it shows, that trees and buildings aren't included, and where the shadows are unknown. |
 | FR54 | Could | While the user points at a place on a ride, the rain map shows the forecast for the hour of the estimated arrival there, otherwise the current radar. It always says which time it shows, and whether the rain is measured or forecast. |
+| FR56 | Should | Above the suggested rides, the app shows for each of the next 5 days how good the best of these rides would be, by the weather along the whole ride. The user can switch the day. Beyond the forecast, it says when to check again. |
+| FR57 | Could | The user can get one random ride instead of a list. It meets the user's weather limits and has no danger. If there is none, the app says so. |
+| FR58 | Could | The user can mark passes as ridden, and see them as a list and on a map. They are kept on the device and in a link that the user can copy. Opening the link only adds passes. |
+| FR59 | Should | For each ride, the app suggests what to take for the forecast weather. It never says that something isn't needed, and always says that this is a suggestion on top of full protective gear. |
+| FR60 | Could | In the full view, the app shows how often a dry forecast was right, for which period and places, and that the chance for a whole ride is lower. |
 | FR44 | Must | For dates or parts of a ride beyond the forecast, the system suggests routes without weather ranking and says that no forecast is available yet. |
 
 ### Road status
@@ -94,7 +99,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR45 | Must | Share links carry a format version and stay under 4,000 characters. If a ride doesn't fit, the app offers the shared GPX instead. Damaged or outdated links give a clear message. |
 | FR36 | Should | The user sees when to leave home to reach the meeting point on time. This is not shared. |
 | FR50 | Could | The user can open a ride in Google Maps to check live traffic. The app first says that this sends the route to Google, and that Google may choose other roads. The ride starts at the meeting point if there is one, otherwise the user is told that their start location is included. |
-| FR29 | Should | The user can save favourites, bike details, and preferences on their device, and export or delete them. |
+| FR29 | Should | The user can save favourites, bike details, and preferences on their device, and export or delete them. The user can also load an exported copy again. |
 | FR30 | Should | When opened, the app highlights favourites that meet the user's weather limits within the next 5 days. |
 | FR46 | Should | Saved and opened rides can be viewed offline, with their route, map area, and last forecast including its age. |
 
@@ -182,14 +187,14 @@ Classified by the ISO/IEC 25010:2023 product quality model.
       | HTTP/JSON                       | MCP
       v                                 v
 +--------------- one container ----------------+
-|  Web API                      MCP endpoint   |
-|        \                       /             |
-|         Planning core (no I/O)               |
-|  routes | arrival windows | ranking | fuel   |
-|                    |                         |
-|         Ports, one adapter per source        |
+|  Web API <------------------- MCP endpoint   |
+|  |      \                                    |
+|  |       Planning core (no I/O)              |
+|  |  routes | arrival windows | ranking | fuel|
+|  |                 |                         |
+|  |      Ports, one adapter per source        |
 +----------------------------------------------+
-  routing | weather | radar | passes | content
+  radar | routing | weather | passes | content
 ```
 
 ### Communication rules
@@ -222,6 +227,7 @@ Every adapter translates external data into the app's own model and attaches its
 | Map, addresses, elevation profile, road heights | swisstopo | Free, with fair use | © swisstopo |
 | Forecast | Open-Meteo, from MeteoSwiss models | CC BY 4.0, free for non-commercial use | Open-Meteo and MeteoSwiss, with links |
 | Radar and rain forecast for the map | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
+| Measured rain, to check old forecasts | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
 | Closures and roadworks | FEDRO | No raw data may be passed on to third parties | Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP) |
 | Curated loops | This project | CC BY-SA 4.0. Loops contain no OpenStreetMap track (FR31). | Dryline contributors |
 

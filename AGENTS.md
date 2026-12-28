@@ -26,7 +26,7 @@ Once started, keep going until all of them are done without asking again, unless
 4. Build the smallest thing that meets the requirements. No extras.
 5. Run `make check` (format, types, tests, build). Open the app and use what changed, at 360 px and on desktop.
 6. Read the diff against the requirements. Look for what is missing, not only for what is wrong.
-7. Put the evidence and what wasn't checked into the pull request. Put lasting limits and decisions into DECISIONS.md. Comment on the issue if something important changed.
+7. Put the evidence and what wasn't checked into the pull request. Put lasting limits and decisions into DECISIONS.md. If a data source, or how the parts of the app connect, changed, update the diagram in the README in the same pull request. Comment on the issue if something important changed.
 8. Commit, then take the next issue. Don't stop to report progress.
 
 The gate: an issue is done when everything under "Done when" is met and a reviewer with a fresh context has compared the work with the requirements. See "Working with several models". Fix what is confirmed.

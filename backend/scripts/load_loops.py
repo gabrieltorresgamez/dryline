@@ -27,7 +27,8 @@ TOWNS = {
     "Chur": (9.5293, 46.8530),
 }
 HOURS = (3, 5, 7)
-DAY = (date.today() + timedelta(days=30)).isoformat()
+DAYS = [(date.today() + timedelta(days=30 + i)).isoformat() for i in range(5)]
+DAY = DAYS[0]
 USERS = 100
 ENOUGH = 16  # Rides with a loop at all. On this day, no pass has a status.
 WANTED = 5
@@ -244,7 +245,7 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
             place = lon + chance.uniform(-0.03, 0.03), lat + chance.uniform(-0.03, 0.03)
             asked = ride(
                 place, chance.choice((3, 4, 5, 6, 7)), include_unknown=chance.random() < 0.5
-            )
+            ) | {"days": DAYS}  # For the bar with the best days (FR56)
             jobs.append(users.submit(search, asked))
         for job in jobs:
             job.result()

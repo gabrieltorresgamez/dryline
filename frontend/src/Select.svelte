@@ -17,10 +17,12 @@
 <style>
   div {
     position: relative;
+    min-width: 0;
   }
 
   select {
     padding-right: var(--space-8);
+    text-overflow: ellipsis;
     appearance: none;
   }
 
