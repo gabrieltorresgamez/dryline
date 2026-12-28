@@ -28,11 +28,23 @@ const DAMAGED =
   "This link is damaged, so the ride can't be shown. Copy the whole link, or ask for a new one.";
 
 /** Finds typing and copying mistakes. It isn't meant to stop anyone from making a link (FNV-1a). */
-function checksum(text: string): string {
+export function checksum(text: string): string {
   let sum = 0x811c9dc5;
   for (const char of text) sum = Math.imul(sum ^ char.charCodeAt(0), 0x01000193) >>> 0;
   return sum.toString(36);
 }
+
+/** Letters that need no escaping in a link. */
+export const toText = (bytes: Uint8Array) =>
+  btoa(String.fromCharCode(...bytes))
+    .replaceAll("+", "-")
+    .replaceAll("/", "_")
+    .replaceAll("=", "");
+
+export const fromText = (text: string) =>
+  Uint8Array.from(atob(text.replaceAll("-", "+").replaceAll("_", "/")), (char) =>
+    char.charCodeAt(0),
+  );
 
 const shorten = (name: string) => [...name].slice(0, MAX_NAME).join("");
 
@@ -54,8 +66,7 @@ export function toLink(ride: Shared, page: string): string {
     ],
     ride.stops.flat().map((value) => Math.round(value * SCALE)),
   ]);
-  const bytes = String.fromCharCode(...new TextEncoder().encode(content));
-  const text = btoa(bytes).replaceAll("+", "-").replaceAll("/", "_").replaceAll("=", "");
+  const text = toText(new TextEncoder().encode(content));
   return `${page}${MARK}${VERSION}.${text}.${checksum(VERSION + text)}`;
 }
 
@@ -71,10 +82,7 @@ export function fromLink(hash: string): Shared {
   let content: unknown;
   try {
     if (version !== VERSION || rest.length || sum !== checksum(version + text)) throw new Error();
-    const bytes = atob(text.replaceAll("-", "+").replaceAll("_", "/"));
-    content = JSON.parse(
-      new TextDecoder().decode(Uint8Array.from(bytes, (char) => char.charCodeAt(0))),
-    );
+    content = JSON.parse(new TextDecoder().decode(fromText(text)));
   } catch {
     throw new ApiError(DAMAGED);
   }

@@ -185,7 +185,7 @@
   <fieldset disabled={busy}>
     {#if own}<p class="own">For your ride “{own}”.</p>{/if}
     {#if !isSimple}
-      <div class="kind" role="radiogroup" aria-label="Kind of ride">
+      <div class="segments" role="radiogroup" aria-label="Kind of ride">
         <label>
           <input type="radio" name="kind" value={false} bind:group={isOneWay} onchange={comeBack} />
           <span>Round trip</span>
@@ -405,50 +405,6 @@
 
   .help {
     margin-top: 0;
-  }
-
-  .kind {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    border-radius: var(--radius-sm);
-    background: var(--canvas-soft);
-    box-shadow: inset 0 0 0 1px var(--hairline);
-  }
-
-  .kind label {
-    position: relative;
-    display: grid;
-    min-height: var(--control-height);
-    margin: 0;
-    cursor: pointer;
-  }
-
-  .kind input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  .kind span {
-    display: grid;
-    place-items: center;
-    font: var(--text-meta);
-  }
-
-  /* Quieter than the button that starts the search. */
-  .kind input:checked + span {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--canvas);
-    font-weight: 600;
-  }
-
-  .kind input:focus-visible + span {
-    outline: 2px solid var(--accent);
-    outline-offset: -4px;
-    border-radius: var(--radius-sm);
   }
 
   .go {

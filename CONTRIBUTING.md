@@ -73,6 +73,8 @@ lat = 47.1273
 
 Add it only if swisstopo lists it as a road pass, the point is on the road, and motorcycles may use that road. Say in the pull request how you know.
 
+Add the pass at the end of [`frontend/src/passes.json`](frontend/src/passes.json) too, for the passport: `["sattelegg", "Sattelegg", 8.8469, 47.1273]`. Never move or remove a line there, because links to passports count the lines.
+
 A pass can also have a status. The rules are in [content/README.md](content/README.md). It needs an official source that you read yourself. If you aren't sure, leave it out: Dryline then says "unknown".
 
 ## What you can't use
