@@ -708,7 +708,8 @@ def _dead_ends(steps: Sequence[list[_Cell]]) -> float:
         x, y = road[out]
         around = (at.get((x + i, y + j), ()) for i in (-1, 0, 1) for j in (-1, 0, 1))
         most = 0
-        for into in (one for its in around for one in its if one < stop):
+        # Up to where the ride turns, which can be a little beyond the stop.
+        for into in (one for its in around for one in its if one < min(stop + TURN, out)):
             same = _same_from(back[len(road) - 1 - into :], road[out:], 0, 0)
             beyond = out - into - 2 * sum(length for begin, length in found if begin > into)
             if beyond <= max(2 * TURN, same):

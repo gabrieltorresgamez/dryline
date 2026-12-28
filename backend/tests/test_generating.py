@@ -348,6 +348,17 @@ def test_fr2_a_dead_end_is_found_although_the_ride_turns_beyond_the_stop() -> No
     assert _dead_ends(on) == 0
 
 
+def test_fr2_a_dead_end_is_measured_to_where_the_ride_turns_beyond_the_stop() -> None:
+    begin, stop, turn = Point(8.5, 47.0), Point(8.5, 47.0085), Point(8.5, 47.0105)
+    east, west = Point(8.6, 47.0), Point(8.4, 47.0)
+    into = [*between(east, begin), *between(begin, stop)[1:]]
+    out = [*between(stop, turn), *between(turn, begin)[1:], *between(begin, west)[1:]]
+    assert 1100 <= _dead_ends([_steps(into), _steps(out)]) <= 1300
+    # Narrow bends after a stop are no dead end.
+    bends = [*between(begin, turn), *between(Point(8.5008, turn.lat), Point(8.5008, 47.0))]
+    assert not _dead_ends([_steps(between(west, Point(8.48, 47.0))), _steps([west, *bends])])
+
+
 def test_fr2_a_dead_end_can_go_on_beyond_the_next_stop() -> None:
     near, far = Point(8.4, 47.0), Point(8.5, 47.0)  # The way back passes the first stop again.
     corner = Point(8.35, 47.2)
