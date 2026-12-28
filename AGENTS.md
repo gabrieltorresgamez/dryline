@@ -24,7 +24,7 @@ Once started, keep going until all of them are done without asking again, unless
 2. Read every requirement it names. Write down how each one will be checked. If it needs a new or changed requirement, propose the text in the session, and change SPEC.md in the same pull request once the author agrees.
 3. Write the tests first for planning rules, warnings, and data parsing. Put the ID in the test name, e.g. `test_fr15_trace_rain_is_over_the_limit`.
 4. Build the smallest thing that meets the requirements. No extras.
-5. Run `make check` (format, types, tests, build). Open the app and use what changed, at 360 px and on desktop.
+5. Run `make check` (format, types, tests, build). Open the app and use what changed, at 360 px and on desktop. For a new or changed screen, also use it with only the keyboard: the focus must never get lost, and changes must be announced to screen readers. Nothing may move by itself when content loads or changes. Run axe in all four themes: add the screen to `frontend/e2e/app.e2e.ts` with `checkAccessibility`, start the app, and run `npm run e2e` in `frontend`, with `DRYLINE_URL` if the app isn't on port 8000. The first time, run `npx playwright install chromium firefox webkit`. A perfect score doesn't replace these checks.
 6. Read the diff against the requirements. Look for what is missing, not only for what is wrong.
 7. Put the evidence and what wasn't checked into the pull request. Put lasting limits and decisions into DECISIONS.md. If a data source, or how the parts of the app connect, changed, update the diagram in the README in the same pull request. Comment on the issue if something important changed.
 8. Commit, then take the next issue. Don't stop to report progress.
