@@ -64,7 +64,7 @@
   import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
-  import { goodOnes, surprise } from "./surprise";
+  import { surprise } from "./surprise";
   import { warnings } from "./warnings";
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
@@ -572,19 +572,24 @@
 
   /** The ids of the random rides so far. null: the rider sees the list (FR57). */
   let surprises = $state.raw<string[] | null>(null);
-  let hasNoSurprise = $state(false);
+  let noSurprise = $state("");
   const isSurprise = $derived(surprises !== null && leaveTrip === null);
 
   function showSurprise() {
+    age(); // An old forecast must not look good (QR18).
     const loop = surprise(found!.loops, surprises!);
-    if (loop) {
+    if (loop && loop.id !== surprises!.at(-1)) {
       surprises = [...surprises!, loop.id];
       void closeLoop(); // What is open belongs to the one before.
       return openLoop(loop);
     }
+    const [what, other] = surprises!.length ? ["No other surprise", "other "] : ["No surprise", ""];
     surprises = null;
-    hasNoSurprise = found!.loops.length > 0; // Otherwise the list says why there is none.
-    void focus("loops-title");
+    // An empty list says itself why there is none.
+    noSurprise = found!.loops.length
+      ? `${what} this time: no ${other}loop is sure to meet your weather limits without a danger. Here are all of them.`
+      : "";
+    void closeLoop("loops-title");
   }
 
   async function find(asked: Ride, wantsSurprise = false) {
@@ -598,7 +603,7 @@
         week = { days: nextDays(asked.date, asked.back), found: null };
         dayProblem = "";
         surprises = wantsSurprise ? [] : null;
-        hasNoSurprise = false;
+        noSurprise = "";
         view = "loops";
         if (isWelcome) {
           // The example, as if the rider had entered it, so that it can be changed.
@@ -615,7 +620,8 @@
     );
     if (!worked) isWelcome = false; // An answer that came too late leaves it open.
     // The button lost the focus while it was disabled.
-    await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
+    const pressed = from !== "form" ? "show-unknown" : wantsSurprise ? "surprise" : "find";
+    await focus(worked ? "loops-title" : pressed);
   }
 
   function stopSearch() {
@@ -703,7 +709,7 @@
       () => {
         ride = asked;
         date = day;
-        hasNoSurprise = false;
+        noSurprise = "";
         const { loops, unknown, closures_checked, closures_old } = found!;
         found = suggestions = {
           ...suggestions!,
@@ -1275,12 +1281,17 @@
                     </svg>
                     Back to the form
                   </button>
-                  {#if goodOnes(found.loops).length > 1}
+                  {#if found.loops.length > 1}
                     <button type="button" class="control" onclick={showSurprise}>
                       Another one
                     </button>
                   {/if}
                 </div>
+                {#if making.problem || found.is_partial}
+                  <p role="status">
+                    Some loops couldn't be loaded, so there are fewer to choose from.
+                  </p>
+                {/if}
               {:else}
                 <button type="button" class="control back" onclick={() => closeLoop()}>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1320,12 +1331,7 @@
             </section>
           {:else if view === "loops" && ride && found}
             {@render summary()}
-            {#if hasNoSurprise}
-              <p role="status">
-                No surprise this time: no loop is sure to meet your weather limits without a danger.
-                Here are all of them.
-              </p>
-            {/if}
+            {#if noSurprise && !leaveTrip}<p role="status">{noSurprise}</p>{/if}
             <LoopList
               {found}
               {busy}
@@ -1338,7 +1344,10 @@
                 if (leaveTrip) void makeMore((ride = next));
                 else void find(next);
               }}
-              onfurther={() => makeMore(ride!, true)}
+              onfurther={() => {
+                noSurprise = "";
+                return makeMore(ride!, true);
+              }}
               {selected}
               onopen={openLoop}
               bind:pointed

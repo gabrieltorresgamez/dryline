@@ -30,6 +30,8 @@ test("FR57, QR18: only a ride within the limits, known, and without a danger is 
     ride("over", { outlook: "over", over: ["rain"] }),
     ride("unknown", { outlook: "unknown" }),
     ride("gaps", { has_gaps: true }),
+    ride("wet roads", { wet: { metres: null, earliest: null } }),
+    ride("old", { is_old: true }),
     ride("ice", {}, { ice: true, temperature: 1 }),
     ride("storm", {}, { thunderstorm: true }),
     ride("gusts", {}, { strong_gusts: true, gusts: 80 }),
@@ -59,4 +61,8 @@ test("FR57: no ride repeats before all were shown, and never twice in a row", ()
     expect(shown.some((id, i) => id === shown[i + 1])).toBe(false);
   }
   expect(surprise([ride("only")], ["only"])?.id).toBe("only");
+  // Two others got old after they were shown.
+  const left = ["a", "d", "e"].map((id) => ride(id));
+  for (const chance of [0, 0.5, 0.99])
+    expect(surprise(left, ["a", "b", "c"], () => chance)?.id).not.toBe("a");
 });
