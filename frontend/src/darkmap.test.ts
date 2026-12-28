@@ -247,5 +247,7 @@ test("FR53, QR18: on the dark map, the sun is light, and unknown is hatched and 
   expect([green, blue]).toEqual([red, red]); // The lines are grey, not warm as the sun.
   // Farther out than the heights go
   const outside = paint(new Uint8Array(1), cells.fill(-1), true);
-  expect(outside).toEqual(paint(new Uint8Array([UNKNOWN]), cells.fill(0), true));
+  const hatched = paint(new Uint8Array([UNKNOWN]), cells.fill(0), true);
+  // `toEqual` needs seconds for a whole picture.
+  expect(Buffer.from(outside.buffer).equals(Buffer.from(hatched.buffer))).toBe(true);
 });
