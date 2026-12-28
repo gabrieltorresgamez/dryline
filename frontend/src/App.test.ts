@@ -245,8 +245,8 @@ test("FR1, FR3: sends the ride details and lists the loops that fit", async () =
     break_minutes: null,
   });
   const loop = screen.getByRole("button", { name: /Klausen/, current: true });
-  expect(text(loop)).toContain("200 km, 4 h 30 min riding");
-  expect(text(loop)).toContain("10:30 to around 15:45");
+  expect(text(loop)).toContain("4 h 30 min riding, 200 km");
+  expect(text(loop)).toContain("10:30 – to around 15:45"); // The dash is only for the eye.
   await fireEvent.click(loop);
   const { textContent } = document.body;
   expect(textContent).toMatch(/200 km, 4 h 30 min riding,\s+45 min breaks/);
@@ -361,8 +361,9 @@ test("FR56: the bar rates the next 5 days, and a tap shows the same rides on tha
   expect(asked.rides[0][0]).toEqual({ lon: 8.54, lat: 47.38 });
   const [first, second] = screen.getAllByRole("button", { name: /Details/ });
   expect(text(first!)).toContain("Round trip over Ricken");
-  expect(text(first!)).toContain("Generated");
+  expect(text(first!)).toContain("Made by Dryline.");
   expect(text(second!)).toContain("Klausen");
+  expect(text(second!)).toContain("Picked by hand");
   expect(text(second!)).toContain("Danger: Closed: Klausen");
   await fireEvent.click(screen.getByRole("button", { name: "Change" }));
   expect(screen.getByLabelText<HTMLInputElement>("Date").value).toBe(DAYS[2]);
@@ -754,7 +755,7 @@ test("FR2, FR22: a search for more keeps the warning, and another search can rep
 /** The cards and what holds the place for others, from the top. */
 const inList = () =>
   [...document.querySelectorAll("#loops-title ~ ul > li")].map((item) =>
-    item.matches("[aria-hidden]") ? "…" : item.querySelector(".heading-sm")!.textContent,
+    item.matches("[aria-hidden]") ? "…" : item.querySelector(".heading-sm")!.textContent.trim(),
   );
 const isAfter = (one: Element, other: Element) =>
   !!(other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -1258,11 +1259,10 @@ function withForecast(changes: Partial<Forecast>, worst: Partial<Part> = {}) {
 
 test("FR14: gives the reason, with the chance of rain", async () => {
   await findLoops();
-  expect(
-    await screen.findByText(
-      /^10:30 to around 15:45\. Dry all the way, with up to 10% chance of rain\. 11 °C at the highest point\.$/,
-    ),
-  ).toBeTruthy();
+  const reason = "Dry, up to 10% chance of rain, 11 °C at the top.";
+  expect(await screen.findByText(reason)).toBeTruthy();
+  await openLoop();
+  expect(screen.getByText(/^Dry all the way, with up to 10% chance of rain\./)).toBeTruthy();
 });
 
 test("FR15: marks rain as over the limit, with amount, chance, and time", async () => {
@@ -1282,7 +1282,7 @@ test("QR18: a missing forecast is never shown as dry", async () => {
   withForecast({ outlook: "unknown", has_gaps: true }, { rain: null, is_complete: false });
   await findLoops();
   expect(await screen.findByText(/Part of the forecast is missing, so it may rain/)).toBeTruthy();
-  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.queryByText(/^Dry[ ,]/)).toBeNull();
   expect(screen.getAllByRole("cell", { name: "unknown", hidden: true })).toHaveLength(1);
   expect(cell("Rain")).toBe("not fully known");
 });
@@ -1392,13 +1392,13 @@ test("QR18: the panel never says that there is no rain if a part is missing", as
 test("QR18: a forecast that gets old while the page is open is no longer dry", async () => {
   withForecast({ fetched: new Date().toISOString() });
   await findLoops();
-  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  expect(await screen.findByText(/^Dry[ ,]/)).toBeTruthy();
   const later = Date.now() + 3 * 60 * 60 * 1000 + 60_000;
   const clock = vi.spyOn(Date, "now").mockReturnValue(later);
   await fireEvent(document, new Event("visibilitychange"));
   clock.mockRestore();
   expect(await screen.findByText(/The forecast is old, so it may rain/)).toBeTruthy();
-  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.queryByText(/^Dry[ ,]/)).toBeNull();
   expect(document.querySelector(".notes")!.textContent).toBe("Old forecast");
   await openLoop();
   expect(screen.getByText("Old forecast.")).toBeTruthy();
@@ -1407,9 +1407,7 @@ test("QR18: a forecast that gets old while the page is open is no longer dry", a
 test("FR15: says when the chance of rain is unknown", async () => {
   withForecast({}, { rain_probability: null });
   await findLoops();
-  expect(
-    await screen.findByText(/Dry all the way, but the chance of rain is unknown/),
-  ).toBeTruthy();
+  expect(await screen.findByText(/^Dry, but the chance of rain is unknown, /)).toBeTruthy();
 });
 
 test("FR24, FR15, QR18: the chart tells what is known about each place on the ride", async () => {
@@ -1875,7 +1873,8 @@ test("QR9: says when closed roads aren't checked, and names the source when they
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   expect(await screen.findByText("No list of closed roads.")).toBeTruthy();
   await openLoop();
-  expect(line()).toContain("Closures unknown");
+  expect(screen.getByText("No list of closed roads.")).toBeTruthy();
+  expect(screen.queryByText(/Closures/)).toBeNull(); // The warning says it.
 });
 
 test("QR18, QR19: an old list of closed roads and the place of a closure are named", async () => {
@@ -2169,7 +2168,7 @@ test("FR27: a shared link shows the ride with its current forecast and warnings"
   answerOwnRides();
   location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
   render(App);
-  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  expect(await screen.findByText(/^Dry[ ,]/)).toBeTruthy();
   expect(screen.getByRole("heading", { name: "Sunday ride" })).toBeTruthy();
   expect(text(screen.getByText("Meet at Shell").closest("p")!)).toContain(
     "3 Jul, leaving at 10:15",
@@ -2338,7 +2337,7 @@ test("FR17: rain within the limits is never called dry, and every broken limit i
   expect(
     await screen.findByText(/Within your limits: rain from around 10:30, up to 0.4 mm\/h \(71%\)/),
   ).toBeTruthy();
-  expect(screen.queryByText(/Dry all the way/)).toBeNull();
+  expect(screen.queryByText(/^Dry[ ,]/)).toBeNull();
 });
 
 test("FR17: cold and gusts over a limit are named, with the rain that is fine", async () => {
@@ -2358,7 +2357,7 @@ test("QR18: a forecast gets old 3 hours after it was last known to be the newest
   const ago = (hours: number) => new Date(Date.now() - hours * 3600_000).toISOString();
   withForecast({ fetched: ago(7), checked: ago(2.9) });
   await findLoops();
-  expect(await screen.findByText(/Dry all the way/)).toBeTruthy();
+  expect(await screen.findByText(/^Dry[ ,]/)).toBeTruthy();
   await openLoop();
   expect(screen.queryByText("Old forecast.")).toBeNull();
   const newest = text(screen.getByText(/· Clos/));
@@ -2570,7 +2569,7 @@ test("QR17, QR21: on a phone, the map only opens when the rider asks for it", as
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
   await screen.findByRole("heading", { name: "One loop fits your day" });
   expect(screen.queryByRole("slider", { name: "Place along the ride" })).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: "Show map & weather" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Map & weather" }));
   expect(screen.getByRole("slider", { name: "Place along the ride" })).toBeTruthy();
   history.back(); // As with the button of the phone
   await vi.waitFor(() => expect(isOpen()).toBe(false));
@@ -3181,7 +3180,7 @@ test("FR55, QR6: deleting everything while the welcome is open keeps the focus o
   answerOwnRides();
   location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
   render(App);
-  await screen.findByText(/Dry all the way/); // Now the ride is kept.
+  await screen.findByText(/^Dry[ ,]/); // Now the ride is kept.
   await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
   const isOnTitle = () => expect(text(document.activeElement!)).toBe(TITLE);
   await vi.waitFor(isOnTitle);
