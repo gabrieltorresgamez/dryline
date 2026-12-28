@@ -50,8 +50,7 @@ def ask(host: str, path: str, ride: dict[str, object]) -> tuple[list[dict[str, o
         return [], math.inf  # Too many were waiting.
     if answer.status != 200:
         raise SystemExit(f"{path}: status {answer.status}")
-    found = json.loads(content)
-    return found if path == "/api/days" else found["loops"], time.monotonic() - start
+    return json.loads(content)["loops"], time.monotonic() - start
 
 
 def ride(place: tuple[float, float], hours: float, *, include_unknown: bool) -> dict[str, object]:
@@ -220,8 +219,8 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
     return good, many, most
 
 
-def many(host: str, seconds: float, per_second: float) -> tuple[float, float, float]:
-    """The time within which 95% are ready, for curated and generated loops, and the bar.
+def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
+    """The time within which 95% are ready, for curated and generated loops.
 
     New searches start on time, also while the ones before are still running.
     """
@@ -229,21 +228,12 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float, fl
     towns = list(TOWNS.values())
     curated: list[float] = []
     generated: list[float] = []
-    bars: list[float] = []
 
     def search(asked: dict[str, object]) -> None:
         # Like the page, which asks for the generated ones once the curated ones are there.
         first = ask(host, "/api/suggestions", asked)[1]
         curated.append(first)
-        loops, second = ask(host, "/api/generated", asked)
-        generated.append(first + second)
-        if loops:  # The bar with the best days (FR56), which fills after the loops are there.
-            stops = [
-                [asked["start"], *({"lon": p["lon"], "lat": p["lat"]} for p in its), asked["start"]]  # type: ignore[attr-defined]
-                for its in (loop["waypoints"] for loop in loops)
-            ]
-            times = {"leave": asked["leave"], "back": asked["back"]}
-            bars.append(ask(host, "/api/days", {"rides": stops, "days": DAYS, **times})[1])
+        generated.append(first + ask(host, "/api/generated", asked)[1])
 
     count = round(seconds * per_second)
     begin = time.monotonic()
@@ -255,12 +245,12 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float, fl
             place = lon + chance.uniform(-0.03, 0.03), lat + chance.uniform(-0.03, 0.03)
             asked = ride(
                 place, chance.choice((3, 4, 5, 6, 7)), include_unknown=chance.random() < 0.5
-            )
+            ) | {"days": DAYS}  # For the bar with the best days (FR56)
             jobs.append(users.submit(search, asked))
         for job in jobs:
             job.result()
     results = []
-    for name, times in (("curated", curated), ("generated", generated), ("day bar", bars)):
+    for name, times in (("curated", curated), ("generated", generated)):
         times.sort()
         results.append(times[math.ceil(len(times) * 0.95) - 1])
         print(
@@ -269,7 +259,7 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float, fl
             f"slowest {times[-1]:.1f} s"
         )
     print(f"All ready after {time.monotonic() - begin:.0f} s")
-    return results[0], results[1], results[2]
+    return results[0], results[1]
 
 
 def main() -> None:
@@ -283,14 +273,12 @@ def main() -> None:
 
     good, many_good, most = cases(host, include_unknown=True)
     careful, many_careful, also = cases(host, include_unknown=False)
-    curated, generated, bar = many(host, args.seconds, args.per_second)
+    curated, generated = many(host, args.seconds, args.per_second)
     if min(good, careful) < ENOUGH or max(most, also) > MOST_REPEATED:
         raise SystemExit("too few good loops")
     if min(many_good, many_careful) < ENOUGH_WANTED:
         raise SystemExit(f"too few rides with {WANTED} loops")
-    if curated > CURATED_SECONDS * args.tolerance or (
-        max(generated, bar) > GENERATED_SECONDS * args.tolerance
-    ):
+    if curated > CURATED_SECONDS * args.tolerance or generated > GENERATED_SECONDS * args.tolerance:
         raise SystemExit("too slow")
 
 
