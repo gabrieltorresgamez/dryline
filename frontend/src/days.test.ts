@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { DayOutlook } from "./api";
-import { agedDays, forecastFrom, lookOf, nextDays, noOutlook } from "./days";
+import { agedDays, bestOf, forecastFrom, lookOf, nextDays, noOutlook } from "./days";
 
 const DRY: DayOutlook = { ...noOutlook("2027-07-03"), outlook: "dry" };
 const word = (day: Partial<DayOutlook>) => lookOf({ ...DRY, ...day }).word;
@@ -40,4 +40,15 @@ test("FR56, QR18: a day with an old forecast is unknown, but its danger stays", 
   expect(agedDays([fresh], now)[0]).toBe(fresh);
   expect(agedDays([fresh, old], now).map((day) => lookOf(day).word)).toEqual(["Dry", "Unknown"]);
   expect(word({ ...agedDays([{ ...old, warnings: ["ice"] }], now)[0] })).toBe("Ice possible");
+});
+
+test("FR56, QR18: the better ride of two answers counts, and a missing answer is never good", () => {
+  const days = ["2027-07-03", "2027-07-04"];
+  const good = { ...DRY, rank: [0, 0, 0, 0, -0.5] };
+  const wet: DayOutlook = { ...DRY, outlook: "over", over: ["rain"], rank: [2, 1, 0, 0, 0] };
+  expect(bestOf(days, [wet], [good])).toEqual([good]);
+  expect(bestOf(days, [good], [wet])).toEqual([good]);
+  expect(bestOf(days, [{ ...good, is_closed: true }], [wet])).toEqual([wet]);
+  expect(bestOf(days, [wet], null)).toEqual([wet, noOutlook(days[1]!)]);
+  expect(bestOf(days, [], [])).toEqual([]);
 });

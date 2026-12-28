@@ -172,13 +172,20 @@ def fitting(
     )
 
 
+type Ways = Mapping[tuple[Point, ...], tuple[Leg, ...]]  # By the start, all stops, and the end
+NO_WAYS: Ways = {}
+
+
 class _Remembering:
     """Calculates each route only once, for the same rides on several days."""
 
-    def __init__(self, router: Router) -> None:
+    def __init__(self, router: Router, ways: Ways) -> None:
         self._route = cache(router.route)
+        self._ways = ways
 
     def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        if not avoid and tuple(stops) in self._ways:
+            return self._ways[tuple(stops)]
         return self._route(tuple(stops), tuple(avoid))
 
 
@@ -310,17 +317,21 @@ class Planner:
         return self.own_on_days([[ride]], roads)[0]
 
     def own_on_days(
-        self, days: Sequence[Sequence[OwnRide]], roads: Roads = USUAL_ROADS
+        self,
+        days: Sequence[Sequence[OwnRide]],
+        roads: Roads = USUAL_ROADS,
+        ways: Ways = NO_WAYS,
     ) -> list[Found]:
         """The rides of each day (FR30, FR56). Their ids are their places in the list.
 
-        Those without a road are missing, unless there is no other.
+        Those without a road are missing, unless there is no other. A search has just found the
+        ways of its rides, so they aren't calculated again (QR2).
         """
-        check_total(ride.stops for ride in (days[0] if days else ()))
+        check_total(ride.stops for ride in (days[0] if days else ()) if ride.stops not in ways)
         passes = self._shown.content.passes
         checked = self._closures.checked
         closures = self._closures.current
-        router = _Remembering(self._router(roads))
+        router = _Remembering(self._router(roads), ways)
         spots_of = cache(lambda legs: spots(legs, self._height))
         found = []
         for rides in days:

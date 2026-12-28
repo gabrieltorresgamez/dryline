@@ -286,9 +286,9 @@ const bar = () => within(screen.getByRole("group", { name: /best of these rides/
 const cells = () => bar().getAllByRole<HTMLButtonElement>("button").map(text);
 
 /** The search is for Saturday 3 July, with one loop picked by hand and one made. */
-async function findOnSaturday(date = DAYS[0]!) {
+async function findOnSaturday(date = DAYS[0]!, madeDays: DayOutlook[] | null = null) {
   vi.useFakeTimers({ toFake: ["Date"], now: NOON });
-  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE], best_days: madeDays });
   render(App);
   await chooseZurich();
   await fireEvent.input(screen.getByLabelText("Date"), { target: { value: date } });
@@ -302,18 +302,25 @@ const onDay = (date: string, changes: Partial<DayOutlook> = {}): DayOutlook => (
   ...noOutlook(date),
   outlook: "dry",
   checked: new Date(NOON).toISOString(),
+  rank: [0, 0, 0, 0],
   ...changes,
 });
 
 test("FR56: the bar rates the next 5 days, and a tap shows the same rides on that day", async () => {
-  answers["/api/days"] = () =>
-    Response.json([
-      onDay(DAYS[1]!),
-      onDay(DAYS[2]!, { warnings: ["ice"] }),
-      onDay(DAYS[3]!, { outlook: "over", over: ["rain"] }),
-      onDay(DAYS[4]!, { outlook: "unknown" }),
-    ]);
-  await findOnSaturday();
+  // The better of the loop picked by hand and the one made by Dryline
+  const rainy = (day: number, rank: number[]) =>
+    onDay(DAYS[day]!, { outlook: "over", over: ["rain"], rank });
+  const best_days = [
+    rainy(1, [2, 3, 0, 0]),
+    onDay(DAYS[2]!, { warnings: ["ice"] }),
+    rainy(3, [2, 1, 0, 0]),
+  ];
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, best_days });
+  await findOnSaturday(DAYS[0], [
+    onDay(DAYS[1]!),
+    onDay(DAYS[2]!, { is_closed: true }),
+    onDay(DAYS[4]!, { outlook: "unknown", rank: [1, 0, 0, 0] }),
+  ]);
   await vi.waitFor(() => expect(cells()[1]).toBe("Sun 4 Dry"));
   expect(cells()).toEqual([
     "Sat 3 No ride",
@@ -322,11 +329,9 @@ test("FR56: the bar rates the next 5 days, and a tap shows the same rides on tha
     "Tue 6 Rain",
     "Wed 7 Unknown",
   ]);
-  const [asked] = sent("/api/days");
-  expect(asked.days).toEqual(DAYS);
-  expect(asked.rides).toHaveLength(2);
-  expect(asked.rides[0][0]).toEqual({ lon: 8.54, lat: 47.38 });
-  expect(asked).toMatchObject({ max_riding_minutes: 360, include_unknown: false });
+  expect(sent("/api/suggestions")[0].days).toEqual(DAYS);
+  expect(sent("/api/generated")[0].days).toEqual(DAYS);
+  expect(sent("/api/days")).toEqual([]);
 
   // The one made by Dryline is better on Monday. The other one is closed.
   const closed = LOOP.passes.map((pass) => ({ ...pass, status: "closed" as const }));
@@ -343,8 +348,11 @@ test("FR56: the bar rates the next 5 days, and a tap shows the same rides on tha
   await vi.waitFor(() =>
     expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Mon 5"),
   );
+  const [asked] = sent("/api/day");
   const rules = { max_riding_minutes: 360, include_unknown: false };
-  expect(sent("/api/day")[0]).toMatchObject({ date: DAYS[2], rides: asked.rides, ...rules });
+  expect(asked).toMatchObject({ date: DAYS[2], ...rules });
+  expect(asked.rides).toHaveLength(2);
+  expect(asked.rides[0][0]).toEqual({ lon: 8.54, lat: 47.38 });
   const [first, second] = screen.getAllByRole("button", { name: /Details/ });
   expect(text(first!)).toContain("Round trip over Ricken");
   expect(text(first!)).toContain("Generated");
@@ -370,7 +378,8 @@ test("FR56: beyond the forecast, the app says when to check again", async () => 
   answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] });
   await findOnSaturday("2027-07-17");
   expect(document.body.textContent).toMatch(/Sat 17 July:\s+no forecast before 13 July\./);
-  expect(sent("/api/days")).toEqual([]);
+  expect(sent("/api/suggestions")[0].days).toEqual([]);
+  expect(sent("/api/generated")[0].days).toEqual([]);
   await fireEvent.click(await screen.findByRole("button", { name: "Show the next 5 days" }));
   await vi.waitFor(() => expect(document.activeElement?.id).toBe(`day-${DAYS[0]}`));
   expect(cells()[0]).toBe("Sat 3 Dry");
@@ -383,8 +392,8 @@ test("FR56: beyond the forecast, the app says when to check again", async () => 
 
 test("FR56, FR22: what is left out belongs to its day", async () => {
   const closed = [{ name: "Susten", passes: [], road_updated: "2027-07-02" }];
-  answers["/api/suggestions"] = () => Response.json({ ...FOUND, closed });
-  answers["/api/days"] = () => Response.json(DAYS.map((date) => onDay(date)));
+  const best_days = DAYS.map((date) => onDay(date));
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, closed, best_days });
   await findOnSaturday();
   expect(document.body.textContent).toContain("Left out: Susten");
   const unknown = [{ name: "Your ride", passes: ["Ricken"] }];
@@ -402,8 +411,10 @@ test("FR56, FR22: what is left out belongs to its day", async () => {
 });
 
 test("FR56: while a day loads, no more loops are made, and the shown day keeps the list", async () => {
-  answers["/api/days"] = () => Response.json(DAYS.map((date) => onDay(date)));
-  await findOnSaturday();
+  await findOnSaturday(
+    DAYS[0],
+    DAYS.map((date) => onDay(date)),
+  );
   let answer!: (response: Response) => void;
   answers["/api/day"] = () => new Promise((resolve) => (answer = resolve));
   const more = screen.getByRole("button", { name: "Show 5 more" });
@@ -420,6 +431,17 @@ test("FR56: while a day loads, no more loops are made, and the shown day keeps t
   await new Promise((resolve) => setTimeout(resolve));
   expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Sat 3");
   expect(screen.getAllByRole("button", { name: /Details/ })).toHaveLength(2);
+
+  // More loops can only make a day better.
+  const best_days = [
+    onDay(DAYS[1]!, { outlook: "over", over: ["cold"], rank: [2, 0, 0, 0] }),
+    onDay(DAYS[2]!, { outlook: "within", rank: [0, -1, 0, 0] }),
+  ];
+  answers["/api/generated"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...MADE, id: "more" }], best_days });
+  await fireEvent.click(more);
+  await screen.findByRole("heading", { name: "3 loops fit your day" });
+  expect(cells().slice(0, 3)).toEqual(["Sat 3 Dry", "Sun 4 Dry", "Mon 5 Within limits"]);
 });
 
 test("FR57, QR19: a surprise is one good ride, with another one, and the form as it was", async () => {
