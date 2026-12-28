@@ -12,6 +12,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
 
+from dryline.core.closures import PASS_METRES
 from dryline.core.content import (
     Content,
     Loop,
@@ -30,10 +31,11 @@ LON_MIN, LON_MAX = 5.9, 10.6
 LAT_MIN, LAT_MAX = 45.7, 47.9
 MIN_WAYPOINTS = 3
 MAX_WAYPOINTS = 20
+MOST_METRES = 2000.0  # From a pass to a closure that closes it
 _SAME_PLACE_METRES = 1.0
 
 _ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_PASS_KEYS = frozenset({"name", "lon", "lat", "status"})
+_PASS_KEYS = frozenset({"name", "lon", "lat", "status", "closure_metres"})
 _STATUS_KEYS = frozenset({"state", "source", "date", "expires"})
 _LOOP_KEYS = frozenset({"name", "description", "draft", "passes", "waypoints"})
 _WAYPOINT_KEYS = frozenset({"name", "lon", "lat"})
@@ -217,9 +219,16 @@ def _parse_pass(pass_id: str, path: str, raw: bytes, problems: list[str]) -> Pas
     if "status" in data:
         status = _parse_status(data["status"], path, problems)
 
+    metres = data.get("closure_metres")
+    if metres is not None and not (_is_number(metres) and PASS_METRES < metres <= MOST_METRES):
+        problems.append(
+            f"{path}: 'closure_metres' must be more than {PASS_METRES:.0f} "
+            f"and at most {MOST_METRES:.0f}"
+        )
+
     if len(problems) > before or name is None or point is None:
         return None
-    return Pass(id=pass_id, name=name, point=point, status=status)
+    return Pass(id=pass_id, name=name, point=point, status=status, closure_metres=metres)
 
 
 def _parse_loop(loop_id: str, path: str, raw: bytes, problems: list[str]) -> Loop | None:
