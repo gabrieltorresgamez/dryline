@@ -19,4 +19,4 @@ format:
 	cd frontend && npm run format
 
 map:
-	cd backend && uv run --locked python -m dryline.mappackage.build --out ../data/map --work ../data/work $(MAP_ARGS)
+	cd backend && uv run --locked python -m dryline.mappackage.build --out ../data/map --work ../data/work --content ../content $(MAP_ARGS)

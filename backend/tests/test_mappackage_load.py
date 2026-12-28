@@ -16,6 +16,7 @@ from typing import Any
 
 import pytest
 
+from dryline.mappackage.exits import read_exits
 from dryline.mappackage.load import _SafeRedirectHandler, ensure_package
 from dryline.mappackage.manifest import MapPackageError
 
@@ -182,6 +183,22 @@ def test_qr20_format_1_package_is_refused(tmp_path: Path) -> None:
 
     with pytest.raises(MapPackageError, match=r"format 1.*expected 4.*new map package"):
         ensure_package(tmp_path, None)
+
+
+def test_qr20_a_package_with_and_without_the_ways_out_of_places_works(tmp_path: Path) -> None:
+    payload = _make_package_files()
+    _write_package(tmp_path / "old" / "map", payload)
+    assert read_exits(ensure_package(tmp_path / "old", None)) == {}
+
+    manifest = json.loads(payload["manifest.json"])
+    exits = b'[[8.5,47.3,[[0.5,["a"],false,[1,2,1,3]]]]]'
+    digest = hashlib.sha256(exits).hexdigest()
+    manifest["files"]["exits.json"] = {"size": len(exits), "sha256": digest}
+    payload |= {"exits.json": exits, "manifest.json": json.dumps(manifest).encode("utf-8")}
+    with _serve(_static_handler(payload)) as base:
+        package = ensure_package(tmp_path / "new", f"{base}/pkg/manifest.json")
+    ((_, (way,)),) = read_exits(package).items()
+    assert (way.angle, way.passes, [*way.squares]) == (0.5, frozenset("a"), [1, 2, 1, 3])
 
 
 def test_qr20_path_tricks_in_manifest_are_refused(tmp_path: Path) -> None:

@@ -28,6 +28,7 @@ from mapfixture import (
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.valhalla import ValhallaRouter
+from dryline.core.content import Pass
 from dryline.core.planning import Ride
 from dryline.core.routing import NoRouteError, Point, Roads
 from dryline.mappackage import build
@@ -39,7 +40,13 @@ from dryline.mappackage.build import (
     build_package,
     is_unpaved,
 )
-from dryline.mappackage.manifest import REQUIRED_FILES, MapPackageError, verify_package
+from dryline.mappackage.exits import build_exits, read_exits
+from dryline.mappackage.manifest import (
+    OPTIONAL_FILES,
+    REQUIRED_FILES,
+    MapPackageError,
+    verify_package,
+)
 from dryline.planner import HereGenerator
 
 
@@ -56,7 +63,7 @@ def built_package(tmp_path_factory: pytest.TempPathFactory) -> Path:
 def test_c13_c3_build_creates_valid_package_and_manifest(built_package: Path) -> None:
     manifest = verify_package(built_package)
     assert manifest.format == 4
-    assert set(manifest.files.keys()) == REQUIRED_FILES
+    assert set(manifest.files.keys()) == REQUIRED_FILES | OPTIONAL_FILES
     assert manifest.heights.columns == 5
     assert manifest.heights.rows == 5
     assert manifest.heights.nodata == -32768
@@ -128,6 +135,29 @@ def test_c13_build_heights_readable_from_package(built_package: Path) -> None:
         h = reader.height(8.5402, 47.3782)
         assert h is not None
         assert 390.0 <= h <= 480.0
+
+
+def test_qr2_the_package_knows_the_ways_out_of_its_places(
+    built_package: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    assert [*read_exits(built_package).values()] == [()]  # One station, and no other near it.
+
+    monkeypatch.setattr("dryline.core.generating.EXIT_KM", (0.5, 5.0))
+    for name in ("tiles.tar", "places.json", "border.json"):
+        shutil.copy(built_package / name, tmp_path)
+    at = Point(*FIXTURE_LOOP_POINTS[3])
+    with HeightReader.from_package(built_package) as heights:
+        build_exits(tmp_path, heights, {"a": Pass("a", "A", at, None)})
+    found = read_exits(tmp_path)
+    assert len(found) == 2
+    (way,) = found[at]
+    assert way.passes == {"a"}
+    assert len(way.squares) % 2 == 0
+    assert len(way.squares) > 20
+
+    (tmp_path / "exits.json").write_text('[[8.5, 47.3, [["x", [], false, []]]]]')
+    with pytest.raises(MapPackageError, match=r"exits\.json"):
+        read_exits(tmp_path)
 
 
 def test_fr13_the_app_uses_the_tunnels_of_the_package(built_package: Path, tmp_path: Path) -> None:

@@ -16,6 +16,7 @@ REQUIRED_FILES = frozenset(
     {"tiles.tar", "heights.bin", "tunnels.json", "places.json", "border.json"}
 )
 _HEX_CHARS = frozenset("0123456789abcdefABCDEF")
+OPTIONAL_FILES = frozenset({"exits.json"})  # Not in packages from before 28 December 2026
 _CHUNK_SIZE = 256 * 1024
 
 
@@ -137,7 +138,7 @@ def parse_manifest(raw: bytes) -> Manifest:
     raw_files = data.get("files")
     if not isinstance(raw_files, dict):
         raise MapPackageError("manifest field 'files' must be an object")
-    if set(raw_files.keys()) != REQUIRED_FILES:
+    if set(raw_files) - OPTIONAL_FILES != REQUIRED_FILES:
         raise MapPackageError(f"manifest 'files' must contain exactly {sorted(REQUIRED_FILES)}")
 
     files: dict[str, FileEntry] = {}

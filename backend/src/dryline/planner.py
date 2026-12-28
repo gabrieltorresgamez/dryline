@@ -1,6 +1,6 @@
 """Brings the map data and the curated loops together for the entrances (web and MCP)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from typing import Protocol
@@ -9,7 +9,7 @@ from dryline.core.area import Area
 from dryline.core.closures import Closure, Closures, Disruption, during, statuses
 from dryline.core.content import Content, KnownStatus, Pass
 from dryline.core.fuel import RoutePlace, places_along, without_detour
-from dryline.core.generating import Shown, generate, riding_quality
+from dryline.core.generating import Exit, Shown, generate, riding_quality
 from dryline.core.judging import (
     DEFAULT_LIMITS,
     MAX_SPREAD,
@@ -108,10 +108,17 @@ class Generator(Protocol):
 class HereGenerator:
     """In this process."""
 
-    def __init__(self, router: Engine, height: Height, towns: Sequence[Town] = ()) -> None:
+    def __init__(
+        self,
+        router: Engine,
+        height: Height,
+        towns: Sequence[Town] = (),
+        exits: Mapping[Point, Sequence[Exit]] | None = None,
+    ) -> None:
         self._router = router
         self._height = height
         self._towns = towns
+        self._exits = exits
 
     def __call__(
         self,
@@ -136,6 +143,7 @@ class HereGenerator:
             others_waiting=others_waiting,
             towns=self._towns,
             shown=shown,
+            exits=self._exits,
         )
 
 

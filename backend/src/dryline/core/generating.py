@@ -64,6 +64,20 @@ NEAREST_KM = 3.0  # From the start, and between two stops
 ROUNDEST = 0.6  # 1 is a circle, 0 is there and back on the same way.
 LEAST_ROUND = 0.25
 
+# How much it counts against a round trip that it probably rides into a stop and back out (#162)
+EXIT_STEPS = 80  # Of each way out of a place that the map package knows
+EXIT_KM = 8.0, 35.0  # Straight, to the place where such a way leads
+EXIT_SECTORS = 8
+SPUR = 10  # Steps
+SPUR_COST = 0.3
+LONG_SPUR = 40
+LONG_SPUR_COST = 1.5
+LEAST_MOVED = 5  # A stop with fewer steps stays, and one with a long spur isn't worth moving.
+SPUR_PACE = 45.0
+REPEATED_COST = 6
+LOST_COST = 4  # For a way beside one that doesn't exist, or that this ride can't use
+LOST_KM = 15.0
+
 MOST_DETOUR = 1.3  # A way rarely leads over a pass that is further off than this,
 NEAR_METRES = 5_000.0  # plus this.
 
@@ -71,6 +85,7 @@ NEAR_METRES = 5_000.0  # plus this.
 TOWN_METRES = 400.0  # From the way to the middle of a town in its name
 HOME_METRES = 5_000.0  # Towns closer to the start say little.
 
+# Those of the ways out in the map package too. Changing one of these four needs a new package.
 STEP_METRES = 100.0
 MOST_SHOWN_STEPS = 150_000  # 15,000 km, or 40 rides of 8 hours. They need the most memory.
 CELL_METRES = 75.0
@@ -100,6 +115,18 @@ class Shown:
 
     name: str
     stops: tuple[Point, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class Exit:
+    """How the usual way from a place towards one side begins. Known in advance, from the map
+    package. Only for better guesses: every way in an answer is calculated and checked.
+    """
+
+    angle: float  # Of the place where it leads, from the east against the clock
+    passes: frozenset[str]  # On the whole way there
+    is_high: bool  # Over a high road that nobody knows
+    squares: Sequence[int]  # x, y, x, y and so on. As pairs, they would need 15 times the memory.
 
 
 @dataclass(frozen=True, slots=True)
@@ -142,6 +169,12 @@ class _Learned:
     steps: dict[_Way, Sequence[_Cell]] = field(default_factory=dict)
     taken: set[_Cell] = field(default_factory=set)  # The roads of the loops in the answer
     used: dict[_Way, float] = field(default_factory=dict)  # Hours on those roads
+    exits: Mapping[int, Sequence[Exit]] = field(default_factory=dict)  # Empty: spurs don't count.
+    unusable: Set[str] = frozenset()  # Ways out over these passes say nothing,
+    allows_high: bool = True  # and without this, those over unknown high roads neither.
+    spurs: dict[tuple[int, int, int], int] = field(default_factory=dict)
+    lost: list[tuple[_Flat, _Flat]] = field(default_factory=list)  # Ways that don't exist
+    near_lost: dict[_Way, tuple[int, bool]] = field(default_factory=dict)  # After how many of them
 
     def ride_hours(self, guess: _Guess, known: dict[_Way, float]) -> float:
         """Adds the ways to those known, because many guesses share them."""
@@ -166,6 +199,47 @@ class _Learned:
 
     def see(self, way: _Way) -> None:
         self.used[way] = self.hours[way] * _same(self.steps[way], self.taken)
+
+    def spur(self, before: int, stop: int, after: int) -> int:
+        """For how many steps the way out of a stop probably uses the road of the way in."""
+        key = before, stop, after
+        if key not in self.spurs:
+            into, out = self.steps.get((before, stop)), self.steps.get((stop, after))
+            back = into[::-1] if into else self.exit(stop, before)
+            self.spurs[key] = _same_road(back, out or self.exit(stop, after))
+        return self.spurs[key]
+
+    def exit(self, stop: int, to: int) -> list[_Cell]:
+        """How the way there probably begins. Empty if that isn't known."""
+        ways = self.exits.get(stop)
+        if not ways:
+            return []
+        (x, y), (to_x, to_y) = self.flat[stop], self.flat[to]
+        angle = math.atan2(to_y - y, to_x - x)
+        way = min(ways, key=lambda one: abs((one.angle - angle + math.pi) % math.tau - math.pi))
+        if (way.is_high and not self.allows_high) or not self.unusable.isdisjoint(way.passes):
+            return []
+        return list(zip(way.squares[::2], way.squares[1::2], strict=True))
+
+    def spur_cost(self, guess: _Guess, hours: float) -> float:
+        order = guess.order
+        stops = [self.spur(*three) for three in zip(order, order[1:], order[2:], strict=False)]
+        home = self.spur(order[-2], 0, order[1])
+        twice = 2 * (sum(stops) + home) * STEP_METRES / 1000 / SPUR_PACE
+        costs = (LONG_SPUR_COST if one >= LONG_SPUR else SPUR_COST for one in stops if one >= SPUR)
+        return sum(costs) + REPEATED_COST * twice / hours
+
+    def is_lost(self, way: _Way) -> bool:
+        """Whether a way beside this one doesn't exist, such as on the other side of a border."""
+        seen, found = self.near_lost.get(way, (0, False))
+        if not found and seen < len(self.lost):
+            a, b = self.flat[way[0]], self.flat[way[1]]
+            found = any(
+                min(math.dist(a, c) + math.dist(b, d), math.dist(a, d) + math.dist(b, c)) < LOST_KM
+                for c, d in self.lost[seen:]
+            )
+            self.near_lost[way] = len(self.lost), found
+        return found
 
     def is_risky(self, way: _Way) -> bool:
         """Whether a pass that can't be used is about on the way. Going around costs time."""
@@ -192,13 +266,18 @@ class _Learned:
         score = guess.most - 8 * abs(min(hours, 1000.0) / most_hours - aim)
         if score <= enough:
             return score
+        if self.exits:
+            score -= self.spur_cost(guess, hours)
+            if score <= enough:
+                return score
         unknown = [way for way in guess.ways if way not in self.hours]
         repeated = sum(self.shared.get(pair, 0.0) for pair in combinations(guess.ways, 2)) / hours
         return (
             score
             - self.new * len(unknown)
             - HURRIED_RISK * sum(map(self.is_risky, unknown))
-            - 6 * max(0.0, repeated - 0.1)
+            - (LOST_COST * sum(map(self.is_lost, unknown)) if self.lost else 0)
+            - REPEATED_COST * max(0.0, repeated - 0.1)
             - USED * sum(self.used.get(way, 0.0) for way in guess.ways) / hours
         )
 
@@ -241,6 +320,7 @@ def generate(
     others_waiting: int = 0,
     towns: Sequence[Town] = (),
     shown: Sequence[Shown] = (),
+    exits: Mapping[Point, Sequence[Exit]] | None = None,
 ) -> Suggestions:
     """Some different round trips, or the direct way to the end and some using the time for better
     roads. If the direct way takes too long, it is the only answer.
@@ -280,6 +360,8 @@ def generate(
         guesses |= _guess(flat, close, first_other, end, chance, SHORTER_GUESSES)
     is_careful = is_hurried or not end  # Many loops need many tries, so each has to be quick.
     learned = _Learned(flat, HURRIED_NEW if is_careful else 0.0)
+    if exits and not end:
+        learned.exits = {i: exits[one.point] for i, one in enumerate(places) if one.point in exits}
     if is_careful:
         learned.avoid = [_flat(one.point, ride.start) for one in unusable.values()]
     if end:
@@ -368,7 +450,14 @@ def generate(
                 break
             is_hard = True
             # Going around a pass may be the only way. The routes so far are known already.
-            learned, guesses, tried = _Learned(flat), longest, set()
+            guesses, tried = longest, set()
+            learned = _Learned(
+                flat,
+                exits=learned.exits,
+                unusable=frozenset(unusable),
+                allows_high=ride.include_unknown,
+                lost=learned.lost,
+            )
             for road in taken:
                 learned.take(road)
             aims = (1.0,)
@@ -387,12 +476,20 @@ def generate(
         needs_full = needs_full and number < FULL_CALCULATED
         # Until there is one that uses the whole time, every second try is for it.
         turn = 0 if needs_full and number % 2 == 0 else number % len(aims)
-        best = learned.best(guesses.values(), most_hours * aims[turn])
-        del guesses[best.key]
-        tried.add(best.key)
+        while True:
+            best = learned.best(guesses.values(), most_hours * aims[turn])
+            del guesses[best.key]
+            tried.add(best.key)
+            moved = _moved(learned, places, best, first_other)
+            if not moved or moved.key in tried:
+                break
+            guesses[moved.key] = moved
         dead_end = next((way for way in best.ways if not roads.along(way)), None)
         if dead_end:
             learned.hours[dead_end] = math.inf
+            if learned.exits:
+                a, b = dead_end
+                learned.lost.append((flat[a], flat[b]))
             continue
         parts = [roads.along(way) for way in best.ways]
         whole = [roads.whole(way) for way in best.ways]
@@ -626,6 +723,30 @@ def _changed(
     return [one for one in found if one]
 
 
+def _moved(
+    learned: _Learned, places: list[Waypoint], guess: _Guess, first_other: int
+) -> _Guess | None:
+    """Like _straightened, but before any way to the stop is calculated, so it costs no routes."""
+    if not learned.exits:
+        return None
+    order = list(guess.order)
+    for number in range(1, len(order) - 1):
+        before, stop, after = guess.order[number - 1 : number + 2]
+        same = learned.spur(before, stop, after)
+        is_known = (before, stop) in learned.steps or (stop, after) in learned.steps
+        if is_known or not LEAST_MOVED <= same < LONG_SPUR:
+            continue
+        x, y = learned.exit(stop, before)[same - 1]
+        order[number] = len(places)
+        places.append(Waypoint("", Point((x + 0.5) / EAST, (y + 0.5) / NORTH)))
+        learned.flat.append(_flat(places[-1].point, places[0].point))
+    if order == list(guess.order):
+        return None
+    if any(learned.straight(way) < NEAREST_KM for way in pairwise(order)):
+        return None
+    return _Guess(tuple(order), sum(0 < i < first_other for i in order), guess.roundness)
+
+
 def _straightened(
     learned: _Learned,
     places: list[Waypoint],
@@ -769,6 +890,38 @@ def _one_way(flat: Sequence[_Flat], chosen: list[int], first_other: int, end: in
     if not chosen or min(math.dist(flat[a], flat[b]) for a, b in pairwise(order)) < NEAREST_KM:
         return None
     return _Guess(order, sum(i < first_other for i in chosen), ROUNDEST)
+
+
+def exits_of(
+    places: Sequence[Point], router: Router, passes: Mapping[str, Pass], height: Height
+) -> dict[Point, list[Exit]]:
+    """For each place, how the usual way begins to the closest other one on every side."""
+    crossed = [one.point for one in passes.values()]
+    found: dict[Point, list[Exit]] = {}
+    for place in places:
+        closest: dict[int, tuple[float, float, Point]] = {}
+        for other in places:
+            to = _flat(other, place)
+            kilometres = math.hypot(*to)
+            if EXIT_KM[0] < kilometres < EXIT_KM[1]:
+                angle = math.atan2(to[1], to[0])
+                side = round(angle / math.tau * EXIT_SECTORS) % EXIT_SECTORS
+                closest[side] = min(
+                    closest.get(side, (math.inf, 0.0, other)), (kilometres, angle, other)
+                )
+        found[place] = []
+        for _, angle, other in closest.values():
+            try:
+                (leg,) = router.route([place, other])
+            except NoRouteError:
+                continue
+            is_high = may_be_high(leg.line, height) and bool(
+                unknown_heights(spots([leg], height), crossed)
+            )
+            squares = [part for cell in _steps(leg.line)[:EXIT_STEPS] for part in cell]
+            on_it = frozenset(passes_on(leg.line, passes))
+            found[place].append(Exit(angle, on_it, is_high, squares))
+    return found
 
 
 def _learn(

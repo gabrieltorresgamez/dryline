@@ -1,5 +1,5 @@
 import random
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise, permutations
 from typing import Any, ClassVar
@@ -23,6 +23,7 @@ from dryline.core.generating import (
     MOST_STOPS,
     NO_EASY_ONE,
     WANTED,
+    Exit,
     Shown,
     _dead_ends,
     _Guess,
@@ -33,6 +34,7 @@ from dryline.core.generating import (
     _Roads,
     _steps,
     _straightened,
+    exits_of,
     generate,
     most_riding,
 )
@@ -102,6 +104,14 @@ class RoadsOverTheStart(StraightRoads):
         return [*between(a, START), *between(START, b)[1:]]
 
 
+class SideRoads(StraightRoads):
+    """Every station is at the end of its own road, 2 km to the north of the others."""
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        line = between(*(Point(p.lon, p.lat - 0.018) if p in STATIONS else p for p in (a, b)))
+        return [*([a] if a in STATIONS else []), *line, *([b] if b in STATIONS else [])]
+
+
 class RoadsToTheWest(StraightRoads):
     """No roads east of the start, like at a border."""
 
@@ -124,6 +134,7 @@ def search(
     others_waiting: int = 0,
     end: Point | None = None,
     shown: Sequence[Shown] = (),
+    exits: Mapping[Point, Sequence[Exit]] | None = None,
 ) -> Suggestions:
     pause = None if breaks is None else breaks * HOUR
     ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown, end)
@@ -138,6 +149,7 @@ def search(
         height,
         others_waiting=others_waiting,
         shown=shown,
+        exits=exits,
     )
 
 
@@ -483,6 +495,60 @@ def test_fr2_if_nothing_is_found_soon_it_also_looks_beside_closed_passes() -> No
     # Nearly every way that exists leads around a closed pass, and those are tried last at first.
     passes = [one for one in ring(CLOSED) if one[0].lon < START.lon - 0.1]
     assert len(make(5, passes, router=RoadsToTheWest())) == WANTED
+
+
+def test_qr2_ways_out_known_in_advance_save_routes_and_dead_ends() -> None:
+    exits = exits_of(STATIONS, SideRoads(), {}, lambda _: 400.0)
+    assert all(len(exits[one]) >= 3 for one in STATIONS)
+    without, using = SideRoads(), SideRoads()
+    before, after = make(5, router=without), make(5, router=using, exits=exits)
+    assert len(after) == len(before) == WANTED
+    assert using.asked < 0.75 * without.asked
+    assert not any(one.dead_end_metres for one in after)
+    for one in after:
+        assert repeated(one) <= 0.25
+        assert 0.45 * 5 * HOUR <= one.riding <= 5 * HOUR
+
+
+def test_fr5_ways_out_known_in_advance_dont_change_rides_to_another_place() -> None:
+    end = Point(8.7, 47.2)
+    exits = exits_of(STATIONS, SideRoads(), {}, lambda _: 400.0)
+    asked = [SideRoads(), SideRoads()]
+    without = make(4, router=asked[0], end=end)
+    assert without == make(4, router=asked[1], end=end, exits=exits)
+    assert asked[0].ways == asked[1].ways
+
+
+def test_fr21_fr22_ways_out_that_are_known_say_which_passes_and_high_roads_they_use() -> None:
+    a, b, c = START, Point(8.5, 47.0), Point(8.1, 47.0)
+    known = {"x": Pass("x", "X", Point(8.4, 47.0), OPEN)}
+
+    def height(point: Point) -> float:
+        return 2000.0 if abs(point.lon - 8.2) < 0.02 else 400.0
+
+    (east, west) = exits_of([a, b, c], StraightRoads(), known, height)[a]
+    assert (east.passes, east.is_high) == (frozenset("x"), False)
+    assert (west.passes, west.is_high) == (frozenset(), True)
+    assert len(east.squares) == 160
+
+    flat = [(0.0, 0.0), (15.0, 0.0), (-15.0, 0.0)]
+    usual = _Learned(flat, exits={0: (east, west)})
+    assert usual.exit(0, 1) == _steps(between(a, b))[:80]
+    assert usual.exit(0, 2) == _steps(between(a, c))[:80]
+    assert usual.exit(1, 0) == []
+    # A search around closed passes doesn't learn from ways that it can't use.
+    strict = _Learned(flat, exits=usual.exits, unusable={"x"}, allows_high=False)
+    assert strict.exit(0, 1) == strict.exit(0, 2) == []
+
+
+def test_qr2_ways_beside_one_that_doesnt_exist_count_less() -> None:
+    flat = [(0.0, 0.0), (20.0, 0.0), (20.0, 5.0), (-20.0, 0.0)]
+    learned = _Learned(flat)
+    assert not learned.is_lost((0, 2))
+    learned.lost.append((flat[0], flat[1]))
+    assert learned.is_lost((0, 2))
+    assert learned.is_lost((2, 0))
+    assert not learned.is_lost((0, 3))
 
 
 def test_qr3_the_more_riders_wait_the_fewer_routes_are_asked() -> None:

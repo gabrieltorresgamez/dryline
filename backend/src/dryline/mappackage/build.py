@@ -29,14 +29,17 @@ from typing import Any
 import osmium
 
 from dryline.adapters.heights import HeightReader
+from dryline.content import ContentError, read_folder
 from dryline.core.area import Area
-from dryline.core.content import distance_metres
+from dryline.core.content import Pass, distance_metres
 from dryline.core.near import Nearby
 from dryline.core.routing import Point
 from dryline.mappackage.border import read_border
+from dryline.mappackage.exits import build_exits
 from dryline.mappackage.manifest import (
     MANIFEST_FORMAT,
     MANIFEST_NAME,
+    OPTIONAL_FILES,
     REQUIRED_FILES,
     HeightGrid,
     MapPackageError,
@@ -46,7 +49,7 @@ from dryline.mappackage.manifest import (
 )
 from dryline.mappackage.places import TOWN_SIZES
 from dryline.mappackage.tunnelbuild import build_tunnels
-from dryline.mappackage.tunnels import TUNNELS_NAME
+from dryline.mappackage.tunnels import TUNNELS_NAME, read_tunnels
 
 OSM_URL = "https://download.geofabrik.de/europe/switzerland-latest.osm.pbf"
 HEIGHTS_URL = "https://data.geo.admin.ch/ch.swisstopo.digitales-hoehenmodell_25/data.zip"
@@ -688,6 +691,7 @@ def build_package(
     osm_path: Path | None = None,
     heights_path: Path | None = None,
     threads: int = 2,
+    passes: Mapping[str, Pass] | None = None,
 ) -> Path:
     """Build a complete, verified map package and move it atomically to out_dir."""
     if threads < 1:
@@ -718,9 +722,14 @@ def build_package(
         filtered_osm = work_path / "filtered.osm.pbf"
         _prepare_roads(resolved_osm, border_path, filtered_osm)
         _build_valhalla_tiles(filtered_osm, work_path, staging_dir / "tiles.tar", threads)
+        tunnels = read_tunnels(staging_dir)
+        with HeightReader(
+            staging_dir / "heights.bin", **asdict(heights_grid), tunnels=tunnels
+        ) as reader:
+            build_exits(staging_dir, reader, passes or {})
 
         files_meta: dict[str, dict[str, Any]] = {}
-        for filename in sorted(REQUIRED_FILES):
+        for filename in sorted(REQUIRED_FILES | OPTIONAL_FILES):
             size, digest = sha256_file(staging_dir / filename)
             files_meta[filename] = {"size": size, "sha256": digest}
 
@@ -777,6 +786,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--threads", type=int, default=2, help="Valhalla tile build concurrency (default: 2)"
     )
+    parser.add_argument(
+        "--content", type=Path, default=None, help="Content folder, for the ways out of its passes"
+    )
     args = parser.parse_args(argv)
     try:
         result = build_package(
@@ -785,8 +797,9 @@ def main(argv: list[str] | None = None) -> int:
             osm_path=args.osm,
             heights_path=args.heights,
             threads=args.threads,
+            passes=read_folder(args.content).passes if args.content else None,
         )
-    except (MapPackageError, OSError) as exc:
+    except (MapPackageError, ContentError, OSError) as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 1
     print(f"Map package built at {result}")

@@ -17,6 +17,7 @@ from dryline.adapters.heights import HeightReader
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.core.planning import Suggestions
 from dryline.logs import set_up_logs
+from dryline.mappackage.exits import read_exits
 from dryline.mappackage.places import read_towns
 from dryline.planner import HereGenerator
 
@@ -45,7 +46,10 @@ def _start(package: Path) -> None:
     router = ValhallaRouter(package / "tiles.tar", at_once=1)
     global _generator
     _generator = HereGenerator(
-        router, lambda point: heights.height(point.lon, point.lat), read_towns(package)
+        router,
+        lambda point: heights.height(point.lon, point.lat),
+        read_towns(package),
+        read_exits(package),
     )
 
 
