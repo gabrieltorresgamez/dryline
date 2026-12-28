@@ -81,7 +81,7 @@ export async function fromFile(
     stops = followed;
     if (missed > 100) {
       notes.push(
-        `The ride takes other roads for about ${Math.max(1, Math.round(missed / 1000))} km of your file. No road that Dryline knows is there, or the file has too many turns.`,
+        `When you opened the file, the ride took other roads for about ${Math.max(1, Math.round(missed / 1000))} km of it. No road that Dryline knows is there, or the file has too many turns.`,
       );
     }
   }
