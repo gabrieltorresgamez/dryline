@@ -74,6 +74,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR56 | Should | Above the suggested rides, the app shows for each of the next 5 days how good the best of these rides would be, by the weather along the whole ride. The user can switch the day. Beyond the forecast, it says when to check again. |
 | FR57 | Could | The user can get one random ride instead of a list. It meets the user's weather limits and has no danger. If there is none, the app says so. |
 | FR59 | Should | For each ride, the app suggests what to take for the forecast weather. It never says that something isn't needed, and always says that this is a suggestion on top of full protective gear. |
+| FR60 | Could | In the full view, the app shows how often a dry forecast was right, for which period and places, and that the chance for a whole ride is lower. |
 | FR44 | Must | For dates or parts of a ride beyond the forecast, the system suggests routes without weather ranking and says that no forecast is available yet. |
 
 ### Road status
@@ -225,6 +226,7 @@ Every adapter translates external data into the app's own model and attaches its
 | Map, addresses, elevation profile, road heights | swisstopo | Free, with fair use | © swisstopo |
 | Forecast | Open-Meteo, from MeteoSwiss models | CC BY 4.0, free for non-commercial use | Open-Meteo and MeteoSwiss, with links |
 | Radar and rain forecast for the map | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
+| Measured rain, to check old forecasts | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
 | Closures and roadworks | FEDRO | No raw data may be passed on to third parties | Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP) |
 | Curated loops | This project | CC BY-SA 4.0. Loops contain no OpenStreetMap track (FR31). | Dryline contributors |
 

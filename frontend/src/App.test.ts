@@ -254,6 +254,32 @@ test("FR59: a ride says what to take, and that it is only a suggestion", async (
   expect(document.body.textContent).toMatch(/Only a suggestion.*full protective gear/s);
 });
 
+test("FR60: the full view says how often the forecast was right, and that it isn't for a ride", async () => {
+  await findLoops();
+  await openLoop();
+  const title = await screen.findByRole("heading", { name: "Can I trust this forecast?" });
+  const card = title.closest("section")!.textContent;
+  expect(card).toMatch(/95 of 100\s+days stayed dry at one place/);
+  expect(card).toMatch(/April to October 2026, 9 to 17, 44 weather stations/);
+  expect(card).toMatch(/A ride passes many places, so its chance is lower/);
+  expect(card).toMatch(/Open-Meteo.*MeteoSwiss/s);
+});
+
+test("FR60, FR52: no card in the simple view or without a forecast", async () => {
+  localStorage.setItem("dryline-view", '"simple"');
+  await findLoops();
+  await openLoop();
+  expect(screen.getByRole("heading", { name: "Take with you" })).toBeTruthy();
+  expect(screen.queryByText("Can I trust this forecast?")).toBeNull();
+  cleanup();
+  localStorage.setItem("dryline-view", '"full"');
+  withForecast({ outlook: "unknown", fetched: null, checked: null });
+  await findLoops();
+  await openLoop();
+  await screen.findByRole("heading", { name: "Take with you" });
+  expect(screen.queryByText("Can I trust this forecast?")).toBeNull();
+});
+
 const NOON = Date.parse("2027-07-03T10:00Z"); // 12:00 in Switzerland
 const DAYS = ["03", "04", "05", "06", "07"].map((day) => `2027-07-${day}`);
 const bar = () => within(screen.getByRole("group", { name: /best of these rides/ }));
