@@ -40,12 +40,15 @@ async function prepare(page: Page): Promise<string[]> {
 
 /** With the keyboard. The focus has to be on something afterwards, or the rider starts over. */
 async function press(page: Page, button: Locator, next: Locator) {
+  await expect(button).toHaveJSProperty("tabIndex", 0);
   await button.focus();
   await page.keyboard.press("Enter");
   await expect(next).toBeFocused();
 }
 
+/** And that nothing moves by itself in the meantime. */
 async function checkAccessibility(page: Page, screen: string) {
+  const before = await shifted(page);
   await page.evaluate(AXE);
   for (const theme of THEMES) {
     const problems = await page.evaluate(async (theme) => {
@@ -59,6 +62,7 @@ async function checkAccessibility(page: Page, screen: string) {
     }, theme);
     expect.soft(problems, `${screen}, ${theme}`).toEqual([]);
   }
+  expect.soft(await shifted(page), `something moves on ${screen}`).toBe(before);
   const isWider = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   expect.soft(isWider, `${screen} is wider than the window`).toBe(false);
 }
@@ -72,9 +76,11 @@ function watchShifts(page: Page) {
     const all = window as unknown as { shifted: number };
     all.shifted = 0;
     new PerformanceObserver((list) => {
-      for (const one of list.getEntries()) all.shifted += (one as unknown as Shift).value;
+      for (const one of list.getEntries() as unknown as Shift[])
+        if (!one.hadRecentInput) all.shifted += one.value; // Otherwise the rider did it.
     }).observe({ type: "layout-shift" });
-    interface Shift {
+    interface Shift extends PerformanceEntry {
+      hadRecentInput: boolean;
       value: number;
     }
   });
@@ -111,13 +117,17 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   await expect(page.locator(".holder")).toHaveCount(0);
   expect(await top(), "the list moves when the rides arrive").toBe(before);
   expect(await shifted(page), "something moves when the rides arrive").toBe(shiftedBefore);
+  await expect(title("loops")).toBeFocused();
   await checkAccessibility(page, "list");
 
   await press(page, page.locator("[id^=open-]").first(), title("loop"));
+  const opened = await shifted(page);
+  await page.waitForTimeout(1000); // Heights and other details arrive late.
+  expect(await shifted(page), "something moves on the ride").toBe(opened);
   await checkAccessibility(page, "ride");
 
-  const showMap = page.locator("#show-map");
-  if (await showMap.count()) {
+  if (page.viewportSize()!.width < 640) {
+    const showMap = page.locator("#show-map");
     await press(page, showMap, page.locator("#close-map"));
     await checkAccessibility(page, "map");
     await press(page, page.locator("#close-map"), showMap);
@@ -136,6 +146,7 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   const link = await page.getByLabel("Link", { exact: true }).inputValue();
 
   const other = await context.newPage();
+  await watchShifts(other);
   const alsoWrong = await prepare(other);
   await other.goto(link);
   await expect(other.locator("#shared-title")).toBeFocused();
