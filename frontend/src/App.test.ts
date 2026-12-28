@@ -227,11 +227,11 @@ async function findLoops() {
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
 }
 
-/** Opens the ride that is on the map. */
 /** The four of an open ride. */
 const numbers = () =>
   [...document.querySelectorAll(".facts dl > div")].map((one) => text(one).trim());
 
+/** Opens the ride that is on the map. */
 async function openLoop() {
   await fireEvent.click(await screen.findByRole("button", { name: /Details/, current: true }));
 }
