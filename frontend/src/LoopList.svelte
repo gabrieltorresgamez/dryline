@@ -66,6 +66,26 @@
     if (pointed?.id === loop.id) pointed = null;
   }
 
+  /** In ms, after the cards changed places. A finger on its way would hit another ride. */
+  const SETTLE = 500;
+  let places: string[] = [];
+  /** When they were first seen in their new places, on the clock of the events. */
+  let moved = -SETTLE;
+  $effect(() => {
+    const before = places;
+    places = found.loops.map(({ id }) => id);
+    // New ones at the end move nothing.
+    if (!places.some((id, i) => before[i] && before[i] !== id)) return;
+    moved = Infinity;
+    // The second frame comes after the first one was drawn, however long that took.
+    requestAnimationFrame(() => requestAnimationFrame(() => (moved = performance.now())));
+  });
+
+  /** The keyboard stays on its ride, so what it opens is never another one. */
+  function open(loop: Loop, { detail, timeStamp }: MouseEvent) {
+    if (!detail || timeStamp - moved >= SETTLE) onopen(loop);
+  }
+
   const said = $derived.by(() => {
     const { isBusy, count, added, problem } = making;
     if (added !== undefined) return ""; // Said at the end of the list, where the button is
@@ -229,7 +249,7 @@
           type="button"
           class={["choice", { mapped: hasMaps }]}
           aria-current={selected?.id === loop.id}
-          onclick={() => onopen(loop)}
+          onclick={(event) => open(loop, event)}
           onmousemove={() => (pointed = loop)}
           onmouseleave={() => leave(loop)}
           onfocus={() => (pointed = loop)}
