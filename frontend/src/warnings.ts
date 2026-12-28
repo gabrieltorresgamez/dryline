@@ -41,7 +41,7 @@ const ORDER = Object.keys(LEVELS);
 export const byUrgency = (all: Warning[]) =>
   all.toSorted((a, b) => ORDER.indexOf(a.title) - ORDER.indexOf(b.title));
 
-const ABOUT_DATA: Title[] = ["Old forecast", "Incomplete forecast"];
+export const ABOUT_DATA: Title[] = ["Old forecast", "Incomplete forecast"];
 
 /** Only the names, to compare rides. */
 interface Brief {
