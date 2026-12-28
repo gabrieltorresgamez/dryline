@@ -237,3 +237,54 @@ test("qr6 fr52 the colours and the view are in the settings, and are kept", asyn
   await expect(colours).toHaveValue("auto");
   expect(wrong).toEqual([]);
 });
+
+test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan a ride" }).click();
+  await page.fill("#start", "Bahnhofplatz 1 Zürich");
+  await page.locator("#start-0").click();
+  await page.fill("#date", DAY);
+  await page.fill("#leave", "09:00");
+  await page.fill("#back", "17:00");
+  await page.click("#find");
+  await page.locator("#show-unknown, [id^=open-]").first().waitFor();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  if (await page.locator("#show-unknown").count()) await page.click("#show-unknown");
+  await page.locator("[id^=open-]").first().click();
+  await page.getByRole("button", { name: "Save on this device" }).click();
+  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+
+  let answer = () => {};
+  const isAsked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/days", async (route) => {
+    await isAsked;
+    const { days } = route.request().postDataJSON() as { days: string[] };
+    const day = { outlook: "dry", is_closed: false, warnings: ["ice"] };
+    await route.fulfill({
+      json: days.map((date) => ({ ...day, date, departure: `${date}T09:00:00Z` })),
+    });
+  });
+  await page.reload();
+  const row = page.locator("#saved-title");
+  await expect(row).toContainText("Checking");
+  const top = async () => (await page.locator("#start").boundingBox())!.y;
+  const [before, shiftedBefore] = [await top(), await shifted(page)];
+  expect(before + 48, "the start is not on the first screen").toBeLessThan(
+    page.viewportSize()!.height,
+  );
+  answer();
+  await expect(row).toContainText(/day \d+: /);
+  expect(await top()).toBe(before);
+  expect(await shifted(page)).toBe(shiftedBefore);
+  await checkAccessibility(page, "form with a saved ride");
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: /Check first: ice possible/ }).first(),
+  ).toBeVisible();
+  await checkAccessibility(page, "saved rides");
+  await press(page, page.getByRole("button", { name: /^Delete / }).last(), page.locator("#ride"));
+  expect(wrong).toEqual([]);
+});

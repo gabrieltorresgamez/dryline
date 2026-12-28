@@ -13,10 +13,7 @@
   }: Pick<Entries, "breaks" | "roads" | "limits" | "bike">): string[] {
     const { full, left, reserve } = bike;
     return [
-      ...(breaks === "auto"
-        ? []
-        : [breaks === "0" ? "no breaks" : `${duration(Number(breaks) * 60)} of breaks`]),
-      ...changes(roads, limits),
+      ...changes(breaks, roads, limits),
       ...(full
         ? [`range of ${entered(bike)}`]
         : [
@@ -30,7 +27,6 @@
 <script lang="ts">
   import { tick } from "svelte";
   import type { Ride, Start } from "./api";
-  import Select from "./Select.svelte";
   import PlaceField from "./PlaceField.svelte";
 
   let {
@@ -240,34 +236,24 @@
         bind:value={entries.riding}
       />
     </div>
-    {#if !isSimple}
-      <div>
-        <label for="breaks">Breaks</label>
-        <Select id="breaks" bind:value={entries.breaks}>
-          <option value="auto">Automatic</option>
-          <option value="0">None</option>
-          {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
-            <option value={String(minutes)}>{duration(minutes * 60)}</option>
-          {/each}
-        </Select>
-      </div>
-    {/if}
     <div class="extras">
       {#if isSimple && others.length}
         <p class="meta-small">Also set: {others.join(", ")}.</p>
         <button type="button" class="control" onclick={reset}>Reset</button>
       {/if}
       {#if entries.breaks === "auto"}
-        <p class="meta-small">
-          {isSimple ? "Breaks:" : "Automatic:"} 15 min for each 1 h 30 min of riding.
-        </p>
+        <p class="meta-small">Breaks: 15 min every 1.5 h</p>
       {/if}
       <button id="options" type="button" class="quiet" onclick={() => onview(!isSimple)}>
         {isSimple ? "More options" : "Fewer options"}
       </button>
     </div>
     {#if !isSimple}
-      <Preferences bind:roads={entries.roads} bind:limits={entries.limits} />
+      <Preferences
+        bind:breaks={entries.breaks}
+        bind:roads={entries.roads}
+        bind:limits={entries.limits}
+      />
       <Fuel bind:bike={entries.bike} />
     {/if}
     {#if !own && !isSimple}
