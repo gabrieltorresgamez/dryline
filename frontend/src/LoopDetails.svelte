@@ -2,8 +2,10 @@
   import type { Snippet } from "svelte";
   import type { Loop } from "./api";
   import { isLink, longDate } from "./format";
+  import ForecastScore from "./ForecastScore.svelte";
   import Disruptions from "./Disruptions.svelte";
   import Stops from "./Stops.svelte";
+  import Take from "./Take.svelte";
   import Warning from "./Warning.svelte";
   import { warnings } from "./warnings";
 
@@ -28,7 +30,9 @@
     {/each}
   </div>
 {/if}
+<Take {loop} />
 {@render children?.()}
+{#if !isSimple && loop.forecast.fetched}<ForecastScore />{/if}
 {#each known as pass (pass.name)}
   <p class="meta-small">
     {pass.name}: {pass.status}, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a

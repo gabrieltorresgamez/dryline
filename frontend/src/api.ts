@@ -75,7 +75,10 @@ export interface Part {
   /** Null: not fully known. Missing in rides that were saved before it existed. */
   least_rain?: number | null;
   rain_probability: number | null;
+  /** The lowest. */
   temperature: number | null;
+  /** Null: not fully known. Missing in rides that were saved before it existed. */
+  warmest?: number | null;
   gusts: number | null;
   /** The strongest mean wind in km/h. Null: not fully known. Missing in older saved rides. */
   wind?: number | null;
@@ -206,6 +209,8 @@ export interface Suggestions {
   available: number;
   /** When the traffic feed last answered. null: never, or it is off. */
   closures_checked: string | null;
+  /** The best of these loops on each day that was asked for. null: not known (FR56). */
+  best_days?: DayOutlook[] | null;
   /** Set by the page itself, which can stay open for hours. */
   closures_old?: boolean;
   /** Set by the page itself, if the server had a problem with the loops picked by hand. */
@@ -273,13 +278,14 @@ const NOTHING: Suggestions = {
   avoids_unknown: false,
   available: 0,
   closures_checked: null,
+  best_days: [],
 };
 
 /** Loops picked by hand. If only they have a problem, Dryline can still make others. */
-export async function findLoops(ride: Ride): Promise<Suggestions> {
+export async function findLoops(ride: Ride, days: string[] = []): Promise<Suggestions> {
   if (ride.end) return NOTHING; // All of them come back to the start.
   try {
-    return await post<Suggestions>("/api/suggestions", details(ride));
+    return await post<Suggestions>("/api/suggestions", { ...details(ride), days });
   } catch (error) {
     if (!(error instanceof ApiError) || error.status !== 500) throw error;
     return { ...NOTHING, is_partial: true };
@@ -294,6 +300,7 @@ export async function makeLoops(
   ride: Ride,
   shown: Loop[],
   signal: AbortSignal,
+  days: string[] = [],
 ): Promise<Suggestions> {
   const others = shown.map(({ name, waypoints }) => ({
     name,
@@ -301,7 +308,7 @@ export async function makeLoops(
   }));
   const found = await post<Suggestions>(
     "/api/generated",
-    { ...details(ride), shown: others },
+    { ...details(ride), shown: others, days },
     signal,
   );
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
@@ -361,26 +368,68 @@ export async function rideOver(
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };
 }
 
-/** What the rider has to know before choosing this day. */
+/** What the rider has to know about the best ride before choosing this day. */
 export interface DayOutlook {
   date: string;
   outlook: Forecast["outlook"];
+  over: Forecast["over"];
+  is_sunny: boolean;
   departure: string;
+  /** When the forecast was last known to be the newest. */
+  checked: string | null;
   is_closed: boolean;
   warnings: ("ice" | "storm" | "gusts" | "wet" | "dark" | "unknown" | "closure")[];
+  /** To compare it with another answer, like a forecast. */
+  rank: number[];
 }
 
-/** The outlook of one ride on several days. Days that are over are left out. */
-export function daysOf(stops: Position[], ride: Ride, days: string[]): Promise<DayOutlook[]> {
-  return post("/api/days", {
-    stops: stops.map(place),
-    days,
-    leave: ride.leave,
-    back: ride.back,
-    break_minutes: ride.breakMinutes,
-    roads: ride.roads,
-    limits: ride.limits,
+const several = (rides: Position[][], ride: Ride) => ({
+  rides: rides.map((stops) => stops.map(place)),
+  leave: ride.leave,
+  back: ride.back,
+  break_minutes: ride.breakMinutes,
+  roads: ride.roads,
+  limits: ride.limits,
+});
+
+/** The best of these rides on each day. Days that have too little time left are left out. */
+export const daysOf = (rides: Position[][], ride: Ride, days: string[]): Promise<DayOutlook[]> =>
+  post("/api/days", { ...several(rides, ride), days });
+
+/** The server compares no more rides. */
+const MOST_COMPARED = 50;
+
+const stopsOf = (loops: Loop[], { start, end }: Ride): Position[][] =>
+  loops
+    .slice(0, MOST_COMPARED)
+    .map(({ waypoints }) => [
+      start.position,
+      ...waypoints.map(({ lon, lat }): Position => [+lon.toFixed(6), +lat.toFixed(6)]),
+      (end ?? start).position,
+    ]);
+
+/** With the rules of a search, because a detour or an old status can leave out a loop (FR56). */
+const ofSearch = (loops: Loop[], ride: Ride) => ({
+  ...several(stopsOf(loops, ride), ride),
+  max_riding_minutes: ride.maxRidingMinutes,
+  include_unknown: ride.includeUnknown ?? false,
+});
+
+/** The best of these loops on each day. Days that none of them fits are left out. */
+export const loopDays = (loops: Loop[], ride: Ride, days: string[]): Promise<DayOutlook[]> =>
+  post("/api/days", { ...ofSearch(loops, ride), days });
+
+/** The same loops on another day, the best first. Without those that don't fit it. */
+export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
+  const { date, fuel } = ride;
+  const body = { ...ofSearch(loops, ride), date, fuel };
+  const found = await post<Suggestions>("/api/day", body);
+  const same = found.loops.map((loop) => {
+    const before = loops[Number(loop.id)]!;
+    const { id, name, description, draft, dead_end_metres, waypoints, isGenerated } = before;
+    return { ...loop, id, name, description, draft, dead_end_metres, waypoints, isGenerated };
   });
+  return { ...found, loops: same };
 }
 
 export function followTrack(
