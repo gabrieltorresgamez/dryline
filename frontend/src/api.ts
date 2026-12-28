@@ -75,7 +75,10 @@ export interface Part {
   /** Null: not fully known. Missing in rides that were saved before it existed. */
   least_rain?: number | null;
   rain_probability: number | null;
+  /** The lowest. */
   temperature: number | null;
+  /** Null: not fully known. Missing in rides that were saved before it existed. */
+  warmest?: number | null;
   gusts: number | null;
   /** The strongest mean wind in km/h. Null: not fully known. Missing in older saved rides. */
   wind?: number | null;
