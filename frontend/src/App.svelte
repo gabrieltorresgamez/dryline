@@ -22,7 +22,7 @@
   } from "./api";
   import DayBar from "./DayBar.svelte";
   import { nextDaylight, tomorrow } from "./daylight";
-  import { agedDays, nextDays, noOutlook } from "./days";
+  import { agedDays, bestOf, nextDays } from "./days";
   import Export from "./Export.svelte";
   import { dayName, duration, minutesLater, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
@@ -313,7 +313,7 @@
   /** Of this search, also those that don't fit on the day that is shown. */
   let all: Loop[] = [];
   /** What the search left out, and for which day. */
-  let left: Pick<Suggestions, "closed" | "unknown"> & { date: string };
+  let left: Pick<Suggestions, "closed" | "unknown" | "best_days"> & { date: string };
   let search = new AbortController();
 
   /** Shows the newest request only. Gives back whether it worked. */
@@ -554,7 +554,6 @@
           ({ view, isOpen, own, ride, found, selected, suggestions, loaded, making } = whole);
           // They were stopped by the update.
           if (making.isBusy) void makeMore(ride!, making.added !== undefined);
-          else if (!week.found) void rate(ride!, (search = new AbortController()).signal);
           age();
           void focus(
             view === "loops" && !isOpen
@@ -571,13 +570,14 @@
 
   async function find(asked: Ride) {
     const from = view;
+    const days = nextDays(asked.date, asked.back);
     const worked = await show(
-      () => findLoops(asked),
+      () => findLoops(asked, ratedOf(asked, days)),
       () => {
         ride = asked;
         suggestions = found;
         left = { ...found!, date: asked.date };
-        week = { days: nextDays(asked.date, asked.back), found: null };
+        week = { days, found: null };
         dayProblem = "";
         view = "loops";
         if (isWelcome) {
@@ -611,13 +611,22 @@
     const count = kept().filter((loop) => loop.isGenerated).length;
     const added = isFurther ? 0 : undefined;
     making = { isBusy: true, count, added, problem: "" };
+    const rated = leaveTrip ? [] : ratedOf(asked, week.days);
+    /** The bar, with the days of the new loops. */
+    const rate = (...more: Suggestions["best_days"][]) => {
+      if (!rated.length) return;
+      const found = bestOf(rated, isFurther ? week.found : left.best_days, ...more);
+      week = { days: rated, found: agedDays(found) };
+    };
     try {
       const made = await makeLoops(
         asked,
         asked.end ? [] : (isFurther ? all : kept()).slice(0, MOST_SHOWN),
         current.signal,
+        rated,
       );
       if (current.signal.aborted) return;
+      rate(made.best_days);
       const more = made.loops.length;
       making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
       if (!suggestions) return;
@@ -647,23 +656,12 @@
       if (current.signal.aborted) return;
       making = { isBusy: false, count, added, problem: message(error) };
       if (!isFurther && !leaveTrip) all = suggestions?.loops ?? [];
-    } finally {
-      if (!leaveTrip) void rate(asked, current.signal);
+      rate();
     }
   }
 
   /** Beyond the forecast, there is nothing to ask for. */
-  async function rate(asked: Ride, signal: AbortSignal) {
-    const { days } = week;
-    if (signal.aborted || !all.length || !days.includes(asked.date)) return;
-    let answer: DayOutlook[];
-    try {
-      answer = await loopDays(all, asked, days, signal);
-    } catch {
-      answer = days.map(noOutlook);
-    }
-    if (!signal.aborted) week = { days, found: answer };
-  }
+  const ratedOf = (asked: Ride, days: string[]) => (days.includes(asked.date) ? days : []);
 
   /** The same loops on another day. */
   async function showDay(day: string): Promise<boolean> {
