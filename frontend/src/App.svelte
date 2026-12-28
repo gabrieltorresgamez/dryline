@@ -74,7 +74,7 @@
   import Settings from "./Settings.svelte";
   import Sources from "./Sources.svelte";
   import { surprise } from "./surprise";
-  import { warnings } from "./warnings";
+  import { noted, warnings } from "./warnings";
   import type { Height } from "./swisstopo";
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
   import Welcome from "./Welcome.svelte";
@@ -208,6 +208,11 @@
   /** The list to go back to from the rider's own ride. */
   let suggestions = $state.raw<Suggestions | null>(null);
   let own = $state.raw<Own | null>(null);
+  /** Otherwise the rider only looks at it, in the same order as any other ride. */
+  let isEditing = $state(false);
+  const showsEditor = $derived(view === "own" && isEditing && !isSimple);
+  /** It was on this device, and is calculated again. */
+  let isReopened = $state(false);
   let shared = $state.raw<Shared | null>(null);
   /** Of the shared ride. The address can be that of a passport for a moment. */
   let rideLink = $state("");
@@ -442,6 +447,8 @@
     run++;
     stopSearch();
     own = plan;
+    isEditing = false;
+    isReopened = true;
     start = asked.start;
     setEnd(plan.end);
     ride = asked;
@@ -886,6 +893,7 @@
       },
       () => {
         own = opened.own;
+        isEditing = isReopened = false;
         start = opened.start;
         setEnd(opened.own.end);
         ride = { ...asked, start, end };
@@ -906,6 +914,8 @@
     news = "";
     busy = false;
     own = ownOf(loop);
+    isEditing = true;
+    isReopened = false;
     found = { ...found!, loops: [loop], closed: [], unknown: [] };
     sharing = false;
     problem = "";
@@ -940,6 +950,11 @@
     notes: [],
   });
 
+  function startEditing() {
+    isEditing = true;
+    void focus("own-title");
+  }
+
   /** Shows the new order at once, and goes back to the last one that works if this one doesn't. */
   let working: Own | null = null;
   async function change(waypoints: Waypoint[]) {
@@ -965,15 +980,15 @@
 
   /** Of the ride on the screen, with those about the list of closed roads. */
   const allWarnings = () => [
-    ...warnings(selected!).map(({ title, text }) => `${title}. ${text}`),
-    ...(found!.closures_old ? ["Old list of closed roads."] : []),
-    ...(isListMissing(found!) ? ["No list of closed roads."] : []),
+    ...noted(selected!),
+    ...(found!.closures_old ? ["Old list of closed roads"] : []),
+    ...(isListMissing(found!) ? ["No list of closed roads"] : []),
   ];
 
   /** The warnings are below the waypoints, where the rider doesn't notice a new one. */
   function newsAfter(before: string[]): string {
     const added = allWarnings().filter((one) => !before.includes(one));
-    return `Calculated again. ${added.length ? `New warnings: ${added.join(" ")}` : "No new warnings."}`;
+    return `Calculated again. ${added.length ? `New warnings: ${added.join(". ")}.` : "No new warnings."}`;
   }
 
   function moveWaypoint(i: number, position: Position) {
@@ -1109,7 +1124,7 @@
     if (problem === LOST) return LOST;
     if (heard) return heard;
     if (sharing) return "Tap to pick the place";
-    return view === "own" && !isSimple ? "Tap to add a waypoint, or drag a number" : "";
+    return showsEditor ? "Tap to add a waypoint, or drag a number" : "";
   });
 
   const hasPlaces = $derived((isSimple ? null : wantsPlaces) ?? !!selected?.fuel);
@@ -1302,7 +1317,7 @@
               type="button"
               class="control"
               aria-label="Edit waypoints"
-              onclick={() => edit(loop)}
+              onclick={() => (view === "own" ? startEditing() : edit(loop))}
             >
               Edit
             </button>
@@ -1522,11 +1537,22 @@
                   : ""}
                 {#if isSimple && others.length}<br />Also set: {others.join(", ")}{/if}
               </p>
+              {#if isReopened}
+                <p class="seen">
+                  {#if loaded}
+                    This is how the ride was on {dayAndClock(loaded)}. The weather and the roads can
+                    have changed.
+                  {:else}
+                    Calculated again since you opened it.
+                  {/if}
+                </p>
+              {/if}
               {#each own.notes as note (note)}<p>{note}</p>{/each}
               <div class={["facts", { busy }]}>
                 <LoopFacts loop={selected} isOneWay={own.end !== null} />
+                {#if !showsEditor}<LoopWeather loop={selected} />{/if}
               </div>
-              {#if !sharing && !isSimple}
+              {#if showsEditor && !sharing}
                 <WaypointEditor
                   {own}
                   start={ride.start}
@@ -1536,9 +1562,9 @@
                 />
               {/if}
               <p role="status" class="hidden">{news}</p>
-              {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-              {@render lastSeen()}
-              <div class={["facts", { busy }]}><LoopWeather loop={selected} /></div>
+              {#if showsEditor}
+                <div class={["facts", { busy }]}><LoopWeather loop={selected} /></div>
+              {/if}
               {#if isTooLong}
                 <p>
                   This is more than you planned. It takes
@@ -1546,12 +1572,14 @@
                 </p>
               {/if}
               <LoopDetails {found} loop={selected} {isSimple}>
-                {#if !isWide.current}{@render rideActions(selected, own, false)}{/if}
+                {#if !isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
                 {@render sharePanel(selected, own)}
                 {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
               </LoopDetails>
               <Sources {found} loops={[selected]} />
-              {#if isWide.current}{@render rideActions(selected, own, false)}{/if}
+              <!-- Here, it pushes nothing away, and the styles keep it in sight. -->
+              {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+              {#if isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
             </section>
           {:else if view === "shared"}
             <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
@@ -1692,7 +1720,7 @@
             onselect={view === "loops" && !sharing && !listener && problem !== LOST
               ? selectLoop
               : undefined}
-            onmove={view === "own" && !sharing && !isSimple ? moveWaypoint : undefined}
+            onmove={showsEditor && !sharing ? moveWaypoint : undefined}
           />{/if}
         <div class="layers" bind:offsetHeight={layersHeight}>
           {#if !isSimple}
@@ -1804,7 +1832,12 @@
     justify-self: start;
   }
 
-  /* In sight also while the rider is at the first of many waypoints. */
+  /* As high as the longer text, so that nothing moves once the ride is calculated again. */
+  .seen {
+    min-height: 3lh;
+  }
+
+  /* In sight wherever the rider is on the page. */
   .own .problem {
     position: var(--go-position);
     z-index: 1;
