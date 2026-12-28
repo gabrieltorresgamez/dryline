@@ -18,7 +18,7 @@
   import Warning from "./Warning.svelte";
   import WarningIcon from "./WarningIcon.svelte";
   import { levelOf, onCard } from "./warnings";
-  import { tick } from "svelte";
+  import { type Snippet, tick } from "svelte";
   import { flip } from "svelte/animate";
   import { prefersReducedMotion } from "svelte/motion";
   import { clock, outlook } from "./weather";
@@ -35,6 +35,7 @@
     selected,
     onopen,
     pointed = $bindable(),
+    days,
   }: {
     found: Suggestions;
     busy: boolean;
@@ -53,6 +54,8 @@
     onopen: (loop: Loop) => void;
     /** With the mouse or the keyboard, before opening it. */
     pointed: Loop | null;
+    /** The weather of the next days (FR56). */
+    days: Snippet;
   } = $props();
 
   // A card that goes away doesn't always say that the mouse left.
@@ -168,6 +171,7 @@
     {:else if found.unknown.length || found.avoids_unknown}No {what} is known to be open
     {:else}No {what} fits your day{/if}
   </h2>
+  {#if !isRest && (found.loops.length || making.isBusy)}{@render days()}{/if}
 
   <p role="status" class={{ hidden: !said && !order }}>
     <span class={{ hidden: order }}>{said}</span>
@@ -214,7 +218,7 @@
     </p>
   {/each}
 
-  <ul>
+  <ul class={{ busy }} inert={busy}>
     {#each cards as { loop, shown, more }, i (loop.id)}
       <li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 280 }}>
         <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
@@ -333,6 +337,10 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .busy {
+    opacity: 0.5;
   }
 
   .content {

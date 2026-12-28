@@ -364,26 +364,59 @@ export async function rideOver(
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };
 }
 
-/** What the rider has to know before choosing this day. */
+/** What the rider has to know about the best ride before choosing this day. */
 export interface DayOutlook {
   date: string;
   outlook: Forecast["outlook"];
+  over: Forecast["over"];
+  is_sunny: boolean;
   departure: string;
+  /** When the forecast was last known to be the newest. */
+  checked: string | null;
   is_closed: boolean;
   warnings: ("ice" | "storm" | "gusts" | "wet" | "dark" | "unknown" | "closure")[];
 }
 
-/** The outlook of one ride on several days. Days that are over are left out. */
-export function daysOf(stops: Position[], ride: Ride, days: string[]): Promise<DayOutlook[]> {
-  return post("/api/days", {
-    stops: stops.map(place),
-    days,
-    leave: ride.leave,
-    back: ride.back,
-    break_minutes: ride.breakMinutes,
-    roads: ride.roads,
-    limits: ride.limits,
+const several = (rides: Position[][], ride: Ride) => ({
+  rides: rides.map((stops) => stops.map(place)),
+  leave: ride.leave,
+  back: ride.back,
+  break_minutes: ride.breakMinutes,
+  roads: ride.roads,
+  limits: ride.limits,
+});
+
+/** The best of these rides on each day. Days without time for any of them are left out. */
+export const daysOf = (
+  rides: Position[][],
+  ride: Ride,
+  days: string[],
+  signal?: AbortSignal,
+): Promise<DayOutlook[]> => post("/api/days", { ...several(rides, ride), days }, signal);
+
+/** The server compares no more rides. */
+const MOST_COMPARED = 50;
+
+export const stopsOf = (loops: Loop[], { start, end }: Ride): Position[][] =>
+  loops
+    .slice(0, MOST_COMPARED)
+    .map(({ waypoints }) => [
+      start.position,
+      ...waypoints.map(({ lon, lat }): Position => [+lon.toFixed(6), +lat.toFixed(6)]),
+      (end ?? start).position,
+    ]);
+
+/** The same loops on another day, the best first. Without those that no longer fit into today. */
+export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
+  const { date, fuel } = ride;
+  const body = { ...several(stopsOf(loops, ride), ride), date, fuel };
+  const found = await post<Suggestions>("/api/day", body);
+  const same = found.loops.map((loop) => {
+    const before = loops[Number(loop.id)]!;
+    const { id, name, description, draft, dead_end_metres, waypoints, isGenerated } = before;
+    return { ...loop, id, name, description, draft, dead_end_metres, waypoints, isGenerated };
   });
+  return { ...found, loops: same };
 }
 
 export function followTrack(

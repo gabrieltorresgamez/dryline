@@ -27,7 +27,8 @@ TOWNS = {
     "Chur": (9.5293, 46.8530),
 }
 HOURS = (3, 5, 7)
-DAY = (date.today() + timedelta(days=30)).isoformat()
+DAYS = [(date.today() + timedelta(days=30 + i)).isoformat() for i in range(5)]
+DAY = DAYS[0]
 USERS = 100
 ENOUGH = 16  # Rides with a loop at all. On this day, no pass has a status.
 WANTED = 5
@@ -49,7 +50,8 @@ def ask(host: str, path: str, ride: dict[str, object]) -> tuple[list[dict[str, o
         return [], math.inf  # Too many were waiting.
     if answer.status != 200:
         raise SystemExit(f"{path}: status {answer.status}")
-    return json.loads(content)["loops"], time.monotonic() - start
+    found = json.loads(content)
+    return found if path == "/api/days" else found["loops"], time.monotonic() - start
 
 
 def ride(place: tuple[float, float], hours: float, *, include_unknown: bool) -> dict[str, object]:
@@ -227,12 +229,21 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
     towns = list(TOWNS.values())
     curated: list[float] = []
     generated: list[float] = []
+    bars: list[float] = []
 
     def search(asked: dict[str, object]) -> None:
         # Like the page, which asks for the generated ones once the curated ones are there.
         first = ask(host, "/api/suggestions", asked)[1]
         curated.append(first)
-        generated.append(first + ask(host, "/api/generated", asked)[1])
+        loops, second = ask(host, "/api/generated", asked)
+        generated.append(first + second)
+        if loops:  # The bar with the best days (FR56), which fills after the loops are there.
+            stops = [
+                [asked["start"], *({"lon": p["lon"], "lat": p["lat"]} for p in its), asked["start"]]  # type: ignore[attr-defined]
+                for its in (loop["waypoints"] for loop in loops)
+            ]
+            times = {"leave": asked["leave"], "back": asked["back"]}
+            bars.append(ask(host, "/api/days", {"rides": stops, "days": DAYS, **times})[1])
 
     count = round(seconds * per_second)
     begin = time.monotonic()
@@ -249,7 +260,7 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
         for job in jobs:
             job.result()
     results = []
-    for name, times in (("curated", curated), ("generated", generated)):
+    for name, times in (("curated", curated), ("generated", generated), ("day bar", bars)):
         times.sort()
         results.append(times[math.ceil(len(times) * 0.95) - 1])
         print(

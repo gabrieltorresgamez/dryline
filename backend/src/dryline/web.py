@@ -7,7 +7,7 @@ import threading
 from base64 import b64encode
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import asynccontextmanager, nullcontext
+from contextlib import asynccontextmanager, nullcontext, suppress
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
@@ -81,7 +81,7 @@ from dryline.limits import (
     RateLimit,
 )
 from dryline.mappackage.manifest import MapPackageError
-from dryline.planner import Found, OutsideError, Planner, Ranked, rank_of
+from dryline.planner import Found, OutsideError, Planner, Ranked, is_closed, rank_of, within
 from dryline.settings import DEFAULT_SOURCE_URL
 
 if TYPE_CHECKING:
@@ -96,6 +96,7 @@ SWITZERLAND = ZoneInfo("Europe/Zurich")
 MOST_RAIN_HOURS = 72  # More than any ride
 GENERATED_AT_ONCE = 3  # A fourth thread is for everything that must answer quickly (QR2).
 MANY_SEARCHING = "Many riders are searching right now. Try again in a minute."
+MOST_COMPARED = 50  # A list of up to 40 loops can get some more, but no more after that.
 MOST_SHOWN = 40  # Loops in one list. The page asks for no more either.
 MOST_WAITING = 20  # More would wait longer than a rider does.
 MOST_OFF_METRES = 1.0  # Of the line on the screen. GPX files and saved rides add 3 m to it.
@@ -218,11 +219,13 @@ class OwnRideRequest(BaseModel):
     fuel: FuelRequest | None = None
 
 
-class DaysRequest(BaseModel):
-    """A saved ride, and the days on which it could be ridden (FR30)."""
+class SeveralRequest(BaseModel):
+    """Rides with the same times, each with its start and end."""
 
-    stops: Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]
-    days: Annotated[list[Day], Field(min_length=1, max_length=5)]
+    rides: Annotated[
+        list[Annotated[list[Position], Field(min_length=2, max_length=MAX_STOPS + 2)]],
+        Field(min_length=1, max_length=MOST_COMPARED),
+    ]
     leave: LocalTime
     back: LocalTime
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
@@ -230,12 +233,28 @@ class DaysRequest(BaseModel):
     limits: LimitsRequest = LimitsRequest()
 
 
+class DaysRequest(SeveralRequest):
+    """On which of these days is the best of the rides good (FR30, FR56)?"""
+
+    days: Annotated[list[Day], Field(min_length=1, max_length=5)]
+
+
+class DayRequest(SeveralRequest):
+    """All of the rides on another day (FR56)."""
+
+    date: Day
+    fuel: FuelRequest | None = None
+
+
 class DayAnswer(BaseModel):
-    """What the rider has to know before choosing this day."""
+    """What the rider has to know about the best ride before choosing this day."""
 
     date: date
     outlook: Outlook
+    over: list[Excess]
+    is_sunny: bool
     departure: datetime
+    checked: datetime | None  # When the forecast was last known to be the newest
     is_closed: bool
     warnings: list[DayWarning]
 
@@ -766,7 +785,8 @@ def _suggestion_answer(
 
 
 def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
-    ((ride, forecast),) = ranked.fitting
+    """Of the best ride."""
+    ride, forecast = ranked.fitting[0]
     loop = _loop_answer(ride, forecast, ranked, limits, lambda _: ())
     states = [one.status for one in loop.passes]
     weather = forecast.weather
@@ -782,8 +802,11 @@ def _day_answer(day: date, ranked: Ranked, limits: Limits) -> DayAnswer:
     return DayAnswer(
         date=day,
         outlook=forecast.outlook,
+        over=loop.forecast.over,
+        is_sunny=loop.forecast.is_sunny,
         departure=forecast.departure,
-        is_closed="closed" in states or loop.closed_road is not None,
+        checked=loop.forecast.checked,
+        is_closed=is_closed(ride, ranked.statuses),
         warnings=[name for name, applies in warnings.items() if applies],
     )
 
@@ -934,7 +957,7 @@ def create_app(
         leave: datetime,
         back: datetime,
         now: datetime,
-        request: SuggestionRequest | OwnRideRequest,
+        request: SuggestionRequest | OwnRideRequest | DayRequest,
     ) -> Response:
         limits = request.limits.limits
         answer = _suggestion_answer(
@@ -981,37 +1004,57 @@ def create_app(
         found = await in_pool(partial(planner.own, ride, request.roads.roads))
         return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
 
-    @app.post("/api/days")
-    async def days(request: DaysRequest) -> list[DayAnswer]:
-        """The outlook of one ride on several days. Days that are over are left out."""
-        if planner is None:
-            raise HTTPException(503, STILL_LOADING)
+    async def on_days(
+        planner: Planner, request: SeveralRequest, days: Iterable[date]
+    ) -> list[tuple[date, Found, datetime, datetime, datetime]]:
+        """Each day with its rides and its times. Days without time for any ride are left out."""
         if request.back <= request.leave:
             raise HTTPException(422, "The time to be back must be after the time you leave.")
+        left = []
+        for day in dict.fromkeys(days):
+            with suppress(HTTPException):  # It is over.
+                left.append((day, *times(day, request.leave, request.back)))
+        breaks = None if request.break_minutes is None else timedelta(minutes=request.break_minutes)
+        rides = [tuple(Point(stop.lon, stop.lat) for stop in stops) for stops in request.rides]
+        asked = [
+            [OwnRide(stops, day, leave, back, breaks) for stops in rides]
+            for day, leave, back, _ in left
+        ]
+        all_found = await in_pool(partial(planner.own_on_days, asked, request.roads.roads))
+        answer = []
+        for (day, leave, back, now), found in zip(left, all_found, strict=True):
+            if leave > in_utc(day, request.leave):  # Too little can be left of today.
+                found = within(found, back - leave)
+            if found.places:
+                answer.append((day, found, leave, back, now))
+        return answer
+
+    @app.post("/api/days")
+    async def days(request: DaysRequest) -> list[DayAnswer]:
+        """The outlook of the best ride on several days."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
         limits = request.limits.limits
-        found = []
-        for day in dict.fromkeys(request.days):
-            try:
-                leave, back, now = times(day, request.leave, request.back)
-            except HTTPException:
-                continue
-            ride = OwnRide(
-                stops=tuple(Point(stop.lon, stop.lat) for stop in request.stops),
-                day=day,
-                leave=leave,
-                back=back,
-                breaks=None
-                if request.break_minutes is None
-                else timedelta(minutes=request.break_minutes),
-            )
-            one = await in_pool(partial(planner.own, ride, request.roads.roads))
-            (loop,) = one.suggestions.fitting
-            is_late = leave > in_utc(day, request.leave)
-            if is_late and leave + loop.riding + loop.breaks > back:
-                continue  # Too little is left of today.
-            ranked = await asyncio.to_thread(planner.rank, one, leave, back, now, limits)
-            found.append(_day_answer(day, ranked, limits))
-        return found
+
+        def best(day: date, *found: *tuple[Found, datetime, datetime, datetime]) -> DayAnswer:
+            return _day_answer(day, planner.rank(*found, limits), limits)
+
+        return [
+            await asyncio.to_thread(best, *one)
+            for one in await on_days(planner, request, request.days)
+        ]
+
+    @app.post("/api/day", response_model=SuggestionAnswer)
+    async def one_day(request: DayRequest) -> Response:
+        """All rides of a list on another day, the best first."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        times(request.date, request.leave, request.back)  # Says what is wrong with them.
+        found = await on_days(planner, request, [request.date])
+        if not found:
+            raise HTTPException(422, "Too little is left of this day for these rides.")
+        ((_, rides, leave, back, now),) = found
+        return await asyncio.to_thread(rank, planner, rides, leave, back, now, request)
 
     @app.post(TRACK_PATH)
     async def follow(request: TrackRequest) -> TrackAnswer:
