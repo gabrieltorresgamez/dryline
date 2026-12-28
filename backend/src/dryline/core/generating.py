@@ -85,7 +85,8 @@ NEAR_METRES = 5_000.0  # plus this.
 TOWN_METRES = 400.0  # From the way to the middle of a town in its name
 HOME_METRES = 5_000.0  # Towns closer to the start say little.
 
-# Those of the ways out in the map package too. Changing one of these four needs a new package.
+# STEP_METRES, CELL_METRES, NORTH, and EAST are also in the map package, in the ways out of places.
+# Changing one of them needs a new package.
 STEP_METRES = 100.0
 MOST_SHOWN_STEPS = 150_000  # 15,000 km, or 40 rides of 8 hours. They need the most memory.
 CELL_METRES = 75.0
@@ -173,6 +174,7 @@ class _Learned:
     unusable: Set[str] = frozenset()  # Ways out over these passes say nothing,
     allows_high: bool = True  # and without this, those over unknown high roads neither.
     spurs: dict[tuple[int, int, int], int] = field(default_factory=dict)
+    usual_spurs: dict[tuple[int, int], int] = field(default_factory=dict)
     lost: list[tuple[_Flat, _Flat]] = field(default_factory=list)  # Ways that don't exist
     near_lost: dict[_Way, tuple[int, bool]] = field(default_factory=dict)  # After how many of them
 
@@ -201,25 +203,40 @@ class _Learned:
         self.used[way] = self.hours[way] * _same(self.steps[way], self.taken)
 
     def spur(self, before: int, stop: int, after: int) -> int:
-        """For how many steps the way out of a stop probably uses the road of the way in."""
+        """For how many steps the way out of a stop probably uses the road of the way in.
+
+        The first estimate stays when its ways are calculated. Measured: a new one isn't better.
+        """
         key = before, stop, after
         if key not in self.spurs:
             into, out = self.steps.get((before, stop)), self.steps.get((stop, after))
-            back = into[::-1] if into else self.exit(stop, before)
-            self.spurs[key] = _same_road(back, out or self.exit(stop, after))
+            if into or out:
+                back = into[::-1] if into else _cells(self.exit(stop, before))
+                self.spurs[key] = _same_road(back, out or _cells(self.exit(stop, after)))
+            else:
+                self.spurs[key] = self._usual_spur(self.exit(stop, before), self.exit(stop, after))
         return self.spurs[key]
 
-    def exit(self, stop: int, to: int) -> list[_Cell]:
-        """How the way there probably begins. Empty if that isn't known."""
+    def _usual_spur(self, back: Exit | None, out: Exit | None) -> int:
+        """Many guesses share the same two ways out of a place."""
+        if not back or not out:
+            return 0
+        key = id(back), id(out)
+        if key not in self.usual_spurs:
+            self.usual_spurs[key] = _same_road(_cells(back), _cells(out))
+        return self.usual_spurs[key]
+
+    def exit(self, stop: int, to: int) -> Exit | None:
+        """How the way there probably begins, if that is known."""
         ways = self.exits.get(stop)
         if not ways:
-            return []
+            return None
         (x, y), (to_x, to_y) = self.flat[stop], self.flat[to]
         angle = math.atan2(to_y - y, to_x - x)
         way = min(ways, key=lambda one: abs((one.angle - angle + math.pi) % math.tau - math.pi))
         if (way.is_high and not self.allows_high) or not self.unusable.isdisjoint(way.passes):
-            return []
-        return list(zip(way.squares[::2], way.squares[1::2], strict=True))
+            return None
+        return way
 
     def spur_cost(self, guess: _Guess, hours: float) -> float:
         order = guess.order
@@ -481,7 +498,7 @@ def generate(
             del guesses[best.key]
             tried.add(best.key)
             moved = _moved(learned, places, best, first_other)
-            if not moved or moved.key in tried:
+            if not moved:  # At the latest the second time, because new places have no exits.
                 break
             guesses[moved.key] = moved
         dead_end = next((way for way in best.ways if not roads.along(way)), None)
@@ -736,7 +753,7 @@ def _moved(
         is_known = (before, stop) in learned.steps or (stop, after) in learned.steps
         if is_known or not LEAST_MOVED <= same < LONG_SPUR:
             continue
-        x, y = learned.exit(stop, before)[same - 1]
+        x, y = _cells(learned.exit(stop, before))[same - 1]
         order[number] = len(places)
         places.append(Waypoint("", Point((x + 0.5) / EAST, (y + 0.5) / NORTH)))
         learned.flat.append(_flat(places[-1].point, places[0].point))
@@ -781,6 +798,10 @@ def _straightened(
     return _Guess(tuple(order), sum(0 < i < first_other for i in order), guess.roundness)
 
 
+def _cells(way: Exit | None) -> list[_Cell]:
+    return list(zip(way.squares[::2], way.squares[1::2], strict=True)) if way else []
+
+
 def _same_road(back: Sequence[_Cell], out: Sequence[_Cell]) -> int:
     """For how many steps the way out of a stop uses the road of the way in, seen from the stop.
 
@@ -794,6 +815,7 @@ def _same_from(back: Sequence[_Cell], out: Sequence[_Cell], there: int, same: in
     """After this many steps on both ways. Their steps drift apart, because both ways are never
     drawn exactly the same.
     """
+    length = len(back)  # Only once, because this runs very often.
     for number in range(same + 1, len(out) + 1):
         if number - same > GAP + 1:
             break
@@ -801,7 +823,7 @@ def _same_from(back: Sequence[_Cell], out: Sequence[_Cell], there: int, same: in
         about = there + number - same
         for off in NEAREST_FIRST:
             i = about + off
-            if 0 < i <= len(back):
+            if 0 < i <= length:
                 to_x, to_y = back[i - 1]
                 if -1 <= to_x - x <= 1 and -1 <= to_y - y <= 1:
                     there, same = i, number
@@ -829,7 +851,8 @@ def _dead_ends(steps: Sequence[list[_Cell]]) -> float:
         x, y = road[out]
         around = (at.get((x + i, y + j), ()) for i in (-1, 0, 1) for j in (-1, 0, 1))
         most = 0
-        for into in (one for its in around for one in its if one < stop):
+        # Up to where the ride turns, which can be a little beyond the stop.
+        for into in (one for its in around for one in its if one < min(stop + TURN, out)):
             same = _same_from(back[len(road) - 1 - into :], road[out:], 0, 0)
             beyond = out - into - 2 * sum(length for begin, length in found if begin > into)
             if beyond <= max(2 * TURN, same):

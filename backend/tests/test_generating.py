@@ -25,6 +25,7 @@ from dryline.core.generating import (
     WANTED,
     Exit,
     Shown,
+    _cells,
     _dead_ends,
     _Guess,
     _in_order,
@@ -360,6 +361,17 @@ def test_fr2_a_dead_end_is_found_although_the_ride_turns_beyond_the_stop() -> No
     assert _dead_ends(on) == 0
 
 
+def test_fr2_a_dead_end_is_measured_to_where_the_ride_turns_beyond_the_stop() -> None:
+    begin, stop, turn = Point(8.5, 47.0), Point(8.5, 47.0085), Point(8.5, 47.0105)
+    east, west = Point(8.6, 47.0), Point(8.4, 47.0)
+    into = [*between(east, begin), *between(begin, stop)[1:]]
+    out = [*between(stop, turn), *between(turn, begin)[1:], *between(begin, west)[1:]]
+    assert 1100 <= _dead_ends([_steps(into), _steps(out)]) <= 1300
+    # Narrow bends after a stop are no dead end.
+    bends = [*between(begin, turn), *between(Point(8.5008, turn.lat), Point(8.5008, 47.0))]
+    assert not _dead_ends([_steps(between(west, Point(8.48, 47.0))), _steps([west, *bends])])
+
+
 def test_fr2_a_dead_end_can_go_on_beyond_the_next_stop() -> None:
     near, far = Point(8.4, 47.0), Point(8.5, 47.0)  # The way back passes the first stop again.
     corner = Point(8.35, 47.2)
@@ -533,12 +545,11 @@ def test_fr21_fr22_ways_out_that_are_known_say_which_passes_and_high_roads_they_
 
     flat = [(0.0, 0.0), (15.0, 0.0), (-15.0, 0.0)]
     usual = _Learned(flat, exits={0: (east, west)})
-    assert usual.exit(0, 1) == _steps(between(a, b))[:80]
-    assert usual.exit(0, 2) == _steps(between(a, c))[:80]
-    assert usual.exit(1, 0) == []
+    assert (usual.exit(0, 1), usual.exit(0, 2), usual.exit(1, 0)) == (east, west, None)
+    assert _cells(east) == _steps(between(a, b))[:80]
     # A search around closed passes doesn't learn from ways that it can't use.
     strict = _Learned(flat, exits=usual.exits, unusable={"x"}, allows_high=False)
-    assert strict.exit(0, 1) == strict.exit(0, 2) == []
+    assert strict.exit(0, 1) is strict.exit(0, 2) is None
 
 
 def test_qr2_ways_beside_one_that_doesnt_exist_count_less() -> None:
