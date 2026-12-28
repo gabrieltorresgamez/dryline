@@ -24,10 +24,11 @@
   {#snippet children(ask)}
     <button
       type="button"
+      aria-label={isMain ? null : "Save GPX file"}
       class={isMain ? "primary" : "control"}
       onclick={() => ask(() => save(fileName(loop, date), gpx(loop, way, isFromLoop)))}
     >
-      {isMain ? "Save as GPX" : "Save GPX"}
+      {isMain ? "Save as GPX" : "GPX file"}
     </button>
   {/snippet}
 </Confirm>
