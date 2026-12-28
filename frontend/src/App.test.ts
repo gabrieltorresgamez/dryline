@@ -15,6 +15,8 @@ import { noOutlook } from "./days";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
+import { toPassportLink } from "./passport";
+import { DEFAULT_PREFERENCES, everything, loadPreferences, loadRides, loadStamps } from "./saved";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
@@ -3705,4 +3707,283 @@ test("QR17: a phone held upright has no handle", async () => {
   isDesktop = false;
   render(App);
   expect(screen.queryByRole("button", { name: "Hide panel" })).toBeNull();
+});
+
+const stamp = (name: string) => screen.getByRole("button", { name });
+const openPassport = () => fireEvent.click(screen.getByRole("button", { name: "Your passes" }));
+
+test("FR58: a stamp stays in its place until the view changes, and is kept on the device", async () => {
+  await findLoops();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  await openPassport();
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("passport-title"));
+  expect(screen.queryByRole("heading", { name: "One loop fits your day" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy my passport link" })).toBeNull();
+  await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
+  await fireEvent.click(stamp("Flüela"));
+  expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("true");
+  expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual(["flueela"]);
+  await fireEvent.click(stamp("Flüela"));
+  expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual([]);
+  await fireEvent.click(stamp("Flüela"));
+
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(stamp("Flüela"));
+  expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("false");
+  await fireEvent.click(stamp("Flüela"));
+  await fireEvent.click(screen.getByRole("radio", { name: /^To ride/ }));
+  await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
+  expect(screen.queryByRole("button", { name: "Flüela" })).toBeNull();
+  expect(document.body.textContent).toContain("You have already ridden Flüela.");
+  await fireEvent.click(screen.getByRole("radio", { name: "Map" }));
+  expect(screen.getByRole("img", { name: /Map of Switzerland. 1 of/ })).toBeTruthy();
+
+  // Nothing else has changed.
+  await fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("passport"));
+  expect(screen.getByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+});
+
+test("FR58: opening a passport link only adds passes, and once", async () => {
+  localStorage.setItem("dryline-passport", '["klausen","dropped"]');
+  location.hash = toPassportLink(["klausen", "furka"], "").slice(1);
+  render(App);
+  expect(await screen.findByRole("heading", { name: "Your passes" })).toBeTruthy();
+  expect(document.body.textContent).toMatch(/2 of \d+ ridden\. 1 pass added/);
+  const kept = () => JSON.parse(localStorage.getItem("dryline-passport")!);
+  expect(kept()).toEqual(["klausen", "dropped", "furka"]); // Also one that this version doesn't know
+  expect(location.hash).toBe("");
+  location.hash = "#passes=1.Aw.wrong";
+  expect((await screen.findByRole("alert")).textContent).toContain("link is damaged");
+  expect(kept()).toHaveLength(3);
+});
+
+test("FR58, QR9: without storage, the app says that the stamps will be gone", async () => {
+  render(App);
+  await openPassport();
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full");
+  });
+  await fireEvent.click(stamp("Albula"));
+  full.mockRestore();
+  expect(screen.getByRole("alert").textContent).toContain("doesn't keep your passes");
+  expect(stamp("Albula").getAttribute("aria-pressed")).toBe("true");
+});
+
+const load = (content: string) =>
+  fireEvent.change(screen.getByLabelText("Load a saved copy"), {
+    target: { files: [new File([content], "dryline-my-data.json")] },
+  });
+
+test("FR29, FR58: a saved copy brings back rides, passes, and settings, and drops nothing", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  localStorage.setItem("dryline-passport", '["klausen","furka"]');
+  localStorage.setItem(
+    "dryline-preferences",
+    JSON.stringify({ ...DEFAULT_PREFERENCES, riding: 240 }),
+  );
+  const copy = everything();
+  cleanup();
+
+  // On another device, with another ride and pass
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  localStorage.clear();
+  localStorage.setItem("dryline-rides", JSON.stringify([{ ...ride, id: "other", name: "Other" }]));
+  localStorage.setItem("dryline-passport", '["susten","klausen"]');
+  render(App);
+  await load(copy);
+  expect(await screen.findByText("Added 1 ride and 1 pass.")).toBeTruthy();
+  expect(loadRides().map(({ name }) => name)).toEqual(["Other", "Klausen"]);
+  expect(loadStamps()).toEqual(["susten", "klausen", "furka"]);
+  expect(loadPreferences().riding).toBe(240);
+  expect(screen.getByRole("button", { name: /^Klausen 200 km/ })).toBeTruthy();
+  await load(copy);
+  expect(await screen.findByText("Added 0 rides and 0 passes.")).toBeTruthy();
+});
+
+test("FR29, QR14: a damaged, foreign, or too large copy changes nothing", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  const good = JSON.parse(everything());
+  const before = JSON.stringify(localStorage);
+  const bad = (change: (copy: typeof good) => void) => {
+    const copy = structuredClone(good);
+    change(copy);
+    return JSON.stringify(copy);
+  };
+  for (const content of [
+    "",
+    "[]",
+    "null",
+    "{}",
+    JSON.stringify(good).slice(0, -9),
+    bad((copy) => (copy.rides = [{}])),
+    bad((copy) => delete copy.rides[0].found.loops[0].forecast.parts[0].ice),
+    bad((copy) => (copy.rides[0].found.loops = [])),
+    bad((copy) => (copy.rides[0].found.loops[0].line[0] = [8, 470])),
+    bad((copy) => (copy.rides[0].plan = null)),
+    bad((copy) => (copy.preferences.breaks = "<b>")),
+    bad((copy) => (copy.passes = [{}])),
+    bad((copy) => (copy.view = "other")),
+    bad((copy) => copy.rides[0].found.loops[0].passes.push(copy.rides[0].found.loops[0].passes[0])),
+    bad((copy) => (copy.rides[0].plan.own.notes = ["Same", "Same"])),
+    bad((copy) => Object.assign(copy.rides[0], { plan: null, hash: "#other" })),
+  ]) {
+    await load(content);
+    const alert = await screen.findByText(/isn't a copy from Dryline, or it is damaged/);
+    expect(JSON.stringify(localStorage), content.slice(0, 80)).toBe(before);
+    alert.remove(); // The next one has to say it again.
+    cleanup();
+    render(App);
+  }
+  await load(" ".repeat(10_000_001));
+  expect(await screen.findByText(/too large. The limit is 10 MB/)).toBeTruthy();
+});
+
+test("FR29, QR9: without room for all of a copy, everything stays as it was", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  localStorage.setItem("dryline-passport", '["klausen"]');
+  const copy = { ...JSON.parse(everything()), passes: ["furka"], view: "simple" };
+  const before = { ...localStorage };
+  const real = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    this: Storage,
+    key: string,
+    value: string,
+  ) {
+    if (key === "dryline-view" && value === '"simple"') throw new DOMException("full");
+    real.call(this, key, value);
+  });
+  await load(JSON.stringify(copy));
+  expect(await screen.findByText(/no room for the copy, so nothing was added/)).toBeTruthy();
+  full.mockRestore();
+  expect({ ...localStorage }).toEqual(before);
+});
+
+test("FR58, FR27, FR29: a passport link over a shared ride leaves the ride as it was", async () => {
+  answerOwnRides();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  const { hash } = location;
+  render(App);
+  await screen.findByRole("heading", { name: "Sunday ride" });
+  location.hash = toPassportLink(["furka"], "").slice(1);
+  await screen.findByRole("heading", { name: "Your passes" });
+  expect(location.hash).toBe(hash);
+  await openPassport();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  expect(loadRides().map((ride) => [ride.id, ride.hash, ride.isFavourite])).toEqual([
+    [hash, hash, true],
+  ]);
+  const copy = everything();
+  localStorage.clear();
+  await load(copy);
+  expect(await screen.findByText(/^Added 1 ride and/)).toBeTruthy();
+  location.hash = "";
+});
+
+test("FR29: a ride saved in the copy is a saved one again, and its settings are the usual ones", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  const copy = JSON.parse(everything());
+  copy.rides[0].name = "My name for it";
+  copy.preferences = DEFAULT_PREFERENCES;
+  cleanup();
+  const [ride] = loadRides();
+  localStorage.setItem("dryline-rides", JSON.stringify([{ ...ride, isFavourite: false }]));
+  const wet = { ...DEFAULT_PREFERENCES, limits: { ...DEFAULT_PREFERENCES.limits, rain: 5 } };
+  localStorage.setItem("dryline-preferences", JSON.stringify(wet));
+  render(App);
+  await load(JSON.stringify(copy));
+  expect(await screen.findByText("Added 1 ride and 0 passes.")).toBeTruthy();
+  expect(loadRides().map((one) => [one.name, one.isFavourite])).toEqual([["My name for it", true]]);
+  expect(loadPreferences()).toEqual(DEFAULT_PREFERENCES);
+});
+
+test("FR29: a copy from an older version brings what it has", async () => {
+  localStorage.setItem("dryline-passport", '["klausen"]');
+  localStorage.setItem("dryline-panel", "500");
+  const { rides, preferences, panel } = JSON.parse(everything());
+  localStorage.setItem("dryline-panel", "450");
+  render(App);
+  await load(JSON.stringify({ rides, preferences }));
+  expect(await screen.findByText("Added 0 rides and 0 passes.")).toBeTruthy();
+  expect(loadStamps()).toEqual(["klausen"]);
+  expect(localStorage.getItem("dryline-view")).toBe('"full"');
+  expect(localStorage.getItem("dryline-panel")).toBe("450");
+  await load(JSON.stringify({ rides, preferences, panel }));
+  await vi.waitFor(() => expect(localStorage.getItem("dryline-panel")).toBe("500"));
+});
+
+test("FR58, FR29: everything can be saved or deleted if there are only stamps", async () => {
+  localStorage.setItem("dryline-passport", '["klausen"]');
+  render(App);
+  await openPassport();
+  expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  expect(screen.getByRole("button", { name: "Save a copy", hidden: true })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  expect(document.body.textContent).toMatch(/0 of \d+ ridden/);
+  expect(localStorage.getItem("dryline-passport")).toBeNull();
+});
+
+test("FR58, FR29: another tab brings its stamps and rides, but removes no unsaved stamp", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  const rides = localStorage.getItem("dryline-rides")!;
+  cleanup();
+  localStorage.removeItem("dryline-rides");
+  render(App);
+  const changed = (key: string) => fireEvent(window, new StorageEvent("storage", { key }));
+  localStorage.setItem("dryline-rides", rides);
+  await changed("dryline-rides");
+  expect(await screen.findByRole("button", { name: /^Klausen 200 km/ })).toBeTruthy();
+
+  await openPassport();
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full");
+  });
+  await fireEvent.click(stamp("Albula"));
+  full.mockRestore();
+  await changed("theme");
+  expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  localStorage.setItem("dryline-passport", '["klausen","furka"]');
+  await changed("dryline-passport");
+  expect(document.body.textContent).toMatch(/2 of \d+ ridden/);
+});
+
+test("FR58: the passport makes room for what is chosen on the map or opened from a link", async () => {
+  answerOwnRides();
+  await findLoops();
+  await openPassport();
+  onMap?.onselect?.(LOOP);
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  await openPassport();
+  onMap?.onpick([8.5, 47.4]);
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  await openPassport();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  expect(await screen.findByRole("heading", { name: "Sunday ride" })).toBeTruthy();
+  location.hash = "";
+});
+
+test("FR58, QR18: a link's message brings back the hidden panel, and is gone after a tap", async () => {
+  render(App);
+  await openPassport();
+  await fireEvent.click(await screen.findByRole("button", { name: "Hide panel" }));
+  location.hash = "#passes=1.Aw.wrong";
+  expect((await screen.findByRole("alert")).textContent).toContain("link is damaged");
+  expect(await screen.findByRole("button", { name: "Hide panel" })).toBeTruthy();
+  location.hash = toPassportLink(["albula"], "").slice(1);
+  expect(await screen.findByText(/1 pass added/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(stamp("Albula"));
+  expect(screen.queryByText(/1 pass added/)).toBeNull();
 });

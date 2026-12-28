@@ -20,6 +20,7 @@
     together,
     type Waypoint,
   } from "./api";
+  import type { Copy } from "./copy";
   import DayBar from "./DayBar.svelte";
   import { nextDaylight, tomorrow } from "./daylight";
   import { agedDays, bestOf, nextDays } from "./days";
@@ -36,9 +37,12 @@
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { unusual } from "./RideForm.svelte";
+  import { fromPassportLink, isPassportLink } from "./passport";
+  import Passport from "./Passport.svelte";
   import Overlays from "./Overlays.svelte";
   import RideMap from "./RideMap.svelte";
   import {
+    addCopy,
     addHeights,
     bikeOf,
     drop,
@@ -51,9 +55,13 @@
     isKept,
     keep,
     keepPreferences,
+    keepStamps,
     keepView,
     loadPreferences,
     loadRides,
+    loadStamps,
+    PASSPORT,
+    RIDES,
     loadView,
     rideId,
     type Saved,
@@ -84,6 +92,12 @@
   /** The rides on this device. */
   let rides = $state.raw(loadRides());
   let hasPreferences = $state(isKept());
+  /** The ids of the ridden passes (FR58). */
+  let stamps = $state.raw(loadStamps());
+  /** In place of everything else in the panel, which stays as it was. */
+  let isPassport = $state(false);
+  let passportNews = $state("");
+  let passportProblem = $state("");
   /** Fewer options, never fewer warnings (FR52). */
   let isSimple = $state(loadView());
   /** Says what Dryline is for, in place of the form (FR55). */
@@ -193,6 +207,8 @@
   let suggestions = $state.raw<Suggestions | null>(null);
   let own = $state.raw<Own | null>(null);
   let shared = $state.raw<Shared | null>(null);
+  /** Of the shared ride. The address can be that of a passport for a moment. */
+  let rideLink = $state("");
   /** Goes back to the whole ride, while the rest of it is shown. */
   let leaveTrip = $state.raw<(() => void) | null>(null);
   /** The rest of the rider's own plan, which knows what is private. */
@@ -212,7 +228,8 @@
 
   // Only the panel says what is new, or what went wrong.
   $effect(() => {
-    void [view, isOpen, sharing, busy, making, found, problem, shareProblem, told];
+    void [isPassport, passportNews, passportProblem, view, isOpen, sharing, busy, making];
+    void [found, problem, shareProblem, told];
     hidesPanel = false;
   });
 
@@ -351,7 +368,7 @@
 
   /** Keeps the ride on the screen on this device, also its forecast and warnings. */
   function keepRide(plan: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
-    const hash = plan ? null : location.hash;
+    const hash = plan ? null : rideLink;
     const now = keep(rides, {
       id: plan ? rideId(plan.own, plan.ride) : hash!,
       name: plan ? plan.own.name : shared?.name || "Shared ride",
@@ -464,11 +481,60 @@
 
   /** Whatever is still loading must not be kept after that. */
   let wipes = 0;
+  function showPassport(news = "", problem = "") {
+    [passportNews, passportProblem] = [news, problem];
+    isPassport = true;
+    void focus("passport-title");
+  }
+
+  async function closePassport() {
+    isPassport = false;
+    await focus("passport");
+  }
+
+  function setStamps(now: string[]) {
+    stamps = now;
+    passportProblem = keepStamps(now)
+      ? ""
+      : "This browser doesn't keep your passes. Copy the link below, or they are gone once you leave.";
+  }
+
+  const count = (many: number, what: string, more = `${what}s`) =>
+    `${many} ${many === 1 ? what : more}`;
+
+  /** Only adds stamps. */
+  function openPassportLink() {
+    try {
+      const added = fromPassportLink(location.hash).filter((id) => !stamps.includes(id));
+      showPassport(added.length ? `${count(added.length, "pass", "passes")} added` : "Nothing new");
+      if (added.length) setStamps([...stamps, ...added]);
+    } catch (error) {
+      showPassport("", message(error));
+    }
+    // Otherwise, loading the page again would bring back a stamp that was removed since.
+    // A shared ride behind it keeps its own link.
+    history.replaceState(null, "", location.pathname + rideLink);
+  }
+
+  function addSaved(copy: Copy): string | null {
+    const added = addCopy(copy);
+    if (!added) return null;
+    rides = loadRides();
+    stamps = loadStamps();
+    hasPreferences = isKept();
+    entries = { ...entries, ...loadPreferences() };
+    panelWidth = loadPanel();
+    showView(loadView());
+    isWelcome = false;
+    return `Added ${count(added.rides, "ride")} and ${count(added.passes, "pass", "passes")}.`;
+  }
+
   function forgetEverything() {
     wipes++;
     told = "";
     dropEverything();
     rides = [];
+    stamps = [];
     hasPreferences = false;
     panelWidth = null;
     const { date: day, ...times } = nextDaylight();
@@ -764,6 +830,7 @@
 
   /** Chosen on the map, from the list or while another one is open. */
   async function selectLoop(loop: Loop) {
+    isPassport = false;
     hidesPanel = false; // Only the panel shows the warnings of this ride.
     if (isOpen) {
       void closeLoop();
@@ -885,6 +952,7 @@
   }
 
   function moveWaypoint(i: number, position: Position) {
+    isPassport = false;
     void change(own!.waypoints.with(i, { name: "", position, isPublic: false }));
   }
 
@@ -923,7 +991,10 @@
   }
 
   async function openLink() {
+    if (isPassportLink(location.hash)) return openPassportLink();
     if (!isRideLink(location.hash)) return;
+    rideLink = location.hash;
+    isPassport = false;
     leaveTrip = null;
     stopSearch();
     const before = wipes;
@@ -946,13 +1017,14 @@
     if (found && selected) {
       if (before === wipes) void keepOpened(null, selected);
     } else {
-      const saved = rides.find((one) => one.hash === location.hash);
+      const saved = rides.find((one) => one.hash === rideLink);
       if (saved && shared) showSaved(saved); // Without a network
     }
     await focus("shared-title");
   }
 
   function leaveLink() {
+    rideLink = "";
     history.replaceState(null, "", location.pathname);
     shared = null;
     backToForm();
@@ -980,6 +1052,7 @@
 
   /** Gives back whether the place was needed for something. */
   function pick(position: Position): boolean {
+    isPassport = false; // The tap is for what is behind it.
     const place = { name: "Position on the map", position };
     if (view !== "form") {
       const needed = problem === LOST ? lost : listener; // It can be gone after the call.
@@ -1040,7 +1113,16 @@
 </script>
 
 <svelte:document onvisibilitychange={age} />
-<svelte:window bind:innerWidth={windowWidth} onhashchange={openLink} onpopstate={mapClosed} />
+<svelte:window
+  bind:innerWidth={windowWidth}
+  onhashchange={openLink}
+  onpopstate={mapClosed}
+  onstorage={({ key }) => {
+    // Another tab. What this one couldn't keep stays on the screen.
+    if (key === null || key === PASSPORT) stamps = loadStamps();
+    if (key === null || key === RIDES) rides = loadRides();
+  }}
+/>
 
 {#snippet charts(loop: Loop)}
   <div class="charts" bind:offsetHeight={chartHeight}>
@@ -1060,11 +1142,25 @@
   <header inert={isMapOnTop}>
     <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
     <div class="settings">
+      <button
+        id="passport"
+        type="button"
+        class="control"
+        aria-label="Your passes"
+        title="Your passes"
+        aria-pressed={isPassport}
+        onclick={() => (isPassport ? closePassport() : showPassport())}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 3h12a2 2 0 0 1 2 2v16H5ZM8 16l4-7 4 7Z" />
+        </svg>
+      </button>
       <Settings
-        hasAny={rides.length > 0 || hasPreferences || panelWidth !== null}
+        hasAny={rides.length > 0 || stamps.length > 0 || hasPreferences || panelWidth !== null}
         {isSimple}
         onview={setView}
         ondeleteall={forgetEverything}
+        oncopy={addSaved}
       />
       <ThemeSelect />
     </div>
@@ -1091,15 +1187,13 @@
     <button
       type="button"
       class="control"
-      aria-label={isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)
+      aria-label={isSaved(plan ? rideId(plan.own, plan.ride) : rideLink)
         ? "Saved"
         : "Save on this device"}
-      disabled={busy ||
-        loaded !== null ||
-        isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)}
+      disabled={busy || loaded !== null || isSaved(plan ? rideId(plan.own, plan.ride) : rideLink)}
       onclick={() => saveRide(plan, loop)}
     >
-      {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash) ? "Saved" : "Save"}
+      {isSaved(plan ? rideId(plan.own, plan.ride) : rideLink) ? "Saved" : "Save"}
     </button>
   {/snippet}
 
@@ -1230,7 +1324,23 @@
     {/if}
     <div class="side" inert={isMapOnTop} bind:offsetWidth={sideWidth}>
       <div class="scroll">
-        <div class={["panel", view]}>
+        {#if isPassport}
+          <div class="panel">
+            <Passport
+              {stamps}
+              news={passportNews}
+              problem={passportProblem}
+              onstamp={(id) => {
+                passportNews = "";
+                setStamps(
+                  stamps.includes(id) ? stamps.filter((one) => one !== id) : [...stamps, id],
+                );
+              }}
+              onclose={closePassport}
+            />
+          </div>
+        {/if}
+        <div class={["panel", view]} hidden={isPassport}>
           <!-- Hidden instead of removed, so your entries stay. -->
           {#if view === "form" && isWelcome}
             <Welcome
@@ -1474,7 +1584,7 @@
           </p>
         </details>
       </div>
-      {#if !isSide.current && view !== "form" && selected}
+      {#if !isSide.current && view !== "form" && selected && !isPassport}
         <button id="show-map" type="button" class="control show-map" onclick={openMap}>
           Show map & weather
         </button>
@@ -1607,7 +1717,25 @@
 
   .settings {
     display: flex;
+    flex: 1 1 13rem; /* Below the wordmark with large text. */
     gap: var(--space-2);
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  #passport {
+    display: grid;
+    place-items: center;
+    width: var(--control-height);
+    padding: 0;
+  }
+
+  #passport svg {
+    width: 1.5rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
   }
 
   .ride {

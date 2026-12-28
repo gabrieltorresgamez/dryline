@@ -7,6 +7,7 @@ import {
   type Roads,
   type Suggestions,
 } from "./api";
+import type { Copy } from "./copy";
 import { thin } from "./gpx";
 import { allStops, type Own } from "./own";
 import type { Height } from "./swisstopo";
@@ -48,10 +49,11 @@ export interface Saved {
   hash: string | null;
 }
 
-const RIDES = "dryline-rides";
+export const RIDES = "dryline-rides";
 const PREFERENCES = "dryline-preferences";
 const VIEW = "dryline-view";
 const PANEL = "dryline-panel";
+export const PASSPORT = "dryline-passport";
 const MOST_OPENED = 5;
 const MOST_HEIGHTS = 250;
 
@@ -78,6 +80,14 @@ function write(key: string, value: unknown): boolean {
     return true;
   } catch {
     return false;
+  }
+}
+
+function remove(key: string): void {
+  try {
+    localStorage.removeItem(key);
+  } catch {
+    // Storage is blocked, so there is nothing.
   }
 }
 
@@ -129,6 +139,14 @@ export function loadView(): boolean {
 /** Whoever closed the welcome or searched has a view, and those before had settings or rides (FR55). */
 export const isFirstVisit = () =>
   read<string | null>(VIEW, null) === null && !isKept() && !loadRides().length;
+
+/** The ids of the ridden passes (FR58). Also those that this version doesn't know. */
+export function loadStamps(): string[] {
+  const kept = read<unknown>(PASSPORT, []);
+  return Array.isArray(kept) ? kept.filter((one) => typeof one === "string") : [];
+}
+
+export const keepStamps = (stamps: string[]) => write(PASSPORT, stamps);
 
 export const keepPanel = (width: number) => write(PANEL, width);
 
@@ -182,11 +200,7 @@ export function drop(rides: Saved[], id: string): Saved[] {
 }
 
 export function dropEverything(): void {
-  try {
-    for (const key of [RIDES, PREFERENCES, VIEW, PANEL, "theme"]) localStorage.removeItem(key);
-  } catch {
-    // Storage is blocked, so there is nothing.
-  }
+  for (const key of [RIDES, PREFERENCES, VIEW, PANEL, PASSPORT, "theme"]) remove(key);
 }
 
 export const everything = () =>
@@ -196,7 +210,44 @@ export const everything = () =>
       preferences: loadPreferences(),
       view: loadView() ? "simple" : "full",
       panel: loadPanel(),
+      passes: loadStamps(),
     },
     null,
     2,
   );
+
+/**
+ * Adds the rides and passes of a copy (FR29). Those on the device stay, and the settings come from
+ * the copy. Gives back how many were added, or null if there is no room for all.
+ */
+export function addCopy(copy: Copy): { rides: number; passes: number } | null {
+  const [rides, stamps] = [loadRides(), loadStamps()];
+  const isNew = ({ id }: Saved, i: number, all: Saved[]) =>
+    ![...rides, ...all.slice(0, i)].some((one) => one.id === id);
+  /** A ride that was only opened here, but saved in the copy, is a saved one again. */
+  const saved = (one: Saved) => {
+    const other = !one.isFavourite && copy.rides.find((it) => it.id === one.id && it.isFavourite);
+    return other ? { ...one, name: other.name, isFavourite: true } : one;
+  };
+  const all = [...rides.map(saved), ...copy.rides.filter(isNew)];
+  const opened = all.filter((one) => !one.isFavourite).slice(0, MOST_OPENED);
+  const now = all.filter((one) => one.isFavourite || opened.includes(one));
+  const passes = [...new Set([...stamps, ...(copy.passes ?? [])])];
+  const changes: [string, unknown][] = [
+    [RIDES, now],
+    [PASSPORT, passes],
+    [PREFERENCES, copy.preferences],
+  ];
+  if (copy.view) changes.push([VIEW, copy.view]);
+  if (copy.panel) changes.push([PANEL, copy.panel]);
+  const before = changes.map(([key]) => [key, read<unknown>(key, null)] as const);
+  if (!changes.every(([key, value]) => write(key, value))) {
+    for (const [key] of before) remove(key); // Makes room, so that all of it fits again.
+    for (const [key, value] of before) if (value !== null) write(key, value);
+    return null;
+  }
+  return {
+    rides: now.filter((one) => !rides.includes(one)).length,
+    passes: passes.length - stamps.length,
+  };
+}

@@ -154,3 +154,47 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   await checkAccessibility(other, "shared ride");
   expect([...wrong, ...alsoWrong]).toEqual([]);
 });
+
+test("fr58 stamps with the keyboard, and their link on another device", async ({
+  page,
+  browser,
+}) => {
+  const wrong = await prepare(page);
+  await page.goto("/");
+  const passport = page.getByRole("button", { name: "Your passes" });
+  await press(page, passport, page.locator("#passport-title"));
+  await checkAccessibility(page, "passes to ride");
+
+  const furka = page.getByRole("button", { name: "Furka" });
+  await page.getByRole("searchbox", { name: "Find a pass" }).fill("furka");
+  await furka.focus();
+  const place = await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop);
+  await page.keyboard.press("Space");
+  await expect(furka).toHaveAttribute("aria-pressed", "true");
+  await expect(furka).toBeFocused();
+  expect(await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop)).toBe(place);
+
+  await page.getByRole("radio", { name: "To ride" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(furka).toBeVisible();
+  await checkAccessibility(page, "ridden passes");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("img", { name: /Map of Switzerland/ })).toBeVisible();
+  await checkAccessibility(page, "map of the passes");
+
+  const copy = page.getByRole("button", { name: "Copy my passport link" });
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  const link = await page.getByLabel("Your passport link").inputValue();
+  await press(page, page.getByRole("button", { name: "Back" }), passport);
+
+  const device = await browser.newContext();
+  const other = await device.newPage();
+  const alsoWrong = await prepare(other);
+  await other.goto(link);
+  await expect(other.locator("#passport-title")).toBeVisible();
+  await expect(other.getByText(/^1 of \d+ ridden/)).toBeVisible();
+  expect(new URL(other.url()).hash).toBe("");
+  await device.close();
+  expect([...wrong, ...alsoWrong]).toEqual([]);
+});
