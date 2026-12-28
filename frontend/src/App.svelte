@@ -331,7 +331,9 @@
 
   async function focus(id: string) {
     await tick();
-    document.getElementById(id)?.focus();
+    const target = document.getElementById(id);
+    // Safari's engine refuses the focus on the map that just became visible, unless it is asked.
+    if (target && getComputedStyle(target).visibility === "visible") target.focus();
   }
 
   /** Keeps the ride on the screen on this device, also its forecast and warnings. */
