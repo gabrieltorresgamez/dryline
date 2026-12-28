@@ -23,7 +23,8 @@ import pytest
 
 import dryline.adapters.fedro as fedro_mod
 from dryline.adapters.fedro import DEFAULT_TABLE_URL, FEED_URL, SOAP_ACTION, FedroClosures
-from dryline.core.closures import Closures
+from dryline.core.closures import Closures, closed_passes
+from dryline.core.content import Pass
 from dryline.core.routing import Point
 
 SAMPLE_XML = Path(__file__).parent / "data" / "fedro_sample.xml"
@@ -342,6 +343,41 @@ def test_fr21_tpeg_point_and_linear_coordinates() -> None:
     lines = [c.line for c in adapter.current]
     assert (Point(lon=8.77, lat=46.88),) in lines
     assert (Point(lon=8.80, lat=46.90), Point(lon=8.81, lat=46.91)) in lines
+
+
+@pytest.mark.parametrize(
+    ("start", "end", "closed"),
+    [
+        # 189 km apart, so one of them is wrong. "middle" is on the straight line.
+        ((6.90, 46.60), (9.36, 46.80), {"start", "end"}),
+        # 53 km apart, longer than any pass road.
+        ((7.78, 46.70), (8.48, 46.70), {"middle"}),
+        # 9 km apart: one stretch of road, with a pass on it.
+        ((8.07, 46.70), (8.19, 46.70), {"middle"}),
+    ],
+)
+def test_fr21_two_points_far_apart_do_not_close_the_passes_between_them(
+    start: tuple[float, float], end: tuple[float, float], closed: set[str]
+) -> None:
+    ends = "".join(
+        f"<{tag}><pointCoordinates><latitude>{lat}</latitude><longitude>{lon}</longitude>"
+        f"</pointCoordinates></{tag}>"
+        for tag, (lon, lat) in (("from", start), ("to", end))
+    )
+    place = f"<tpegLinearLocation>{ends}</tpegLinearLocation>"
+    xml = _soap_envelope(_sit("S", _record(location_xml=place)))
+    adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t: xml)
+    adapter.refresh()
+
+    passes = {
+        name: Pass(id=name, name=name, point=Point(lon=lon, lat=lat))
+        for name, lon, lat in (
+            ("start", 6.903, 46.60),
+            ("middle", 8.13, 46.70),
+            ("end", 9.357, 46.80),
+        )
+    }
+    assert set(closed_passes(adapter.current, passes)) == closed
 
 
 def test_fr21_excludes_hard_shoulder_slip_road_lorries_and_non_closure_types() -> None:
