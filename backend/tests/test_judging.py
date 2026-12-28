@@ -417,3 +417,17 @@ def test_fr43_sunset(point: Point, day: date, expected: str) -> None:
 def test_fr43_sunrise() -> None:
     rise, _ = daylight(Point(8.54, 47.37), date(2027, 12, 21))
     assert abs(rise - datetime(2027, 12, 21, 7, 9, tzinfo=UTC)) < timedelta(minutes=3)
+
+
+def test_fr59_the_warmest_hour_stands_beside_the_coldest() -> None:
+    warm = {(TOP, 10): replace(FINE, temperature=27.0), (TOP, 11): replace(FINE, temperature=30.0)}
+    top = at_nine(weather_of(warm, height=1900.0)).weather[1]
+    assert (top.temperature, top.warmest) == (27.0, 30.0)
+    missing = {(TOP, 10): None, (TOP, 11): replace(FINE, temperature=30.0)}
+    assert at_nine(weather_of(missing)).weather[1].warmest is None
+
+
+@pytest.mark.parametrize("missing", [None, replace(FINE, rain_probability=None)])
+def test_fr59_qr18_a_missing_hour_leaves_the_chance_of_rain_unknown(missing: Hour | None) -> None:
+    assert at_nine(weather_of()).weather[1].rain_probability == 5.0
+    assert at_nine(weather_of({(TOP, 10): missing})).weather[1].rain_probability is None

@@ -239,6 +239,13 @@ test("FR1, FR3: sends the ride details and lists the loops that fit", async () =
   expect(textContent).toMatch(/Best departure\s+10:30, back around\s+15:45/);
 });
 
+test("FR59: a ride says what to take, and that it is only a suggestion", async () => {
+  await findLoops();
+  await openLoop();
+  expect(await screen.findByRole("heading", { name: "Take with you" })).toBeTruthy();
+  expect(document.body.textContent).toMatch(/Only a suggestion.*full protective gear/s);
+});
+
 test("QR6, QR19: the list names the dangers of each ride, and a ride opens on its own", async () => {
   const icy: Forecast = { ...FORECAST, parts: [{ ...PART, ice: true, temperature: 1 }] };
   answers["/api/suggestions"] = () =>

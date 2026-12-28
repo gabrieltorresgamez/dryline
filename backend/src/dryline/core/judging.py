@@ -67,6 +67,7 @@ class Weather:
     least_rain: float | None = None
     wind: Wind | None = None  # The strongest. Only shown, because the gusts decide.
     sun: Sun | None = None  # Never a reason to call a ride dry or safe
+    warmest: float | None = None  # As the lowest. Only for what to take, never judged (FR59).
 
     @property
     def is_ice_possible(self) -> bool:
@@ -224,7 +225,8 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
         earliest,
         latest,
         rain=round(max(rain), 1) if rain else None,
-        rain_probability=max(probability, default=None),
+        # What to take depends on it, so a missing hour can't count as a low chance (FR59).
+        rain_probability=max(probability) if len(probability) == count else None,
         temperature=round(min(temperatures) - correction, 1) if temperatures else None,
         gusts=round(max(gusts)) if gusts else None,
         thunderstorm=any(storms) if storms else None,
@@ -234,6 +236,7 @@ def _worst(spot: Spot, earliest: datetime, latest: datetime, forecast: Forecast 
         is_complete=all(len(known) == count for known in (rain, gusts, temperatures, storms)),
         least_rain=round(min(rain), 1) if len(rain) == count else None,
         wind=strongest(hour.wind for hour in hours),
+        warmest=round(max(temperatures) - correction, 1) if len(temperatures) == count else None,
     )
 
 
