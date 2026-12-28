@@ -1309,6 +1309,96 @@ def test_fr56_only_rides_that_still_fit_count_for_today(
     assert len(answer["loops"]) == 2
 
 
+def test_fr56_qr18_the_danger_is_that_of_the_best_ride(tmp_path: Path) -> None:
+    windy = replace(WET_HOUR, gusts=80.0)  # Only on the ride in the north, which is wet too
+    icy = replace(DRY, temperature=1.0)
+    body = SEVERAL | {"days": days_from(2)}
+    answer = post(with_weather(tmp_path, Spotty(north=windy, d2=icy)), "/api/days", body).json()
+    assert ["gusts" in one["warnings"] for one in answer] == [False, False]
+    assert ["ice" in one["warnings"] for one in answer] == [False, True]
+
+
+def test_fr56_fr22_a_status_that_expires_leaves_the_ride_out_unless_asked(tmp_path: Path) -> None:
+    today, last = date.today(), date.fromisoformat(TOMORROW)
+    store = content(status=PassStatus("open", "https://x.ch/", today, last))
+    limit = {"max_riding_minutes": 400}
+    app = with_weather(tmp_path, Spotty(north=WET_HOUR), store)
+    with TestClient(app) as client:
+
+        def outlooks(**more: object) -> list[str]:
+            answer = post(client, "/api/days", SEVERAL | limit | {"days": days_from(2)} | more)
+            return [one["outlook"] for one in answer.json()]
+
+        assert outlooks(include_unknown=False) == ["dry", "over"]
+        assert outlooks(include_unknown=True) == ["dry", "dry"]
+        south = {"rides": [[HOME, SOUTH, HOME]], "include_unknown": False}
+        assert outlooks(**south) == ["dry"]
+        second = {"date": days_from(2)[1]}
+        answer = post(client, "/api/day", SEVERAL | limit | second | {"include_unknown": False})
+        assert [one["id"] for one in answer.json()["loops"]] == ["0"]
+        assert [one["passes"] for one in answer.json()["unknown"]] == [["Klausen"]]
+        assert post(client, "/api/day", SEVERAL | limit | second | south).status_code == 422
+
+
+def test_fr56_fr2_a_ride_that_got_too_long_is_left_out(tmp_path: Path) -> None:
+    b = {"lon": 8.9, "lat": 47.4}
+    # About 1:50 and 0:55 of riding
+    rides = {"rides": [[HOME, NORTH, HOME], [HOME, {"lon": 8.75, "lat": 47.2}, HOME]]}
+    assert b == NORTH
+    body = SEVERAL | rides | {"date": TOMORROW, "break_minutes": 0}
+    with TestClient(an_app(tmp_path, HourRouter, hour=DRY)) as client:
+        for more, ids in (
+            ({"max_riding_minutes": 90}, ["1"]),
+            ({"max_riding_minutes": 400, "back": "10:30"}, ["1"]),
+            ({"max_riding_minutes": 400}, ["0", "1"]),
+        ):
+            loops = post(client, "/api/day", body | more).json()["loops"]
+            assert sorted(one["id"] for one in loops) == ids, more
+
+
+@pytest.mark.parametrize("long_first", [True, False])
+def test_fr56_fr21_a_ride_after_the_day_does_not_change_the_statuses(
+    tmp_path: Path, *, long_first: bool
+) -> None:
+    """The long ride ends after the pass closes in the evening. The others don't."""
+    evening = datetime.fromisoformat(f"{TOMORROW}T12:00Z")
+    closed = Closure((Point(8.9, 47.0),), evening, None, NOW)
+
+    class Feed(NoClosures):
+        current = (closed,)
+
+    south, far = [HOME, SOUTH, HOME], [HOME, NORTH, HOME, NORTH, HOME, NORTH, HOME]
+    rides = [far, south] if long_first else [south, far]
+    body = SEVERAL | {"rides": rides, "date": TOMORROW, "back": "12:00", "break_minutes": 0}
+    app = an_app(tmp_path, HourRouter, hour=DRY, closures=Feed())
+    answer = post(app, "/api/day", body | {"max_riding_minutes": 400}).json()
+    assert [one["id"] for one in answer["loops"]] == [str(rides.index(south))]
+    assert answer["loops"][0]["passes"][0]["status"] == "unknown"
+
+
+def test_fr56_a_ride_without_a_road_does_not_stop_the_others(tmp_path: Path) -> None:
+    class NoWayNorth(FakeRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if any(stop.lat == NORTH["lat"] for stop in stops):
+                raise NoRouteError
+            return super().route(stops)
+
+    with TestClient(an_app(tmp_path, NoWayNorth, hour=DRY)) as client:
+        answer = post(client, "/api/day", SEVERAL | {"date": TOMORROW}).json()
+        assert [one["id"] for one in answer["loops"]] == ["1"]
+        only = SEVERAL | {"rides": SEVERAL["rides"][:1], "date": TOMORROW}
+        assert post(client, "/api/day", only).status_code == 422
+
+
+def test_fr56_qr14_qr26_all_rides_together_have_a_longest_length(tmp_path: Path) -> None:
+    far = [{"lon": 8.1, "lat": 46.6}, {"lon": 9.4, "lat": 47.5}] * 3  # About 700 km
+    with TestClient(an_app(tmp_path, FakeRouter, hour=DRY)) as client:
+        body = SEVERAL | {"days": [TOMORROW]}
+        assert post(client, "/api/days", body | {"rides": [far] * 15}).status_code == 200
+        answer = post(client, "/api/days", body | {"rides": [far] * 20})
+        assert (answer.status_code, answer.json()["detail"]) == (422, TOO_LONG)
+
+
 def test_fr8_fr9_fr10_places_and_fuel_plan_in_answers(tmp_path: Path) -> None:
     # Ride on Saturday 2027-07-03 leaving 09:00 CEST, using HourRouter (real distances).
     # START -> FAR (~46 km) -> KLAUSEN (~54 km) -> START (~100 km)

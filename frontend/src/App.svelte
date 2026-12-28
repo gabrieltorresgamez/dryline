@@ -3,10 +3,10 @@
   import { MediaQuery } from "svelte/reactivity";
   import {
     type DayOutlook,
-    daysOf,
     findLoops,
     legalNotice,
     type Loop,
+    loopDays,
     loopsOn,
     makeLoops,
     MOST_SHOWN,
@@ -16,7 +16,6 @@
     type Ride,
     rideOver,
     type Start,
-    stopsOf,
     type Suggestions,
     together,
     type Waypoint,
@@ -314,6 +313,8 @@
   let dayProblem = $state("");
   /** Of this search, also those that don't fit on the day that is shown. */
   let all: Loop[] = [];
+  /** What the search left out, and for which day. */
+  let left: Pick<Suggestions, "closed" | "unknown"> & { date: string };
   let search = new AbortController();
 
   /** Shows the newest request only. Gives back whether it worked. */
@@ -593,6 +594,7 @@
       () => {
         ride = asked;
         suggestions = found;
+        left = { ...found!, date: asked.date };
         week = { days: nextDays(asked.date, asked.back), found: null };
         dayProblem = "";
         surprises = wantsSurprise ? [] : null;
@@ -680,7 +682,7 @@
     if (signal.aborted || !all.length || !days.includes(asked.date)) return;
     let answer: DayOutlook[];
     try {
-      answer = await daysOf(stopsOf(all, asked), asked, days, signal);
+      answer = await loopDays(all, asked, days, signal);
     } catch {
       answer = days.map(noOutlook);
     }
@@ -689,18 +691,29 @@
 
   /** The same loops on another day. */
   async function showDay(day: string): Promise<boolean> {
-    if (day === ride!.date) return true;
-    const asked = { ...ride!, date: day };
     dayProblem = "";
+    if (day === ride!.date) {
+      run++; // Another day that is still loading isn't wanted any more.
+      busy = false;
+      return true;
+    }
+    const asked = { ...ride!, date: day };
     const worked = await show(
       () => loopsOn(all, asked),
       () => {
         ride = asked;
         date = day;
         hasNoSurprise = false;
-        // The others were left out by the search, on any day.
-        const { loops, closures_checked, closures_old } = found!;
-        found = suggestions = { ...suggestions!, loops, closures_checked, closures_old };
+        const { loops, unknown, closures_checked, closures_old } = found!;
+        found = suggestions = {
+          ...suggestions!,
+          loops,
+          // A closure can be over on another day. Those rides aren't compared again.
+          closed: day === left.date ? left.closed : [],
+          unknown: [...left.unknown, ...unknown],
+          closures_checked,
+          closures_old,
+        };
       },
     );
     if (!worked) [dayProblem, problem] = [problem, ""];
@@ -715,9 +728,9 @@
     busy = true;
     dayProblem = "";
     try {
-      const answer = await daysOf(stopsOf(all, ride!), ride!, days);
+      const answer = await loopDays(all, ride!, days);
       if (current !== run) return;
-      const first = answer[0]!.date;
+      const first = answer[0]?.date ?? days[0]!;
       if (!(await showDay(first)) || ride?.date !== first) return;
       week = { days, found: answer };
       await focus(`day-${first}`);

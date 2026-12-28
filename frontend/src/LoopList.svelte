@@ -113,7 +113,7 @@
   let end = $state<HTMLElement>();
 
   async function addMore() {
-    if (making.isBusy) return;
+    if (making.isBusy || busy) return; // They would be for another day than the one that comes.
     await onfurther();
     if (making.added === undefined) return; // Another search has replaced this one.
     await tick();
@@ -288,7 +288,7 @@
   {/if}
   <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
   {#if canAdd}
-    <button type="button" class="control" aria-disabled={making.isBusy} onclick={addMore}>
+    <button type="button" class="control" aria-disabled={making.isBusy || busy} onclick={addMore}>
       {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
     </button>
   {/if}
