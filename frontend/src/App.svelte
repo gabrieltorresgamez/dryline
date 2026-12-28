@@ -75,7 +75,6 @@
   import { surprise } from "./surprise";
   import { warnings } from "./warnings";
   import type { Height } from "./swisstopo";
-  import ThemeSelect from "./ThemeSelect.svelte";
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
   import Welcome from "./Welcome.svelte";
   import WaypointEditor from "./WaypointEditor.svelte";
@@ -1154,6 +1153,7 @@
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 3h12a2 2 0 0 1 2 2v16H5ZM8 16l4-7 4 7Z" />
         </svg>
+        Passes
       </button>
       <Settings
         hasAny={rides.length > 0 || stamps.length > 0 || hasPreferences || panelWidth !== null}
@@ -1162,7 +1162,6 @@
         ondeleteall={forgetEverything}
         oncopy={addSaved}
       />
-      <ThemeSelect />
     </div>
   </header>
 
@@ -1718,16 +1717,16 @@
   .settings {
     display: flex;
     flex: 1 1 13rem; /* Below the wordmark with large text. */
+    flex-wrap: wrap;
     gap: var(--space-2);
     justify-content: flex-end;
     min-width: 0;
   }
 
   #passport {
-    display: grid;
-    place-items: center;
-    width: var(--control-height);
-    padding: 0;
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
   }
 
   #passport svg {

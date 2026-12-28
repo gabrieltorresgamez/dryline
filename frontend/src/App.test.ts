@@ -3242,8 +3242,7 @@ test("FR52, QR18, QR19: the simple view leaves out options, but no danger", asyn
   const full = titles();
   expect(full).toEqual(expect.arrayContaining(["Roadworks", "Traffic jam", "Disruption"]));
   expect(screen.getByText(/Fuel stations and rest stops/)).toBeTruthy();
-  const more = screen.getAllByRole("button", { name: "Fewer options", hidden: true });
-  await fireEvent.click(more[0]!); // In the settings, so the ride stays open.
+  await fewer(); // In the settings, so the ride stays open.
   expect(titles()).toEqual(full.filter((title) => !/works|jam/.test(title)));
   expect(titles().join()).toMatch(/Ice possible.*Pass status unknown/);
   expect(titles().join()).toMatch(/Old forecast/i);
@@ -3252,9 +3251,11 @@ test("FR52, QR18, QR19: the simple view leaves out options, but no danger", asyn
   expect(await screen.findByRole("dialog")).toBeTruthy(); // The question before saving
 });
 
+const isSimpleView = () =>
+  screen.getByRole<HTMLInputElement>("radio", { name: "Simple", hidden: true }).checked;
+
 /** The switch in the settings, which works beside every screen. */
-const fewer = () =>
-  fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);
+const fewer = () => fireEvent.click(screen.getByRole("radio", { name: "Simple", hidden: true }));
 
 test("FR52, QR18: what only the full view can control doesn't stay behind", async () => {
   answers["/api/radar"] = () =>
@@ -3306,7 +3307,7 @@ test("FR52: beside a ride, the simple view names what that ride was made with", 
   await screen.findByRole("heading", { name: "One loop fits your day" });
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
-  expect(screen.getAllByRole("button", { name: "More options", hidden: true })).not.toHaveLength(0);
+  expect(isSimpleView()).toBe(true);
   expect(text(document.querySelector(".summary")!)).toContain("Also set: motorways");
 });
 
@@ -3362,7 +3363,7 @@ test("FR53: the shadows are for the arrival at the place that the rider points a
   expect(await screen.findByText("Arrival around 11:30, Sat 3 Jul.")).toBeTruthy();
   await vi.waitFor(() => expect(asked).toHaveLength(3));
   // Nothing of it stays in the simple view.
-  await fireEvent.click(screen.getAllByRole("button", { name: "Fewer options", hidden: true })[0]!);
+  await fewer();
   expect(screen.queryByRole("button", { name: "Mountain shadows" })).toBeNull();
 });
 
