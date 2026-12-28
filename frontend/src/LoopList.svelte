@@ -18,7 +18,7 @@
   import Warning from "./Warning.svelte";
   import WarningIcon from "./WarningIcon.svelte";
   import { levelOf, onCard } from "./warnings";
-  import { tick } from "svelte";
+  import { type Snippet, tick } from "svelte";
   import { flip } from "svelte/animate";
   import { prefersReducedMotion } from "svelte/motion";
   import { clock, outlook } from "./weather";
@@ -35,6 +35,7 @@
     selected,
     onopen,
     pointed = $bindable(),
+    days,
   }: {
     found: Suggestions;
     busy: boolean;
@@ -53,6 +54,8 @@
     onopen: (loop: Loop) => void;
     /** With the mouse or the keyboard, before opening it. */
     pointed: Loop | null;
+    /** The weather of the next days (FR56). */
+    days: Snippet;
   } = $props();
 
   // A card that goes away doesn't always say that the mouse left.
@@ -79,7 +82,9 @@
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
     if (isOneWay && !found.loops.length) return "";
     if (count) {
-      const which = found.loops.length > count ? `${count} of them` : count > 1 ? "them" : "it";
+      const here = found.loops.filter((loop) => loop.isGenerated).length;
+      if (!here) return ""; // They don't fit this day.
+      const which = found.loops.length > here ? `${here} of them` : here > 1 ? "them" : "it";
       return `Dryline made ${which} for your start and times.`;
     }
     if (problem) return "";
@@ -110,7 +115,7 @@
   let end = $state<HTMLElement>();
 
   async function addMore() {
-    if (making.isBusy) return;
+    if (making.isBusy || busy) return; // They would be for another day than the one that comes.
     await onfurther();
     if (making.added === undefined) return; // Another search has replaced this one.
     await tick();
@@ -168,6 +173,7 @@
     {:else if found.unknown.length || found.avoids_unknown}No {what} is known to be open
     {:else}No {what} fits your day{/if}
   </h2>
+  {#if !isRest && (found.loops.length || making.isBusy)}{@render days()}{/if}
 
   <p role="status" class={{ hidden: !said && !order }}>
     <span class={{ hidden: order }}>{said}</span>
@@ -214,7 +220,7 @@
     </p>
   {/each}
 
-  <ul>
+  <ul class={{ busy }} inert={busy}>
     {#each cards as { loop, shown, more }, i (loop.id)}
       <li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 280 }}>
         <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
@@ -284,7 +290,7 @@
   {/if}
   <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
   {#if canAdd}
-    <button type="button" class="control" aria-disabled={making.isBusy} onclick={addMore}>
+    <button type="button" class="control" aria-disabled={making.isBusy || busy} onclick={addMore}>
       {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
     </button>
   {/if}
@@ -333,6 +339,10 @@
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  .busy {
+    opacity: 0.5;
   }
 
   .content {

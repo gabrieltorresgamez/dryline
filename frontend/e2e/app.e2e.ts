@@ -1,0 +1,200 @@
+/** The real app and server in real browsers, with only the keyboard (QR6, QR17). */
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { expect, type Locator, type Page, test } from "@playwright/test";
+import type { AxeResults } from "axe-core";
+
+const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+const THEMES = ["light", "dark", "hc-light", "hc-dark"];
+/** Beyond the forecast, so that the server asks no weather service. */
+const DAY = new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10);
+const PIXEL =
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==";
+
+/** Fixed answers in place of swisstopo. Gives back whatever else the page asked for or got wrong. */
+async function prepare(page: Page): Promise<string[]> {
+  const wrong: string[] = [];
+  page.on("pageerror", (error) => wrong.push(error.message));
+  await page.route(/^https?:\/\/(?!localhost[:/])/, (route) => {
+    const url = new URL(route.request().url());
+    const headers = { "Access-Control-Allow-Origin": "*" };
+    const json = (answer: unknown) => route.fulfill({ headers, json: answer });
+    if (url.pathname.endsWith("/style.json")) return json({ version: 8, sources: {}, layers: [] });
+    if (url.pathname.endsWith("/SearchServer")) {
+      const attrs = { origin: "address", label: "Bahnhofplatz 1 <b>8001 Zürich</b>" };
+      return json({ results: [{ attrs: { ...attrs, lon: 8.5402, lat: 47.3782 } }] });
+    }
+    if (url.pathname.endsWith("/profile.json"))
+      return json([0, 1, 2, 3].map((i) => ({ dist: i * 40_000, alts: { COMB: 400 + i * 100 } })));
+    if (url.host === "wms.geo.admin.ch")
+      return route.fulfill({
+        headers,
+        contentType: "image/png",
+        body: Buffer.from(PIXEL, "base64"),
+      });
+    wrong.push(`asked ${url.host}`);
+    return route.abort();
+  });
+  return wrong;
+}
+
+/** With the keyboard. The focus has to be on something afterwards, or the rider starts over. */
+async function press(page: Page, button: Locator, next: Locator) {
+  await expect(button).toHaveJSProperty("tabIndex", 0);
+  await button.focus();
+  await page.keyboard.press("Enter");
+  await expect(next).toBeFocused();
+}
+
+/** And that nothing moves by itself in the meantime. */
+async function checkAccessibility(page: Page, screen: string) {
+  const before = await shifted(page);
+  await page.evaluate(AXE);
+  for (const theme of THEMES) {
+    const problems = await page.evaluate(async (theme) => {
+      document.documentElement.dataset.theme = theme;
+      document.documentElement.style.colorScheme = theme.replace("hc-", "");
+      // Half faded text has too little contrast.
+      await Promise.all(document.getAnimations().map((one) => one.finished.catch(() => {})));
+      const { axe } = window as unknown as { axe: { run: () => Promise<AxeResults> } };
+      const { violations } = await axe.run();
+      return violations.map(({ id, nodes }) => `${id}: ${nodes.map((node) => node.html).join()}`);
+    }, theme);
+    expect.soft(problems, `${screen}, ${theme}`).toEqual([]);
+  }
+  expect.soft(await shifted(page), `something moves on ${screen}`).toBe(before);
+  const isWider = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
+  expect.soft(isWider, `${screen} is wider than the window`).toBe(false);
+}
+
+/** How much the browser says has moved by itself so far. Only Chromium measures that. */
+const shifted = (page: Page) =>
+  page.evaluate(() => (window as unknown as { shifted: number }).shifted);
+
+function watchShifts(page: Page) {
+  return page.addInitScript(() => {
+    const all = window as unknown as { shifted: number };
+    all.shifted = 0;
+    new PerformanceObserver((list) => {
+      for (const one of list.getEntries() as unknown as Shift[])
+        if (!one.hadRecentInput) all.shifted += one.value; // Otherwise the rider did it.
+    }).observe({ type: "layout-shift" });
+    interface Shift extends PerformanceEntry {
+      hadRecentInput: boolean;
+      value: number;
+    }
+  });
+}
+
+test("qr17 a ride from the search to a shared link", async ({ page, context }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  const title = (id: string) => page.locator(`#${id}-title`);
+  const named = (name: string | RegExp) => page.getByRole("button", { name });
+
+  await page.goto("/");
+  await checkAccessibility(page, "welcome");
+  await press(page, named("Plan a ride"), page.locator("#start"));
+
+  await page.keyboard.type("Bahnhofplatz 1 Zürich");
+  await expect(page.locator("#start-0")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#start")).toHaveValue(/Bahnhofplatz/);
+  await page.fill("#date", DAY);
+  await page.fill("#leave", "09:00");
+  await page.fill("#back", "17:00");
+  await checkAccessibility(page, "form");
+
+  await press(page, page.locator("#find"), title("loops"));
+  const anyway = page.locator("#show-unknown");
+  await expect(title("loops")).not.toHaveText(/Looking/);
+  if (await anyway.count()) await press(page, anyway, title("loops"));
+  // New cards in place of the placeholders are no shift for the browser, so the list is checked too.
+  const list = page.locator("section[aria-labelledby=loops-title] > ul");
+  const top = async () => (await list.boundingBox())?.y;
+  await expect(page.locator(".holder").first()).toBeVisible();
+  const [before, shiftedBefore] = [await top(), await shifted(page)];
+  await expect(page.locator(".holder")).toHaveCount(0);
+  expect(await top(), "the list moves when the rides arrive").toBe(before);
+  expect(await shifted(page), "something moves when the rides arrive").toBe(shiftedBefore);
+  await expect(title("loops")).toBeFocused();
+  await checkAccessibility(page, "list");
+
+  await press(page, page.locator("[id^=open-]").first(), title("loop"));
+  const opened = await shifted(page);
+  await page.waitForTimeout(1000); // Heights and other details arrive late.
+  expect(await shifted(page), "something moves on the ride").toBe(opened);
+  await checkAccessibility(page, "ride");
+
+  if (page.viewportSize()!.width < 640) {
+    const showMap = page.locator("#show-map");
+    await press(page, showMap, page.locator("#close-map"));
+    await checkAccessibility(page, "map");
+    await press(page, page.locator("#close-map"), showMap);
+  }
+
+  await press(page, page.locator("#share"), title("sharing"));
+  const copy = named("Copy link");
+  const nearest = page.getByRole("radio", { name: /from your start/ }).first();
+  await nearest.focus();
+  await page.keyboard.press("Space");
+  await expect(copy).toBeEnabled();
+  // The ride is beyond the forecast, so there is always something to confirm (QR19).
+  await press(page, copy, title("share"));
+  await checkAccessibility(page, "warnings");
+  await press(page, named("I understand, share it"), copy);
+  const link = await page.getByLabel("Link", { exact: true }).inputValue();
+
+  const other = await context.newPage();
+  await watchShifts(other);
+  const alsoWrong = await prepare(other);
+  await other.goto(link);
+  await expect(other.locator("#shared-title")).toBeFocused();
+  await expect(other.getByRole("button", { name: "Save as GPX" })).toBeVisible();
+  await checkAccessibility(other, "shared ride");
+  expect([...wrong, ...alsoWrong]).toEqual([]);
+});
+
+test("fr58 stamps with the keyboard, and their link on another device", async ({
+  page,
+  browser,
+}) => {
+  const wrong = await prepare(page);
+  await page.goto("/");
+  const passport = page.getByRole("button", { name: "Your passes" });
+  await press(page, passport, page.locator("#passport-title"));
+  await checkAccessibility(page, "passes to ride");
+
+  const furka = page.getByRole("button", { name: "Furka" });
+  await page.getByRole("searchbox", { name: "Find a pass" }).fill("furka");
+  await furka.focus();
+  const place = await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop);
+  await page.keyboard.press("Space");
+  await expect(furka).toHaveAttribute("aria-pressed", "true");
+  await expect(furka).toBeFocused();
+  expect(await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop)).toBe(place);
+
+  await page.getByRole("radio", { name: "To ride" }).focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(furka).toBeVisible();
+  await checkAccessibility(page, "ridden passes");
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("img", { name: /Map of Switzerland/ })).toBeVisible();
+  await checkAccessibility(page, "map of the passes");
+
+  const copy = page.getByRole("button", { name: "Copy my passport link" });
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  const link = await page.getByLabel("Your passport link").inputValue();
+  await press(page, page.getByRole("button", { name: "Back" }), passport);
+
+  const device = await browser.newContext();
+  const other = await device.newPage();
+  const alsoWrong = await prepare(other);
+  await other.goto(link);
+  await expect(other.locator("#passport-title")).toBeVisible();
+  await expect(other.getByText(/^1 of \d+ ridden/)).toBeVisible();
+  expect(new URL(other.url()).hash).toBe("");
+  await device.close();
+  expect([...wrong, ...alsoWrong]).toEqual([]);
+});

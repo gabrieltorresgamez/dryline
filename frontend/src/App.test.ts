@@ -1,12 +1,22 @@
 import { tick } from "svelte";
-import { cleanup, fireEvent, render, screen } from "@testing-library/svelte";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/svelte";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { DEFAULT_ROADS, type Forecast, type Loop, type Part, type Suggestions } from "./api";
+import {
+  type DayOutlook,
+  DEFAULT_ROADS,
+  type Forecast,
+  type Loop,
+  type Part,
+  type Suggestions,
+} from "./api";
 import App from "./App.svelte";
 import Rain from "./Rain.svelte";
+import { noOutlook } from "./days";
 import { isoDate } from "./format";
 import { gpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
+import { toPassportLink } from "./passport";
+import { DEFAULT_PREFERENCES, everything, loadPreferences, loadRides, loadStamps } from "./saved";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
@@ -15,6 +25,10 @@ let onMap: {
   onselect?: (loop: Loop) => void;
   onpick: (position: [number, number]) => boolean;
 }; // What the map is told
+vi.mock("./forecast-score.json", () => ({
+  default: { first: "2026-04-01", last: "2026-10-31", stations: 44, days: 1000, dry: 951 },
+}));
+
 vi.mock("./RideMap.svelte", async (original) => {
   const { default: RideMap } = await original<{ default: (...all: unknown[]) => unknown }>();
   return { default: (at: unknown, props: typeof onMap) => RideMap(at, (onMap = props)) };
@@ -237,6 +251,341 @@ test("FR1, FR3: sends the ride details and lists the loops that fit", async () =
   const { textContent } = document.body;
   expect(textContent).toMatch(/200 km, 4 h 30 min riding,\s+45 min breaks/);
   expect(textContent).toMatch(/Best departure\s+10:30, back around\s+15:45/);
+});
+
+test("FR59: a ride says what to take, and that it is only a suggestion", async () => {
+  await findLoops();
+  await openLoop();
+  expect(await screen.findByRole("heading", { name: "Take with you" })).toBeTruthy();
+  expect(document.body.textContent).toMatch(/Only a suggestion.*full protective gear/s);
+});
+
+test("FR60: the full view says how often the forecast was right, and that it isn't for a ride", async () => {
+  await findLoops();
+  await openLoop();
+  const title = await screen.findByRole("heading", { name: "Can I trust this forecast?" });
+  const card = title.closest("section")!.textContent;
+  expect(card).toMatch(/95 of 100\s+days stayed dry at one place/);
+  expect(card).toMatch(/April to October 2026, 9 to 17, 44 weather stations/);
+  expect(card).toMatch(/A ride passes many places, so its chance is lower/);
+  expect(card).toMatch(/Open-Meteo.*MeteoSwiss/s);
+});
+
+test("FR60, FR52: no card in the simple view or without a forecast", async () => {
+  localStorage.setItem("dryline-view", '"simple"');
+  await findLoops();
+  await openLoop();
+  expect(screen.getByRole("heading", { name: "Take with you" })).toBeTruthy();
+  expect(screen.queryByText("Can I trust this forecast?")).toBeNull();
+  cleanup();
+  localStorage.setItem("dryline-view", '"full"');
+  withForecast({ outlook: "unknown", fetched: null, checked: null });
+  await findLoops();
+  await openLoop();
+  await screen.findByRole("heading", { name: "Take with you" });
+  expect(screen.queryByText("Can I trust this forecast?")).toBeNull();
+});
+
+const NOON = Date.parse("2027-07-03T10:00Z"); // 12:00 in Switzerland
+const DAYS = ["03", "04", "05", "06", "07"].map((day) => `2027-07-${day}`);
+const bar = () => within(screen.getByRole("group", { name: /best of these rides/ }));
+const cells = () => bar().getAllByRole<HTMLButtonElement>("button").map(text);
+
+/** The search is for Saturday 3 July, with one loop picked by hand and one made. */
+async function findOnSaturday(date = DAYS[0]!, madeDays: DayOutlook[] | null = null) {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE], best_days: madeDays });
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: date } });
+  await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "13:00" } });
+  await fireEvent.input(screen.getByLabelText("Back by"), { target: { value: "20:00" } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+}
+
+const onDay = (date: string, changes: Partial<DayOutlook> = {}): DayOutlook => ({
+  ...noOutlook(date),
+  outlook: "dry",
+  checked: new Date(NOON).toISOString(),
+  rank: [0, 0, 0, 0],
+  ...changes,
+});
+
+test("FR56: the bar rates the next 5 days, and a tap shows the same rides on that day", async () => {
+  // The better of the loop picked by hand and the one made by Dryline
+  const rainy = (day: number, rank: number[]) =>
+    onDay(DAYS[day]!, { outlook: "over", over: ["rain"], rank });
+  const best_days = [
+    rainy(1, [2, 3, 0, 0]),
+    onDay(DAYS[2]!, { warnings: ["ice"] }),
+    rainy(3, [2, 1, 0, 0]),
+  ];
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, best_days });
+  await findOnSaturday(DAYS[0], [
+    onDay(DAYS[1]!),
+    onDay(DAYS[2]!, { is_closed: true }),
+    onDay(DAYS[4]!, { outlook: "unknown", rank: [1, 0, 0, 0] }),
+  ]);
+  await vi.waitFor(() => expect(cells()[1]).toBe("Sun 4 Dry"));
+  expect(cells()).toEqual([
+    "Sat 3 No ride",
+    "Sun 4 Dry",
+    "Mon 5 Danger: Ice possible",
+    "Tue 6 Rain",
+    "Wed 7 Unknown",
+  ]);
+  expect(sent("/api/suggestions")[0].days).toEqual(DAYS);
+  expect(sent("/api/generated")[0].days).toEqual(DAYS);
+  expect(sent("/api/days")).toEqual([]);
+
+  // The one made by Dryline is better on Monday. The other one is closed.
+  const closed = LOOP.passes.map((pass) => ({ ...pass, status: "closed" as const }));
+  const plain = { name: "Your ride", description: "", waypoints: [] };
+  answers["/api/day"] = () =>
+    Response.json({
+      ...FOUND,
+      loops: [
+        { ...MADE, ...plain, id: "1", isGenerated: undefined },
+        { ...LOOP, ...plain, id: "0", passes: closed },
+      ],
+    });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await vi.waitFor(() =>
+    expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Mon 5"),
+  );
+  const [asked] = sent("/api/day");
+  const rules = { max_riding_minutes: 360, include_unknown: false };
+  expect(asked).toMatchObject({ date: DAYS[2], ...rules });
+  expect(asked.rides).toHaveLength(2);
+  expect(asked.rides[0][0]).toEqual({ lon: 8.54, lat: 47.38 });
+  const [first, second] = screen.getAllByRole("button", { name: /Details/ });
+  expect(text(first!)).toContain("Round trip over Ricken");
+  expect(text(first!)).toContain("Generated");
+  expect(text(second!)).toContain("Klausen");
+  expect(text(second!)).toContain("Danger: Closed: Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(screen.getByLabelText<HTMLInputElement>("Date").value).toBe(DAYS[2]);
+});
+
+test("FR56, QR18: without an answer the days are unknown, and the list stays as it was", async () => {
+  await findOnSaturday();
+  await vi.waitFor(() => expect(cells()[0]).toBe("Sat 3 Unknown"));
+  expect(cells()[4]).toBe("Wed 7 Unknown");
+  answers["/api/day"] = () => Response.json({ detail: "Not now." }, { status: 503 });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  expect((await screen.findByRole("alert")).textContent).toBe("Not now.");
+  expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Sat 3");
+  expect(screen.getAllByRole("button", { name: /Details/ })).toHaveLength(2);
+});
+
+test("FR56: the days of the first loops stay if no others can be made", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  const best_days = [onDay(DAYS[0]!), onDay(DAYS[1]!, { checked: "2027-07-03T06:00Z" })];
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, best_days });
+  answers["/api/generated"] = () => Response.json({ detail: "Not now." }, { status: 503 });
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  // The second one is old by now (QR18).
+  await vi.waitFor(() =>
+    expect(cells().slice(0, 3)).toEqual(["Sat 3 Dry", "Sun 4 Unknown", "Mon 5 No ride"]),
+  );
+});
+
+test("FR56, FR22: a tap on the shown day doesn't stop a new search", async () => {
+  const unknown = [{ name: "Susten", passes: ["Susten"] }];
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, unknown });
+  await findOnSaturday(
+    DAYS[0],
+    DAYS.map((date) => onDay(date)),
+  );
+  let answer!: (response: Response) => void;
+  answers["/api/suggestions"] = () => new Promise((resolve) => (answer = resolve));
+  await fireEvent.click(screen.getByRole("button", { name: "Show them anyway" }));
+  await fireEvent.click(bar().getByRole("button", { name: /Sat 3/ }));
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [] });
+  answer(Response.json({ ...FOUND, loops: [{ ...LOOP, name: "Susten" }] }));
+  expect(await screen.findByRole("button", { name: /Susten/ })).toBeTruthy();
+});
+
+test("FR56: on another day, the list says how many of its own rides Dryline made", async () => {
+  await findOnSaturday(
+    DAYS[0],
+    DAYS.map((date) => onDay(date)),
+  );
+  expect(document.body.textContent).toContain("Dryline made 1 of them");
+  answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(document.body.textContent).not.toContain("Dryline made");
+  expect(screen.getByRole("button", { name: "Show 5 more" })).toBeTruthy();
+});
+
+test("FR56: beyond the forecast, the app says when to check again", async () => {
+  answers["/api/days"] = () => Response.json(DAYS.map((date) => onDay(date)));
+  answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] });
+  await findOnSaturday("2027-07-17");
+  expect(document.body.textContent).toMatch(/Sat 17 July:\s+no forecast before 13 July\./);
+  expect(sent("/api/suggestions")[0].days).toEqual([]);
+  expect(sent("/api/generated")[0].days).toEqual([]);
+  await fireEvent.click(await screen.findByRole("button", { name: "Show the next 5 days" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe(`day-${DAYS[0]}`));
+  expect(cells()[0]).toBe("Sat 3 Dry");
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  // On another day, both are compared again.
+  await fireEvent.click(bar().getByRole("button", { name: /Sun 4/ }));
+  await vi.waitFor(() => expect(sent("/api/day")).toHaveLength(2));
+  expect(sent("/api/day")[1].rides).toHaveLength(2);
+});
+
+test("FR56, FR22: what is left out belongs to its day", async () => {
+  const closed = [{ name: "Susten", passes: [], road_updated: "2027-07-02" }];
+  const best_days = DAYS.map((date) => onDay(date));
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, closed, best_days });
+  await findOnSaturday();
+  expect(document.body.textContent).toContain("Left out: Susten");
+  const unknown = [{ name: "Your ride", passes: ["Ricken"] }];
+  answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }], unknown });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(document.body.textContent).not.toContain("Left out: Susten");
+  expect(document.body.textContent).toMatch(/One loop is\s+left out.*Ricken/s);
+  answers["/api/day"] = () =>
+    Response.json({ ...FOUND, loops: [LOOP, MADE].map((one, i) => ({ ...one, id: `${i}` })) });
+  await fireEvent.click(bar().getByRole("button", { name: /Sat 3/ }));
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+  expect(document.body.textContent).toContain("Left out: Susten");
+  expect(document.body.textContent).not.toContain("Pass status unknown");
+});
+
+test("FR56: while a day loads, no more loops are made, and the shown day keeps the list", async () => {
+  await findOnSaturday(
+    DAYS[0],
+    DAYS.map((date) => onDay(date)),
+  );
+  let answer!: (response: Response) => void;
+  answers["/api/day"] = () => new Promise((resolve) => (answer = resolve));
+  const more = screen.getByRole("button", { name: "Show 5 more" });
+  expect(more.getAttribute("aria-disabled")).toBe("false");
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await vi.waitFor(() => expect(more.getAttribute("aria-disabled")).toBe("true"));
+  const before = sent("/api/generated").length;
+  await fireEvent.click(more);
+  expect(sent("/api/generated")).toHaveLength(before);
+
+  await fireEvent.click(bar().getByRole("button", { name: /Sat 3/ }));
+  expect(more.getAttribute("aria-disabled")).toBe("false");
+  answer(Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] }));
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Sat 3");
+  expect(screen.getAllByRole("button", { name: /Details/ })).toHaveLength(2);
+
+  // More loops can only make a day better.
+  const best_days = [
+    onDay(DAYS[1]!, { outlook: "over", over: ["cold"], rank: [2, 0, 0, 0] }),
+    onDay(DAYS[2]!, { outlook: "within", rank: [0, -1, 0, 0] }),
+  ];
+  answers["/api/generated"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...MADE, id: "more" }], best_days });
+  await fireEvent.click(more);
+  await screen.findByRole("heading", { name: "3 loops fit your day" });
+  expect(cells().slice(0, 3)).toEqual(["Sat 3 Dry", "Sun 4 Dry", "Mon 5 Within limits"]);
+});
+
+test("FR57, QR19: a surprise is one good ride, with another one, and the form as it was", async () => {
+  const third = { ...MADE, id: "third", name: "Third" };
+  const icy = { ...FORECAST, parts: [{ ...PART, ice: true }] };
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(FORECAST.fetched!) });
+  answers["/api/generated"] = () =>
+    Response.json({ ...FOUND, loops: [MADE, { ...third, forecast: icy }] });
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  const names = [LOOP.name, MADE.name];
+  const seen: string[] = [];
+  for (let i = 0; i < 4; i++) {
+    const title = await vi.waitFor(() => {
+      const found = document.activeElement!;
+      expect(found.id).toBe("loop-title");
+      expect(found.textContent).not.toBe(seen.at(-1));
+      return found.textContent;
+    });
+    seen.push(title);
+    expect(screen.queryByRole("button", { name: /^All/ })).toBeNull();
+    // The panel would share the ride before (QR19).
+    expect(screen.queryByRole("heading", { name: "Share this ride" })).toBeNull();
+    await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+    expect(screen.getByRole("heading", { name: "Share this ride" })).toBeTruthy();
+    await fireEvent.click(screen.getByRole("button", { name: "Another one" }));
+  }
+  expect([...new Set(seen)].sort()).toEqual(names.sort());
+  expect(sent("/api/suggestions")).toHaveLength(1);
+  await fireEvent.click(screen.getByRole("button", { name: "Back to the form" }));
+  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toContain(
+    "Zürich",
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  expect(await screen.findByRole("heading", { name: "3 loops fit your day" })).toBeTruthy();
+});
+
+test("FR57: without a good ride, the app says so and shows the list", async () => {
+  withForecast({ outlook: "over", over: ["rain"] }, { rain: 3 });
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  const title = await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(document.body.textContent).toContain("No surprise this time");
+  await vi.waitFor(() => expect(document.activeElement).toBe(title));
+});
+
+test("FR57, QR18: a forecast that got old is no surprise, and the list says so", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse(FORECAST.fetched!) });
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  const another = await screen.findByRole("button", { name: "Another one" });
+  vi.setSystemTime(Date.now() + 210 * 60_000); // Before the page looks at the clock again
+  await fireEvent.click(another);
+  const title = await screen.findByRole("heading", { name: "2 loops fit your day" });
+  await vi.waitFor(() => expect(document.activeElement).toBe(title));
+  expect(document.body.textContent).toContain("No other surprise this time");
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [] });
+  await fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+  expect(document.body.textContent).not.toContain("No other surprise");
+});
+
+test("FR57, QR9: a surprise says that some loops are missing, and a refused one keeps its button", async () => {
+  answers["/api/generated"] = () => Response.json({ detail: "Not now." }, { status: 503 });
+  render(App);
+  await chooseZurich();
+  const refused = Response.json({ detail: "Too far." }, { status: 422 });
+  const works = answers["/api/suggestions"]!;
+  answers["/api/suggestions"] = () => refused;
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("surprise"));
+  answers["/api/suggestions"] = works;
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  await screen.findByRole("button", { name: "Back to the form" });
+  expect(document.body.textContent).toContain("Some loops couldn't be loaded");
+});
+
+test("FR57: whoever leaves while the surprise is on its way doesn't get it", async () => {
+  let arrive = (_: Response) => {};
+  answers["/api/generated"] = () => new Promise<Response>((done) => (arrive = done));
+  render(App);
+  await chooseZurich();
+  await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
+  await screen.findByRole("heading", { name: "Looking for your ride…" });
+  expect(screen.queryByText("Klausen")).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  arrive(Response.json({ ...FOUND, loops: [MADE] }));
+  await tick();
+  await tick();
+  expect(screen.queryByRole("button", { name: "Another one" })).toBeNull();
+  expect(screen.getByRole("button", { name: "Surprise me" })).toBeTruthy();
 });
 
 test("QR6, QR19: the list names the dangers of each ride, and a ride opens on its own", async () => {
@@ -3358,4 +3707,283 @@ test("QR17: a phone held upright has no handle", async () => {
   isDesktop = false;
   render(App);
   expect(screen.queryByRole("button", { name: "Hide panel" })).toBeNull();
+});
+
+const stamp = (name: string) => screen.getByRole("button", { name });
+const openPassport = () => fireEvent.click(screen.getByRole("button", { name: "Your passes" }));
+
+test("FR58: a stamp stays in its place until the view changes, and is kept on the device", async () => {
+  await findLoops();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  await openPassport();
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("passport-title"));
+  expect(screen.queryByRole("heading", { name: "One loop fits your day" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy my passport link" })).toBeNull();
+  await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
+  await fireEvent.click(stamp("Flüela"));
+  expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("true");
+  expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual(["flueela"]);
+  await fireEvent.click(stamp("Flüela"));
+  expect(JSON.parse(localStorage.getItem("dryline-passport")!)).toEqual([]);
+  await fireEvent.click(stamp("Flüela"));
+
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(stamp("Flüela"));
+  expect(stamp("Flüela").getAttribute("aria-pressed")).toBe("false");
+  await fireEvent.click(stamp("Flüela"));
+  await fireEvent.click(screen.getByRole("radio", { name: /^To ride/ }));
+  await fireEvent.input(screen.getByLabelText("Find a pass"), { target: { value: "flue" } });
+  expect(screen.queryByRole("button", { name: "Flüela" })).toBeNull();
+  expect(document.body.textContent).toContain("You have already ridden Flüela.");
+  await fireEvent.click(screen.getByRole("radio", { name: "Map" }));
+  expect(screen.getByRole("img", { name: /Map of Switzerland. 1 of/ })).toBeTruthy();
+
+  // Nothing else has changed.
+  await fireEvent.click(screen.getByRole("button", { name: "Back" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("passport"));
+  expect(screen.getByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+});
+
+test("FR58: opening a passport link only adds passes, and once", async () => {
+  localStorage.setItem("dryline-passport", '["klausen","dropped"]');
+  location.hash = toPassportLink(["klausen", "furka"], "").slice(1);
+  render(App);
+  expect(await screen.findByRole("heading", { name: "Your passes" })).toBeTruthy();
+  expect(document.body.textContent).toMatch(/2 of \d+ ridden\. 1 pass added/);
+  const kept = () => JSON.parse(localStorage.getItem("dryline-passport")!);
+  expect(kept()).toEqual(["klausen", "dropped", "furka"]); // Also one that this version doesn't know
+  expect(location.hash).toBe("");
+  location.hash = "#passes=1.Aw.wrong";
+  expect((await screen.findByRole("alert")).textContent).toContain("link is damaged");
+  expect(kept()).toHaveLength(3);
+});
+
+test("FR58, QR9: without storage, the app says that the stamps will be gone", async () => {
+  render(App);
+  await openPassport();
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full");
+  });
+  await fireEvent.click(stamp("Albula"));
+  full.mockRestore();
+  expect(screen.getByRole("alert").textContent).toContain("doesn't keep your passes");
+  expect(stamp("Albula").getAttribute("aria-pressed")).toBe("true");
+});
+
+const load = (content: string) =>
+  fireEvent.change(screen.getByLabelText("Load a saved copy"), {
+    target: { files: [new File([content], "dryline-my-data.json")] },
+  });
+
+test("FR29, FR58: a saved copy brings back rides, passes, and settings, and drops nothing", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  localStorage.setItem("dryline-passport", '["klausen","furka"]');
+  localStorage.setItem(
+    "dryline-preferences",
+    JSON.stringify({ ...DEFAULT_PREFERENCES, riding: 240 }),
+  );
+  const copy = everything();
+  cleanup();
+
+  // On another device, with another ride and pass
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  localStorage.clear();
+  localStorage.setItem("dryline-rides", JSON.stringify([{ ...ride, id: "other", name: "Other" }]));
+  localStorage.setItem("dryline-passport", '["susten","klausen"]');
+  render(App);
+  await load(copy);
+  expect(await screen.findByText("Added 1 ride and 1 pass.")).toBeTruthy();
+  expect(loadRides().map(({ name }) => name)).toEqual(["Other", "Klausen"]);
+  expect(loadStamps()).toEqual(["susten", "klausen", "furka"]);
+  expect(loadPreferences().riding).toBe(240);
+  expect(screen.getByRole("button", { name: /^Klausen 200 km/ })).toBeTruthy();
+  await load(copy);
+  expect(await screen.findByText("Added 0 rides and 0 passes.")).toBeTruthy();
+});
+
+test("FR29, QR14: a damaged, foreign, or too large copy changes nothing", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  const good = JSON.parse(everything());
+  const before = JSON.stringify(localStorage);
+  const bad = (change: (copy: typeof good) => void) => {
+    const copy = structuredClone(good);
+    change(copy);
+    return JSON.stringify(copy);
+  };
+  for (const content of [
+    "",
+    "[]",
+    "null",
+    "{}",
+    JSON.stringify(good).slice(0, -9),
+    bad((copy) => (copy.rides = [{}])),
+    bad((copy) => delete copy.rides[0].found.loops[0].forecast.parts[0].ice),
+    bad((copy) => (copy.rides[0].found.loops = [])),
+    bad((copy) => (copy.rides[0].found.loops[0].line[0] = [8, 470])),
+    bad((copy) => (copy.rides[0].plan = null)),
+    bad((copy) => (copy.preferences.breaks = "<b>")),
+    bad((copy) => (copy.passes = [{}])),
+    bad((copy) => (copy.view = "other")),
+    bad((copy) => copy.rides[0].found.loops[0].passes.push(copy.rides[0].found.loops[0].passes[0])),
+    bad((copy) => (copy.rides[0].plan.own.notes = ["Same", "Same"])),
+    bad((copy) => Object.assign(copy.rides[0], { plan: null, hash: "#other" })),
+  ]) {
+    await load(content);
+    const alert = await screen.findByText(/isn't a copy from Dryline, or it is damaged/);
+    expect(JSON.stringify(localStorage), content.slice(0, 80)).toBe(before);
+    alert.remove(); // The next one has to say it again.
+    cleanup();
+    render(App);
+  }
+  await load(" ".repeat(10_000_001));
+  expect(await screen.findByText(/too large. The limit is 10 MB/)).toBeTruthy();
+});
+
+test("FR29, QR9: without room for all of a copy, everything stays as it was", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  localStorage.setItem("dryline-passport", '["klausen"]');
+  const copy = { ...JSON.parse(everything()), passes: ["furka"], view: "simple" };
+  const before = { ...localStorage };
+  const real = Storage.prototype.setItem;
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+    this: Storage,
+    key: string,
+    value: string,
+  ) {
+    if (key === "dryline-view" && value === '"simple"') throw new DOMException("full");
+    real.call(this, key, value);
+  });
+  await load(JSON.stringify(copy));
+  expect(await screen.findByText(/no room for the copy, so nothing was added/)).toBeTruthy();
+  full.mockRestore();
+  expect({ ...localStorage }).toEqual(before);
+});
+
+test("FR58, FR27, FR29: a passport link over a shared ride leaves the ride as it was", async () => {
+  answerOwnRides();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  const { hash } = location;
+  render(App);
+  await screen.findByRole("heading", { name: "Sunday ride" });
+  location.hash = toPassportLink(["furka"], "").slice(1);
+  await screen.findByRole("heading", { name: "Your passes" });
+  expect(location.hash).toBe(hash);
+  await openPassport();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  expect(loadRides().map((ride) => [ride.id, ride.hash, ride.isFavourite])).toEqual([
+    [hash, hash, true],
+  ]);
+  const copy = everything();
+  localStorage.clear();
+  await load(copy);
+  expect(await screen.findByText(/^Added 1 ride and/)).toBeTruthy();
+  location.hash = "";
+});
+
+test("FR29: a ride saved in the copy is a saved one again, and its settings are the usual ones", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  const copy = JSON.parse(everything());
+  copy.rides[0].name = "My name for it";
+  copy.preferences = DEFAULT_PREFERENCES;
+  cleanup();
+  const [ride] = loadRides();
+  localStorage.setItem("dryline-rides", JSON.stringify([{ ...ride, isFavourite: false }]));
+  const wet = { ...DEFAULT_PREFERENCES, limits: { ...DEFAULT_PREFERENCES.limits, rain: 5 } };
+  localStorage.setItem("dryline-preferences", JSON.stringify(wet));
+  render(App);
+  await load(JSON.stringify(copy));
+  expect(await screen.findByText("Added 1 ride and 0 passes.")).toBeTruthy();
+  expect(loadRides().map((one) => [one.name, one.isFavourite])).toEqual([["My name for it", true]]);
+  expect(loadPreferences()).toEqual(DEFAULT_PREFERENCES);
+});
+
+test("FR29: a copy from an older version brings what it has", async () => {
+  localStorage.setItem("dryline-passport", '["klausen"]');
+  localStorage.setItem("dryline-panel", "500");
+  const { rides, preferences, panel } = JSON.parse(everything());
+  localStorage.setItem("dryline-panel", "450");
+  render(App);
+  await load(JSON.stringify({ rides, preferences }));
+  expect(await screen.findByText("Added 0 rides and 0 passes.")).toBeTruthy();
+  expect(loadStamps()).toEqual(["klausen"]);
+  expect(localStorage.getItem("dryline-view")).toBe('"full"');
+  expect(localStorage.getItem("dryline-panel")).toBe("450");
+  await load(JSON.stringify({ rides, preferences, panel }));
+  await vi.waitFor(() => expect(localStorage.getItem("dryline-panel")).toBe("500"));
+});
+
+test("FR58, FR29: everything can be saved or deleted if there are only stamps", async () => {
+  localStorage.setItem("dryline-passport", '["klausen"]');
+  render(App);
+  await openPassport();
+  expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  expect(screen.getByRole("button", { name: "Save a copy", hidden: true })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  expect(document.body.textContent).toMatch(/0 of \d+ ridden/);
+  expect(localStorage.getItem("dryline-passport")).toBeNull();
+});
+
+test("FR58, FR29: another tab brings its stamps and rides, but removes no unsaved stamp", async () => {
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  const rides = localStorage.getItem("dryline-rides")!;
+  cleanup();
+  localStorage.removeItem("dryline-rides");
+  render(App);
+  const changed = (key: string) => fireEvent(window, new StorageEvent("storage", { key }));
+  localStorage.setItem("dryline-rides", rides);
+  await changed("dryline-rides");
+  expect(await screen.findByRole("button", { name: /^Klausen 200 km/ })).toBeTruthy();
+
+  await openPassport();
+  const full = vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new DOMException("full");
+  });
+  await fireEvent.click(stamp("Albula"));
+  full.mockRestore();
+  await changed("theme");
+  expect(document.body.textContent).toMatch(/1 of \d+ ridden/);
+  localStorage.setItem("dryline-passport", '["klausen","furka"]');
+  await changed("dryline-passport");
+  expect(document.body.textContent).toMatch(/2 of \d+ ridden/);
+});
+
+test("FR58: the passport makes room for what is chosen on the map or opened from a link", async () => {
+  answerOwnRides();
+  await findLoops();
+  await openPassport();
+  onMap?.onselect?.(LOOP);
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  await openPassport();
+  onMap?.onpick([8.5, 47.4]);
+  expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+  await openPassport();
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  expect(await screen.findByRole("heading", { name: "Sunday ride" })).toBeTruthy();
+  location.hash = "";
+});
+
+test("FR58, QR18: a link's message brings back the hidden panel, and is gone after a tap", async () => {
+  render(App);
+  await openPassport();
+  await fireEvent.click(await screen.findByRole("button", { name: "Hide panel" }));
+  location.hash = "#passes=1.Aw.wrong";
+  expect((await screen.findByRole("alert")).textContent).toContain("link is damaged");
+  expect(await screen.findByRole("button", { name: "Hide panel" })).toBeTruthy();
+  location.hash = toPassportLink(["albula"], "").slice(1);
+  expect(await screen.findByText(/1 pass added/)).toBeTruthy();
+  await fireEvent.click(screen.getByRole("radio", { name: "Ridden (1)" }));
+  await fireEvent.click(stamp("Albula"));
+  expect(screen.queryByText(/1 pass added/)).toBeNull();
 });

@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { message } from "./api";
+  import { type Copy, readCopy } from "./copy";
   import { save } from "./gpx";
   import { everything } from "./saved";
 
@@ -7,21 +9,39 @@
     isSimple,
     onview,
     ondeleteall,
+    oncopy,
   }: {
     /** Whether anything is kept on this device. */
     hasAny: boolean;
     isSimple: boolean;
     onview: (isSimple: boolean) => void;
     ondeleteall: () => void;
+    /** Says what was added, or null if there is no room. */
+    oncopy: (copy: Copy) => string | null;
   } = $props();
 
   let isSure = $state(false);
+  let told = $state("");
+  let problem = $state("");
   let panel: HTMLElement;
 
   function deleteAll() {
     if (!isSure) return (isSure = true);
     panel.hidePopover?.();
     ondeleteall();
+  }
+
+  async function load({ currentTarget: field }: Event & { currentTarget: HTMLInputElement }) {
+    const [file] = field.files!;
+    field.value = ""; // So that the same file can be chosen again.
+    if (!file) return;
+    told = problem = "";
+    try {
+      told = oncopy(await readCopy(file)) ?? "";
+      if (!told) problem = "This browser has no room for the copy, so nothing was added.";
+    } catch (error) {
+      problem = message(error);
+    }
   }
 </script>
 
@@ -43,7 +63,10 @@
   bind:this={panel}
   role="group"
   aria-label="Settings"
-  ontoggle={() => (isSure = false)}
+  ontoggle={() => {
+    isSure = false;
+    told = problem = "";
+  }}
 >
   <h2 class="heading-sm">{isSimple ? "Simple view" : "Full view"}</h2>
   <p>
@@ -56,7 +79,7 @@
   </button>
   <h2 class="heading-sm">On this device</h2>
   {#if hasAny}
-    <p>Your rides and settings are only kept in this browser. Nobody else has a copy.</p>
+    <p>Your rides, passes, and settings are only kept in this browser. Nobody else has a copy.</p>
     <div class="actions">
       <button
         type="button"
@@ -75,6 +98,18 @@
       and bike in this browser.
     </p>
   {/if}
+  <input
+    id="copy"
+    class="hidden"
+    type="file"
+    accept=".json,application/json"
+    aria-describedby="copy-help"
+    onchange={load}
+  />
+  <label for="copy" class="control">Load a saved copy</label>
+  <p id="copy-help">It adds its rides and passes to yours, and brings its settings.</p>
+  <p role="status" class={{ hidden: !told }}>{told}</p>
+  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 </div>
 
 <style>
@@ -134,6 +169,19 @@
 
   p:last-child {
     margin-bottom: 0;
+  }
+
+  label {
+    display: flex;
+    align-items: center;
+    width: fit-content;
+    margin-top: var(--space-4);
+    cursor: pointer;
+  }
+
+  #copy:focus-visible + label {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
   }
 
   .actions {
