@@ -1,10 +1,13 @@
 """The gate of milestone 5: do generated loops work, and are they ready in time (FR2, QR2, QR3)?
 
-First 18 rides one after the other: 6 towns, for 3, 5, and 7 hours. Then many riders at once.
+First 36 searches one after the other: 6 towns, for 3, 5, and 7 hours, with and without unknown
+passes. Then many riders at once.
 
 The day is beyond the forecast, so the weather isn't part of this, and neither are closed roads.
 
 python backend/scripts/load_loops.py http://localhost:8000 --seconds 60 --per-second 2
+
+With --only, one of the two parts.
 """
 
 import argparse
@@ -268,15 +271,19 @@ def main() -> None:
     parser.add_argument("--seconds", type=float, default=60)
     parser.add_argument("--per-second", type=float, default=2)
     parser.add_argument("--tolerance", type=float, default=1, help="times the limits of QR2")
+    parser.add_argument("--only", choices=("searches", "riders"))
     args = parser.parse_args()
     host = urlsplit(args.url).netloc
 
-    good, many_good, most = cases(host, include_unknown=True)
-    careful, many_careful, also = cases(host, include_unknown=False)
-    curated, generated = many(host, args.seconds, args.per_second)
-    if min(good, careful) < ENOUGH or max(most, also) > MOST_REPEATED:
+    found = []
+    curated = generated = 0.0
+    if args.only != "riders":
+        found = [cases(host, include_unknown=unknown) for unknown in (True, False)]
+    if args.only != "searches":
+        curated, generated = many(host, args.seconds, args.per_second)
+    if any(good < ENOUGH or most > MOST_REPEATED for good, _, most in found):
         raise SystemExit("too few good loops")
-    if min(many_good, many_careful) < ENOUGH_WANTED:
+    if any(with_enough < ENOUGH_WANTED for _, with_enough, _ in found):
         raise SystemExit(f"too few rides with {WANTED} loops")
     if curated > CURATED_SECONDS * args.tolerance or generated > GENERATED_SECONDS * args.tolerance:
         raise SystemExit("too slow")
