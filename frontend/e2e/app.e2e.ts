@@ -133,8 +133,14 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
     await press(page, page.locator("#close-map"), showMap);
   }
 
+  const closed = await shifted(page);
   await press(page, page.locator("#share"), title("sharing"));
   const copy = named("Copy link");
+  await expect(page.locator(".progress")).toHaveText(/^(Others see|Choose where)/);
+  expect(await shifted(page), "something moves while the panel loads").toBe(closed);
+  await checkAccessibility(page, "sharing");
+  await press(page, named("Close"), page.locator("#share"));
+  await press(page, page.locator("#share"), title("sharing"));
   const nearest = page.getByRole("radio", { name: /from your start/ }).first();
   await nearest.focus();
   await page.keyboard.press("Space");

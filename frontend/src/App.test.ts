@@ -2177,6 +2177,41 @@ test("Gate 4, FR35: no shared link or file contains the start", async () => {
   }
 });
 
+test("FR27, FR35: the panel says what is missing before a ride can be shared", async () => {
+  withChur();
+  answerOwnRides();
+  answers["/api/shared-stops"] = (body) => {
+    const proposed = JSON.parse(body).meeting ? [] : [NEAR];
+    return Response.json({ proposed, stops: SHARED_LINE, seconds_to_meeting: 600 });
+  };
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [DIRECT] });
+  vi.stubGlobal("navigator", { share: async () => {} });
+  render(App);
+  await chooseZurich();
+  await chooseDestination();
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+  const send = screen.getByRole<HTMLButtonElement>("button", { name: "Send link" });
+  expect(send.className).toContain("primary");
+  expect(screen.getByRole("button", { name: "Copy link" }).className).toContain("control");
+  const missing = await screen.findByText("Choose where you meet and where the ride ends first.");
+  expect(missing.getAttribute("role")).toBe("status");
+  expect(send.disabled).toBe(true);
+  // It is close to the start, so only the rider chooses it.
+  const near = screen.getByRole<HTMLInputElement>("radio", { name: /Avia/ });
+  expect(near.checked).toBe(false);
+  await fireEvent.click(near);
+  expect(missing.textContent).toBe("Choose where the ride ends first.");
+  expect(document.body.textContent).toContain("once it knows both places");
+  await fireEvent.input(screen.getByRole("combobox", { name: "Public end point" }), {
+    target: { value: "Chur" },
+  });
+  await fireEvent.click(await screen.findByRole("option", { name: "Chur (GR)" }));
+  await vi.waitFor(() => expect(send.disabled).toBe(false));
+  expect(missing.textContent).toMatch(/^Others see: /);
+});
+
 test("FR28: a meeting point that is only reached after midnight is refused", async () => {
   answerOwnRides();
   const shared = answers["/api/shared-stops"]!;
