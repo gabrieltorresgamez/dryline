@@ -238,9 +238,14 @@ test("qr6 fr52 the colours and the view are in the settings, and are kept", asyn
   expect(wrong).toEqual([]);
 });
 
-async function search(page: Page) {
+async function search(page: Page, showsAll = false) {
   await page.goto("/");
   await page.getByRole("button", { name: "Plan a ride" }).click();
+  if (showsAll) {
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("radio", { name: "All" }).check();
+    await page.keyboard.press("Escape");
+  }
   await page.fill("#start", "Bahnhofplatz 1 Zürich");
   await page.locator("#start-0").click();
   await page.fill("#date", DAY);
@@ -294,6 +299,50 @@ test("fr30 the good days of saved rides arrive without moving the form", async (
   ).toBeVisible();
   await checkAccessibility(page, "saved rides");
   await press(page, page.getByRole("button", { name: /^Delete / }).last(), page.locator("#ride"));
+  expect(wrong).toEqual([]);
+});
+
+test("fr4 the waypoints keep their place when the ride is calculated again", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await search(page, true);
+  await page.click("#show-unknown");
+  await expect(page.locator(".holder").first()).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await press(page, page.locator("[id^=open-]").first(), page.locator("#loop-title"));
+  const named = (name: string | RegExp) => page.getByRole("button", { name });
+  await press(page, named("Edit waypoints"), page.locator("#own-title"));
+  await checkAccessibility(page, "waypoints");
+
+  let isWrong = false;
+  await page.route("**/api/rides", async (route) => {
+    await new Promise((done) => setTimeout(done, 700)); // Later, the browser blames the page.
+    const json = { detail: "No road connects these places." };
+    await (isWrong ? route.fulfill({ status: 422, json }) : route.continue());
+  });
+  const ride = page.locator("section[aria-labelledby=own-title]");
+  const list = page.locator("section[aria-labelledby=waypoints-title] > ol");
+  const top = async () => (await list.boundingBox())!.y;
+  const change = async (button: Locator) => {
+    await button.focus();
+    const before = await top();
+    await page.keyboard.press("Enter");
+    await expect(ride).toHaveAttribute("aria-busy", "true");
+    await expect(ride).toHaveAttribute("aria-busy", "false");
+    expect(await top(), "the waypoints move").toBe(before);
+    expect(
+      await page.evaluate(() => document.activeElement!.closest("li")),
+      "focus",
+    ).not.toBeNull();
+  };
+  await change(named(/^Move waypoint 1\b.* down/));
+  await expect(page.getByText(/^Calculated again/)).toBeAttached();
+  await change(named(/^Remove waypoint 1\b/));
+  isWrong = true;
+  await change(named(/^Remove waypoint 1\b/));
+  await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await checkAccessibility(page, "waypoints after a change that no road allows");
+  await press(page, named("All loops"), page.locator("#loops-title"));
   expect(wrong).toEqual([]);
 });
 

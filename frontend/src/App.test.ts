@@ -1044,7 +1044,7 @@ test("FR2: made loops arrive in the list while the rider changes another one", a
   arrive();
   await new Promise((done) => setTimeout(done, 50));
   expect(screen.getByRole("heading", { name: "Waypoints" })).toBeTruthy();
-  await fireEvent.click(screen.getByRole("button", { name: "Back to the loops" }));
+  await fireEvent.click(screen.getByRole("button", { name: "All loops" }));
   expect(await screen.findByRole("heading", { name: "2 loops fit your day" })).toBeTruthy();
 });
 
@@ -2027,7 +2027,7 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
     back: "16:30",
   });
   expect(screen.getByText("Klausen is now waypoint 1.")).toBeTruthy();
-  expect(await screen.findByRole("heading", { name: "Klausen, changed" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
   await vi.waitFor(() =>
     expect(document.activeElement?.getAttribute("aria-label")).toBe(
       "Move waypoint 1, Klausen down",
@@ -2040,8 +2040,26 @@ test("FR4: waypoints can be moved, removed, and added", async () => {
   });
   await fireEvent.click(await screen.findByRole("option", { name: "Zürich (ZH)" }));
   await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(4));
-  await fireEvent.click(screen.getByRole("button", { name: "Back to the loops" }));
+  await fireEvent.click(screen.getByRole("button", { name: "All loops" }));
   expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
+});
+
+test("FR4, FR18, QR6: a new warning is below the waypoints, and is announced", async () => {
+  answerOwnRides({ ...LOOP, passes: [{ ...OPEN, status: "closed" }] });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
+  const title = screen.getByRole("heading", { name: "Klausen" });
+  await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
+  const news = await screen.findByText(/^Calculated again\. New warnings: Closed, Klausen\.$/);
+  expect(news.getAttribute("role")).toBe("status");
+  const warning = screen.getByText("Closed.").closest("p")!;
+  const waypoints = screen.getByRole("heading", { name: "Waypoints" });
+  expect(waypoints.compareDocumentPosition(warning)).toBe(Node.DOCUMENT_POSITION_FOLLOWING);
+  // A longer name could need another line, which would move the waypoints.
+  expect(title.textContent).toBe("Klausen");
+  await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Einsiedeln up" }));
+  expect(await screen.findByText("Calculated again. No new warnings.")).toBeTruthy();
 });
 
 test("FR4: a change that no road allows is taken back", async () => {
@@ -2084,7 +2102,7 @@ test("FR25: a GPX file becomes a ride", async () => {
   await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
   expect(await screen.findByRole("heading", { name: "My day" })).toBeTruthy();
   expect(JSON.stringify(asked)).not.toContain("My day"); // The name stays in the browser.
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
   expect(screen.getByText(/For your ride “My day”/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(2));
@@ -2109,7 +2127,7 @@ test("FR5: after an opened round trip, a tap on the map sets the start again", a
   const points = round.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   const file = new File([`<gpx><trk>${points.join("")}</trk></gpx>`], "a.gpx");
   await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
-  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change times" }));
   await fireEvent.click(screen.getByRole("button", { name: "Find loops instead" }));
   expect(screen.getByRole<HTMLInputElement>("radio", { name: "Round trip" }).checked).toBe(true);
   expect(target()).toBe("start-help");
@@ -2281,10 +2299,10 @@ test("QR18: after new times, the old loops can't come back under the new date", 
   await findLoops();
   await openLoop();
   await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
-  expect(await screen.findByRole("button", { name: "Find loops instead" })).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Back to the loops" })).toBeNull();
+  expect(await screen.findByRole("button", { name: "Find loops" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "All loops" })).toBeNull();
 });
 
 test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't kept", async () => {
@@ -2304,7 +2322,7 @@ test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't
   answers["/api/rides"] = () => new Promise(() => {});
   await fireEvent.click(screen.getByRole("button", { name: "Remove waypoint 2, Klausen" }));
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "Share" }).disabled).toBe(true);
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
   answerOwnRides();
   await fireEvent.click(screen.getByRole("button", { name: "Update your ride" }));
   await vi.waitFor(() => expect(sent("/api/rides").at(-1).stops).toHaveLength(4));
@@ -2496,8 +2514,15 @@ test("FR29, FR46: a saved ride opens without a network, with its age and its war
   await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
   expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
   expect(await screen.findByText(/This is how the ride was on/)).toBeTruthy();
+  // As any other ride, with what is old and its warnings first, until the rider edits it.
+  const waypoints = () => screen.queryByRole("heading", { name: "Waypoints" });
+  expect(waypoints()).toBeNull();
   expect(screen.getByText("Pass status unknown.")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("can't be reached");
+  expect((await screen.findByRole("alert")).textContent).toContain("can't be reached");
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
+  expect(waypoints()).toBeTruthy();
+  const old = screen.getByText(/This is how the ride was on/);
+  expect(waypoints()!.compareDocumentPosition(old)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
 });
 
 test("FR30: names the days on which a favourite meets the limits, with what to check", async () => {
@@ -2520,6 +2545,16 @@ test("FR30: names the days on which a favourite meets the limits, with what to c
   await fireEvent.click(days[1]!);
   await vi.waitFor(() => expect(sent("/api/rides")[0]?.date).toBe(inDays(4)));
   await vi.waitFor(() => expect(screen.queryByText(/This is how the ride was/)).toBeNull());
+});
+
+test("FR4, QR6: a saved ride that is calculated again says only what is really new", async () => {
+  await saveAndReturn();
+  const passes = [{ ...LOOP.passes[0]!, name: "Pragel" }, ...LOOP.passes];
+  answers["/api/rides"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, passes }] });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  const news = await screen.findByText(/^Calculated again\. /);
+  expect(news.textContent).toBe("Calculated again. New warnings: Pass status unknown, Pragel.");
 });
 
 test("FR29: a ride and then everything can be deleted, after asking once", async () => {

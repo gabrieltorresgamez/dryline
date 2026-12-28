@@ -75,6 +75,25 @@ export function brief(loop: Loop): Brief[] {
   return warnings(loop).map(({ title }) => ({ title, name: name(title) }));
 }
 
+/**
+ * One name for each thing to know, to find out what is new after a change. A time or a distance
+ * that is only a bit different isn't new, but another pass or closure is.
+ */
+export function noted(loop: Loop): string[] {
+  const passes = (status: string) =>
+    loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
+  const numbered = (all: unknown[]) => all.map((_, i) => (i ? `number ${i + 1}` : ""));
+  const several: Partial<Record<Title, string[]>> = {
+    Closed: passes("closed"),
+    "Pass status unknown": passes("unknown"),
+    "Possible closure on the way": numbered(loop.possible_closures),
+    "High road with unknown status": numbered(loop.unknown_heights),
+  };
+  return warnings(loop).flatMap(({ title }) =>
+    (several[title] ?? [""]).map((what) => (what ? `${title}, ${what}` : title)),
+  );
+}
+
 /** Everything the rider has to know, and has to confirm before the export (FR18, FR22, QR19). */
 export function warnings(loop: Loop): Warning[] {
   const { parts, has_gaps, fetched, wet, sunset, sunrise } = loop.forecast;
