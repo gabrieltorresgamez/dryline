@@ -2203,6 +2203,7 @@ test("FR27, FR35: the panel says what is missing before a ride can be shared", a
   expect(near.checked).toBe(false);
   await fireEvent.click(near);
   expect(missing.textContent).toBe("Choose where the ride ends first.");
+  expect(document.body.textContent).toContain("once it knows both places");
   await fireEvent.input(screen.getByRole("combobox", { name: "Public end point" }), {
     target: { value: "Chur" },
   });
