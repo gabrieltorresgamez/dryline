@@ -24,7 +24,7 @@ import type { Bike, Preferences, Saved } from "./saved";
 export interface Copy {
   rides: Saved[];
   preferences: Preferences;
-  view: "simple" | "full";
+  view?: "simple" | "full";
   panel?: number | null;
   passes?: string[];
 }
@@ -62,6 +62,12 @@ const list =
   (check: Check, least = 0, most = Infinity): Check =>
   (value) =>
     Array.isArray(value) && value.length >= least && value.length <= most && value.every(check);
+/** The app can't show two of the same. */
+const distinct =
+  (check: Check, name: (one: never) => unknown): Check =>
+  (value) =>
+    list(check)(value) &&
+    new Set((value as never[]).map(name)).size === (value as unknown[]).length;
 /** The type makes sure that no part is forgotten. */
 const shape =
   <Whole>(parts: { [Key in keyof Required<Whole>]: Check }): Check =>
@@ -130,7 +136,7 @@ const loop = shape<Loop>({
   riding_seconds: number,
   break_seconds: number,
   dead_end_metres: maybe(number),
-  passes: list(
+  passes: distinct(
     shape<PassStatus>({
       name: text,
       status: oneOf("open", "closed", "unknown"),
@@ -140,6 +146,7 @@ const loop = shape<Loop>({
       lon: maybe(lon),
       lat: maybe(lat),
     }),
+    ({ name }: PassStatus) => name,
   ),
   unknown_heights: list(shape<Loop["unknown_heights"][number]>({ metres: number, height: number })),
   possible_closures: list(shape<Closure>(closure)),
@@ -195,7 +202,7 @@ const plan = shape<NonNullable<Saved["plan"]>>({
     waypoints: list(shape<Waypoint>({ ...start, isPublic: flag })),
     end: orNull(shape<Start>(start)),
     privatePlaces: list(position),
-    notes: list(text),
+    notes: distinct(text, (note) => note),
   }),
   ride: shape<Ride>({
     start: shape<Start>(start),
@@ -246,7 +253,7 @@ const copy = shape<Copy>({
       reserve: within(0, 100),
     }),
   }),
-  view: oneOf("simple", "full"),
+  view: maybe(oneOf("simple", "full")),
   panel: maybe(orNull(within(1, 10_000))),
   passes: maybe(list(matches(/^[a-z0-9-]{1,60}$/), 0, 1000)),
 });

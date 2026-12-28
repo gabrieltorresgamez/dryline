@@ -60,6 +60,8 @@
     loadPreferences,
     loadRides,
     loadStamps,
+    PASSPORT,
+    RIDES,
     loadView,
     rideId,
     type Saved,
@@ -205,6 +207,8 @@
   let suggestions = $state.raw<Suggestions | null>(null);
   let own = $state.raw<Own | null>(null);
   let shared = $state.raw<Shared | null>(null);
+  /** Of the shared ride. The address can be that of a passport for a moment. */
+  let rideLink = $state("");
   /** Goes back to the whole ride, while the rest of it is shown. */
   let leaveTrip = $state.raw<(() => void) | null>(null);
   /** The rest of the rider's own plan, which knows what is private. */
@@ -224,7 +228,8 @@
 
   // Only the panel says what is new, or what went wrong.
   $effect(() => {
-    void [isPassport, view, isOpen, sharing, busy, making, found, problem, shareProblem, told];
+    void [isPassport, passportNews, passportProblem, view, isOpen, sharing, busy, making];
+    void [found, problem, shareProblem, told];
     hidesPanel = false;
   });
 
@@ -363,7 +368,7 @@
 
   /** Keeps the ride on the screen on this device, also its forecast and warnings. */
   function keepRide(plan: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
-    const hash = plan ? null : location.hash;
+    const hash = plan ? null : rideLink;
     const now = keep(rides, {
       id: plan ? rideId(plan.own, plan.ride) : hash!,
       name: plan ? plan.own.name : shared?.name || "Shared ride",
@@ -507,7 +512,8 @@
       showPassport("", message(error));
     }
     // Otherwise, loading the page again would bring back a stamp that was removed since.
-    history.replaceState(null, "", location.pathname);
+    // A shared ride behind it keeps its own link.
+    history.replaceState(null, "", location.pathname + rideLink);
   }
 
   function addSaved(copy: Copy): string | null {
@@ -987,6 +993,7 @@
   async function openLink() {
     if (isPassportLink(location.hash)) return openPassportLink();
     if (!isRideLink(location.hash)) return;
+    rideLink = location.hash;
     isPassport = false;
     leaveTrip = null;
     stopSearch();
@@ -1010,13 +1017,14 @@
     if (found && selected) {
       if (before === wipes) void keepOpened(null, selected);
     } else {
-      const saved = rides.find((one) => one.hash === location.hash);
+      const saved = rides.find((one) => one.hash === rideLink);
       if (saved && shared) showSaved(saved); // Without a network
     }
     await focus("shared-title");
   }
 
   function leaveLink() {
+    rideLink = "";
     history.replaceState(null, "", location.pathname);
     shared = null;
     backToForm();
@@ -1109,7 +1117,11 @@
   bind:innerWidth={windowWidth}
   onhashchange={openLink}
   onpopstate={mapClosed}
-  onstorage={() => (stamps = loadStamps())}
+  onstorage={({ key }) => {
+    // Another tab. What this one couldn't keep stays on the screen.
+    if (key === null || key === PASSPORT) stamps = loadStamps();
+    if (key === null || key === RIDES) rides = loadRides();
+  }}
 />
 
 {#snippet charts(loop: Loop)}
@@ -1175,15 +1187,13 @@
     <button
       type="button"
       class="control"
-      aria-label={isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)
+      aria-label={isSaved(plan ? rideId(plan.own, plan.ride) : rideLink)
         ? "Saved"
         : "Save on this device"}
-      disabled={busy ||
-        loaded !== null ||
-        isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)}
+      disabled={busy || loaded !== null || isSaved(plan ? rideId(plan.own, plan.ride) : rideLink)}
       onclick={() => saveRide(plan, loop)}
     >
-      {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash) ? "Saved" : "Save"}
+      {isSaved(plan ? rideId(plan.own, plan.ride) : rideLink) ? "Saved" : "Save"}
     </button>
   {/snippet}
 
@@ -1320,10 +1330,12 @@
               {stamps}
               news={passportNews}
               problem={passportProblem}
-              onstamp={(id) =>
+              onstamp={(id) => {
+                passportNews = "";
                 setStamps(
                   stamps.includes(id) ? stamps.filter((one) => one !== id) : [...stamps, id],
-                )}
+                );
+              }}
               onclose={closePassport}
             />
           </div>
