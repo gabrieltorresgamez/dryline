@@ -15,6 +15,7 @@ import threading
 import urllib.error
 import zipfile
 from datetime import UTC, datetime, timedelta
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any
 
@@ -679,11 +680,12 @@ def test_c11_full_vs_incremental_timing_overlap_50min_fallback_24h_full_and_rate
     assert "If-Modified-Since" not in seen_headers[0]
     assert [c.line for c in adapter.current] == [(P101,)]
 
-    # 2. 5 minutes later: incremental fetch overlapping last success by 5 min.
-    clock.advance(300)
+    # 2. The next round: incremental fetch, from a little before the last success.
+    assert adapter._next_wait_seconds() == 180
+    clock.advance(180)
     adapter.refresh()
     assert len(seen_headers) == 2
-    assert seen_headers[1]["If-Modified-Since"] == "Sat, 26 Dec 2026 07:55:00 GMT"
+    assert seen_headers[1]["If-Modified-Since"] == "Sat, 26 Dec 2026 07:58:10 GMT"
     # Empty incremental update keeps existing closures.
     assert [c.line for c in adapter.current] == [(P101,)]
 
@@ -715,6 +717,40 @@ def test_c11_full_vs_incremental_timing_overlap_50min_fallback_24h_full_and_rate
     for _ in range(8):
         adapter.refresh()
     assert len(seen_headers) - before == 5
+
+
+def test_c11_fr21_changes_are_asked_for_at_most_5_minutes_back_and_none_is_skipped() -> None:
+    clock = FakeClock(datetime(2026, 12, 26, 8, 0, tzinfo=UTC))
+    asked: list[tuple[datetime, datetime | None]] = []  # When, and since when
+    failing = range(100, 103)
+
+    def fetch_feed(_u: str, headers: dict[str, str], _b: bytes, _t: float) -> bytes:
+        since = headers.get("If-Modified-Since")
+        asked.append((clock.now(), parsedate_to_datetime(since) if since else None))
+        if len(asked) in failing:
+            raise OSError("down")
+        if since:
+            return _soap_envelope("")
+        return _soap_envelope(
+            _sit("S1", _record(location_xml=_alertc_point(101), overall_end=None))
+        )
+
+    adapter = _make_adapter(clock=clock, feed_fn=fetch_feed)
+    while clock.now() < datetime(2026, 12, 27, 9, 0, tzinfo=UTC):  # A bit more than a day
+        adapter.refresh()
+        clock.advance(adapter._next_wait_seconds())
+
+    last_success = asked[0][0]
+    for number, (at, since) in enumerate(asked[1:], start=2):
+        if since:
+            # Also after failed requests, and if our clock is more than a minute ahead of FEDRO's
+            assert last_success - since > timedelta(minutes=1)
+            if number - 1 not in failing:
+                assert at - since <= timedelta(minutes=5)
+        if number not in failing:
+            last_success = at
+    full = [at for at, since in asked if since is None]
+    assert len(full) == 2 and full[1] - full[0] >= timedelta(days=1)
 
 
 def test_qr9_qr18_failures_and_broken_answers_keep_existing_closures() -> None:

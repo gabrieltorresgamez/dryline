@@ -64,6 +64,7 @@ export const UNKNOWN = 255;
 export const DARKEST = 200;
 const MARGIN = 0.5; // Degrees, the same as on the server
 const NEEDED = 10_300; // Metres towards the sun without a gap: 10 km on the server, and the cells around
+const HIGHEST = 4810; // Metres, Mont Blanc. No mountain that is missing can be higher (QR18).
 const SOFT = 20; // Metres of height from sun to shadow, so that the edges have no steps
 const MISSING = -1e6;
 const CORNERS = [
@@ -126,6 +127,7 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
   const [line, next] = goesDown ? [columns, 1] : [1, columns];
   const result = new Uint8Array(columns * rows);
   let [before, now] = [new Float32Array(places).fill(MISSING), new Float32Array(places)];
+  // How far it is to a gap, at least. A gap counts for its neighbours too, so it spreads sideways.
   let [clearBefore, clear] = [new Float32Array(places), new Float32Array(places)];
   for (let i = 0; i < lines; i++) {
     const at = isForward ? i : lines - 1 - i;
@@ -138,15 +140,27 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
     const sideStep = (between("side", 1) - side) / places;
     const metresStep = (between("metres", 1) - metres) / places;
     const dropStep = (between("drop", 1) - drop) / places;
+    /** Whether heights are missing right in the direction of the sun, up to so many metres away. */
+    const hasGap = (n: number, needed: number) => {
+      const [aside, far] = [side + n * sideStep, metres + n * metresStep];
+      for (let k = 1; (k - 1) * far < needed; k++) {
+        const closer = isForward ? at - k : at + k;
+        const left = Math.floor(n + k * aside);
+        if (closer < 0 || closer >= lines || left < 0 || left + 1 >= places) return true;
+        const cellAt = closer * line + left * next;
+        if (heights[cellAt] === nodata || heights[cellAt + next] === nodata) return true;
+      }
+      return false;
+    };
     for (let n = 0; n < places; n++) {
       const from = n + side + n * sideStep;
       const left = Math.floor(from);
       let shadow = MISSING;
-      let known = 0;
+      let known = 0; // Up to the last cell before the gap, because the gap can begin right there
       if (left >= 0 && left + 1 < places) {
         const share = from - left;
         shadow = before[left]! * (1 - share) + before[left + 1]! * share - drop - n * dropStep;
-        known = Math.min(clearBefore[left]!, clearBefore[left + 1]!) + metres + n * metresStep;
+        known = Math.min(clearBefore[left]!, clearBefore[left + 1]!);
       }
       const cellAt = at * line + n * next;
       const height = heights[cellAt]!;
@@ -157,9 +171,13 @@ export function shade(grid: Grid, time: Date): Uint8Array | null {
         continue;
       }
       now[n] = Math.max(height, shadow);
-      clear[n] = known;
+      clear[n] = known + metres + n * metresStep;
       const deep = (shadow - height) / SOFT + 0.5;
-      result[cellAt] = known < NEEDED ? UNKNOWN : Math.max(0, Math.min(deep, 1)) * DARKEST;
+      result[cellAt] = Math.max(0, Math.min(deep, 1)) * DARKEST;
+      if (deep >= 1 || known >= NEEDED) continue; // A gap can't make it sunny again.
+      const slope = (drop + n * dropStep) / (metres + n * metresStep);
+      const needed = slope > 0 ? Math.min(NEEDED, (HIGHEST - height) / slope) : NEEDED;
+      if (known < needed && hasGap(n, needed)) result[cellAt] = UNKNOWN;
     }
     [before, now, clearBefore, clear] = [now, before, clear, clearBefore];
   }
@@ -200,19 +218,28 @@ export function cellsBelow({ columns, rows, west, north, cell }: Grid): Int32Arr
 const INK = [32, 21, 21] as const; // As the outline of the route
 const STRONGEST = 115; // Of 255, so that the map below stays readable
 const HATCH = 6; // Points from line to line
+const SUN = [255, 225, 180] as const; // On the dark map
+const SUNNIEST = 56;
+const LINE = [190, 190, 190] as const;
 const BETWEEN = 45; // Zoomed in, no line may be in view, and it must not look sunny (QR18).
 
-/** Dark where a mountain hides the sun, and hatched where nobody knows. */
-export function paint(shadows: Uint8Array, cells: Int32Array): Uint8ClampedArray<ArrayBuffer> {
+/** Dark where a mountain hides the sun, and hatched where nobody knows. On a dark map, a shadow can
+ * hardly be seen, so the sun is painted instead. */
+export function paint(
+  shadows: Uint8Array,
+  cells: Int32Array,
+  isDark = false,
+): Uint8ClampedArray<ArrayBuffer> {
   const picture = new Uint8ClampedArray(WIDTH * HEIGHT * 4);
   for (let i = 0; i < cells.length; i++) {
     const cell = cells[i]!;
     const shadow = cell < 0 ? UNKNOWN : shadows[cell]!;
     const isLine = ((i % WIDTH) + Math.floor(i / WIDTH)) % HATCH === 0;
-    const strength =
-      shadow === UNKNOWN ? (isLine ? STRONGEST : BETWEEN) : (shadow / DARKEST) * STRONGEST;
+    const isUnknown = shadow === UNKNOWN;
+    let strength = isUnknown ? (isLine ? STRONGEST : BETWEEN) : (shadow / DARKEST) * STRONGEST;
+    if (isDark) strength = isUnknown ? STRONGEST : (1 - shadow / DARKEST) * SUNNIEST;
     if (!strength) continue;
-    picture.set(INK, i * 4);
+    picture.set(!isDark || (isUnknown && !isLine) ? INK : isUnknown ? LINE : SUN, i * 4);
     picture[i * 4 + 3] = strength;
   }
   return picture;

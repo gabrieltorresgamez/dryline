@@ -36,3 +36,12 @@ def spread(stations: Iterable[Station], kilometres: float) -> tuple[Point, ...]:
         square = int(one.point.lon * 76 / kilometres), int(one.point.lat * 111 / kilometres)
         found.setdefault(square, one.point)
     return tuple(found.values())
+
+
+@dataclass(frozen=True, slots=True)
+class Town:
+    """For the names of rides."""
+
+    name: str
+    point: Point
+    size: int  # 0: village, 1: town, 2: city

@@ -46,6 +46,7 @@ def wgs84_to_lv03[T: (float, NDArray[np.float64])](lon: T, lat: T) -> tuple[T, T
 # sun that is still worth riding for.
 _DISTANCES = np.concatenate([np.arange(100.0, 3000.0, 100.0), np.arange(3000.0, 20001.0, 200.0)])
 _NEEDED_METRES = 10_000.0  # Without the heights up to here, a mountain could be missed.
+_HIGHEST_METRES = 4810.0  # Mont Blanc. No mountain that is missing can be higher (QR18).
 _METRES_PER_DEGREE = 111_200.0
 # The earth curves away under a line of sight, and the air bends the light back a little.
 _DROP = _DISTANCES**2 / (2 * 6_371_000.0) * 0.87
@@ -130,10 +131,11 @@ class HeightReader:
         value: int = struct.unpack_from("<h", self._mm, offset)[0]
         return value
 
-    def horizon(self, asked: Sequence[tuple[float, float, float]]) -> list[float | None]:
+    def horizon(self, asked: Sequence[tuple[float, float, float]]) -> list[tuple[float, float]]:
         """How high the mountains stand above each lon and lat in a direction, in degrees.
 
-        None if heights are missing there. In a tunnel, the mountain is overhead.
+        The second value is how high one could stand where heights are missing, or -90 if none are.
+        In a tunnel, the mountain is overhead.
         """
         assert self._mm is not None, "HeightReader is closed"
         if not asked:
@@ -148,10 +150,17 @@ class HeightReader:
         there = heights[:, 1:]
         angles = np.degrees(np.arctan2(there - heights[:, :1] - _DROP, _DISTANCES))
         highest = np.where(np.isnan(angles), -90.0, angles).max(axis=1)
-        is_missing = np.isnan(heights[:, away <= _NEEDED_METRES]).any(axis=1)
+        is_missing = np.isnan(heights[:, away <= _NEEDED_METRES])
+        # The gap can begin right behind the last known height before it.
+        begin = away[np.maximum(is_missing.argmax(axis=1) - 1, 0)]
+        possible = np.degrees(np.arctan2(_HIGHEST_METRES - heights[:, 0], begin))
+        possible = np.where(is_missing.any(axis=1), possible, -90.0)
+        possible = np.where(is_missing[:, 0], 90.0, possible)  # Not even its own height is known.
         return [
-            90.0 if tunnel_key(place[0], place[1]) in self._tunnels else None if gap else float(one)
-            for place, one, gap in zip(asked, highest, is_missing, strict=True)
+            (90.0, -90.0)
+            if tunnel_key(place[0], place[1]) in self._tunnels
+            else (float(known), float(gap))
+            for place, known, gap in zip(asked, highest, possible, strict=True)
         ]
 
     def _heights(self, lon: NDArray[np.float64], lat: NDArray[np.float64]) -> NDArray[np.float64]:

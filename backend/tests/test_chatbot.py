@@ -283,14 +283,22 @@ def test_qr25_other_websites_cannot_use_it(tmp_path: Path) -> None:
         assert own.status_code == 200
 
 
+def test_fr2_a_loop_says_how_far_it_goes_there_and_back() -> None:
+    home = Position.model_validate(HOME)
+    for metres, expected in ((6200.0, "6 km there and back on the same road"), (0.0, None)):
+        loop = LoopAnswer.model_validate(SHARED["cases"][0]["loop"] | {"dead_end_metres": metres})
+        ride = _ride(loop, home, home, is_one_way=False, is_fixed=True)
+        assert ride.get("dead_end") == expected
+
+
 def test_fr40_suggestions_are_those_of_the_app(tmp_path: Path) -> None:
     with a_chatbot(tmp_path) as client:
         answer = call(client, "suggest_rides", {"ride": RIDE})
         (loop,) = client.post("/api/suggestions", json=RIDE).json()["loops"]
     ride = next(one for one in answer["rides"] if one["name"] == loop["name"])
     assert [one["title"] for one in ride["warnings"]] == [
-        "Incomplete forecast",
         "Pass status unknown",
+        "Incomplete forecast",
     ]
     assert "No forecast is available yet" in ride["summary"]
     assert ride["passes"] == [{"name": "Klausen", "status": "unknown"}]
@@ -361,7 +369,7 @@ def test_fr39_a_link_starts_at_the_meeting_point_and_needs_the_warnings_confirme
         first = call(client, "create_link", {"ride": ride})
         assert first["link"] is None
         titles = [one["title"] for one in first["warnings"]]
-        assert titles == ["Incomplete forecast", "Pass status unknown"]
+        assert titles == ["Pass status unknown", "Incomplete forecast"]
         some = call(client, "create_link", {"ride": {**ride, "confirmed_warnings": titles[:1]}})
         assert some["link"] is None  # QR19
         answer = call(client, "create_link", {"ride": {**ride, "confirmed_warnings": titles}})

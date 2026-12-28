@@ -32,8 +32,8 @@ FINE = Hour(0.0, 5.0, 20.0, 15.0, False, sunshine=1.0)
 SUNNY, SHADOW, DARK = Sun(1.0, 0.0, 0.0), Sun(0.0, 1.0, 0.0), Sun(0.0, 0.0, 1.0)
 
 
-def flat(asked: Sequence[tuple[Point, float]]) -> list[float | None]:
-    return [0.0] * len(asked)
+def flat(asked: Sequence[tuple[Point, float]]) -> list[tuple[float, float]]:
+    return [(0.0, -90.0)] * len(asked)
 
 
 def ride(
@@ -42,7 +42,7 @@ def ride(
     """Four hours in one place."""
     places = [Spot(ZURICH, cell_of(ZURICH), 400.0, share, 0.0) for share in (0.0, 0.5, 1.0)]
     hours = {start + i * H: hour for i in range(6)} if hour else {}
-    forecasts = {cell_of(ZURICH): Forecast(400.0, start, hours)}
+    forecasts = {cell_of(ZURICH): Forecast(400.0, start, start, hours)}
     weather = judge(places, start, 4 * H, 0 * H, forecasts)
     return with_sun(assess(weather, start, start), forecasts, horizon).weather
 
@@ -62,9 +62,9 @@ def test_fr51_the_sun_stands_where_it_should() -> None:
 def test_fr51_a_mountain_hides_the_sun_only_where_it_stands_higher() -> None:
     asked: list[tuple[Point, float]] = []
 
-    def in_the_east(places: Sequence[tuple[Point, float]]) -> list[float | None]:
+    def in_the_east(places: Sequence[tuple[Point, float]]) -> list[tuple[float, float]]:
         asked.extend(places)
-        return [80.0 if direction < 160 else 0.0 for _, direction in places]
+        return [(80.0 if direction < 160 else 0.0, -90.0) for _, direction in places]
 
     looks = [look_of(one.sun) for one in ride(horizon=in_the_east)]
     assert looks == ["shadow", "part_shadow", "sunny"]  # At 9:00, 11:00, and 13:00 UTC
@@ -74,7 +74,9 @@ def test_fr51_a_mountain_hides_the_sun_only_where_it_stands_higher() -> None:
 def test_fr12_a_window_that_ends_on_the_hour_needs_no_later_forecast() -> None:
     spot = Spot(ZURICH, cell_of(ZURICH), 400.0, 1.0, 0.0)
     # From 13:30 to exactly 15:00, and the forecast ends there.
-    forecasts = {cell_of(ZURICH): Forecast(400.0, NINE, {NINE + i * H: FINE for i in range(6)})}
+    forecasts = {
+        cell_of(ZURICH): Forecast(400.0, NINE, NINE, {NINE + i * H: FINE for i in range(6)})
+    }
     weather = judge([spot], NINE, 4.5 * H, 0.75 * H, forecasts)
     assert weather[0].latest == NINE + 6 * H
     found = with_sun(assess(weather, NINE, NINE), forecasts, flat)
@@ -92,12 +94,12 @@ def test_qr18_missing_sunshine_or_heights_are_never_sunny() -> None:
     for weather in (
         ride(replace(FINE, sunshine=None)),
         ride(None),
-        ride(horizon=lambda asked: [None] * len(asked)),
+        ride(horizon=lambda asked: [(0.0, 90.0)] * len(asked)),
     ):
         assert {look_of(one.sun) for one in weather} == {None}
         assert (sunshine(weather), mostly_sunny(weather)) == (0.0, (False, None))
     # A mountain is known without a forecast.
-    behind = ride(None, lambda asked: [80.0] * len(asked))
+    behind = ride(None, lambda asked: [(80.0, 90.0)] * len(asked))
     assert {look_of(one.sun) for one in behind} == {"shadow"}
 
 
@@ -115,6 +117,18 @@ def test_qr18_a_part_is_what_most_of_it_is_or_unknown(
     suns: list[Sun | None], look: Look | None
 ) -> None:
     assert look_of(mean(suns)) == look
+
+
+def test_fr51_qr18_a_gap_counts_only_if_a_mountain_there_could_hide_the_sun() -> None:
+    height = sun_at(ZURICH, NINE)[1]  # At the start of the ride
+
+    def look(known: float, possible: float) -> Look | None:
+        return look_of(ride(horizon=lambda asked: [(known, possible)] * len(asked))[0].sun)
+
+    assert look(height - 2, height - 1) == "sunny"
+    assert look(height - 2, height - 0.4) is None  # Within the margin
+    assert look(height - 2, 90) is None
+    assert look(height - 0.4, 90) == "shadow"  # Of a mountain that is known
 
 
 def in_order(*suns: Sun | None) -> list[Weather]:
@@ -142,7 +156,7 @@ def test_fr51_the_reason_names_when_the_shadow_begins() -> None:
 
 
 def test_fr51_fr15_fr43_the_sun_never_outweighs_a_short_shower_or_a_wet_road() -> None:
-    dry = tuple(replace(one, sun=SUNNY, fetched=NINE) for one in ride() * 20)
+    dry = tuple(replace(one, sun=SUNNY, checked=NINE) for one in ride() * 20)
     limits = Limits(rain=1.0)
     assert advantage(assess(dry, NINE, NINE, limits)) == 1
     shower = assess((*dry, replace(dry[0], rain=0.1)), NINE, NINE, limits)
@@ -159,7 +173,7 @@ def test_fr51_fr15_fr18_the_sun_only_decides_between_equal_rides() -> None:
         legs = (Leg(60_000.0, 4 * 3600.0, (ZURICH, ZURICH)),)
         found = Suggestion(Loop("x", "", "", False, (), ()), (), legs, 4 * H, 0 * H, ())
         limits = Limits(rain=2.0, is_riding_first=is_riding_first)
-        every = tuple(replace(one, sun=sun, fetched=NINE, **weather) for one in ride())
+        every = tuple(replace(one, sun=sun, checked=NINE, **weather) for one in ride())
         return rank_of(found, assess(every, NINE, now, limits), limits)
 
     for is_riding_first in (False, True):

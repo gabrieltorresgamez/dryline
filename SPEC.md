@@ -32,7 +32,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | ID | Priority | Requirement |
 |---|---|---|
 | FR1 | Must | The user can enter a start location, date, time window, maximum riding time, and planned breaks. Without breaks entered, the app uses a default and shows it. |
-| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. The riding time is 85–100% of the maximum, and the whole ride, including breaks, fits the time window. |
+| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. It suggests at least 5 clearly different ones where the roads allow it, and more on request. At least one uses 85–100% of the maximum riding time if possible, and others can be shorter, down to about half. Each ride, including breaks, fits the time window. |
 | FR3 | Must | The system suggests curated loops, including the ride there and back, if they fit the time window. |
 | FR4 | Must | The user can add, move, and remove waypoints. |
 | FR5 | Should | The user can plan a route from A to B. |
@@ -44,6 +44,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR49 | Must | Routes stay within Switzerland. If a start location or imported route lies outside the covered area, the app says so. |
 | FR48 | Could | In a later version, routes can go up to about 50 km beyond the Swiss border. |
 | FR52 | Should | The user can switch between a simple and a full view, and the choice is kept on the device. The simple view shows only the start, date, times, longest riding time, round trips, the suggested rides with their reason, the map, the weather along the ride, and sharing, saving, and GPX export. New users start with it, and people who already have saved rides or settings with the full view. Both views give the same rides for the same entries, open shared and saved rides completely, and show the same warnings, confirmations, data age, and safety notice. The simple view names settings that aren't at their default and offers to reset them. Switching keeps what was entered. |
+| FR55 | Should | On the first visit, the app says what it is for before it shows the form, and offers an example with real rides and the current forecast. Once closed, this doesn't appear again on that device. Shared rides open directly, without it. |
 
 ### Fuel and breaks
 
@@ -59,7 +60,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 |---|---|---|
 | FR12 | Must | The system estimates an arrival window for each point, which widens with riding time and planned breaks. |
 | FR13 | Must | The system forecasts rain, temperature, and wind across each arrival window, adjusted for elevation. |
-| FR14 | Must | The system ranks routes by weather and riding quality, and gives the reason for each suggestion, e.g. "dry until 16:00, 11 °C at the top". |
+| FR14 | Must | The system ranks routes by weather and riding quality, and gives the reason for each suggestion, e.g. "dry until 16:00, 11 °C at the top". Rides added on request (FR2) are ranked among themselves and come after those already shown. |
 | FR15 | Must | By default, a route meets the limits only if no rain (0 mm/h) is forecast at any point during its arrival window. Rain amounts are compared as rounded to 0.1 mm/h, and the rain probability is always shown beside them. If no route meets the user's limits, the system says so and shows the driest ones, clearly marked as over the limit. |
 | FR16 | Must | The system suggests the best departure time within the time window. |
 | FR17 | Should | The user can raise the rain limit, set other weather limits, and weigh weather against riding quality. |
@@ -69,6 +70,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR43 | Should | The system warns if part of the ride is after sunset, or if roads may still be wet from recent rain or snow. |
 | FR51 | Should | Between routes with equally good weather, the system prefers the sunnier one. It shows where a route is sunny, cloudy, or in the shadow of mountains, without trees and buildings. Sunshine never outweighs rain, missing data, or warnings. |
 | FR53 | Could | In the full view (FR52), the user can turn on mountain shadows on the map. While the user points at a place on a ride, the map shows the shadows at the estimated arrival there, otherwise those of the current time. It always says which time it shows, that trees and buildings aren't included, and where the shadows are unknown. |
+| FR54 | Could | While the user points at a place on a ride, the rain map shows the forecast for the hour of the estimated arrival there, otherwise the current radar. It always says which time it shows, and whether the rain is measured or forecast. |
 | FR44 | Must | For dates or parts of a ride beyond the forecast, the system suggests routes without weather ranking and says that no forecast is available yet. |
 
 ### Road status
@@ -87,7 +89,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR25 | Must | The user can import GPX, and export a personal GPX that includes the way from and to their start location. |
 | FR26 | Must | All functions work without an account. |
 | FR27 | Must | The user can share a ride by a link that contains the route, meeting point, date, and departure time. The link shows the current forecast and current warnings, and nothing is stored on the server. |
-| FR28 | Must | When sharing, the system proposes the three fuel stations nearest to the user's start location, in any direction, as the meeting point. The user can choose one of them or another place. If a proposed station is closer than 2 km, the app says so. |
+| FR28 | Must | When sharing, the system proposes the three fuel stations nearest to the user's start location, in any direction, as the meeting point. The user can choose one of them or another place. |
 | FR35 | Must | A shared ride starts at the meeting point. Round trips also end there, and A-to-B routes end at a public place the user chooses. The link and shared GPX never contain the user's own start location or the way to and from it. |
 | FR45 | Must | Share links carry a format version and stay under 4,000 characters. If a ride doesn't fit, the app offers the shared GPX instead. Damaged or outdated links give a clear message. |
 | FR36 | Should | The user sees when to leave home to reach the meeting point on time. This is not shared. |
@@ -142,7 +144,7 @@ Classified by the ISO/IEC 25010:2023 product quality model.
 | QR17 | Flexibility | Adaptability | The layout suits desktop and mobile, from 360 px width, in the latest two versions of Chrome, Safari, Firefox, and Edge, including iOS Safari and Android Chrome. |
 | QR20 | Flexibility | Installability | The app starts with a single command, without manual steps inside the container. If no map package is present, it downloads one and checks that it is complete and unaltered. |
 | QR22 | Flexibility | Scalability | Several instances can run behind a load balancer without sticky sessions or communication between them. |
-| QR18 | Safety | Fail safe | Missing or old data is never shown as "dry" or "open". Forecasts are marked as old 3 hours after they were last fetched, and radar 20 minutes after it was measured. |
+| QR18 | Safety | Fail safe | Missing or old data is never shown as "dry" or "open". Forecasts are marked as old 3 hours after they were last known to be the newest, and radar 20 minutes after it was measured. |
 | QR19 | Safety | Hazard warning | Warnings for ice, thunderstorms, strong gusts, closures, and unknown pass statuses must be confirmed before the route can be exported or shared. |
 
 ## 4. Constraints
@@ -202,7 +204,7 @@ Classified by the ISO/IEC 25010:2023 product quality model.
 |---|---|
 | Routing | Runs inside the container and uses the prepared map package. |
 | Weather forecast | Cached by grid cell and forecast run. Several points are bundled into one request, and exact start locations are not sent. It is unclear how the provider counts them, so each point counts as one call. The provider gives temperatures for the height of the point it was asked for, so the app corrects them to the height of the road, using the heights in the map package. |
-| Rain radar | Downloaded on a schedule and served from the instance's cache. |
+| Rain radar and rain forecast for the map | Downloaded on a schedule and served from the instance's cache. The app asks for all hours of a ride at once, so the server doesn't learn which place the rider looks at. |
 | Loops and manual pass statuses | Pulled from Git on a schedule, validated, then swapped in as a whole. If the new version is invalid or Git can't be reached, the last valid one stays. The image contains a copy for the first start. |
 | Pass closures | A replaceable adapter. A closure from any source counts as closed. Otherwise the manual status from Git applies, and without one the status is "unknown". |
 | Road heights, fuel stations, and rest stops | Part of the map package. |
@@ -219,7 +221,7 @@ Every adapter translates external data into the app's own model and attaches its
 | Roads, fuel stations, rest stops | OpenStreetMap | ODbL. Map packages offered for download are under ODbL too. | © OpenStreetMap contributors, with a link to the licence |
 | Map, addresses, elevation profile, road heights | swisstopo | Free, with fair use | © swisstopo |
 | Forecast | Open-Meteo, from MeteoSwiss models | CC BY 4.0, free for non-commercial use | Open-Meteo and MeteoSwiss, with links |
-| Radar | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
+| Radar and rain forecast for the map | MeteoSwiss | Open data, source must be named | Source: MeteoSwiss |
 | Closures and roadworks | FEDRO | No raw data may be passed on to third parties | Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP) |
 | Curated loops | This project | CC BY-SA 4.0. Loops contain no OpenStreetMap track (FR31). | Dryline contributors |
 
@@ -231,7 +233,7 @@ Every adapter translates external data into the app's own model and attaches its
 4. **Every value carries its source and age.**
 5. **The core knows no provider.** Dependencies point inwards.
 6. **One planning logic.** The web app and MCP are two entrances to it.
-7. **Fail in parts.** If radar is down, planning still works.
+7. **Fail in parts.** If the radar or the rain forecast for the map is down, planning still works.
 8. **On the server, prefer preloaded data to live calls.** This helps speed, limits, and privacy.
 9. **Explain every suggestion.** Ranking uses clear rules.
 10. **Work in the browser where possible.** The server only does what needs its data or the shared planning logic.

@@ -11,8 +11,8 @@ import urllib.error
 import urllib.request
 from collections import deque
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
-from datetime import UTC, datetime
+from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 from dryline.adapters.answers import (
@@ -34,7 +34,8 @@ BUSIEST_HOUR = 6  # One hour gets a sixth of the day, so a rush can't use up the
 FREE_CALLS_PER_MINUTE = 600
 MAX_BATCH_SIZE = 100
 MAX_CONCURRENT_REQUESTS = 4
-FRESH_AGE_S = 2 * 3600.0  # The models change every 3 to 6 h. After 3 h it counts as old (QR18).
+HOUR = timedelta(hours=1)
+FRESH_AGE = 2 * HOUR  # Since it was last known to be the newest. After 3 h it is old (QR18).
 MAX_CACHE_AGE_S = 86400.0
 FAILURE_PAUSE_S = 60.0
 MAX_PAUSE_S = 3600.0
@@ -43,6 +44,15 @@ DEFAULT_HTTP_TIMEOUT_S = 10.0
 MAX_DOWNLOAD_S = 30.0
 DEFAULT_MAX_CACHE_ENTRIES = 5_000
 MAX_RESPONSE_BYTES = 20 * 1024 * 1024
+
+STATUS_URL = "https://api.open-meteo.com/data/{}/static/meta.json"  # Doesn't count as a call
+STATUS_INTERVAL_S = 600.0
+MODELS = ("meteoswiss_icon_ch1", "meteoswiss_icon_ch2")  # The next 33 h, and up to 5 days
+SETTLING = timedelta(minutes=10)  # Until all servers of Open-Meteo have a new run
+OLD_RUN = timedelta(hours=12)  # Normally, the next one is there after at most 9 hours.
+# The last 3 hours of the first model are mixed with the second one, and a cached answer can be from
+# the run before, which ended 3 hours earlier.
+BLENDED = 6 * HOUR
 
 _HOURLY_FIELDS = (
     "time",
@@ -60,10 +70,20 @@ _THUNDERSTORM_CODES = frozenset({95, 96, 97, 99})
 type FetchFn = Callable[[str, float], bytes]
 
 
-@dataclass(frozen=True, slots=True)
+@dataclass(slots=True)
 class _CacheEntry:
     forecast: Forecast
     fetched_mono: float
+    checked: list[datetime]  # For each model, when its run was last known to be the newest
+
+
+@dataclass(frozen=True, slots=True)
+class _Newest:
+    """The newest run of a model."""
+
+    ready: datetime  # Every answer from then on contains it.
+    end: datetime  # It knows nothing from then on.
+    seen: datetime
 
 
 def _build_url(cells: Sequence[Cell]) -> str:
@@ -191,7 +211,7 @@ def _parse_location(item: Any, fetched: datetime) -> Forecast | None:
             sunshine=sunshine[i],
         )
 
-    return Forecast(height=elevation, fetched=fetched, hours=hours)
+    return Forecast(height=elevation, fetched=fetched, checked=fetched, hours=hours)
 
 
 def _parse_response(raw: bytes, cells: Sequence[Cell], fetched: datetime) -> dict[Cell, Forecast]:
@@ -220,6 +240,19 @@ def _parse_response(raw: bytes, cells: Sequence[Cell], fetched: datetime) -> dic
     if not parsed:  # So that a changed format pauses the calls, too.
         raise InvalidResponseError
     return parsed
+
+
+def _parse_status(raw: bytes, now: datetime) -> tuple[datetime, datetime, datetime]:
+    """When the newest run started, when it was available, and when it ends."""
+    data = json.loads(raw)
+    fields = ("last_run_initialisation_time", "last_run_availability_time", "data_end_time")
+    values = [data[field] for field in fields]
+    if any(type(value) is not int for value in values):
+        raise InvalidResponseError
+    start, available, end = (datetime.fromtimestamp(value, UTC) for value in values)
+    if not now - OLD_RUN <= start <= available <= now < end:
+        raise InvalidResponseError
+    return start, available, end
 
 
 class OpenMeteo:
@@ -260,14 +293,75 @@ class OpenMeteo:
         self._active_requests = 0
         self._calls: deque[tuple[float, int]] = deque()
         self._paused_until = -math.inf
+        self._newest: list[_Newest | None] = [None for _ in MODELS]  # None: not known
+        self._is_status_down = False
 
-    def get(self, cells: Collection[Cell]) -> dict[Cell, Forecast]:
+    def run(self, stop: threading.Event) -> None:
+        """Looks for new runs repeatedly until stop is set."""
+        while not stop.is_set():
+            self.refresh_status()
+            stop.wait(STATUS_INTERVAL_S)
+
+    def refresh_status(self) -> None:
+        """Without a status, a forecast is used for two hours (QR9)."""
+        problem = None
+        for number, model in enumerate(MODELS):
+            now = self._now()
+            newest: _Newest | None = None
+            try:
+                # The chance of rain comes from the second one, some minutes later.
+                starts, available, ends = zip(
+                    *(
+                        _parse_status(self._fetch(STATUS_URL.format(name), self._http_timeout), now)
+                        for name in (model, f"{model}_ensemble")
+                    ),
+                    strict=True,
+                )
+                if starts[0] == starts[1]:  # Between two runs, nothing is known to be the newest.
+                    newest = _Newest(max(available) + SETTLING, min(ends), now)
+            except urllib.error.HTTPError as exc:
+                problem = f"HTTP {exc.code}"
+            except Exception as exc:
+                problem = error_kind(exc)
+            with self._lock:
+                before = self._newest[number]
+                if newest or (before and now - before.seen >= FRESH_AGE):
+                    self._newest[number] = newest
+                for entry in self._cache.values():
+                    if newest and newest.ready <= entry.forecast.fetched:
+                        entry.checked[number] = max(entry.checked[number], now)
+        if problem and not self._is_status_down:
+            logger.warning("Open-Meteo status failed: %s", problem)
+        self._is_status_down = problem is not None
+
+    def _needed_locked(self, first: datetime | None, last: datetime | None) -> list[int]:
+        """The models that the hours from first to last come from."""
+        newest = self._newest[0]
+        if first is None or last is None or newest is None:
+            return [0, 1]
+        needed = [0] if first < newest.end else []
+        return [*needed, 1] if last + HOUR >= newest.end - BLENDED else needed
+
+    def _is_fresh_locked(self, entry: _CacheEntry, needed: Sequence[int]) -> bool:
+        now = self._now()
+        return all(
+            now - entry.checked[number] < FRESH_AGE
+            and not ((one := self._newest[number]) and entry.forecast.fetched < one.ready <= now)
+            for number in needed
+        )
+
+    def get(
+        self,
+        cells: Collection[Cell],
+        first: datetime | None = None,
+        last: datetime | None = None,
+    ) -> dict[Cell, Forecast]:
         if self._day_limit == 0 or not cells:
             return {}
 
         unique_cells = list(dict.fromkeys(cells))
         deadline = self._monotonic() + self._wait_timeout
-        stale: dict[Cell, Forecast] = {}
+        stale: dict[Cell, _CacheEntry] = {}
 
         while True:
             batches_to_start: list[tuple[list[Cell], threading.Event]] = []
@@ -277,6 +371,7 @@ class OpenMeteo:
             with self._lock:
                 now_mono = self._monotonic()
                 need_fetch: list[Cell] = []
+                needed = self._needed_locked(first, last)
 
                 for cell in unique_cells:
                     entry = self._cache.get(cell)
@@ -284,10 +379,10 @@ class OpenMeteo:
                         age = now_mono - entry.fetched_mono
                         if age >= MAX_CACHE_AGE_S:
                             del self._cache[cell]
-                        elif age < FRESH_AGE_S:
+                        elif self._is_fresh_locked(entry, needed):
                             continue
                         else:
-                            stale.setdefault(cell, entry.forecast)
+                            stale.setdefault(cell, entry)
 
                     inflight = self._in_flight.get(cell)
                     if inflight is not None:
@@ -339,10 +434,11 @@ class OpenMeteo:
             now_mono = self._monotonic()
             for cell in unique_cells:
                 entry = self._cache.get(cell)
-                if entry is not None and now_mono - entry.fetched_mono < MAX_CACHE_AGE_S:
-                    result[cell] = entry.forecast
-                elif cell in stale:
-                    result[cell] = stale[cell]
+                if entry is None or now_mono - entry.fetched_mono >= MAX_CACHE_AGE_S:
+                    entry = stale.get(cell)
+                if entry is not None:
+                    checked = min(entry.checked[number] for number in needed)
+                    result[cell] = replace(entry.forecast, checked=checked)
         return result
 
     def _reserve_budget_locked(self, now_mono: float, wanted: int) -> int:
@@ -371,7 +467,8 @@ class OpenMeteo:
     def _store_locked(self, parsed: dict[Cell, Forecast], fetched_mono: float) -> None:
         for cell, forecast in parsed.items():
             self._cache.pop(cell, None)
-            self._cache[cell] = _CacheEntry(forecast=forecast, fetched_mono=fetched_mono)
+            checked = [forecast.fetched for _ in MODELS]
+            self._cache[cell] = _CacheEntry(forecast, fetched_mono, checked)
         while len(self._cache) > self._max_cache_entries:
             self._cache.pop(next(iter(self._cache)))
 
@@ -391,8 +488,9 @@ class OpenMeteo:
 
     def _run_batch(self, batch: list[Cell], event: threading.Event) -> None:
         try:
+            asked = self._now()  # Before the answer, because a new run can come in between.
             raw = self._fetch(_build_url(batch), self._http_timeout)
-            parsed = _parse_response(raw, batch, self._now())
+            parsed = _parse_response(raw, batch, asked)
         except urllib.error.HTTPError as exc:
             retry_after = parse_retry_after(exc, self._now) if exc.code == 429 else None
             self._record_failure(f"HTTP {exc.code}", retry_after)

@@ -1,4 +1,5 @@
 import asyncio
+import re
 from ipaddress import ip_network
 from pathlib import Path
 
@@ -103,6 +104,43 @@ def test_qr14_too_many_requests_get_a_clear_message(tmp_path: Path) -> None:
         assert client.get("/api/health").status_code == 200
 
 
+def test_qr14_the_rain_forecast_counts_too_but_does_not_wait_for_searches() -> None:
+    answered: list[int] = []
+    release = asyncio.Event()
+
+    async def app(scope: Scope, _receive: Receive, _send: Send) -> None:
+        if scope["method"] == "POST":
+            await release.wait()
+        else:
+            answered.append(200)
+
+    async def receive() -> Message:
+        return {"type": "http.request", "body": b""}
+
+    async def send(message: Message) -> None:
+        if message["type"] == "http.response.start":
+            answered.append(message["status"])
+
+    async def many() -> None:
+        guard = limits.LimitRequests(app, RateLimit(4), ())
+
+        def ask(method: str, path: str) -> asyncio.Task[None]:
+            scope = {"type": "http", "method": method, "path": path, "headers": []}
+            return asyncio.ensure_future(guard(scope, receive, send))
+
+        searches = [ask("POST", "/api/generated") for _ in range(2)]
+        await asyncio.sleep(0.01)
+        for _ in range(3):
+            await asyncio.wait_for(ask("GET", limits.RAIN_PATH), 1)
+        assert answered == [200, 200, 429]
+        await asyncio.wait_for(ask("GET", "/api/health"), 1)
+        assert answered[3:] == [200]
+        release.set()
+        await asyncio.gather(*searches)
+
+    asyncio.run(many())
+
+
 def test_qr14_a_large_request_is_refused(tmp_path: Path) -> None:
     def never() -> None:
         raise AssertionError
@@ -114,7 +152,7 @@ def test_qr14_a_large_request_is_refused(tmp_path: Path) -> None:
 
 
 def test_qr14_one_address_can_not_keep_everybody_waiting() -> None:
-    """Four of its requests run, the others wait, and another address gets its answer."""
+    """Two of its requests run, the others wait, and another address gets its answer."""
     running: list[str] = []
     release = asyncio.Event()
 
@@ -194,4 +232,20 @@ def test_c10_only_files_that_never_change_are_kept(tmp_path: Path) -> None:
     assert "immutable" in kept.pop("/assets/index-abc.js")
     assert set(kept.values()) == {"no-cache"}
     assert page.headers["X-Content-Type-Options"] == "nosniff"
-    assert page.headers["Content-Security-Policy"] == "frame-ancestors 'none'"
+
+
+def test_qr12_the_page_contacts_only_the_server_and_swisstopo(tmp_path: Path) -> None:
+    (tmp_path / "index.html").write_text("x")
+    with TestClient(create_app(tmp_path, FakeRouter)) as client:  # type: ignore[arg-type]
+        headers = client.get("/").headers
+    assert headers["Referrer-Policy"] == "no-referrer"
+    policy = dict(rule.split(" ", 1) for rule in headers["Content-Security-Policy"].split("; "))
+    assert policy["default-src"] == "'self'"  # So for scripts and styles too
+    assert policy["form-action"] == "'self'"  # This and the next two have no default.
+    assert policy["base-uri"] == policy["frame-ancestors"] == "'none'"
+    assert policy["object-src"] == "'none'"
+    assert not {"script-src", "style-src", "worker-src"} & policy.keys()
+    for source in " ".join(policy.values()).split():
+        assert source in ("'self'", "'none'", "data:") or re.fullmatch(
+            r"https://(api3|wms|vectortiles[0-4]?)\.geo\.admin\.ch", source
+        )

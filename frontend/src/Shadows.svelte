@@ -6,43 +6,52 @@
     canvas: HTMLCanvasElement;
     corners: [Position, Position, Position, Position];
   }
+
+  /** The time of a picture, in ms, and whether that is an arrival or now. */
+  export interface Shown {
+    time: number;
+    isArrival: boolean;
+  }
 </script>
 
 <script lang="ts">
   import { untrack } from "svelte";
   import { heightGrid } from "./api";
-  import { dayName, swissDate } from "./format";
+  import { mapTheme } from "./darkmap.svelte";
   import { AREA, HEIGHT, WIDTH } from "./shadows";
-  import { clock } from "./weather";
 
   let {
     shadows = $bindable(),
-    arrival,
+    shown = $bindable(),
+    told = $bindable(),
+    wanted,
   }: {
     shadows: Shadows | null;
-    /** In ms, at the place that the rider points at. null: they don't, so the time is now. */
-    arrival: number | null;
+    /** What the map shows, which can be a moment behind the rider. */
+    shown: Shown | null;
+    /** What the rider has to know about them. "": they are off. */
+    told: string;
+    wanted: Shown;
   } = $props();
-
-  const STEP = 5 * 60_000; // The sun moves about 1 degree.
 
   let isOn = $state(false);
   let isMissing = $state(false);
-  let now = $state(Date.now());
-  /** What the map shows, which can be a moment behind the rider. */
-  let shown = $state.raw<{ time: number; isArrival: boolean; isNight: boolean } | null>(null);
-  const wanted = $derived(Math.round((arrival ?? now) / STEP) * STEP);
+  let isNight = $state(false);
 
   let worker = $state.raw<Worker>();
   /** What the worker is calculating. */
-  let asked: { time: number; isArrival: boolean } | null = null;
+  let asked: Shown | null = null;
+  /** The colours of the newest picture that it was asked for. */
+  let isDark = false;
 
   /** Only the newest time counts, however fast the rider moves along the way. */
   function ask() {
-    const isArrival = arrival !== null;
-    if (!worker || asked || (shown?.time === wanted && shown.isArrival === isArrival)) return;
-    asked = { time: wanted, isArrival };
-    worker.postMessage(wanted);
+    if (!worker || asked) return;
+    const isSame = shown?.time === wanted.time && shown.isArrival === wanted.isArrival;
+    if (isSame && isDark === mapTheme.isDark) return;
+    asked = wanted;
+    isDark = mapTheme.isDark;
+    worker.postMessage([wanted.time, isDark]);
   }
 
   function start() {
@@ -61,7 +70,8 @@
       if (isGone) return;
       if (picture) draw.putImageData(new ImageData(picture, WIDTH, HEIGHT), 0, 0);
       shadows = picture && { canvas, corners: AREA };
-      shown = { ...asked!, isNight: !picture };
+      shown = asked;
+      isNight = !picture;
       asked = null;
       ask();
     };
@@ -70,10 +80,8 @@
       helper.postMessage(grid, [grid]);
       worker = helper;
     }, fail);
-    const timer = setInterval(() => (now = Date.now()), 60_000);
     return () => {
       isGone = true;
-      clearInterval(timer);
       helper.terminate();
       worker = undefined;
       asked = shown = shadows = null;
@@ -84,77 +92,24 @@
     if (isOn) return untrack(start);
   });
   $effect(() => {
-    void [worker, wanted, arrival];
+    void [worker, wanted, mapTheme.isDark];
     untrack(ask);
   });
 
   function toggle() {
     isOn = !isOn;
     isMissing = false;
-    now = Date.now();
   }
+
+  $effect(() => {
+    if (!isOn) told = "";
+    else if (isMissing) told = "not available right now";
+    else if (!shown) told = "loading…";
+    else if (isNight) told = "the sun is down";
+    else told = "without trees or buildings. Hatched, farther out: unknown";
+  });
 </script>
 
-<!-- The page may have slept for hours. -->
-<svelte:document onvisibilitychange={() => (now = Date.now())} />
-
-<div class="shadows">
-  <button type="button" class="control" aria-pressed={isOn} onclick={toggle}>
-    <span class="long">Mountain</span> shadows
-  </button>
-  <div class="card meta-small" hidden={!isOn}>
-    {#if shown}
-      <p>
-        <strong>
-          {shown.isArrival ? "Your arrival, around" : "Now,"}
-          {clock(new Date(shown.time).toISOString())}{shown.isArrival
-            ? `, ${dayName(swissDate(shown.time))}`
-            : ""}.
-        </strong>
-        {shown.isNight
-          ? "The sun is down."
-          : "Without trees and buildings. Hatched and farther out: unknown."}
-      </p>
-    {/if}
-    <p role="status" class={{ hidden: !!shown }}>
-      {#if isMissing}
-        The mountain shadows aren't available right now.
-      {:else if isOn && !shown}
-        Loading the mountain shadows…
-      {/if}
-    </p>
-  </div>
-</div>
-
-<style>
-  .shadows {
-    display: contents;
-  }
-
-  .control::first-letter {
-    text-transform: uppercase;
-  }
-
-  /* Out of sight only, so that the name of the switch stays the same. */
-  @media (max-width: 40rem) {
-    .long {
-      position: absolute;
-      overflow: hidden;
-      width: 1px;
-      height: 1px;
-      clip-path: inset(50%);
-    }
-  }
-
-  /* Below all the switches, like the radar. */
-  .card {
-    order: 1;
-    width: 100%;
-    max-width: 22rem;
-    padding: var(--space-2) var(--space-3);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--canvas);
-    font-variant-numeric: tabular-nums;
-  }
-</style>
+<button type="button" class="control" aria-pressed={isOn} onclick={toggle}>
+  <span class="long">Mountain</span> shadows
+</button>
