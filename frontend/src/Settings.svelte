@@ -67,7 +67,7 @@
   bind:this={panel}
   role="group"
   aria-label="Settings"
-  ontoggle={() => {
+  onbeforetoggle={() => {
     isSure = false;
     told = problem = "";
   }}
