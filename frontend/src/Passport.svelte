@@ -105,7 +105,7 @@
     </svg>
     <figcaption class="muted">
       Filled: ridden. Empty: to ride. Map: <a href="https://www.swisstopo.admin.ch">
-        © swisstopo
+        ©&nbsp;swisstopo
       </a>
     </figcaption>
   </figure>
