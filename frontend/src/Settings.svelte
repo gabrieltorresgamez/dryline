@@ -71,8 +71,8 @@
     </div>
   {:else}
     <p>
-      No rides or entries are kept yet. Your first search saves your times, limits, and bike in this
-      browser.
+      No rides or entries are kept yet. Your first search saves your longest riding time, limits,
+      and bike in this browser.
     </p>
   {/if}
 </div>
@@ -102,6 +102,25 @@
     background: var(--surface-raised);
     box-shadow: var(--elevation-2);
     color: var(--ink);
+  }
+
+  /* Only when it opens. It closes at once. */
+  #settings:popover-open {
+    transform-origin: top;
+    transition:
+      opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
+      scale 160ms cubic-bezier(0.23, 1, 0.32, 1);
+
+    @starting-style {
+      opacity: 0;
+      scale: 0.97;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    #settings:popover-open {
+      transition-property: opacity;
+    }
   }
 
   h2 ~ h2 {

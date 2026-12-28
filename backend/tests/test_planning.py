@@ -251,7 +251,7 @@ def test_fr17_riding_first_puts_more_passes_before_less_rain_but_never_before_th
         found = Suggestion(loop, names, legs, timedelta(hours=1), timedelta(), ())
         now = datetime(2027, 7, 3, 9, tzinfo=UTC)
         spot = Spot(Point(8.0, 47.0), (0, 0), 400.0, 0.0, 0.0)
-        weather = Weather(spot, now, now, rain, 50.0, 15.0, 10.0, False, now, True)
+        weather = Weather(spot, now, now, rain, 50.0, 15.0, 10.0, False, now, now, True)
         return rank_of(found, assess((weather,), now, now, limits), limits)
 
     riding, weather = Limits(rain=1, is_riding_first=True), Limits(rain=1)

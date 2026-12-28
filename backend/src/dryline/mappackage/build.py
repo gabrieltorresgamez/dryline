@@ -44,6 +44,7 @@ from dryline.mappackage.manifest import (
     sha256_file,
     verify_package,
 )
+from dryline.mappackage.places import TOWN_SIZES
 from dryline.mappackage.tunnelbuild import build_tunnels
 from dryline.mappackage.tunnels import TUNNELS_NAME
 
@@ -311,6 +312,24 @@ def _mark_motorway_places(osm_path: Path, places: list[dict[str, Any]]) -> None:
             place["motorway"] = True
 
 
+def _towns(osm_path: Path) -> list[dict[str, Any]]:
+    """For the names of rides (FR2)."""
+    return [
+        {
+            "kind": node.tags["place"],
+            "lon": round(node.location.lon, 6),
+            "lat": round(node.location.lat, 6),
+            "name": name,
+        }
+        for node in osmium.FileProcessor(osm_path, osmium.osm.NODE).with_filter(
+            osmium.filter.TagFilter(*(("place", kind) for kind in TOWN_SIZES))
+        )
+        if isinstance(node, osmium.osm.Node)
+        and node.location.valid()
+        and (name := (node.tags.get("name") or "").strip())
+    ]
+
+
 def _build_places(osm_path: Path, out_path: Path) -> None:
     tag_filter = osmium.filter.TagFilter(
         ("amenity", "fuel"),
@@ -369,6 +388,7 @@ def _build_places(osm_path: Path, out_path: Path) -> None:
     if fuel_count == 0:
         raise MapPackageError("places extraction found no fuel stations")
     _mark_motorway_places(osm_path, places)
+    places += _towns(osm_path)
 
     places.sort(key=lambda p: (p["kind"], p["lat"], p["lon"], p.get("name", "")))
     out_path.write_text(

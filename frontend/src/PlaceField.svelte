@@ -3,6 +3,8 @@
   export interface MapAccess {
     readonly isApart: boolean;
     open: () => void;
+    /** For what went wrong in a field, which could be in the hidden panel. */
+    showPanel: () => void;
   }
 </script>
 
@@ -39,6 +41,10 @@
   let problem = $state("");
   let searching: AbortController | undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    if (problem) map.showPanel();
+  });
 
   // Shows the place in the field, also when it was set on the map.
   $effect(() => {

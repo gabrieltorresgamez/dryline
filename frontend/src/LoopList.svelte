@@ -2,18 +2,25 @@
   export interface Making {
     isBusy: boolean;
     count: number;
+    /** How many the last search added to a list that was already there. */
+    added?: number;
     problem: string;
   }
 </script>
 
 <script lang="ts">
-  import type { Loop, Suggestions } from "./api";
+  import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
+  import CardMap from "./CardMap.svelte";
   import { duration, isLink, kilometres, longDate } from "./format";
   import Sources from "./Sources.svelte";
   import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
-  import { onCard } from "./warnings";
+  import WarningIcon from "./WarningIcon.svelte";
+  import { levelOf, onCard } from "./warnings";
+  import { tick } from "svelte";
+  import { flip } from "svelte/animate";
+  import { prefersReducedMotion } from "svelte/motion";
   import { clock, outlook } from "./weather";
 
   let {
@@ -22,9 +29,12 @@
     making,
     isOneWay,
     isRest = false,
+    hasMaps,
     onunknown,
+    onfurther,
     selected,
     onopen,
+    pointed = $bindable(),
   }: {
     found: Suggestions;
     busy: boolean;
@@ -34,14 +44,28 @@
     isOneWay: boolean;
     /** The first one that Dryline didn't make is the rest of a ride that has begun. */
     isRest?: boolean;
+    /** On each card, where no map is beside the list. */
+    hasMaps: boolean;
     onunknown: () => void;
+    onfurther: () => Promise<void>;
     /** The one on the map. */
     selected: Loop | null;
     onopen: (loop: Loop) => void;
+    /** With the mouse or the keyboard, before opening it. */
+    pointed: Loop | null;
   } = $props();
 
+  // A card that goes away doesn't always say that the mouse left.
+  $effect(() => () => (pointed = null));
+
+  /** The mouse can leave one card while the keyboard is on another, and the other way round. */
+  function leave(loop: Loop) {
+    if (pointed?.id === loop.id) pointed = null;
+  }
+
   const said = $derived.by(() => {
-    const { isBusy, count, problem } = making;
+    const { isBusy, count, added, problem } = making;
+    if (added !== undefined) return ""; // Said at the end of the list, where the button is
     if (isRest) {
       const plan = found.loops.find((loop) => loop.id === "rest")!;
       if (!isTrouble(plan)) return "Nothing on it needs your attention. Stay on your ride.";
@@ -51,26 +75,88 @@
         ? "There is something better than riding on as planned now. The best comes first."
         : "Dryline found nothing better than riding on as planned now.";
     }
-    if (isOneWay && !isBusy) return "";
     if (isBusy)
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
+    if (isOneWay && !found.loops.length) return "";
     if (count) {
       const which = found.loops.length > count ? `${count} of them` : count > 1 ? "them" : "it";
       return `Dryline made ${which} for your start and times.`;
     }
-    if (problem || found.loops.length) return "";
+    if (problem) return "";
+    if (found.loops.length) return `Dryline found no more ${what}s.`;
     if (found.avoids_unknown)
       return "Dryline found no good round trip on roads that are known to be open.";
     return "Dryline found no good round trip for your start and times. Try other times, or another start.";
   });
 
-  /** The label on each card says it too. */
-  const isObvious = $derived(!isRest && !making.isBusy && making.count > 0);
+  const added = $derived.by(() => {
+    const { isBusy, added, problem } = making;
+    if (added === undefined || problem) return "";
+    if (isBusy) return "This takes a few seconds.";
+    if (!added) return "Dryline found no more loops for your start and times.";
+    return added > 1
+      ? `${added} more loops are at the end of the list, marked “New”. The best of them comes first.`
+      : "One more loop is at the end of the list, marked “New”.";
+  });
+  const canAdd = $derived(
+    !isOneWay &&
+      !isRest &&
+      making.count > 0 &&
+      (making.added === undefined
+        ? !making.isBusy
+        : making.isBusy || making.added > 0 || !!making.problem) &&
+      found.loops.length <= MOST_SHOWN,
+  );
+  let end = $state<HTMLElement>();
+
+  async function addMore() {
+    if (making.isBusy) return;
+    await onfurther();
+    if (making.added === undefined) return; // Another search has replaced this one.
+    await tick();
+    if (!canAdd) end?.focus({ preventScroll: true }); // The button is gone.
+  }
+
   const MOST = 3; // Warnings on a card. The ride itself names all of them.
   const cards = $derived(found.loops.map((loop) => ({ loop, ...onCard(loop, MOST) })));
   const what = $derived(isOneWay ? "ride" : "loop");
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
+
+  /** One line, in the place of the one that is there during a search. */
+  const order = $derived.by(() => {
+    if (isRest || !outlooks.length || (making.isBusy && making.added === undefined)) return "";
+    const isOver =
+      !outlooks.includes("dry") && !outlooks.includes("within") && outlooks.includes("over");
+    const limits = outlooks.includes("unknown")
+      ? "None is sure to meet your weather limits."
+      : "None meets your weather limits.";
+    // The new ones are only ranked among themselves (FR14).
+    const first = found.loops.some((loop) => loop.isNew) ? "Newest last." : "Best first.";
+    return [isOver && limits, outlooks.length > 1 && first].filter(Boolean).join(" ");
+  });
+
+  const holders = $derived(making.isBusy ? (isOneWay ? 3 : 5) : 0);
+  /** Each card appears a little after the one above it, but not those that were there before. */
+  function appear(_: Element, place: number) {
+    const wait = prefersReducedMotion.current ? 0 : place * 45;
+    const duration = wait + 220;
+    // Not Svelte's own delay, which waits for a busy page while the map is drawn.
+    return { duration, css: (t: number) => `opacity: ${Math.max(0, (t * duration - wait) / 220)}` };
+  }
+  const firstNew = $derived(
+    Math.max(
+      0,
+      found.loops.findIndex((loop) => loop.isNew),
+    ),
+  );
 </script>
+
+{#snippet trouble()}
+  <p class="problem" role="alert">
+    Dryline couldn't make {making.added === undefined ? "" : "more "}{what}s for your start and
+    times. {making.problem}
+  </p>
+{/snippet}
 
 <section aria-labelledby="loops-title">
   <h2 id="loops-title" tabindex="-1">
@@ -83,11 +169,12 @@
     {:else}No {what} fits your day{/if}
   </h2>
 
-  <p role="status" class={{ hidden: !said || isObvious }}>{said}</p>
-  {#if making.problem}
-    <p class="problem" role="alert">
-      Dryline couldn't make {what}s for your start and times. {making.problem}
-    </p>
+  <p role="status" class={{ hidden: !said && !order }}>
+    <span class={{ hidden: order }}>{said}</span>
+    {order}
+  </p>
+  {#if making.problem && making.added === undefined}
+    {@render trouble()}
   {/if}
   {#if isOneWay}
     {#if found.shortest}
@@ -126,6 +213,81 @@
       {/if}
     </p>
   {/each}
+
+  <ul>
+    {#each cards as { loop, shown, more }, i (loop.id)}
+      <li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 280 }}>
+        <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
+        <button
+          id="open-{loop.id}"
+          type="button"
+          class={["choice", { mapped: hasMaps }]}
+          aria-current={selected?.id === loop.id}
+          onclick={() => onopen(loop)}
+          onmousemove={() => (pointed = loop)}
+          onmouseleave={() => leave(loop)}
+          onfocus={() => (pointed = loop)}
+          onblur={() => leave(loop)}
+        >
+          <span class="content" in:appear={i - firstNew}>
+            <span class="title">
+              <span class="heading-sm">{loop.name}</span>
+              <svg viewBox="0 0 24 24" role="img" aria-label="Details">
+                <path d="M5 12h14m-6-6 6 6-6 6" />
+              </svg>
+            </span>
+            <span class="row meta-small">
+              {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
+              <Tag {loop} />
+              {#if loop.isNew}<span class="new label">New</span>{/if}
+            </span>
+            <span class="meta-small">
+              {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(
+                loop,
+              )}
+            </span>
+            {#if loop.dead_end_metres}
+              <span class="meta-small">
+                {kilometres(loop.dead_end_metres)} there and back on the same road.
+              </span>
+            {/if}
+            {#if hasMaps}<span class="picture"><CardMap line={loop.line} /></span>{/if}
+            {#if shown.length}
+              <span class="dangers label">
+                {#each shown as { title, name } (title)}
+                  <span class={levelOf(title)}>
+                    <WarningIcon level={levelOf(title)} />
+                    {name}
+                  </span>
+                {/each}
+                {#if more}
+                  <span class="rest">+{more} more</span>
+                {/if}
+              </span>
+            {/if}
+          </span>
+        </button>
+      </li>
+    {/each}
+    {#each { length: holders }}
+      <li class={["holder", { mapped: hasMaps }]} aria-hidden="true"><i></i><i></i><i></i></li>
+    {/each}
+  </ul>
+  {#if hasMaps && cards.length}
+    <p class="credit">
+      Maps <a href="https://www.swisstopo.admin.ch">© swisstopo</a>, routes
+      <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+    </p>
+  {/if}
+  {#if making.problem && making.added !== undefined}
+    {@render trouble()}
+  {/if}
+  <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
+  {#if canAdd}
+    <button type="button" class="control" aria-disabled={making.isBusy} onclick={addMore}>
+      {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
+    </button>
+  {/if}
   {#if found.unknown.length || found.avoids_unknown}
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
@@ -148,58 +310,6 @@
       {/snippet}
     </Warning>
   {/if}
-
-  {#if !isRest && outlooks.length && !outlooks.includes("dry") && !outlooks.includes("within") && outlooks.includes("over")}
-    <p>
-      {outlooks.includes("unknown")
-        ? `No ${what} is sure to meet your weather limits.`
-        : `No ${what} meets your weather limits.`}
-      The ones with the fewest gaps and warnings come first, then the driest.
-    </p>
-  {/if}
-
-  <ul>
-    {#each cards as { loop, shown, more } (loop.id)}
-      <li>
-        <button
-          id="open-{loop.id}"
-          type="button"
-          class="choice"
-          aria-current={selected?.id === loop.id}
-          onclick={() => onopen(loop)}
-        >
-          <span class="title">
-            <span class="heading-sm">{loop.name}</span>
-            <svg viewBox="0 0 24 24" role="img" aria-label="Details">
-              <path d="M5 12h14m-6-6 6 6-6 6" />
-            </svg>
-          </span>
-          <span class="row meta-small">
-            {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
-            <Tag {loop} />
-          </span>
-          <span class="meta-small">
-            {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(loop)}
-          </span>
-          {#if shown.length}
-            <span class="dangers label">
-              {#each shown as danger (danger)}
-                <span>
-                  <svg viewBox="0 0 24 24" aria-hidden="true">
-                    <path d="M12 4 2.5 20h19L12 4Zm0 6v5m0 2v1" />
-                  </svg>
-                  {danger}
-                </span>
-              {/each}
-              {#if more}
-                <span class="rest">+{more} more</span>
-              {/if}
-            </span>
-          {/if}
-        </button>
-      </li>
-    {/each}
-  </ul>
   <Sources {found} loops={found.loops} />
 </section>
 
@@ -225,9 +335,55 @@
     list-style: none;
   }
 
-  .choice {
+  .content {
     display: grid;
     gap: 0.375rem;
+  }
+
+  /* As high as most cards */
+  .holder {
+    display: grid;
+    align-content: start;
+    gap: var(--space-3);
+    height: 10.75rem;
+    padding: var(--space-4) var(--space-3);
+    border: 1px solid var(--hairline);
+    border-radius: var(--radius-sm);
+    animation: pulse 1.4s ease-in-out infinite;
+  }
+
+  .holder i {
+    width: 60%;
+    height: 1rem;
+    border-radius: var(--radius-sm);
+    background: var(--hairline);
+  }
+
+  .holder i:first-child {
+    width: 80%;
+    height: 1.5rem;
+  }
+
+  .holder.mapped {
+    height: 19.5rem;
+    padding-top: calc(140px + var(--space-4));
+    background: linear-gradient(var(--hairline) 140px, transparent 0);
+  }
+
+  @keyframes pulse {
+    50% {
+      opacity: 0.5;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .holder {
+      animation: none;
+    }
+  }
+
+  .choice {
+    display: block;
     width: 100%;
     min-height: var(--control-height);
     padding: var(--space-3);
@@ -243,6 +399,25 @@
     border-color: var(--ink);
     background: var(--canvas-soft);
     box-shadow: inset 4px 0 0 var(--accent);
+  }
+
+  /* First for the eye. Screen readers get the name of the ride first. */
+  .picture {
+    order: -1;
+    margin: calc(-1 * var(--space-3)) calc(-1 * var(--space-3)) 0.25rem;
+  }
+
+  .mapped {
+    overflow: hidden;
+  }
+
+  /* The map would cover half of the line. The border and the background are enough. */
+  .choice.mapped[aria-current="true"] {
+    box-shadow: none;
+  }
+
+  .credit {
+    color: var(--ink-muted);
   }
 
   .row {
@@ -274,27 +449,42 @@
     stroke-linejoin: round;
   }
 
+  .new {
+    padding: 0.125rem var(--space-2);
+    border: 1px solid var(--ink);
+    border-radius: var(--radius-sm);
+    font-weight: 600;
+  }
+
   .dangers {
+    --icon: 1.25rem;
     display: flex;
     flex-wrap: wrap;
     gap: 0.375rem;
   }
 
-  .dangers .rest {
-    padding-left: var(--space-2);
-    border-color: var(--border);
-  }
-
-  .dangers span {
+  .dangers > span {
+    position: relative;
     display: flex;
     gap: 0.25rem;
     align-items: center;
     min-width: 0;
     padding: 0.125rem var(--space-2) 0.125rem 0.25rem;
-    border: 1px solid var(--ink);
+    border: 1px solid var(--caution-line);
     border-radius: var(--radius-sm);
-    background: var(--canvas);
+    background: var(--caution);
     font-weight: 600;
+  }
+
+  .dangers > .danger {
+    border-color: var(--danger-line);
+    background: var(--danger);
+  }
+
+  .dangers > .rest {
+    padding-left: var(--space-2);
+    border-color: var(--border);
+    background: var(--canvas);
   }
 
   @media (hover: hover) and (pointer: fine) {

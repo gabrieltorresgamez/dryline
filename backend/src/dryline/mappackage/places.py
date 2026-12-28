@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 from dryline.core.area import Area
-from dryline.core.places import Place, PlaceKind, Station
+from dryline.core.places import Place, PlaceKind, Station, Town
 from dryline.core.routing import Point
 from dryline.mappackage.manifest import MapPackageError
 
@@ -17,6 +17,7 @@ PLACES_NAME = "places.json"
 DEFAULT_STATION_NAME = "Fuel station"
 MAX_STATION_NAME_LENGTH = 80
 MAX_OPENING_HOURS_LENGTH = 200
+TOWN_SIZES = {"village": 0, "town": 1, "city": 2}
 DEFAULT_PLACE_NAMES: dict[PlaceKind, str] = {
     "fuel": DEFAULT_STATION_NAME,
     "rest_area": "Rest area",
@@ -41,8 +42,7 @@ def _parse_coord(entry: dict[str, Any], key: str) -> float:
     return float(value)
 
 
-def read_places(package_dir: Path, area: Area) -> tuple[Place, ...]:
-    """Load public fuel stations and rest stops inside area from places.json."""
+def _read(package_dir: Path) -> list[dict[str, Any]]:
     path = package_dir / PLACES_NAME
     try:
         raw_text = path.read_text(encoding="utf-8")
@@ -56,11 +56,28 @@ def read_places(package_dir: Path, area: Area) -> tuple[Place, ...]:
 
     if not isinstance(data, list):
         raise MapPackageError(f"{PLACES_NAME} must be a list of place objects")
+    if not all(isinstance(entry, dict) for entry in data):
+        raise MapPackageError(f"{PLACES_NAME} entries must be JSON objects")
+    return data
 
+
+def read_towns(package_dir: Path) -> tuple[Town, ...]:
+    """None in packages from before they were added. Rides then have plainer names."""
+    return tuple(
+        Town(
+            _optional_text(entry, "name")[:MAX_STATION_NAME_LENGTH],
+            Point(_parse_coord(entry, "lon"), _parse_coord(entry, "lat")),
+            TOWN_SIZES[entry["kind"]],
+        )
+        for entry in _read(package_dir)
+        if entry.get("kind") in TOWN_SIZES
+    )
+
+
+def read_places(package_dir: Path, area: Area) -> tuple[Place, ...]:
+    """Load public fuel stations and rest stops inside area from places.json."""
     places: list[Place] = []
-    for entry in data:
-        if not isinstance(entry, dict):
-            raise MapPackageError(f"{PLACES_NAME} entries must be JSON objects")
+    for entry in _read(package_dir):
         kind = entry.get("kind")
         if not isinstance(kind, str):
             raise MapPackageError(f"{PLACES_NAME} entry 'kind' must be a string")
