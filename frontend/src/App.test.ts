@@ -227,11 +227,11 @@ async function findLoops() {
   await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
 }
 
-/** Opens the ride that is on the map. */
 /** The four of an open ride. */
 const numbers = () =>
   [...document.querySelectorAll(".facts dl > div")].map((one) => text(one).trim());
 
+/** Opens the ride that is on the map. */
 async function openLoop() {
   await fireEvent.click(await screen.findByRole("button", { name: /Details/, current: true }));
 }
@@ -2051,7 +2051,7 @@ test("FR4, FR18, QR6: a new warning is below the waypoints, and is announced", a
   await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
   const title = screen.getByRole("heading", { name: "Klausen" });
   await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
-  const news = await screen.findByText(/^Calculated again\. New warnings: Closed\. Klausen, as of/);
+  const news = await screen.findByText(/^Calculated again\. New warnings: Closed, Klausen\.$/);
   expect(news.getAttribute("role")).toBe("status");
   const warning = screen.getByText("Closed.").closest("p")!;
   const waypoints = screen.getByRole("heading", { name: "Waypoints" });
@@ -2548,8 +2548,15 @@ test("FR29, FR46: a saved ride opens without a network, with its age and its war
   await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
   expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
   expect(await screen.findByText(/This is how the ride was on/)).toBeTruthy();
+  // As any other ride, with what is old and its warnings first, until the rider edits it.
+  const waypoints = () => screen.queryByRole("heading", { name: "Waypoints" });
+  expect(waypoints()).toBeNull();
   expect(screen.getByText("Pass status unknown.")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("can't be reached");
+  expect((await screen.findByRole("alert")).textContent).toContain("can't be reached");
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
+  expect(waypoints()).toBeTruthy();
+  const old = screen.getByText(/This is how the ride was on/);
+  expect(waypoints()!.compareDocumentPosition(old)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
 });
 
 test("FR30: names the days on which a favourite meets the limits, with what to check", async () => {
@@ -2567,11 +2574,21 @@ test("FR30: names the days on which a favourite meets the limits, with what to c
   expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
   const days = screen.getAllByRole("button", { name: /leave \d\d:\d\d/ });
   expect(days).toHaveLength(2);
-  expect(screen.getByText(/ice possible, pass status unknown/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /ice possible, pass status unknown/ })).toBeTruthy();
   expect(sent("/api/days")[0].days).toEqual([0, 1, 2, 3, 4].map(inDays));
   await fireEvent.click(days[1]!);
   await vi.waitFor(() => expect(sent("/api/rides")[0]?.date).toBe(inDays(4)));
   await vi.waitFor(() => expect(screen.queryByText(/This is how the ride was/)).toBeNull());
+});
+
+test("FR4, QR6: a saved ride that is calculated again says only what is really new", async () => {
+  await saveAndReturn();
+  const passes = [{ ...LOOP.passes[0]!, name: "Pragel" }, ...LOOP.passes];
+  answers["/api/rides"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, passes }] });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  const news = await screen.findByText(/^Calculated again\. /);
+  expect(news.textContent).toBe("Calculated again. New warnings: Pass status unknown, Pragel.");
 });
 
 test("FR29: a ride and then everything can be deleted, after asking once", async () => {
@@ -3075,6 +3092,39 @@ test("FR30, QR18: the closed row names the next good day of all rides, or says t
     render(App);
     await vi.waitFor(() => expect(savedRow()).toContain("can't be checked right now"));
   }
+});
+
+test("FR30, QR18: the closed row says none is good only if that is known of all rides", async () => {
+  await saveAndReturn();
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  const over = outlookOn(1, { outlook: "over" });
+  answers["/api/days"] = () => Response.json([over, outlookOn(2, { outlook: "unknown" })]);
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("can't be checked right now"));
+  cleanup();
+  // One that was only opened isn't checked.
+  answers["/api/days"] = () => Response.json([over]);
+  const opened = { ...ride, id: "second", isFavourite: false };
+  localStorage.setItem("dryline-rides", JSON.stringify([ride, opened]));
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toBe("Your rides (2) On this device"));
+  cleanup();
+  // And only for the limits that were checked.
+  localStorage.setItem("dryline-rides", JSON.stringify([ride]));
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("None meets your limits"));
+  const rain = screen.getByLabelText<HTMLSelectElement>("Most rain");
+  const other = [...rain.options].find(({ selected }) => !selected)!;
+  await fireEvent.change(rain, { target: { value: other.value } });
+  expect(savedRow()).toBe("Your rides (1) On this device");
+});
+
+test("FR30, FR18: what to check first is announced with the good day", async () => {
+  await saveAndReturn();
+  answers["/api/days"] = () => Response.json([outlookOn(1, { warnings: ["ice", "storm"] })]);
+  render(App);
+  const said = await screen.findByText(/^Meets your weather limits: /);
+  expect(said.textContent).toContain("Check first: ice possible, thunderstorm possible");
 });
 
 test("FR1: breaks that aren't automatic are named in their closed row", async () => {
