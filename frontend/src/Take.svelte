@@ -45,7 +45,7 @@
       minmax(min(6rem, 100%), 1fr)
     ); /* Fewer with large text */
     gap: var(--space-2);
-    min-height: 6.5rem; /* Always the same, so that nothing moves when the forecast changes. */
+    min-height: 6.5rem; /* At normal text size, always the same. */
     margin: 0;
     padding: 0;
     list-style: none;
