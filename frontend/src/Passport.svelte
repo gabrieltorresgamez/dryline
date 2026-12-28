@@ -21,7 +21,7 @@
   } = $props();
 
   const FEW = 12;
-  const VIEWS = ["To ride", "Ridden", "Map"] as const;
+  const VIEWS = ["To ride", "Ridden"] as const;
 
   const isRidden = ({ id }: Pass) => stamps.includes(id);
   const ridden = $derived(byName.filter(isRidden));
@@ -91,110 +91,99 @@
       {ridden.length} of {PASSES.length} ridden{news && `. ${news}`}
     </p>
   </div>
-  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+  <figure>
+    <svg
+      class="map"
+      viewBox="3 3 313 202"
+      role="img"
+      aria-label="Map of Switzerland. {ridden.length} of {PASSES.length} passes are ridden. The lists name them."
+    >
+      <path d={OUTLINE} />
+      {#each dots as { id, at, isIn } (id)}
+        <circle cx={at[0]} cy={at[1]} r={isIn ? 5 : 3} class={{ ridden: isIn }} />
+      {/each}
+    </svg>
+    <figcaption class="muted">
+      Filled: ridden. Empty: to ride. Map: <a href="https://www.swisstopo.admin.ch">
+        © swisstopo
+      </a>
+    </figcaption>
+  </figure>
 
   <div class="segments" role="radiogroup" aria-label="Show">
     {#each VIEWS as name (name)}
       <label>
         <input type="radio" name="passes" value={name} bind:group={view} onchange={change} />
-        <span>
-          {name}{name === "To ride"
-            ? ` (${PASSES.length - ridden.length})`
-            : name === "Ridden"
-              ? ` (${ridden.length})`
-              : ""}
-        </span>
+        <span>{name}</span>
       </label>
     {/each}
   </div>
 
-  {#if view === "Map"}
-    <figure>
-      <svg
-        class="map"
-        viewBox="3 3 313 202"
-        role="img"
-        aria-label="Map of Switzerland. {ridden.length} of {PASSES.length} passes are ridden. The lists name them."
-      >
-        <path d={OUTLINE} />
-        {#each dots as { id, at, isIn } (id)}
-          <circle cx={at[0]} cy={at[1]} r={isIn ? 5 : 3} class={{ ridden: isIn }} />
-        {/each}
-      </svg>
-      <figcaption class="muted">
-        Filled: ridden. Empty: still to come. Map: <a href="https://www.swisstopo.admin.ch">
-          © swisstopo
-        </a>
-      </figcaption>
-    </figure>
-  {:else}
-    {#if view === "To ride" && passes.length}
-      <label class="find">
-        <span class="hidden">Find a pass</span>
-        <input
-          class="control"
-          type="search"
-          placeholder="Find a pass"
-          autocomplete="off"
-          bind:value={text}
-        />
-      </label>
-    {/if}
-    {#if shown.length}
-      <ul>
-        {#each shown as pass (pass.id)}
-          <li>
-            <button
-              type="button"
-              class={{ ridden: isRidden(pass) }}
-              aria-pressed={isRidden(pass)}
-              onclick={() => stamp(pass)}
-            >
-              <span class="name" lang="de">{pass.name}</span>
-              <span class="mark" aria-hidden="true">{isRidden(pass) ? "ridden" : ""}</span>
-            </button>
-          </li>
-        {/each}
-      </ul>
-      {#if shown.length < matches.length}
-        <button type="button" class="quiet" onclick={() => (showsAll = true)}>
-          Show all {matches.length}
-        </button>
-      {/if}
-    {:else if text.trim()}
-      <p role="status">
-        {elsewhere.length
-          ? `You have already ridden ${elsewhere.map(({ name }) => name).join(", ")}.`
-          : "Dryline knows no pass with this name."}
-      </p>
-    {:else}
-      <p>
-        {view === "Ridden"
-          ? "No stamps yet. Tap a pass under “To ride” once you have ridden it."
-          : "You have ridden all of them."}
-      </p>
-    {/if}
-    <p class="muted">A stamp says nothing about whether the pass is open.</p>
-  {/if}
-
-  <div class="copy">
-    <h2 class="heading-sm">Keep a copy</h2>
-    <p>Your passes are only on this device. A link holds them all, and opening it adds them.</p>
-    {#if ridden.length}
-      <button type="button" class="control" onclick={copy}>Copy my passport link</button>
-    {/if}
-    <p role="status" class={{ hidden: !told }}>{told}</p>
-    {#if shownLink && ridden.length}
+  {#if view === "To ride" && passes.length}
+    <label class="find">
+      <span class="hidden">Find a pass</span>
       <input
         class="control"
-        type="text"
-        readonly
-        aria-label="Your passport link"
-        value={shownLink}
-        onfocus={(event) => event.currentTarget.select()}
+        type="search"
+        placeholder="Find a pass"
+        autocomplete="off"
+        bind:value={text}
       />
+    </label>
+  {/if}
+  {#if shown.length}
+    <ul>
+      {#each shown as pass (pass.id)}
+        <li>
+          <button
+            type="button"
+            class={{ ridden: isRidden(pass) }}
+            aria-pressed={isRidden(pass)}
+            onclick={() => stamp(pass)}
+          >
+            <span class="name" lang="de">{pass.name}</span>
+            <span class="mark" aria-hidden="true">{isRidden(pass) ? "ridden" : ""}</span>
+          </button>
+        </li>
+      {/each}
+    </ul>
+    {#if shown.length < matches.length}
+      <button type="button" class="quiet" onclick={() => (showsAll = true)}>
+        Show all {matches.length}
+      </button>
     {/if}
-  </div>
+  {:else if text.trim()}
+    <p role="status">
+      {elsewhere.length
+        ? `You have already ridden ${elsewhere.map(({ name }) => name).join(", ")}.`
+        : "Dryline knows no pass with this name."}
+    </p>
+  {:else}
+    <p>
+      {view === "Ridden"
+        ? "No stamps yet. Tap a pass under “To ride” once you have ridden it."
+        : "You have ridden all of them."}
+    </p>
+  {/if}
+  <p class="muted">A stamp says nothing about whether the pass is open.</p>
+  {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+
+  {#if ridden.length}<div class="copy">
+      <h2 class="heading-sm">Keep a copy</h2>
+      <p>Your passes are only on this device, and this link adds them on another one.</p>
+      <button type="button" class="control" onclick={copy}>Copy my passport link</button>
+      <p role="status" class={{ hidden: !told }}>{told}</p>
+      {#if shownLink}
+        <input
+          class="control"
+          type="text"
+          readonly
+          aria-label="Your passport link"
+          value={shownLink}
+          onfocus={(event) => event.currentTarget.select()}
+        />
+      {/if}
+    </div>{/if}
 </section>
 
 <style>
@@ -213,6 +202,14 @@
   p,
   figcaption {
     font: var(--text-meta-small);
+  }
+
+  /* In sight, and nothing moves when it comes. */
+  .problem {
+    position: var(--go-position);
+    z-index: 1;
+    bottom: var(--space-2);
+    background: var(--canvas);
   }
 
   .muted {
