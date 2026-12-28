@@ -4,6 +4,7 @@
   import { isLink, longDate } from "./format";
   import Disruptions from "./Disruptions.svelte";
   import Stops from "./Stops.svelte";
+  import Take from "./Take.svelte";
   import Warning from "./Warning.svelte";
   import { warnings } from "./warnings";
 
@@ -28,6 +29,7 @@
     {/each}
   </div>
 {/if}
+<Take {loop} />
 {@render children?.()}
 {#each known as pass (pass.name)}
   <p class="meta-small">
