@@ -16,6 +16,14 @@ It works on phones and computers, in light, dark, and high contrast. Beside the 
 
 It is a planning aid: road signs and actual conditions always come first.
 
+## How it works
+
+The planning runs in one container. The browser gets the map, addresses, and elevation profiles straight from swisstopo.
+
+![Diagram of Dryline: one container holds the planner, the web API, and the MCP endpoint. The planner gets roads and heights from the map package, forecasts from Open-Meteo, closed roads from FEDRO, and loops and pass statuses from a Git repository. MeteoSwiss rain pictures go straight to the web API. The browser gets the rides and rain pictures from the web API and map data from swisstopo, and gives a ride to Google Maps only if the rider opens it. Chatbots get the same rides over MCP.](docs/architecture.svg)
+
+## More
+
 - **Run it yourself:** [HOSTING.md](HOSTING.md)
 - **What it does and why:** [SPEC.md](SPEC.md) and [TECHNOLOGIES.md](TECHNOLOGIES.md)
 - **Propose a loop or a correction:** [CONTRIBUTING.md](CONTRIBUTING.md)
