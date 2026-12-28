@@ -290,7 +290,7 @@ test("FR56: the bar rates the next 5 days, and a tap shows the same rides on tha
   await findOnSaturday();
   await vi.waitFor(() => expect(cells()[1]).toBe("Sun 4 Dry"));
   expect(cells()).toEqual([
-    "Sat 3 Too late",
+    "Sat 3 No ride",
     "Sun 4 Dry",
     "Mon 5 Danger: Ice possible",
     "Tue 6 Rain",
@@ -300,6 +300,7 @@ test("FR56: the bar rates the next 5 days, and a tap shows the same rides on tha
   expect(asked.days).toEqual(DAYS);
   expect(asked.rides).toHaveLength(2);
   expect(asked.rides[0][0]).toEqual({ lon: 8.54, lat: 47.38 });
+  expect(asked).toMatchObject({ max_riding_minutes: 360, include_unknown: false });
 
   // The one made by Dryline is better on Monday. The other one is closed.
   const closed = LOOP.passes.map((pass) => ({ ...pass, status: "closed" as const }));
@@ -316,7 +317,8 @@ test("FR56: the bar rates the next 5 days, and a tap shows the same rides on tha
   await vi.waitFor(() =>
     expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Mon 5"),
   );
-  expect(sent("/api/day")[0]).toMatchObject({ date: DAYS[2], rides: asked.rides });
+  const rules = { max_riding_minutes: 360, include_unknown: false };
+  expect(sent("/api/day")[0]).toMatchObject({ date: DAYS[2], rides: asked.rides, ...rules });
   const [first, second] = screen.getAllByRole("button", { name: /Details/ });
   expect(text(first!)).toContain("Round trip over Ricken");
   expect(text(first!)).toContain("Generated");
@@ -351,6 +353,47 @@ test("FR56: beyond the forecast, the app says when to check again", async () => 
   await fireEvent.click(bar().getByRole("button", { name: /Sun 4/ }));
   await vi.waitFor(() => expect(sent("/api/day")).toHaveLength(2));
   expect(sent("/api/day")[1].rides).toHaveLength(2);
+});
+
+test("FR56, FR22: what is left out belongs to its day", async () => {
+  const closed = [{ name: "Susten", passes: [], road_updated: "2027-07-02" }];
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, closed });
+  answers["/api/days"] = () => Response.json(DAYS.map((date) => onDay(date)));
+  await findOnSaturday();
+  expect(document.body.textContent).toContain("Left out: Susten");
+  const unknown = [{ name: "Your ride", passes: ["Ricken"] }];
+  answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }], unknown });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(document.body.textContent).not.toContain("Left out: Susten");
+  expect(document.body.textContent).toMatch(/One loop is\s+left out.*Ricken/s);
+  answers["/api/day"] = () =>
+    Response.json({ ...FOUND, loops: [LOOP, MADE].map((one, i) => ({ ...one, id: `${i}` })) });
+  await fireEvent.click(bar().getByRole("button", { name: /Sat 3/ }));
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+  expect(document.body.textContent).toContain("Left out: Susten");
+  expect(document.body.textContent).not.toContain("Pass status unknown");
+});
+
+test("FR56: while a day loads, no more loops are made, and the shown day keeps the list", async () => {
+  answers["/api/days"] = () => Response.json(DAYS.map((date) => onDay(date)));
+  await findOnSaturday();
+  let answer!: (response: Response) => void;
+  answers["/api/day"] = () => new Promise((resolve) => (answer = resolve));
+  const more = screen.getByRole("button", { name: "Show 5 more" });
+  expect(more.getAttribute("aria-disabled")).toBe("false");
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await vi.waitFor(() => expect(more.getAttribute("aria-disabled")).toBe("true"));
+  const before = sent("/api/generated").length;
+  await fireEvent.click(more);
+  expect(sent("/api/generated")).toHaveLength(before);
+
+  await fireEvent.click(bar().getByRole("button", { name: /Sat 3/ }));
+  expect(more.getAttribute("aria-disabled")).toBe("false");
+  answer(Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] }));
+  await new Promise((resolve) => setTimeout(resolve));
+  expect(bar().getByRole("button", { pressed: true }).textContent).toContain("Sat 3");
+  expect(screen.getAllByRole("button", { name: /Details/ })).toHaveLength(2);
 });
 
 test("QR6, QR19: the list names the dangers of each ride, and a ride opens on its own", async () => {

@@ -220,8 +220,8 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
     return good, many, most
 
 
-def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
-    """The time within which 95% are ready, for curated and generated loops.
+def many(host: str, seconds: float, per_second: float) -> tuple[float, float, float]:
+    """The time within which 95% are ready, for curated and generated loops, and the bar.
 
     New searches start on time, also while the ones before are still running.
     """
@@ -269,7 +269,7 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
             f"slowest {times[-1]:.1f} s"
         )
     print(f"All ready after {time.monotonic() - begin:.0f} s")
-    return results[0], results[1]
+    return results[0], results[1], results[2]
 
 
 def main() -> None:
@@ -283,12 +283,14 @@ def main() -> None:
 
     good, many_good, most = cases(host, include_unknown=True)
     careful, many_careful, also = cases(host, include_unknown=False)
-    curated, generated = many(host, args.seconds, args.per_second)
+    curated, generated, bar = many(host, args.seconds, args.per_second)
     if min(good, careful) < ENOUGH or max(most, also) > MOST_REPEATED:
         raise SystemExit("too few good loops")
     if min(many_good, many_careful) < ENOUGH_WANTED:
         raise SystemExit(f"too few rides with {WANTED} loops")
-    if curated > CURATED_SECONDS * args.tolerance or generated > GENERATED_SECONDS * args.tolerance:
+    if curated > CURATED_SECONDS * args.tolerance or (
+        max(generated, bar) > GENERATED_SECONDS * args.tolerance
+    ):
         raise SystemExit("too slow")
 
 

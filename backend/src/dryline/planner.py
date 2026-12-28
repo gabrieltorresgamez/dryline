@@ -24,7 +24,7 @@ from dryline.core.judging import (
     wet_road,
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
-from dryline.core.own import OwnRide, follow, own_ride
+from dryline.core.own import OwnRide, check_total, follow, own_ride
 from dryline.core.places import Place, Station, Town, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
@@ -148,17 +148,26 @@ def preferring(router: Engine, roads: Roads) -> Router:
     return router if roads == USUAL_ROADS else router.preferring(roads)
 
 
-def within(found: Found, room: timedelta) -> Found:
-    """Without the rides that take longer."""
-    kept = [
-        pair
-        for pair in zip(found.suggestions.fitting, found.places, strict=True)
-        if pair[0].riding + pair[0].breaks <= room
-    ]
-    fitting = tuple(one for one, _ in kept)
+def fitting(
+    found: Found,
+    room: timedelta,
+    max_riding: timedelta = timedelta.max,
+    *,
+    include_unknown: bool = True,
+) -> Found:
+    """The same rules as for a search, because a ride can change with the day (FR2, FR22)."""
+    kept, unknown = [], []
+    for one, its in zip(found.suggestions.fitting, found.places, strict=True):
+        if one.riding + one.breaks > room or one.riding > max_riding:
+            continue
+        states = [found.statuses[name].state for name in one.passes]
+        if include_unknown or "unknown" not in states or "closed" in states:
+            kept.append((one, its))
+        else:
+            unknown.append(one)
     return replace(
         found,
-        suggestions=replace(found.suggestions, fitting=fitting),
+        suggestions=Suggestions(tuple(one for one, _ in kept), (), (), tuple(unknown)),
         places=tuple(its for _, its in kept),
     )
 
@@ -303,7 +312,11 @@ class Planner:
     def own_on_days(
         self, days: Sequence[Sequence[OwnRide]], roads: Roads = USUAL_ROADS
     ) -> list[Found]:
-        """The rides of each day (FR30, FR56). Their ids are their places in the list."""
+        """The rides of each day (FR30, FR56). Their ids are their places in the list.
+
+        Those without a road are missing, unless there is no other.
+        """
+        check_total(ride.stops for ride in (days[0] if days else ()))
         passes = self._shown.content.passes
         checked = self._closures.checked
         closures = self._closures.current
@@ -316,7 +329,15 @@ class Planner:
             ones: list[Suggestion] = []
             known: dict[str, KnownStatus] = {}
             for i, ride in enumerate(rides):
-                one, known = own_ride(ride, passes, closures, router)
+                try:
+                    one, its = own_ride(ride, passes, closures, router)
+                except NoRouteError:
+                    if i == len(rides) - 1 and not ones:
+                        raise
+                    continue
+                # A ride that ends later than the day also has the closures of that time.
+                if not known or one.riding + one.breaks <= ride.back - ride.leave:
+                    known = its
                 ones.append(replace(one, loop=replace(one.loop, id=str(i))))
             places = tuple(spots_of(one.legs) for one in ones)
             found.append(
