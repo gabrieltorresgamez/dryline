@@ -6,13 +6,16 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
+    "e2e": "playwright test",
     "check": "prettier --check . && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings && vitest run",
     "format": "prettier --write ."
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@testing-library/svelte": "^5.4.2",
     "@types/node": "^24.19.5",
+    "axe-core": "^4.14.1",
     "jsdom": "^31.3.0",
     "prettier": "^3.10.3",
     "prettier-plugin-svelte": "^4.2.0",
