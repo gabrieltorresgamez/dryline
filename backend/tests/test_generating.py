@@ -293,7 +293,7 @@ def test_fr2_a_stop_at_a_dead_end_moves_to_where_its_road_begins() -> None:
     assert distance_metres(places[3].point, junction) < 400
     saved = 2 * distance_metres(junction, dead_end) / 50_000
     before = sum(leg.seconds for leg in legs) / 3600
-    assert learned.ride_hours(better) == pytest.approx(before - saved, abs=0.03)
+    assert learned.ride_hours(better, {}) == pytest.approx(before - saved, abs=0.03)
 
     straight = [roads.leg(between(a, b)) for a, b in pairwise((START, junction, other, START))]
     steps = [_steps(leg.line) for leg in straight]
@@ -346,6 +346,22 @@ def test_fr2_a_dead_end_is_found_although_the_ride_turns_beyond_the_stop() -> No
     # Going on along the road isn't a dead end.
     on = [_steps(between(a, b)) for a, b in pairwise((START, stop, beyond, corner, START))]
     assert _dead_ends(on) == 0
+
+
+def test_fr2_a_dead_end_is_measured_to_where_the_ride_turns_beyond_the_stop() -> None:
+    begin, stop, turn = Point(8.5, 47.0), Point(8.5, 47.0085), Point(8.5, 47.0105)
+    east, west = Point(8.6, 47.0), Point(8.4, 47.0)
+    into = [*between(east, begin), *between(begin, stop)[1:]]
+    out = [*between(stop, turn), *between(turn, begin)[1:], *between(begin, west)[1:]]
+    assert 1100 <= _dead_ends([_steps(into), _steps(out)]) <= 1300
+    into = [*between(east, begin), *between(begin, turn)[1:], *between(turn, stop)[1:]]
+    out = [*between(stop, begin), *between(begin, west)[1:]]
+    assert 1100 <= _dead_ends([_steps(into), _steps(out)]) <= 1300
+    # Narrow bends after a stop are no dead end.
+    bends = [*between(begin, turn), *between(Point(8.5008, turn.lat), Point(8.5008, 47.0))]
+    assert not _dead_ends(
+        [_steps(between(west, Point(8.48, 47.0))), _steps([Point(8.48, 47.0), *bends])]
+    )
 
 
 def test_fr2_a_dead_end_can_go_on_beyond_the_next_stop() -> None:
@@ -509,8 +525,8 @@ def test_qr2_the_quick_search_finds_the_best_guess() -> None:
     for guess in guesses[:20]:
         learned.hours |= dict.fromkeys(guess.ways, chance.uniform(0.2, 2))
         learned.shared[guess.ways[0], guess.ways[1]] = chance.uniform(0, 1)
-        scores = [learned.score(one, 5) for one in guesses]
-        assert learned.score(learned.best(guesses, 5), 5) == max(scores)
+        scores = [learned.score(one, 5, {}) for one in guesses]
+        assert learned.score(learned.best(guesses, 5), 5, {}) == max(scores)
     assert any(learned.risky.values())
 
 
