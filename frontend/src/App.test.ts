@@ -642,7 +642,7 @@ test("QR9: a ride that is replaced while it is open leads back to the list", asy
 
 test("FR1: shows the default for breaks", () => {
   render(App);
-  expect(screen.getByText(/Automatic: 15 min/)).toBeTruthy();
+  expect(screen.getByText("Breaks: 15 min every 1.5 h")).toBeTruthy();
 });
 
 test("QR18: names every pass that isn't known to be open", async () => {
@@ -2436,7 +2436,7 @@ test("FR30: names the days on which a favourite meets the limits, with what to c
   expect(await screen.findByText(/meets your weather limits soon/)).toBeTruthy();
   const days = screen.getAllByRole("button", { name: /leave \d\d:\d\d/ });
   expect(days).toHaveLength(2);
-  expect(screen.getByText(/ice possible, pass status unknown/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /ice possible, pass status unknown/ })).toBeTruthy();
   expect(sent("/api/days")[0].days).toEqual([0, 1, 2, 3, 4].map(inDays));
   await fireEvent.click(days[1]!);
   await vi.waitFor(() => expect(sent("/api/rides")[0]?.date).toBe(inDays(4)));
@@ -2446,11 +2446,12 @@ test("FR30: names the days on which a favourite meets the limits, with what to c
 test("FR29: a ride and then everything can be deleted, after asking once", async () => {
   await saveAndReturn();
   render(App);
+  expect(screen.getByRole("region", { name: "Your rides" })).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   expect(localStorage.getItem("dryline-rides")).toContain("Klausen");
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
   expect(localStorage).toHaveLength(0);
-  expect(screen.queryByRole("heading", { name: "Your rides" })).toBeNull();
+  expect(screen.queryByRole("region", { name: "Your rides" })).toBeNull();
 });
 
 test("FR1, FR29: the settings are there again the next time, but not the start and times", async () => {
@@ -2910,6 +2911,81 @@ test("FR20: going back to the list ends the update of a ride, also while the pla
   fail!();
   await openLoop();
   expect(screen.queryByText(/Tap the map where you are/)).toBeNull();
+});
+
+const savedRow = () => text(document.getElementById("saved-title")!).trim();
+
+test("FR30, QR18: the closed row names the next good day of all rides, or says that there is none", async () => {
+  await saveAndReturn();
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  const other = { ...ride, id: "second", name: "Round trip over Ibergeregg" };
+  localStorage.setItem("dryline-rides", JSON.stringify([ride, other]));
+  let answered = 0;
+  const days = [[outlookOn(3)], [outlookOn(1), outlookOn(2)]];
+  answers["/api/days"] = () => Response.json(days[answered++]);
+  render(App);
+  expect(savedRow()).toBe("Your rides (2) Checking the next 5 days…");
+  const date = new Date(`${inDays(1)}T12:00`);
+  const name = date.toLocaleDateString("en-GB", { weekday: "long", day: "numeric" });
+  await vi.waitFor(() => expect(savedRow()).toBe(`Your rides (2) ${name}: Ibergeregg`));
+  cleanup();
+  answers["/api/days"] = () => Response.json([outlookOn(1, { outlook: "over" })]);
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("None meets your limits"));
+  for (const failure of [Response.json({}, { status: 500 }), new TypeError("offline")]) {
+    cleanup();
+    answered = 0;
+    answers["/api/days"] = () =>
+      answered++
+        ? failure instanceof Response
+          ? failure
+          : Promise.reject(failure)
+        : Response.json([]);
+    render(App);
+    await vi.waitFor(() => expect(savedRow()).toContain("can't be checked right now"));
+  }
+});
+
+test("FR30, QR18: the closed row says none is good only if that is known of all rides", async () => {
+  await saveAndReturn();
+  const [ride] = JSON.parse(localStorage.getItem("dryline-rides")!);
+  const over = outlookOn(1, { outlook: "over" });
+  answers["/api/days"] = () => Response.json([over, outlookOn(2, { outlook: "unknown" })]);
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("can't be checked right now"));
+  cleanup();
+  // One that was only opened isn't checked.
+  answers["/api/days"] = () => Response.json([over]);
+  const opened = { ...ride, id: "second", isFavourite: false };
+  localStorage.setItem("dryline-rides", JSON.stringify([ride, opened]));
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toBe("Your rides (2) On this device"));
+  cleanup();
+  // And only for the limits that were checked.
+  localStorage.setItem("dryline-rides", JSON.stringify([ride]));
+  render(App);
+  await vi.waitFor(() => expect(savedRow()).toContain("None meets your limits"));
+  const rain = screen.getByLabelText<HTMLSelectElement>("Most rain");
+  const other = [...rain.options].find(({ selected }) => !selected)!;
+  await fireEvent.change(rain, { target: { value: other.value } });
+  expect(savedRow()).toBe("Your rides (1) On this device");
+});
+
+test("FR30, FR18: what to check first is announced with the good day", async () => {
+  await saveAndReturn();
+  answers["/api/days"] = () => Response.json([outlookOn(1, { warnings: ["ice", "storm"] })]);
+  render(App);
+  const said = await screen.findByText(/^Meets your weather limits: /);
+  expect(said.textContent).toContain("Check first: ice possible, thunderstorm possible");
+});
+
+test("FR1: breaks that aren't automatic are named in their closed row", async () => {
+  render(App);
+  const row = () => text(screen.getByText("Breaks, roads, and weather limits").parentElement!);
+  expect(row()).toContain("curvy roads, no rain");
+  await fireEvent.change(screen.getByLabelText("Breaks"), { target: { value: "45" } });
+  expect(row()).toContain("45 min of breaks");
+  expect(screen.queryByText(/^Breaks: 15 min/)).toBeNull();
 });
 
 test("FR30: one favourite that can't be checked doesn't stop the others", async () => {

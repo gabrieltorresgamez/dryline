@@ -1,11 +1,14 @@
 <script module lang="ts">
+  import { duration } from "./format";
   import { DEFAULT_LIMITS, DEFAULT_ROADS, type Limits, type Roads } from "./api";
 
   const CURVES = { most: "As many as possible", some: "Some", direct: "The quickest way" };
 
   /** What differs from the usual, so that it isn't forgotten while the fields are closed. */
-  export const changes = (roads: Roads, limits: Limits): string[] =>
+  export const changes = (breaks: string, roads: Roads, limits: Limits): string[] =>
     [
+      breaks !== "auto" &&
+        (breaks === "0" ? "no breaks" : `${duration(Number(breaks) * 60)} of breaks`),
       roads.curviness !== DEFAULT_ROADS.curviness &&
         (roads.curviness === "some" ? "some curves" : "quickest way"),
       roads.motorways && "motorways",
@@ -22,9 +25,12 @@
   import Select from "./Select.svelte";
 
   let {
+    breaks = $bindable(),
     roads = $bindable(),
     limits = $bindable(),
   }: {
+    /** "auto", or minutes. */
+    breaks: string;
     roads: Roads;
     limits: Limits;
   } = $props();
@@ -32,12 +38,22 @@
 
 <details class="fold">
   <summary>
-    <span>Roads and weather limits</span>
+    <span>Breaks, roads, and weather limits</span>
     <span class="meta-small now">
-      {changes(roads, limits).join(", ") || "curvy roads, no rain"}
+      {changes(breaks, roads, limits).join(", ") || "curvy roads, no rain"}
     </span>
   </summary>
   <div class="fields">
+    <div>
+      <label for="breaks">Breaks</label>
+      <Select id="breaks" bind:value={breaks}>
+        <option value="auto">Automatic</option>
+        <option value="0">None</option>
+        {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
+          <option value={String(minutes)}>{duration(minutes * 60)}</option>
+        {/each}
+      </Select>
+    </div>
     <div>
       <label for="curves">Curves</label>
       <Select id="curves" bind:value={roads.curviness}>
