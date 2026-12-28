@@ -23,6 +23,10 @@ let onMap: {
   onselect?: (loop: Loop) => void;
   onpick: (position: [number, number]) => boolean;
 }; // What the map is told
+vi.mock("./forecast-score.json", () => ({
+  default: { first: "2026-04-01", last: "2026-10-31", stations: 44, days: 1000, dry: 951 },
+}));
+
 vi.mock("./RideMap.svelte", async (original) => {
   const { default: RideMap } = await original<{ default: (...all: unknown[]) => unknown }>();
   return { default: (at: unknown, props: typeof onMap) => RideMap(at, (onMap = props)) };
