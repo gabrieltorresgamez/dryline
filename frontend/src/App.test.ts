@@ -2051,7 +2051,7 @@ test("FR4, FR18, QR6: a new warning is below the waypoints, and is announced", a
   await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
   const title = screen.getByRole("heading", { name: "Klausen" });
   await fireEvent.click(screen.getByRole("button", { name: "Move waypoint 2, Klausen up" }));
-  const news = await screen.findByText(/^Calculated again\. New warnings: Closed\. Klausen, as of/);
+  const news = await screen.findByText(/^Calculated again\. New warnings: Closed, Klausen\.$/);
   expect(news.getAttribute("role")).toBe("status");
   const warning = screen.getByText("Closed.").closest("p")!;
   const waypoints = screen.getByRole("heading", { name: "Waypoints" });
@@ -2514,8 +2514,15 @@ test("FR29, FR46: a saved ride opens without a network, with its age and its war
   await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
   expect(await screen.findByRole("heading", { name: "Klausen" })).toBeTruthy();
   expect(await screen.findByText(/This is how the ride was on/)).toBeTruthy();
+  // As any other ride, with what is old and its warnings first, until the rider edits it.
+  const waypoints = () => screen.queryByRole("heading", { name: "Waypoints" });
+  expect(waypoints()).toBeNull();
   expect(screen.getByText("Pass status unknown.")).toBeTruthy();
-  expect(screen.getByRole("alert").textContent).toContain("can't be reached");
+  expect((await screen.findByRole("alert")).textContent).toContain("can't be reached");
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
+  expect(waypoints()).toBeTruthy();
+  const old = screen.getByText(/This is how the ride was on/);
+  expect(waypoints()!.compareDocumentPosition(old)).toBe(Node.DOCUMENT_POSITION_PRECEDING);
 });
 
 test("FR30: names the days on which a favourite meets the limits, with what to check", async () => {
@@ -2538,6 +2545,16 @@ test("FR30: names the days on which a favourite meets the limits, with what to c
   await fireEvent.click(days[1]!);
   await vi.waitFor(() => expect(sent("/api/rides")[0]?.date).toBe(inDays(4)));
   await vi.waitFor(() => expect(screen.queryByText(/This is how the ride was/)).toBeNull());
+});
+
+test("FR4, QR6: a saved ride that is calculated again says only what is really new", async () => {
+  await saveAndReturn();
+  const passes = [{ ...LOOP.passes[0]!, name: "Pragel" }, ...LOOP.passes];
+  answers["/api/rides"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, passes }] });
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen 200 km/ }));
+  const news = await screen.findByText(/^Calculated again\. /);
+  expect(news.textContent).toBe("Calculated again. New warnings: Pass status unknown, Pragel.");
 });
 
 test("FR29: a ride and then everything can be deleted, after asking once", async () => {
