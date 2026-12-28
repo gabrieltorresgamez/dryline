@@ -1,6 +1,7 @@
 <script lang="ts">
   import type { Snippet } from "svelte";
-  import type { Loop } from "./api";
+  import type { Loop, Suggestions } from "./api";
+  import ClosedRoads from "./ClosedRoads.svelte";
   import { isLink, longDate } from "./format";
   import ForecastScore from "./ForecastScore.svelte";
   import Disruptions from "./Disruptions.svelte";
@@ -10,28 +11,33 @@
   import { warnings } from "./warnings";
 
   let {
+    found,
     loop,
     children,
-    showsStops = $bindable(false),
     isSimple,
-  }: { loop: Loop; children?: Snippet; showsStops?: boolean; isSimple: boolean } = $props();
+  }: {
+    /** What the ride comes from. It says how old the list of closed roads is. */
+    found: Suggestions;
+    loop: Loop;
+    children?: Snippet;
+    isSimple: boolean;
+  } = $props();
 
   const dangers = $derived(warnings(loop));
   const known = $derived(loop.passes.filter((pass) => pass.status !== "unknown" && pass.source));
 </script>
 
+<div class="warnings">
+  {#each dangers as warning (warning.title)}
+    <Warning title={warning.title}>{warning.text}</Warning>
+  {/each}
+  <ClosedRoads {found} />
+</div>
+{@render children?.()}
+<Take {loop} />
 {#if loop.description}
   <p>{loop.description}</p>
 {/if}
-{#if dangers.length}
-  <div>
-    {#each dangers as warning (warning.title)}
-      <Warning title={warning.title}>{warning.text}</Warning>
-    {/each}
-  </div>
-{/if}
-<Take {loop} />
-{@render children?.()}
 {#if !isSimple && loop.forecast.fetched}<ForecastScore />{/if}
 {#each known as pass (pass.name)}
   <p class="meta-small">
@@ -43,9 +49,13 @@
   </p>
 {/each}
 <Disruptions {loop} {isSimple} />
-<Stops {loop} {isSimple} bind:isOpen={showsStops} />
+<Stops {loop} {isSimple} />
 
 <style>
+  .warnings:not(:has(*)) {
+    display: none;
+  }
+
   p {
     font: var(--text-meta);
   }

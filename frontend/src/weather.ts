@@ -216,9 +216,7 @@ export function readoutOf({ forecast: { parts, has_gaps, is_old } }: Loop): Read
     parts.length > 0 &&
     ([temperatures, winds, gusts].some(({ length }) => length < parts.length) || skies.has(null));
   return {
-    arrival: parts.length
-      ? `${clock(parts[0]!.earliest)}–${clock(parts.at(-1)!.latest)}`
-      : "unknown",
+    arrival: parts.length ? `latest ${clock(parts.at(-1)!.latest)}` : "unknown",
     rain: parts.some((part) => part.rain)
       ? mostRain(parts, has_gaps)
       : !isKnown(parts)
