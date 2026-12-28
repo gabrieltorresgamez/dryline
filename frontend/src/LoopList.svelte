@@ -11,7 +11,7 @@
 <script lang="ts">
   import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
   import CardMap from "./CardMap.svelte";
-  import { duration, isLink, kilometres, longDate } from "./format";
+  import { duration, isLink, kilometres, longDate, shortName } from "./format";
   import Sources from "./Sources.svelte";
   import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
@@ -237,21 +237,33 @@
         >
           <span class="content" in:appear={i - firstNew}>
             <span class="title">
-              <span class="heading-sm">{loop.name}</span>
+              <!-- Screen readers get the full name, and the full times below. -->
+              <span class="heading-sm">
+                {#if shortName(loop.name) !== loop.name}
+                  <span class="hidden">{loop.name.replace(shortName(loop.name), "").trim()}</span>
+                {/if}
+                {shortName(loop.name)}
+              </span>
               <svg viewBox="0 0 24 24" role="img" aria-label="Details">
                 <path d="M5 12h14m-6-6 6 6-6 6" />
               </svg>
             </span>
             <span class="row meta-small">
-              {kilometres(loop.metres)}, {duration(loop.riding_seconds)} riding
-              <Tag {loop} />
-              {#if loop.isNew}<span class="new label">New</span>{/if}
+              <b>
+                {clock(loop.forecast.departure)}
+                <span aria-hidden="true">–</span> <span class="hidden">to around</span>
+                {clock(loop.forecast.back)}
+              </b>
+              <span>{duration(loop.riding_seconds)} riding, {kilometres(loop.metres)}</span>
             </span>
-            <span class="meta-small">
-              {clock(loop.forecast.departure)} to around {clock(loop.forecast.back)}. {outlook(
-                loop,
-              )}
-            </span>
+            <span class="meta-small">{outlook(loop, true)}</span>
+            {#if loop.isGenerated}<span class="hidden">Made by Dryline.</span>{/if}
+            {#if !loop.isGenerated || loop.isNew || loop.draft}
+              <span class="row">
+                {#if loop.isNew}<span class="new label">New</span>{/if}
+                <Tag {loop} />
+              </span>
+            {/if}
             {#if loop.dead_end_metres}
               <span class="meta-small">
                 {kilometres(loop.dead_end_metres)} there and back on the same road.

@@ -1584,9 +1584,11 @@
         </details>
       </div>
       {#if !isSide.current && view !== "form" && selected && !isPassport}
-        <button id="show-map" type="button" class="control show-map" onclick={openMap}>
-          Show map & weather
-        </button>
+        <div class="dock">
+          <button id="show-map" type="button" class="control" onclick={openMap}>
+            Map & weather
+          </button>
+        </div>
       {/if}
     </div>
     <div class={["view", { open: isMapOpen }]}>
@@ -2009,17 +2011,19 @@
     font-weight: 600;
   }
 
-  .show-map {
+  .dock {
     position: var(--go-position);
     z-index: 1;
-    bottom: var(--space-4);
-    display: block;
-    margin: var(--space-4) auto;
-    padding-inline: var(--space-5);
-    border-color: var(--ink);
-    background: var(--ink);
-    box-shadow: var(--elevation-2);
-    color: var(--canvas);
+    bottom: 0;
+    display: flex;
+    gap: var(--space-3);
+    padding: var(--space-2) var(--gutter);
+    border-top: 1px solid var(--hairline);
+    background: var(--canvas);
+  }
+
+  .dock button {
+    flex: 1;
   }
 
   .view .charts {
