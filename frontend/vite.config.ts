@@ -44,5 +44,6 @@ export default defineConfig({
   plugins: [svelte(), svelteTesting(), serviceWorker()],
   server: { proxy: { "/api": "http://127.0.0.1:8000" } },
   build: { rolldownOptions: { input: ["index.html", "privacy.html"] } },
-  test: { environment: "jsdom" },
+  // As the app counts days. On a machine in UTC, it is still yesterday after midnight.
+  test: { environment: "jsdom", env: { TZ: "Europe/Zurich" } },
 });
