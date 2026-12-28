@@ -367,7 +367,8 @@ class WeatherAnswer(BaseModel):
     rain: float | None
     least_rain: float | None  # The best case beside the worst. null: not fully known
     rain_probability: float | None
-    temperature: float | None
+    temperature: float | None  # The lowest
+    warmest: float | None = None  # null: not fully known
     gusts: float | None
     wind: float | None  # km/h, the strongest mean. null: not fully known
     wind_from: float | None  # Degrees clockwise from north
@@ -496,6 +497,7 @@ def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None
 
 def _part(weather: Sequence[Weather]) -> WeatherAnswer:
     least = [one.least_rain for one in weather if one.least_rain is not None]
+    warm = [one.warmest for one in weather if one.warmest is not None]
     chances = [one.rain_probability for one in weather if one.rain_probability is not None]
     wind = strongest(one.wind for one in weather)
     return WeatherAnswer(
@@ -509,6 +511,7 @@ def _part(weather: Sequence[Weather]) -> WeatherAnswer:
         temperature=min(
             (one.temperature for one in weather if one.temperature is not None), default=None
         ),
+        warmest=max(warm) if len(warm) == len(weather) else None,
         gusts=_worst(one.gusts for one in weather),
         wind=round(wind.speed) if wind else None,
         wind_from=wind.direction if wind else None,

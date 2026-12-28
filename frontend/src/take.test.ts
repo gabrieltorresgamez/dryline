@@ -23,10 +23,11 @@ const INCOMPLETE = ["Forecast incomplete: pack for cold and rain"];
 
 test("FR59: each value has its limit, and one place on the ride is enough", () => {
   expect(take([{}, {}])).toEqual(NOTHING);
-  expect(take([{}, { temperature: 10.6 }])).toEqual(NOTHING);
+  expect(take([{}, { temperature: 10.5 }])).toEqual(NOTHING);
   expect(take([{}, { temperature: 10.4 }])).toEqual(["Warm gloves", "Extra layer"]); // Shown as 10
-  expect(take([{}, { temperature: 27.4 }])).toEqual(NOTHING);
-  expect(take([{}, { temperature: 28 }])).toEqual(["Plenty of water"]);
+  expect(take([{}, { warmest: 27.4 }])).toEqual(NOTHING);
+  expect(take([{}, { warmest: 27.5 }])).toEqual(["Plenty of water"]); // Shown as 28
+  expect(take([{}, { temperature: 28 }])).toEqual(["Plenty of water"]); // Saved by an older version
   expect(take([{}, { rain_probability: 29 }])).toEqual(NOTHING);
   expect(take([{}, { rain_probability: 30 }])).toEqual(["Rain gear", "Waterproof gloves"]);
   expect(take([{}, { rain: 0.1 }])).toEqual(["Rain gear", "Waterproof gloves"]);
@@ -50,6 +51,9 @@ test("QR18: with gaps or an old forecast, the rider packs for cold and rain", ()
   const before = new Date(Date.now() - 4 * 3600e3).toISOString();
   expect(take([{}], { fetched: before, checked: before })).toEqual(INCOMPLETE);
   expect(take([])).toEqual(INCOMPLETE);
+  // The app also warns that the roads can be wet.
+  expect(take([{}], { wet: { metres: null, earliest: null } })).toEqual(INCOMPLETE);
+  expect(take([{}], { wet: { metres: 0, earliest: null } })).toEqual(NOTHING);
   for (const missing of ["rain", "temperature", "rain_probability"] as const)
     expect(take([{}, { [missing]: null }]), missing).toEqual(INCOMPLETE);
 });
