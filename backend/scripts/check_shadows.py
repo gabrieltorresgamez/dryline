@@ -68,7 +68,8 @@ def main() -> None:
     with HeightReader.from_package(package) as heights:
 
         def coarse(point: Point) -> list[float | None]:
-            return heights.horizon([(point.lon, point.lat, one) for one in DIRECTIONS])
+            found = heights.horizon([(point.lon, point.lat, one) for one in DIRECTIONS])
+            return [None if gap > -90 else known for known, gap in found]
 
         known = json.loads((package / "places.json").read_bytes())
         random.Random(1).shuffle(known)

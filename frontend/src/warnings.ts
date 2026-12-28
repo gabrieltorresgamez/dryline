@@ -1,57 +1,83 @@
 import type { Loop } from "./api";
 import { kilometres, longDate } from "./format";
-import { clock, dayAndClock, degrees, OLD_AFTER, worst } from "./weather";
+import { clock, dayAndClock, degrees, isOld, worst } from "./weather";
+
+export type Level = "danger" | "caution";
+
+/** Every warning in the app, the most urgent first (FR18). The chatbot has the same order. */
+const LEVELS = {
+  Closed: "danger",
+  "Closed road": "danger",
+  "Thunderstorm possible": "danger",
+  "Ice possible": "danger",
+  "Strong gusts": "danger",
+  "Google gets this route": "caution",
+  "Google may choose other roads": "caution",
+  // Many passes have no current status. If most rides were red, riders would stop noticing it.
+  "Pass status unknown": "caution",
+  "Possible closure on the way": "caution",
+  "High road with unknown status": "caution",
+  "Wet roads possible": "caution",
+  "Before sunrise": "caution",
+  "After sunset": "caution",
+  "Old forecast": "caution",
+  "Incomplete forecast": "caution",
+  "Fuel may not last": "caution",
+  "Old list of closed roads": "caution",
+  "No list of closed roads": "caution",
+  "Close to your start": "caution",
+} satisfies Record<string, Level>;
+
+export type Title = keyof typeof LEVELS;
 
 export interface Warning {
-  title: string;
+  title: Title;
   text: string;
 }
 
-/** Only the names, to compare rides. Never a colour alone (QR6). */
-/** A card only has room for a few, so what can end a ride comes first. */
-const URGENT = [
-  "Closed",
-  "Closed road",
-  "Thunderstorm possible",
-  "Ice possible",
-  "Pass status unknown",
-  "Possible closure on the way",
-  "High road with unknown status",
-];
-const urgency = ({ title }: Warning) =>
-  URGENT.includes(title) ? URGENT.indexOf(title) : URGENT.length;
+export const levelOf = (title: Title): Level => LEVELS[title];
 
-const ABOUT_DATA = ["Old forecast", "Incomplete forecast"];
+const ORDER = Object.keys(LEVELS);
+export const byUrgency = (all: Warning[]) =>
+  all.toSorted((a, b) => ORDER.indexOf(a.title) - ORDER.indexOf(b.title));
+
+const ABOUT_DATA: Title[] = ["Old forecast", "Incomplete forecast"];
+
+/** Only the names, to compare rides. */
+interface Brief {
+  title: Title;
+  name: string;
+}
 
 /** The first few for a card, and always whether the forecast can be trusted (QR18). */
-export function onCard(loop: Loop, most: number): { shown: string[]; more: number } {
+export function onCard(loop: Loop, most: number): { shown: Brief[]; more: number } {
   const all = brief(loop);
-  const data = all.filter((title) => ABOUT_DATA.includes(title));
-  const others = all.filter((title) => !ABOUT_DATA.includes(title));
+  const data = all.filter(({ title }) => ABOUT_DATA.includes(title));
+  const others = all.filter(({ title }) => !ABOUT_DATA.includes(title));
   return {
     shown: [...others.slice(0, most), ...data],
     more: Math.max(others.length - most, 0),
   };
 }
 
-export function brief(loop: Loop): string[] {
+export function brief(loop: Loop): Brief[] {
   const passes = (status: string) =>
     loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
   const unknown = passes("unknown");
-  const all = warnings(loop).sort((a, b) => urgency(a) - urgency(b));
-  return all.map(({ title }) => {
+  const name = (title: Title) => {
     if (title === "Pass status unknown")
       return unknown.length > 1
         ? `${unknown.length} unknown passes`
         : `Unknown pass: ${unknown[0]}`;
     if (title === "Closed") return `Closed: ${passes("closed").join(", ")}`;
     return title;
-  });
+  };
+  return warnings(loop).map(({ title }) => ({ title, name: name(title) }));
 }
 
 /** Everything the rider has to know, and has to confirm before the export (FR18, FR22, QR19). */
 export function warnings(loop: Loop): Warning[] {
-  const { parts, is_old, has_gaps, fetched, wet, sunset, sunrise } = loop.forecast;
+  const { parts, has_gaps, fetched, wet, sunset, sunrise } = loop.forecast;
   const found: Warning[] = [];
   const storm = parts.find((part) => part.thunderstorm);
   if (storm) {
@@ -94,7 +120,7 @@ export function warnings(loop: Loop): Warning[] {
     });
   }
   // The page marks old forecasts only once a minute.
-  if (fetched && (is_old || Date.now() - Date.parse(fetched) > OLD_AFTER)) {
+  if (fetched && isOld(loop.forecast)) {
     found.push({
       title: "Old forecast",
       text: `It is from ${dayAndClock(fetched)}. Search again to check for a newer one.`,
@@ -161,5 +187,5 @@ export function warnings(loop: Loop): Warning[] {
       } closed on or near your way, around ${places.join(", ")} from the start. Check before you leave. Last change: ${longDate(updated)}.`,
     });
   }
-  return found;
+  return byUrgency(found);
 }

@@ -13,6 +13,7 @@ from __future__ import annotations
 import email.message
 import json
 import logging
+import math
 import threading
 import time
 import urllib.error
@@ -815,3 +816,225 @@ def test_c11_an_answer_in_an_unknown_format_pauses_the_calls() -> None:
     adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=fetch)
     assert adapter.get([KLAUSEN]) == adapter.get([KLAUSEN]) == {}
     assert calls == 1
+
+
+class Service:
+    """Open-Meteo with runs of both models. Counts the places that it was asked for."""
+
+    def __init__(self, clock: FakeClock) -> None:
+        self.clock = clock
+        self.runs: dict[str, tuple[int, float, int]] = {
+            "ch1": (6, 8, 33),
+            "ch2": (6, 9, 120),
+        }  # Start, available, and length in h
+        self.ensembles: dict[str, tuple[int, float, int]] = {}  # If they differ
+        self.status: dict[str, Any] | Exception | None = None  # Instead of the right one
+        self.calls = 0
+
+    def __call__(self, url: str, timeout: float) -> bytes:
+        if "/data/" not in url:
+            self.calls += 1
+            return _echo_fetch(url, timeout)
+        if isinstance(self.status, Exception):
+            raise self.status
+        model = "ch1" if "ch1" in url else "ch2"
+        run = self.ensembles.get(model) if "_ensemble" in url else None
+        start, available, length = run or self.runs[model]
+        return json.dumps(
+            {
+                "last_run_initialisation_time": int(at(start).timestamp()),
+                "last_run_availability_time": int(at(available).timestamp()),
+                "data_end_time": int(at(start + length + 1).timestamp()),
+                **(self.status or {}),
+            }
+        ).encode()
+
+
+def at(hour: float) -> datetime:
+    return datetime(2026, 12, 26, tzinfo=UTC) + timedelta(hours=hour)
+
+
+def _service() -> tuple[FakeClock, Service, OpenMeteo]:
+    clock = FakeClock(at(10))
+    service = Service(clock)
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=service)
+    adapter.refresh_status()
+    return clock, service, adapter
+
+
+def _until(clock: FakeClock, adapter: OpenMeteo, hour: float) -> None:
+    while clock.now() < at(hour):
+        clock.advance(600)
+        adapter.refresh_status()
+
+
+TODAY = (at(10), at(18))
+LATER = (at(48), at(80))
+
+
+def test_c7_c11_no_new_call_until_a_new_run_of_a_model_that_the_ride_needs() -> None:
+    clock, service, adapter = _service()
+    adapter.get([KLAUSEN], *TODAY)
+    adapter.get([ZURICH], *LATER)
+    assert service.calls == 2
+    _until(clock, adapter, 13)
+    for cell, hours in ((KLAUSEN, TODAY), (ZURICH, LATER)):
+        one = adapter.get([cell], *hours)[cell]
+        assert (one.fetched, one.checked) == (at(10), at(13))
+    assert service.calls == 2
+
+    service.runs["ch1"] = (9, 13, 33)
+    _until(clock, adapter, 13 + 1 / 6)
+    adapter.get([ZURICH], *LATER)
+    assert service.calls == 2  # Its hours don't come from this model.
+    assert adapter.get([KLAUSEN], *TODAY)[KLAUSEN].fetched == at(13 + 1 / 6)
+    assert service.calls == 3
+
+    service.runs["ch2"] = (12, 15, 120)
+    _until(clock, adapter, 15.5)
+    assert adapter.get([KLAUSEN], *TODAY)[KLAUSEN].fetched == at(13 + 1 / 6)
+    assert service.calls == 3
+    adapter.get([ZURICH], *LATER)
+    assert service.calls == 4
+
+
+def test_qr18_an_answer_counts_from_when_it_was_asked_for() -> None:
+    clock, service, _ = _service()
+
+    def slow(url: str, timeout: float) -> bytes:
+        answer = service(url, timeout)
+        clock.advance(20)  # A new run can come in between.
+        return answer
+
+    adapter = OpenMeteo(now=clock.now, monotonic=clock.monotonic, fetch=slow)
+    assert adapter.get([KLAUSEN])[KLAUSEN].fetched == at(10)
+
+
+def test_c7_a_new_run_counts_10_minutes_after_it_is_available() -> None:
+    clock, service, adapter = _service()
+    adapter.get([KLAUSEN], *TODAY)
+    clock.advance(3600)
+    service.runs["ch1"] = (9, 11, 33)
+    adapter.refresh_status()
+    clock.advance(599)
+    adapter.get([KLAUSEN], *TODAY)
+    assert service.calls == 1
+    clock.advance(1)
+    adapter.get([KLAUSEN], *TODAY)
+    assert service.calls == 2
+
+
+@pytest.mark.parametrize(
+    ("first", "last", "needed"),
+    [
+        # ICON-CH1 ends after the value for 39:00. Its last 3 are mixed, and the run before ended 3
+        # hours earlier.
+        (10, 31, [0]),
+        (10, 32, [0]),
+        (10, 33, [0, 1]),
+        (39, 60, [0, 1]),
+        (40, 60, [1]),
+    ],
+)
+def test_c7_the_last_hours_of_the_first_model_need_both(
+    first: int, last: int, needed: list[int]
+) -> None:
+    _, _, adapter = _service()
+    assert adapter._needed_locked(at(first), at(last)) == needed
+    assert adapter._needed_locked(None, None) == [0, 1]
+
+
+@pytest.mark.parametrize(
+    "status",
+    [
+        OSError("down"),
+        _http_error(503),
+        {"last_run_availability_time": None},
+        {"last_run_availability_time": "1798368991"},
+        {"last_run_availability_time": 10**30},
+        {"last_run_availability_time": int(at(20).timestamp())},  # In the future
+        {"last_run_initialisation_time": int(at(-3).timestamp())},  # MeteoSwiss has stopped.
+        {"data_end_time": int(at(9).timestamp())},
+    ],
+)
+def test_qr9_qr18_without_a_good_status_a_forecast_is_used_for_two_hours(status: Any) -> None:
+    clock, service, adapter = _service()
+    service.status = status
+    adapter.refresh_status()
+    adapter.get([KLAUSEN], *LATER)
+    _until(clock, adapter, 11.8)
+    one = adapter.get([KLAUSEN], *LATER)[KLAUSEN]
+    assert (service.calls, one.checked) == (1, at(10))
+    _until(clock, adapter, 12)
+    assert adapter.get([KLAUSEN], *LATER)[KLAUSEN].checked == at(12)
+    assert service.calls == 2
+
+
+def test_qr18_a_forecast_that_cannot_be_renewed_keeps_the_time_when_it_was_the_newest() -> None:
+    clock, service, _ = _service()
+    adapter = OpenMeteo(1, now=clock.now, monotonic=clock.monotonic, fetch=service)
+    adapter.get([KLAUSEN], *TODAY)
+    _until(clock, adapter, 12)
+    service.runs["ch1"] = (9, 12, 33)
+    _until(clock, adapter, 16)
+    one = adapter.get([KLAUSEN], *TODAY)[KLAUSEN]  # No calls are left.
+    assert (service.calls, one.fetched, one.checked) == (1, at(10), at(12))
+
+
+def test_qr18_between_two_runs_nothing_is_known_to_be_the_newest() -> None:
+    clock, service, adapter = _service()
+    adapter.get([KLAUSEN], *TODAY)
+    service.ensembles["ch1"] = service.runs["ch1"]
+    service.runs["ch1"] = (9, 10, 33)  # The chance of rain is still from the run before.
+    _until(clock, adapter, 11)
+    one = adapter.get([KLAUSEN], *TODAY)[KLAUSEN]
+    assert (service.calls, one.checked) == (1, at(10))
+    service.ensembles["ch1"] = (9, 11, 33)
+    _until(clock, adapter, 11.5)
+    adapter.get([KLAUSEN], *TODAY)
+    assert service.calls == 2
+
+
+def test_qr18_a_new_run_of_the_first_model_does_not_hide_one_of_the_second() -> None:
+    clock, service, adapter = _service()
+    hours = (at(10), at(37))  # The answer of 10:00 has them from both models.
+    adapter.get([KLAUSEN], *hours)
+    service.runs["ch2"] = (12, 13, 120)
+    _until(clock, adapter, 13)
+    service.runs["ch1"] = (9, 15, 33)
+    clock.advance(2 * 3600)
+    adapter.refresh_status()
+    adapter._paused_until = math.inf
+    assert adapter.get([KLAUSEN], *hours)[KLAUSEN].checked < at(13)
+
+
+def test_qr9_c11_one_failed_status_changes_nothing() -> None:
+    clock, service, adapter = _service()
+    adapter.get([KLAUSEN], *LATER)
+    service.runs["ch1"] = (9, 10.5, 33)
+    _until(clock, adapter, 14)
+    service.status = OSError("down")
+    adapter.refresh_status()
+    assert adapter.get([KLAUSEN], *LATER)[KLAUSEN].checked == at(14)
+    assert service.calls == 1
+    # A run that is known to be newer stays known.
+    service.status = None
+    service.runs["ch2"] = (12, 14, 120)
+    adapter.refresh_status()
+    service.status = OSError("down")
+    _until(clock, adapter, 14.5)
+    adapter.get([KLAUSEN], *LATER)
+    assert service.calls == 2
+
+
+def test_qr11_a_failing_status_is_logged_once_and_without_the_address(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    _, service, adapter = _service()
+    service.status = OSError("https://api.open-meteo.com")
+    with caplog.at_level(logging.WARNING):
+        adapter.refresh_status()
+        adapter.refresh_status()
+    assert [one.getMessage() for one in caplog.records] == [
+        "Open-Meteo status failed: network error"
+    ]

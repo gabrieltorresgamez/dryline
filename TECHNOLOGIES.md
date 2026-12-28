@@ -38,7 +38,7 @@ Needs: avoid motorways, prefer curves, close single roads per request, and run i
 
 | Option | For | Against |
 |---|---|---|
-| **Python with FastAPI** | Valhalla's Python package runs inside the app, so there is one program to start. For generated loops, the app starts two helper processes of its own. Checks inputs and describes the API automatically. Good tools for weather data. | Slower for heavy calculations, though routing itself runs in C++. |
+| **Python with FastAPI** | Valhalla's Python package runs inside the app, so there is one program to start. For generated loops, the app starts three helper processes of its own. Checks inputs and describes the API automatically. Good tools for weather data. | Slower for heavy calculations, though routing itself runs in C++. |
 | TypeScript with Hono | One language for the whole app. | Valhalla would probably run as a second process. Fewer tools for weather data. |
 | Java or Kotlin | Fast, and the natural choice with GraphHopper. | More code and memory. Little benefit without GraphHopper. |
 
@@ -150,6 +150,18 @@ The server ranks routes before the browser shows them, so it needs these heights
 **Rationale:** MeteoSwiss is official and open. RainViewer's terms don't clearly allow a public app (2), and a forecast isn't a radar (1).
 
 **Would change if:** preparing the images proves too much work. FR19 is only a Should, so it can wait.
+
+## Rain forecast on the map
+
+| Option | For | Against |
+|---|---|---|
+| **MeteoSwiss open data, ICON-CH1 and ICON-CH2** | The same source as the radar, about 1 km for 33 hours, then 2 km for five days. numpy can read the files. | About 0.9 GB a day for each instance. We turn the data into map images ourselves. |
+| MeteoSwiss forecast from the radar | Better for the next hours. | Only on request. The open data is announced, but had no files on 27 December 2026. |
+| Open-Meteo | We use it for the rides already. | Only single points, so a map would need thousands of calls. |
+
+**Rationale:** Official, open, and no new service (3, 5). It is only for the map. The rides and their warnings still use Open-Meteo.
+
+**Would change if:** MeteoSwiss publishes its forecast from the radar. It would then be better for the next 6 hours.
 
 ## Address search
 

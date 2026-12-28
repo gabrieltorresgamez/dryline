@@ -33,7 +33,7 @@ def _validate_url(url: str) -> None:
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
-    """Allow HTTP redirects only to http/https URLs."""
+    """Allow HTTP redirects only to http/https URLs, and never from https to http."""
 
     def redirect_request(
         self,
@@ -45,6 +45,9 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         newurl: str,
     ) -> urllib.request.Request | None:
         _validate_url(newurl)
+        # The checksums come from the same place, so they wouldn't show a swapped package.
+        if req.type == "https" and urllib.parse.urlsplit(newurl).scheme != "https":
+            raise _NonRetryableError("the map package can't be redirected from https to http")
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 

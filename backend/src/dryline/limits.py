@@ -17,12 +17,13 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 type Network = ipaddress.IPv4Network | ipaddress.IPv6Network
 
-MAX_BODY_BYTES = 20_000  # The longest valid request has less than 10,000.
+MAX_BODY_BYTES = 20_000  # A list of 40 loops with 10 stops each has about 16,000.
 MAX_TRACK_BYTES = 100_000  # For the points of a GPX file
 MAX_ADDRESSES = 50_000
 CLEAN_SECONDS = 60.0
-MOST_AT_ONCE = 4  # Per address. More wait, because many riders can share one.
+MOST_AT_ONCE = 2  # Per address. More wait, because many riders can share one.
 TRACK_PATH = "/api/tracks"
+RAIN_PATH = "/api/rain-forecast"  # Large, and answered between all other requests
 TOO_MANY = "Too many requests. Wait a minute and try again."
 TOO_LARGE = "The request is too large."
 # As the client of the requests that the entrance for chatbots makes inside the app. The question
@@ -113,7 +114,7 @@ def _parse(text: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
 
 
 class LimitRequests:
-    """For POST only. Files and health checks cost almost nothing."""
+    """For POST and the rain forecast. Everything else costs almost nothing."""
 
     def __init__(self, app: ASGIApp, limit: RateLimit, trusted: Sequence[Network]) -> None:
         self._app = app
@@ -134,7 +135,8 @@ class LimitRequests:
             asyncio.get_running_loop().call_later(CLEAN_SECONDS, clean)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
-        if scope["type"] != "http" or scope["method"] != "POST":
+        is_rain = scope["type"] == "http" and scope["path"] == RAIN_PATH
+        if not is_rain and (scope["type"] != "http" or scope["method"] != "POST"):
             await self._app(scope, receive, send)
             return
         peer = scope["client"][0] if scope.get("client") else ""
@@ -149,6 +151,9 @@ class LimitRequests:
         if wait:
             retry = {"Retry-After": str(math.ceil(wait))}
             await JSONResponse({"detail": TOO_MANY}, 429, retry)(scope, receive, send)
+            return
+        if is_rain:  # It needs no thread, so it doesn't wait for a search.
+            await self._app(scope, receive, send)
             return
 
         # Read here, so that a body without a stated length can't grow without a limit either.
@@ -178,8 +183,25 @@ class LimitRequests:
             await self._app(scope, replay, send)
 
 
+# The browser refuses to contact anyone else, even if a package is faulty (QR12).
+# The description of the map names five more servers for its tiles, no. 0 to 4.
+MAP = " ".join(f"https://vectortiles{number}.geo.admin.ch" for number in ("", *range(5)))
+CONTENT_POLICY = "; ".join(
+    (
+        "default-src 'self'",
+        f"connect-src 'self' data: https://api3.geo.admin.ch {MAP}",  # The map loads the rain so.
+        "img-src 'self' data: https://wms.geo.admin.ch",
+        "object-src 'none'",
+        "base-uri 'none'",
+        "form-action 'self'",
+        "frame-ancestors 'none'",
+    )
+)
+
+
 class AnswerHeaders:
-    """Which answers browsers may keep, and that no other site may show the app inside its own."""
+    """Which answers browsers may keep, whom the page may contact, and that no other site may show
+    the app inside its own."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
@@ -189,7 +211,8 @@ class AnswerHeaders:
             if message["type"] == "http.response.start":
                 headers = MutableHeaders(scope=message)
                 headers["X-Content-Type-Options"] = "nosniff"
-                headers["Content-Security-Policy"] = "frame-ancestors 'none'"
+                headers["Content-Security-Policy"] = CONTENT_POLICY
+                headers["Referrer-Policy"] = "no-referrer"
                 # The names of these files change with their content. Everything else is asked for
                 # again, or an old page could look for files that an update has removed.
                 path = posixpath.normpath(scope["path"])

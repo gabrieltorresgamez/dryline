@@ -37,13 +37,6 @@ export function isoDate(day: Date): string {
 export const swissDate = (now = Date.now()): string =>
   new Date(now).toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
 
-/** Today if it is a Saturday, otherwise the next one. */
-export function nextSaturday(today: Date): string {
-  const day = new Date(today);
-  day.setDate(day.getDate() + ((6 - day.getDay() + 7) % 7));
-  return isoDate(day);
-}
-
 /** The source of a pass status is a page, or the name of the traffic feed. */
 export const isLink = (source: string | null) => /^https?:/.test(source ?? "");
 

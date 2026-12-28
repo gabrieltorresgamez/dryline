@@ -14,6 +14,7 @@
   } = $props();
 
   const fetched = $derived(loops.flatMap((loop) => loop.forecast.fetched ?? []).sort()[0]);
+  const checked = $derived(loops.flatMap((loop) => loop.forecast.checked ?? []).sort()[0]);
 
   const when = (iso: string) =>
     swissDate(Date.parse(iso)) === swissDate() ? clock(iso) : dayAndClock(iso);
@@ -32,7 +33,9 @@
 {#if loops.length}
   <p class="meta-small">
     {#if fetched}
-      Forecast {when(fetched)} (<a href="https://open-meteo.com/">Open-Meteo</a>)
+      Forecast {when(fetched)}{checked && when(checked) !== when(fetched)
+        ? `, still the newest at ${when(checked)}`
+        : ""} (<a href="https://open-meteo.com/">Open-Meteo</a>)
     {:else}No forecast{/if}
     · {found.closures_checked ? `Closures ${when(found.closures_checked)}` : "Closures unknown"}
   </p>

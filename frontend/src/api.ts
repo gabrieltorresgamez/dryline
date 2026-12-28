@@ -101,6 +101,8 @@ export interface Forecast {
   /** At least the end of the ride is too far ahead for a forecast. */
   is_beyond: boolean;
   fetched: string | null;
+  /** When it was last known to be the newest. Missing in rides that were saved before it existed. */
+  checked?: string | null;
   top_height: number | null;
   top_temperature: number | null;
   parts: Part[];
@@ -140,6 +142,8 @@ export interface Loop {
   metres: number;
   riding_seconds: number;
   break_seconds: number;
+  /** Of a generated loop: into places and back out on the same road, one way. Missing in older saved rides. */
+  dead_end_metres?: number;
   passes: PassStatus[];
   /** High roads that aren't one of the known passes, so nobody knows if they are open. */
   unknown_heights: { metres: number; height: number }[];
@@ -160,6 +164,8 @@ export interface Loop {
   heights?: { distance: number; height: number }[];
   /** Made for this ride, not picked by hand. Its stops can show where the rider lives. */
   isGenerated?: boolean;
+  /** Added to a list that the rider had already seen. */
+  isNew?: boolean;
 }
 
 export interface Disruption extends Closure {
@@ -280,23 +286,47 @@ export async function findLoops(ride: Ride): Promise<Suggestions> {
   }
 }
 
-/** Loops made for this ride, which takes some seconds. */
-export async function makeLoops(ride: Ride, signal: AbortSignal): Promise<Suggestions> {
-  const found = await post<Suggestions>("/api/generated", details(ride), signal);
+/** The server takes no longer lists. */
+export const MOST_SHOWN = 40;
+
+/** Loops made for this ride, other ones than those shown already. Takes some seconds. */
+export async function makeLoops(
+  ride: Ride,
+  shown: Loop[],
+  signal: AbortSignal,
+): Promise<Suggestions> {
+  const others = shown.map(({ name, waypoints }) => ({
+    name,
+    stops: waypoints.map(({ lon, lat }) => ({ lon: +lon.toFixed(6), lat: +lat.toFixed(6) })),
+  }));
+  const found = await post<Suggestions>(
+    "/api/generated",
+    { ...details(ride), shown: others },
+    signal,
+  );
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
 }
 
-/** Both in one list, the best weather first (FR14). */
-export function together(picked: Suggestions, made: Suggestions, ride: Ride): Suggestions {
+/** Both in one list, the best weather first (FR14). Further ones come after those already shown. */
+export function together(
+  picked: Suggestions,
+  made: Suggestions,
+  ride: Ride,
+  isFurther = false,
+): Suggestions {
   if (!picked.loops.length && ride.end) return made;
+  const ranked = (loops: Loop[]) =>
+    loops.toSorted((a, b) => {
+      const i = a.forecast.rank.findIndex((value, i) => value !== b.forecast.rank[i]);
+      return i < 0 ? 0 : a.forecast.rank[i]! - b.forecast.rank[i]!;
+    });
   const checked = [made.closures_checked];
   if (!picked.is_partial) checked.push(picked.closures_checked);
   return {
     ...picked,
-    loops: [...picked.loops, ...made.loops].sort((a, b) => {
-      const i = a.forecast.rank.findIndex((value, i) => value !== b.forecast.rank[i]);
-      return i < 0 ? 0 : a.forecast.rank[i]! - b.forecast.rank[i]!;
-    }),
+    loops: isFurther
+      ? [...picked.loops, ...ranked(made.loops)]
+      : ranked([...picked.loops, ...made.loops]),
     avoids_unknown: made.avoids_unknown,
     available: picked.available + made.available,
     closures_checked: checked.includes(null) ? null : checked.sort()[0]!,
@@ -403,14 +433,18 @@ export function stopsForOthers(
   });
 }
 
-/** Where it rains now. */
-export interface RadarImage {
-  measured: string;
-  is_old: boolean;
+/** Rain for the map. */
+export interface RainPicture {
   /** With its content, as a data URL. */
   image: string;
   /** From the top left, clockwise. */
   corners: [Position, Position, Position, Position];
+}
+
+/** Where it rains now. */
+export interface RadarImage extends RainPicture {
+  measured: string;
+  is_old: boolean;
   /** The least rain of each colour, in mm/h. */
   steps: { from: number; colour: string }[];
 }
@@ -418,6 +452,27 @@ export interface RadarImage {
 export async function radarNow(): Promise<RadarImage> {
   const answer = await fetch("/api/radar");
   if (!answer.ok) throw new ApiError("The rain radar isn't available.", answer.status);
+  return answer.json();
+}
+
+export interface RainForecast extends Pick<RadarImage, "corners" | "steps"> {
+  /** Every hour that was asked for. */
+  hours: {
+    start: string;
+    state: "new" | "old" | "unknown";
+    /** When the forecast began, and when that was last known to be the newest. Null: unknown */
+    run: string | null;
+    checked: string | null;
+    /** Hatched if the rain is unknown */
+    image: string;
+  }[];
+}
+
+/** All hours between two times, in ms, so that the server doesn't learn where the rider looks. */
+export async function rainForecast(from: number, to: number): Promise<RainForecast> {
+  const time = (at: number) => new Date(at).toISOString();
+  const answer = await fetch(`/api/rain-forecast?from=${time(from)}&to=${time(to)}`);
+  if (!answer.ok) throw new ApiError("The rain forecast isn't available.", answer.status);
   return answer.json();
 }
 

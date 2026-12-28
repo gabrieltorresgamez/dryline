@@ -6,9 +6,10 @@
     legalNotice,
     type Loop,
     makeLoops,
+    MOST_SHOWN,
     message,
     type Position,
-    type RadarImage,
+    type RainPicture,
     type Ride,
     rideOver,
     type Start,
@@ -17,7 +18,8 @@
     type Waypoint,
   } from "./api";
   import Export from "./Export.svelte";
-  import { dayName, duration, minutesLater, nextSaturday, swissDate } from "./format";
+  import { nextDaylight, tomorrow } from "./daylight";
+  import { dayName, duration, minutesLater, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
@@ -29,14 +31,18 @@
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { unusual } from "./RideForm.svelte";
-  import Radar from "./Radar.svelte";
+  import Overlays from "./Overlays.svelte";
   import RideMap from "./RideMap.svelte";
   import {
     addHeights,
     bikeOf,
     drop,
+    DEFAULT_PREFERENCES,
     dropEverything,
+    keepPanel,
+    loadPanel,
     fuelOf,
+    isFirstVisit,
     isKept,
     keep,
     keepPreferences,
@@ -48,14 +54,16 @@
     type Saved,
   } from "./saved";
   import SavedRides from "./SavedRides.svelte";
-  import Shadows, { type Shadows as ShadowPicture } from "./Shadows.svelte";
+  import type { Shadows as ShadowPicture } from "./Shadows.svelte";
   import Share from "./Share.svelte";
   import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
+  import { warnings } from "./warnings";
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
   import { ahead, isTrouble, rest, whereAmI } from "./trip";
+  import Welcome from "./Welcome.svelte";
   import WaypointEditor from "./WaypointEditor.svelte";
   import { aged, clock, dayAndClock, partAt } from "./weather";
 
@@ -64,21 +72,26 @@
   let end = $state<Start | null>(null);
   let isOneWay = $state(false);
   let aim = $state<"start" | "end">("start");
-  let date = $state(nextSaturday(new Date()));
-  let entries = $state(loadPreferences());
+  const { date: firstDate, ...firstTimes } = nextDaylight();
+  let date = $state(firstDate);
+  let entries = $state({ ...loadPreferences(), ...firstTimes });
   /** The rides on this device. */
   let rides = $state.raw(loadRides());
   let hasPreferences = $state(isKept());
   /** Fewer options, never fewer warnings (FR52). */
   let isSimple = $state(loadView());
+  /** Says what Dryline is for, in place of the form (FR55). */
+  let isWelcome = $state(isFirstVisit());
   /** When the ride on the screen was loaded, if it comes from this device. */
   let loaded = $state<string | null>(null);
-  let radar = $state.raw<RadarImage | null>(null);
+  let rain = $state.raw<RainPicture | null>(null);
   let shadows = $state.raw<ShadowPicture | null>(null);
   /** What the rider chose. Otherwise they only show if the range of the bike is known (FR8). */
   let wantsPlaces = $state<boolean | null>(null);
   /** The size of the chart below the map. */
   let dock = $state<Dock>("compact");
+  /** In px, once there was one. The next one takes the same space. */
+  let chartHeight = $state(0);
   // There is room for the heights and the weather below the map.
   const isWide = new MediaQuery("(width >= 60rem) and (height > 30rem)");
   // The map is beside the panel. The same as in the styles below.
@@ -89,6 +102,71 @@
   let isMapOpen = $state(false);
   let wasMapOpen = $state(false); // Before, a phone loads no map.
   const isMapOnTop = $derived(isMapOpen && !isSide.current);
+  /** The rider hid the panel to see more of the map. */
+  let hidesPanel = $state(false);
+  const isPanelHidden = $derived(hidesPanel && isSide.current);
+  /** What the hidden panel is about. Its warnings must not go unnoticed. */
+  const behind = $derived.by(() => {
+    if (!selected) return "Plan a ride";
+    const count = warnings(selected).length;
+    return `${selected.name}, ${count} ${count === 1 ? "warning" : "warnings"}`;
+  });
+  const NARROWEST = 320;
+  /** As the styles have it: 26rem, which is more with large text. */
+  const STANDARD = 26 * (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16);
+  let windowWidth = $state(0);
+  /** Longer lines are hard to read, and the map needs half of the window, if it has that at first. */
+  const widest = $derived(Math.max(STANDARD, Math.min(640, Math.floor(windowWidth / 2))));
+  /** In px, once the rider chose one. */
+  let panelWidth = $state(loadPanel());
+  let sideWidth = $state(0);
+  /** Where on the handle the rider holds it, and whether it moved. */
+  let grip: number | null = null;
+  let isPulled = false;
+
+  function grabEdge(event: PointerEvent & { currentTarget: HTMLElement }) {
+    if (event.button || !event.isPrimary) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    grip = event.clientX - event.currentTarget.getBoundingClientRect().left;
+    isPulled = false;
+  }
+
+  function pullEdge(event: PointerEvent) {
+    // Another finger, or the end was never told, because the phone was turned.
+    if (grip === null || !event.isPrimary || !event.buttons) return;
+    const width = event.clientX - grip;
+    if (!isPulled && Math.abs(width - (isPanelHidden ? 0 : sideWidth)) < 4) return; // Only a click
+    isPulled = true;
+    hidesPanel = width < NARROWEST / 2;
+    if (!hidesPanel) resizePanel(width);
+  }
+
+  function releaseEdge(event: PointerEvent) {
+    if (!event.isPrimary) return;
+    if (isPulled && !hidesPanel) keepPanel(panelWidth!);
+    else if (isPulled) panelWidth = loadPanel(); // On its way out, it became the narrowest.
+    grip = null;
+  }
+
+  function resizePanel(width: number) {
+    panelWidth = Math.round(Math.max(NARROWEST, Math.min(width, widest)));
+  }
+
+  function edgeKey(event: KeyboardEvent) {
+    const step = { ArrowLeft: -32, ArrowRight: 32 }[event.key];
+    // With another key, it is for the browser, such as the way back.
+    if (!step || isPanelHidden || event.altKey || event.ctrlKey || event.metaKey) return;
+    event.preventDefault();
+    resizePanel(Math.min(panelWidth ?? sideWidth, widest) + step);
+    keepPanel(panelWidth!);
+  }
+
+  function clickEdge({ detail }: MouseEvent) {
+    // The end of a drag is a click too, but a key isn't.
+    if (!isPulled || !detail) hidesPanel = !hidesPanel;
+    isPulled = false;
+  }
+
   let opener: HTMLElement | null = null;
   /** The height of the buttons of the form or ride, which stay at the end of the panel. */
   let covered = $state(0);
@@ -99,6 +177,8 @@
   let ride = $state.raw<Ride | null>(null);
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
+  /** The one whose card the rider points at in the list. */
+  let pointed = $state.raw<Loop | null>(null);
   /** The place on the ride that the rider looks at, on the chart or on the map. */
   let share = $state<number | null>(null);
   /** Whether the list of loops shows only the selected one, with everything about it. */
@@ -113,6 +193,7 @@
   let restOfPlan = $state.raw<Own | null>(null);
   let locating = $state(false);
   let sharing = $state(false);
+  let shareProblem = $state("");
   let busy = $state(false);
   let problem = $state("");
   /** Who gets a tapped place. It can say what became of it. */
@@ -122,6 +203,12 @@
   /** Shown on the map after a tap, while the map covers everything else. */
   let heard = $state("");
   let run = 0;
+
+  // Only the panel says what is new, or what went wrong.
+  $effect(() => {
+    void [view, isOpen, sharing, busy, making, found, problem, shareProblem, told];
+    hidesPanel = false;
+  });
 
   /** The way back of the phone closes it too. */
   function openMap() {
@@ -160,6 +247,7 @@
       return !isSide.current;
     },
     open: openMap,
+    showPanel: () => (hidesPanel = false),
   });
 
   // On a phone, the list has no chart that could say something about the place.
@@ -172,7 +260,6 @@
 
   function showView(simple: boolean) {
     isSimple = simple;
-    radar = null; // Its switch is gone, or starts again.
     aim = "start"; // The other field is gone.
   }
 
@@ -186,6 +273,27 @@
     const part = share === null || !selected ? null : partAt(selected, share);
     return part ? (Date.parse(part.earliest) + Date.parse(part.latest)) / 2 : null;
   });
+  /** From the first to the last arrival of the ride, for the rain on the map (FR54). */
+  const span = $derived.by(() => {
+    const parts = selected?.forecast.parts;
+    if (!parts?.length) return null;
+    return { from: Date.parse(parts[0]!.earliest), to: Date.parse(parts.at(-1)!.latest) };
+  });
+
+  function closeWelcome() {
+    isWelcome = false;
+    keepView(isSimple); // From now on, it isn't the first visit.
+  }
+
+  /** A normal search. Nothing of it is kept as the rider's own settings. */
+  async function showExample() {
+    keepView(isSimple);
+    const start = { name: "Zürich main station", position: [8.5402, 47.3782] as Position };
+    const { riding, roads, limits } = DEFAULT_PREFERENCES;
+    const { date, leave, back } = tomorrow();
+    const times = { date, leave, back, maxRidingMinutes: riding, breakMinutes: null };
+    await find({ start, end: null, ...times, roads, limits, fuel: null });
+  }
 
   function setEnd(place: Start | null) {
     end = place;
@@ -347,11 +455,14 @@
     dropEverything();
     rides = [];
     hasPreferences = false;
-    entries = loadPreferences();
+    panelWidth = null;
+    const { date: day, ...times } = nextDaylight();
+    date = day;
+    entries = { ...loadPreferences(), ...times };
     showView(loadView());
     window.applyTheme();
     void dropMaps([]);
-    if (view === "form") void focus("ride");
+    if (view === "form") void focus(isWelcome ? "welcome-title" : "ride");
   }
 
   const LOST = "Your location isn't available. Tap the map where you are.";
@@ -427,7 +538,7 @@
           sharing = false;
           leaveTrip = null;
           ({ view, isOpen, own, ride, found, selected, suggestions, loaded, making } = whole);
-          if (making.isBusy) void makeMore(ride!); // It was stopped by the update.
+          if (making.isBusy) void makeMore(ride!, making.added !== undefined); // It was stopped by the update.
           age();
           void focus(
             view === "loops" && !isOpen
@@ -450,9 +561,16 @@
         ride = asked;
         suggestions = found;
         view = "loops";
+        if (isWelcome) {
+          // The example, as if the rider had entered it, so that it can be changed.
+          ({ start, date } = asked);
+          entries = { ...entries, leave: asked.leave, back: asked.back };
+          isWelcome = false;
+        }
         void makeMore(asked);
       },
     );
+    if (!worked) isWelcome = false; // An answer that came too late leaves it open.
     // The button lost the focus while it was disabled.
     await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
   }
@@ -462,31 +580,52 @@
     making = { isBusy: false, count: 0, problem: "" };
   }
 
-  /** Adds them to the list once they are ready, also while the rider looks at something else. */
-  async function makeMore(asked: Ride) {
+  /**
+   * Adds them to the list once they are ready, also while the rider looks at something else.
+   * Further ones come on top of those made before.
+   */
+  async function makeMore(asked: Ride, isFurther = false) {
     search.abort(); // Otherwise the server would still calculate the loops before.
     const current = (search = new AbortController());
-    making = { isBusy: true, count: 0, problem: "" };
+    // Otherwise those made before, without unknown passes, are replaced.
+    const kept = () => suggestions?.loops.filter((loop) => isFurther || !loop.isGenerated) ?? [];
+    const count = kept().filter((loop) => loop.isGenerated).length;
+    const added = isFurther ? 0 : undefined;
+    making = { isBusy: true, count, added, problem: "" };
     try {
-      const made = await makeLoops(asked, current.signal);
+      const made = await makeLoops(
+        asked,
+        asked.end ? [] : kept().slice(0, MOST_SHOWN),
+        current.signal,
+      );
       if (current.signal.aborted) return;
-      making = { isBusy: false, count: made.loops.length, problem: "" };
+      const more = made.loops.length;
+      making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
       if (!suggestions) return;
       const now = Date.now();
-      // Those made before, without unknown passes, are replaced.
-      const before = suggestions.loops.filter((loop) => !loop.isGenerated);
+      // The last ones that were added stay marked if there are no others.
+      const before = kept().map((loop) => (more ? { ...loop, isNew: false } : loop));
+      const fresh = made.loops.map((loop) => ({ ...loop, isNew: isFurther }));
       // The direct way can be what is left of the ride anyway.
       const isNew = (loop: Loop) =>
         loop.id !== "direct" || !before.some((one) => Math.abs(one.metres - loop.metres) < 200);
-      const added = leaveTrip ? { ...made, loops: made.loops.filter(isNew) } : made;
-      suggestions = together(aged({ ...suggestions, loops: before }, now), aged(added, now), asked);
+      // A further search doesn't always meet the same unknown roads.
+      made.avoids_unknown ||= isFurther && suggestions.avoids_unknown;
+      const others = { ...made, loops: leaveTrip ? fresh.filter(isNew) : fresh };
+      suggestions = together(
+        aged({ ...suggestions, loops: before }, now),
+        aged(others, now),
+        asked,
+        isFurther,
+      );
       if (view !== "loops") return;
       found = suggestions;
       const same = found.loops.find((loop) => loop.id === selected?.id);
       selected = same ?? found.loops[0] ?? null;
       if (!same && isOpen) void closeLoop("loops-title"); // Not another one in its place.
     } catch (error) {
-      if (!current.signal.aborted) making = { isBusy: false, count: 0, problem: message(error) };
+      if (current.signal.aborted) return;
+      making = { isBusy: false, count, added, problem: message(error) };
     }
   }
   let opened = 0;
@@ -502,11 +641,13 @@
 
   /** Chosen on the map, from the list or while another one is open. */
   async function selectLoop(loop: Loop) {
+    hidesPanel = false; // Only the panel shows the warnings of this ride.
     if (isOpen) {
       void closeLoop();
       return openLoop(loop);
     }
     selected = loop;
+    pointed = null; // After a tap on the map, a card can keep the focus.
     await tick();
     document.getElementById(`open-${loop.id}`)?.scrollIntoView({ block: "nearest" });
   }
@@ -653,7 +794,7 @@
     found = null;
     selected = null;
     sharing = false;
-    void focus("ride");
+    void focus(isWelcome ? "welcome-title" : "ride");
   }
 
   async function openLink() {
@@ -717,6 +858,7 @@
       return needed !== null;
     }
     if (!busy) {
+      if (isWelcome) closeWelcome();
       if (aim === "end") end = place;
       else start = place;
     }
@@ -769,10 +911,10 @@
 </script>
 
 <svelte:document onvisibilitychange={age} />
-<svelte:window onhashchange={openLink} onpopstate={mapClosed} />
+<svelte:window bind:innerWidth={windowWidth} onhashchange={openLink} onpopstate={mapClosed} />
 
 {#snippet charts(loop: Loop)}
-  <div class="charts">
+  <div class="charts" bind:offsetHeight={chartHeight}>
     {#if isWide.current || !isSide.current}
       <RideChart {loop} {isSimple} bind:share bind:dock onheights={keepHeights} />
     {:else}
@@ -781,12 +923,16 @@
   </div>
 {/snippet}
 
-<div class="app" style:--covered="{view === 'form' ? covered : actionsHeight}px">
+<div
+  class={["app", { wide: isPanelHidden }]}
+  style:--covered="{view === 'form' ? covered : actionsHeight}px"
+  style:--panel={panelWidth && `clamp(${NARROWEST}px, ${panelWidth}px, ${widest}px)`}
+>
   <header inert={isMapOnTop}>
     <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
     <div class="settings">
       <Settings
-        hasAny={rides.length > 0 || hasPreferences}
+        hasAny={rides.length > 0 || hasPreferences || panelWidth !== null}
         {isSimple}
         onview={setView}
         ondeleteall={forgetEverything}
@@ -872,6 +1018,7 @@
         own={planned}
         {ride}
         {isSimple}
+        bind:problem={shareProblem}
         listen={(next) => (listener = next)}
         onclose={() => {
           sharing = false;
@@ -949,17 +1096,29 @@
   {/snippet}
 
   <main>
-    <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
-    <div class="side" inert={isMapOnTop}>
+    {#if view !== "form" || !isWelcome}
+      <h1 class="hidden">Find a motorcycle ride that fits your day</h1>
+    {/if}
+    <div class="side" inert={isMapOnTop} bind:offsetWidth={sideWidth}>
       <div class="scroll">
         <div class={["panel", view]}>
           <!-- Hidden instead of removed, so your entries stay. -->
-          <div hidden={view !== "form" || !rides.length}>
+          {#if view === "form" && isWelcome}
+            <Welcome
+              {busy}
+              onplan={() => {
+                closeWelcome();
+                void focus("start");
+              }}
+              onexample={showExample}
+            />
+          {/if}
+          <div hidden={view !== "form" || isWelcome || !rides.length}>
             {#if rides.length}
               <SavedRides {rides} limits={entries.limits} onopen={openSaved} ondelete={forget} />
             {/if}
           </div>
-          <div hidden={view !== "form"}>
+          <div hidden={view !== "form" || isWelcome}>
             <RideForm
               bind:start
               bind:end
@@ -1024,13 +1183,16 @@
               {making}
               isOneWay={ride.end !== null}
               isRest={leaveTrip !== null}
+              hasMaps={!isSide.current}
               onunknown={() => {
                 const next = { ...ride!, includeUnknown: true };
                 if (leaveTrip) void makeMore((ride = next));
                 else void find(next);
               }}
+              onfurther={() => makeMore(ride!, true)}
               {selected}
               onopen={openLoop}
+              bind:pointed
             />
 
             {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -1115,7 +1277,7 @@
               href="https://creativecommons.org/licenses/by/4.0/"
             >
               CC BY 4.0
-            </a>). A forecast can be wrong, and more so for later days. Rain radar: source
+            </a>). A forecast can be wrong, and more so for later days. Rain on the map: source
             MeteoSwiss.
           </p>
           <p>
@@ -1145,6 +1307,29 @@
       {/if}
     </div>
     <div class={["view", { open: isMapOpen }]}>
+      {#if isSide.current}
+        <button
+          type="button"
+          class="edge"
+          aria-expanded={!isPanelHidden}
+          aria-label={isPanelHidden ? `Show panel: ${behind}` : "Hide panel"}
+          title={isPanelHidden
+            ? "Drag or click to show the panel"
+            : "Click to hide. Drag, or use the left and right arrow keys, to resize"}
+          onpointerdown={grabEdge}
+          onpointermove={pullEdge}
+          onpointerup={releaseEdge}
+          onpointercancel={releaseEdge}
+          onkeydown={edgeKey}
+          onclick={clickEdge}
+        >
+          <span class="knob">
+            <svg viewBox="0 0 12 24" aria-hidden="true">
+              <path d={isPanelHidden ? "m4 7 5 5-5 5" : "M4 5v14M8 5v14"} />
+            </svg>
+          </span>
+        </button>
+      {/if}
       {#if !isSide.current}
         <div class="top">
           <button id="close-map" type="button" class="control back" onclick={closeMap}>
@@ -1165,7 +1350,8 @@
             end={markedEnd}
             loops={found?.loops ?? []}
             {selected}
-            {radar}
+            {pointed}
+            {rain}
             {shadows}
             {hasPlaces}
             onlyFill={isSimple}
@@ -1185,8 +1371,7 @@
           />{/if}
         <div class="layers" bind:offsetHeight={layersHeight}>
           {#if !isSimple}
-            <Radar bind:image={radar} />
-            <Shadows bind:shadows {arrival} />
+            <Overlays bind:rain bind:shadows {arrival} ride={span} />
           {/if}
           {#if selected?.places.length && !isSimple}
             <button
@@ -1195,7 +1380,7 @@
               aria-pressed={hasPlaces}
               onclick={() => (wantsPlaces = !hasPlaces)}
             >
-              Fuel and rest ({selected.places.length})
+              <span class="long">Fuel and rest</span> stops ({selected.places.length})
             </button>
           {/if}
         </div>
@@ -1203,6 +1388,14 @@
       <!-- On a phone also before the map is opened, because a kept ride needs its heights. -->
       {#if selected && (isWide.current || (!isSide.current && hasChart))}
         {@render charts(selected)}
+      {:else if !selected && isWide.current && (busy || making.isBusy)}
+        <!-- Otherwise the map would shrink when the first ride arrives. -->
+        <div
+          class="charts"
+          style:height={dock !== "compact" && chartHeight ? `${chartHeight}px` : null}
+        >
+          <div class="kept"></div>
+        </div>
       {/if}
     </div>
   </main>
@@ -1299,6 +1492,69 @@
     align-items: center;
   }
 
+  /* For gloves. Only the knob can be seen. */
+  .edge {
+    position: absolute;
+    z-index: 3;
+    top: 50%;
+    left: 0;
+    display: flex;
+    align-items: center;
+    width: var(--control-height);
+    height: 6rem;
+    padding: 0;
+    border: 0;
+    outline: none;
+    background: none;
+    translate: 0 -50%;
+    touch-action: none;
+    cursor: col-resize;
+  }
+
+  /* All of the edge can be dragged. */
+  .edge::before {
+    position: absolute;
+    top: -100vh;
+    bottom: -100vh;
+    left: 0;
+    width: 0.5rem;
+    content: "";
+  }
+
+  .edge:active::before {
+    border-left: 3px solid var(--ink);
+  }
+
+  @media (hover: hover) and (pointer: fine) {
+    .edge:hover::before {
+      border-left: 3px solid var(--ink);
+    }
+  }
+
+  .knob {
+    display: grid;
+    place-items: center;
+    width: 1.5rem;
+    height: 4rem;
+    border: 1px solid var(--border);
+    border-left: 0;
+    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    background: var(--canvas);
+    color: var(--ink);
+  }
+
+  .edge:focus-visible .knob {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .knob svg {
+    width: 0.75rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+  }
+
   .back svg {
     width: 1.25rem;
     fill: none;
@@ -1331,8 +1587,52 @@
     pointer-events: auto;
   }
 
+  .layers :global(.control::first-letter) {
+    text-transform: uppercase;
+  }
+
+  /* All switches fit into one row. Out of sight only, so that their names stay the same. */
+  @media (max-width: 40rem) {
+    .layers :global(.long) {
+      position: absolute;
+      overflow: hidden;
+      width: 1px;
+      height: 1px;
+      clip-path: inset(50%);
+    }
+  }
+
   .charts {
+    container: charts / inline-size;
+    flex: none;
     border-top: 1px solid var(--hairline);
+  }
+
+  .kept {
+    height: var(--chart-compact);
+  }
+
+  /* As high as the compact chart gets with rain and every sign explained, for each width. */
+  .charts > :global(*) {
+    --chart-compact: 22.75rem;
+  }
+
+  @container charts (width >= 37rem) {
+    .charts > :global(*) {
+      --chart-compact: 20.125rem;
+    }
+  }
+
+  @container charts (width >= 53rem) {
+    .charts > :global(*) {
+      --chart-compact: 16.5rem;
+    }
+  }
+
+  @container charts (width >= 64rem) {
+    .charts > :global(*) {
+      --chart-compact: 15.5rem;
+    }
   }
 
   .about {
@@ -1444,7 +1744,7 @@
       --go-position: sticky;
 
       display: grid;
-      grid-template: auto minmax(0, 1fr) / minmax(20rem, 26rem) minmax(0, 1fr);
+      grid-template: auto minmax(0, 1fr) / var(--panel, minmax(20rem, 26rem)) minmax(0, 1fr);
       height: 100dvh;
     }
 
@@ -1471,12 +1771,26 @@
     }
 
     .view {
-      position: static;
+      position: relative;
+      z-index: auto;
+      inset: auto;
+      overflow: clip;
       grid-area: 1 / 2 / -1 / 2;
       min-width: 0;
       visibility: visible;
       min-height: 0;
       border-left: 1px solid var(--hairline);
+    }
+
+    /* The panel keeps its size below the map, so that it is still where the rider left it. */
+    .wide :is(header, .side) {
+      visibility: hidden;
+    }
+
+    .wide .view {
+      z-index: 2;
+      grid-column: 1 / -1;
+      border-left: 0;
     }
   }
 
