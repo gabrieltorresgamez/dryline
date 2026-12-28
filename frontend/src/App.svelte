@@ -2,9 +2,12 @@
   import { onMount, setContext, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import {
+    type DayOutlook,
     findLoops,
     legalNotice,
     type Loop,
+    loopDays,
+    loopsOn,
     makeLoops,
     MOST_SHOWN,
     message,
@@ -17,8 +20,10 @@
     together,
     type Waypoint,
   } from "./api";
-  import Export from "./Export.svelte";
+  import DayBar from "./DayBar.svelte";
   import { nextDaylight, tomorrow } from "./daylight";
+  import { agedDays, bestOf, nextDays } from "./days";
+  import Export from "./Export.svelte";
   import { dayName, duration, minutesLater, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
@@ -302,6 +307,13 @@
   }
   /** What became of the loops that Dryline makes for this ride. */
   let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
+  /** The next days, each with its best loop of this search. found null: not known yet (FR56). */
+  let week = $state.raw<{ days: string[]; found: DayOutlook[] | null }>({ days: [], found: null });
+  let dayProblem = $state("");
+  /** Of this search, also those that don't fit on the day that is shown. */
+  let all: Loop[] = [];
+  /** What the search left out, and for which day. */
+  let left: Pick<Suggestions, "closed" | "unknown" | "best_days"> & { date: string };
   let search = new AbortController();
 
   /** Shows the newest request only. Gives back whether it worked. */
@@ -540,7 +552,8 @@
           sharing = false;
           leaveTrip = null;
           ({ view, isOpen, own, ride, found, selected, suggestions, loaded, making } = whole);
-          if (making.isBusy) void makeMore(ride!, making.added !== undefined); // It was stopped by the update.
+          // They were stopped by the update.
+          if (making.isBusy) void makeMore(ride!, making.added !== undefined);
           age();
           void focus(
             view === "loops" && !isOpen
@@ -557,11 +570,15 @@
 
   async function find(asked: Ride) {
     const from = view;
+    const days = nextDays(asked.date, asked.back);
     const worked = await show(
-      () => findLoops(asked),
+      () => findLoops(asked, ratedOf(asked, days)),
       () => {
         ride = asked;
         suggestions = found;
+        left = { ...found!, date: asked.date };
+        week = { days, found: null };
+        dayProblem = "";
         view = "loops";
         if (isWelcome) {
           // The example, as if the rider had entered it, so that it can be changed.
@@ -594,13 +611,24 @@
     const count = kept().filter((loop) => loop.isGenerated).length;
     const added = isFurther ? 0 : undefined;
     making = { isBusy: true, count, added, problem: "" };
+    const rated = leaveTrip ? [] : ratedOf(asked, week.days);
+    /** The bar, with the days of the new loops. */
+    const rate = (...more: Suggestions["best_days"][]) => {
+      if (!rated.length) return;
+      week = {
+        days: rated,
+        found: bestOf(rated, isFurther ? week.found : left.best_days, ...more),
+      };
+    };
     try {
       const made = await makeLoops(
         asked,
-        asked.end ? [] : kept().slice(0, MOST_SHOWN),
+        asked.end ? [] : (isFurther ? all : kept()).slice(0, MOST_SHOWN),
         current.signal,
+        rated,
       );
       if (current.signal.aborted) return;
+      rate(made.best_days);
       const more = made.loops.length;
       making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
       if (!suggestions) return;
@@ -620,6 +648,7 @@
         asked,
         isFurther,
       );
+      if (!leaveTrip) all = isFurther ? [...all, ...fresh] : suggestions.loops;
       if (view !== "loops") return;
       found = suggestions;
       const same = found.loops.find((loop) => loop.id === selected?.id);
@@ -628,8 +657,69 @@
     } catch (error) {
       if (current.signal.aborted) return;
       making = { isBusy: false, count, added, problem: message(error) };
+      if (!isFurther && !leaveTrip) all = suggestions?.loops ?? [];
+      rate();
     }
   }
+
+  /** Beyond the forecast, there is nothing to ask for. */
+  const ratedOf = (asked: Ride, days: string[]) => (days.includes(asked.date) ? days : []);
+
+  let dayRun = 0;
+
+  /** The same loops on another day. */
+  async function showDay(day: string): Promise<boolean> {
+    dayProblem = "";
+    if (day === ride!.date) {
+      if (!busy || run !== dayRun) return true;
+      run++; // The other day that is still loading isn't wanted any more.
+      busy = false;
+      return true;
+    }
+    const asked = { ...ride!, date: day };
+    dayRun = run + 1;
+    const worked = await show(
+      () => loopsOn(all, asked),
+      () => {
+        ride = asked;
+        date = day;
+        const { loops, unknown, closures_checked, closures_old } = found!;
+        found = suggestions = {
+          ...suggestions!,
+          loops,
+          // A closure can be over on another day. Those rides aren't compared again.
+          closed: day === left.date ? left.closed : [],
+          unknown: [...left.unknown, ...unknown],
+          closures_checked,
+          closures_old,
+        };
+      },
+    );
+    if (!worked) [dayProblem, problem] = [problem, ""];
+    return worked;
+  }
+
+  /** From a day beyond the forecast. */
+  async function showNextDays() {
+    if (busy || making.isBusy) return;
+    const current = ++run;
+    const days = nextDays(swissDate(), ride!.back);
+    busy = true;
+    dayProblem = "";
+    try {
+      const answer = await loopDays(all, ride!, days);
+      if (current !== run) return;
+      const first = answer[0]?.date ?? days[0]!;
+      if (!(await showDay(first)) || ride?.date !== first) return;
+      week = { days, found: answer };
+      await focus(`day-${first}`);
+    } catch (error) {
+      if (current !== run) return;
+      busy = false;
+      dayProblem = message(error);
+    }
+  }
+
   let opened = 0;
 
   function openLoop(loop: Loop) {
@@ -839,6 +929,10 @@
 
   /** A forecast can get old while the page stays open. */
   function age() {
+    if (week.found) {
+      const found = agedDays(week.found);
+      if (found !== week.found) week = { ...week, found };
+    }
     if (!found) return;
     const now = aged(found, Date.now());
     if (now === found) return;
@@ -1195,7 +1289,19 @@
               {selected}
               onopen={openLoop}
               bind:pointed
-            />
+            >
+              {#snippet days()}
+                <DayBar
+                  {...week}
+                  chosen={ride!.date}
+                  isWaiting={making.isBusy}
+                  isBusy={busy}
+                  onday={showDay}
+                  onnext={showNextDays}
+                />
+                {#if dayProblem}<p class="problem" role="alert">{dayProblem}</p>{/if}
+              {/snippet}
+            </LoopList>
 
             {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
           {:else if view === "own" && own && ride && found && selected}

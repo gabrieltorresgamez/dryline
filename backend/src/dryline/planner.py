@@ -1,8 +1,9 @@
 """Brings the map data and the curated loops together for the entrances (web and MCP)."""
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
+from functools import cache
 from typing import Protocol
 
 from dryline.core.area import Area
@@ -23,7 +24,7 @@ from dryline.core.judging import (
     wet_road,
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
-from dryline.core.own import OwnRide, follow, own_ride
+from dryline.core.own import OwnRide, check_total, follow, own_ride
 from dryline.core.places import Place, Station, Town, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
@@ -77,6 +78,10 @@ class Ranked:
     end: datetime  # Of the forecast (FR44)
     closures_checked: datetime | None
     disruptions: tuple[Disruption, ...]  # Everywhere, and at any time
+
+
+def is_closed(ride: Suggestion, known: Mapping[str, KnownStatus]) -> bool:
+    return ride.closed_road is not None or any(known[one].state == "closed" for one in ride.passes)
 
 
 def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[float, ...]:
@@ -141,6 +146,47 @@ class HereGenerator:
 
 def preferring(router: Engine, roads: Roads) -> Router:
     return router if roads == USUAL_ROADS else router.preferring(roads)
+
+
+def fitting(
+    found: Found,
+    room: timedelta,
+    max_riding: timedelta = timedelta.max,
+    *,
+    include_unknown: bool = True,
+) -> Found:
+    """The same rules as for a search, because a ride can change with the day (FR2, FR22)."""
+    kept, unknown = [], []
+    for one, its in zip(found.suggestions.fitting, found.places, strict=True):
+        if one.riding + one.breaks > room or one.riding > max_riding:
+            continue
+        states = [found.statuses[name].state for name in one.passes]
+        if include_unknown or "unknown" not in states or "closed" in states:
+            kept.append((one, its))
+        else:
+            unknown.append(one)
+    return replace(
+        found,
+        suggestions=Suggestions(tuple(one for one, _ in kept), (), (), tuple(unknown)),
+        places=tuple(its for _, its in kept),
+    )
+
+
+type Ways = Mapping[tuple[Point, ...], tuple[Leg, ...]]  # By the start, all stops, and the end
+NO_WAYS: Ways = {}
+
+
+class _Remembering:
+    """Calculates each route only once, for the same rides on several days."""
+
+    def __init__(self, router: Router, ways: Ways) -> None:
+        self._route = cache(router.route)
+        self._ways = ways
+
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        if not avoid and tuple(stops) in self._ways:
+            return self._ways[tuple(stops)]
+        return self._route(tuple(stops), tuple(avoid))
 
 
 class Planner:
@@ -268,12 +314,47 @@ class Planner:
 
     def own(self, ride: OwnRide, roads: Roads = USUAL_ROADS) -> Found:
         """One ride with the rider's own stops."""
-        self._check_area(ride.stops)
+        return self.own_on_days([[ride]], roads)[0]
+
+    def own_on_days(
+        self,
+        days: Sequence[Sequence[OwnRide]],
+        roads: Roads = USUAL_ROADS,
+        ways: Ways = NO_WAYS,
+    ) -> list[Found]:
+        """The rides of each day (FR30, FR56). Their ids are their places in the list.
+
+        Those without a road are missing, unless there is no other. A search has just found the
+        ways of its rides, so they aren't calculated again (QR2).
+        """
+        check_total(ride.stops for ride in (days[0] if days else ()) if ride.stops not in ways)
         passes = self._shown.content.passes
         checked = self._closures.checked
-        one, known = own_ride(ride, passes, self._closures.current, self._router(roads))
-        only = Suggestions((one,), (), (), ())
-        return Found(only, (spots(one.legs, self._height),), passes, known, checked)
+        closures = self._closures.current
+        router = _Remembering(self._router(roads), ways)
+        spots_of = cache(lambda legs: spots(legs, self._height))
+        found = []
+        for rides in days:
+            for ride in rides:
+                self._check_area(ride.stops)
+            ones: list[Suggestion] = []
+            known: dict[str, KnownStatus] = {}
+            for i, ride in enumerate(rides):
+                try:
+                    one, its = own_ride(ride, passes, closures, router)
+                except NoRouteError:
+                    if i == len(rides) - 1 and not ones:
+                        raise
+                    continue
+                # A ride that ends later than the day also has the closures of that time.
+                if not known or one.riding + one.breaks <= ride.back - ride.leave:
+                    known = its
+                ones.append(replace(one, loop=replace(one.loop, id=str(i))))
+            places = tuple(spots_of(one.legs) for one in ones)
+            found.append(
+                Found(Suggestions(tuple(ones), (), (), ()), places, passes, known, checked)
+            )
+        return found
 
     def pass_statuses(
         self, day: date, start: datetime, end: datetime
@@ -368,8 +449,13 @@ class Planner:
             if self._horizon:
                 best = with_sun(best, forecasts, self._horizon)
             assessed.append((one, replace(best, wet=wet_road(best.weather, forecasts))))
-        # Equal weather keeps their order: the longest or the best first.
-        assessed.sort(key=lambda pair: rank_of(pair[0], pair[1], limits))
+        # Equal weather keeps their order: the longest or the best first. Closed rides come last.
+        assessed.sort(
+            key=lambda pair: (
+                is_closed(pair[0], found.statuses),
+                *rank_of(pair[0], pair[1], limits),
+            )
+        )
         return Ranked(
             tuple(assessed),
             found.suggestions,
