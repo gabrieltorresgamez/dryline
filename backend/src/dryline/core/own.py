@@ -28,8 +28,8 @@ from dryline.core.routing import (
 MAX_STOPS = 50
 MOST_ROUTES = 300  # For one track. Day rides need up to 150.
 FOLLOW_METRES = 100.0
-# In straight lines, for all rides of one request. 45 rides of 8 hours have about 10,000 km.
-MOST_TOTAL_METRES = 12_000_000.0
+# In straight lines, for all rides of one request. 50 rides of 12 hours have about 16,500 km.
+MOST_TOTAL_METRES = 17_000_000.0
 WAYS_AROUND = 6  # A way around one closure can lead to the next.
 
 
