@@ -1,8 +1,14 @@
+import os
 import socket
+import time
 from collections.abc import Iterator
 from typing import Any
 
 import pytest
+
+# The app counts days in Swiss time. On a machine in UTC, it is still yesterday after midnight.
+os.environ["TZ"] = "Europe/Zurich"
+time.tzset()
 
 LOCAL = (None, "", "localhost", "127.0.0.1", "::1", "0.0.0.0", "testserver")
 
