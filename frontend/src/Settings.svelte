@@ -24,14 +24,15 @@
   let isSure = $state(false);
   let told = $state("");
   let problem = $state("");
-  /** Deleting everything also resets the colours, so they are read again. */
-  let closed = $state(0);
+  /** How often everything was deleted. That also resets the colours, so they are read again. */
+  let wipes = $state(0);
   let panel: HTMLElement;
 
   function deleteAll() {
     if (!isSure) return (isSure = true);
     panel.hidePopover?.();
     ondeleteall();
+    wipes++;
   }
 
   async function load({ currentTarget: field }: Event & { currentTarget: HTMLInputElement }) {
@@ -66,8 +67,7 @@
   bind:this={panel}
   role="group"
   aria-label="Settings"
-  ontoggle={({ newState }) => {
-    if (newState === "closed") closed++;
+  ontoggle={() => {
     isSure = false;
     told = problem = "";
   }}
@@ -85,7 +85,7 @@
   </div>
   <p>The rides and their warnings are the same in both.</p>
   <h2 class="heading-sm">Colours</h2>
-  {#key closed}<ThemeSelect />{/key}
+  {#key wipes}<ThemeSelect />{/key}
   <h2 class="heading-sm">On this device</h2>
   {#if hasAny}
     <p>Your rides, passes, and settings are only kept in this browser.</p>
