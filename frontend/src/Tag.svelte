@@ -3,10 +3,8 @@
 
   let { loop }: { loop: Loop } = $props();
 
-  /** The rest of a ride that has begun is neither. */
-  const origin = $derived(
-    loop.isGenerated ? "Generated" : loop.id.startsWith("rest") ? "" : "Curated",
-  );
+  /** The rest of a ride that has begun isn't. */
+  const origin = $derived(loop.isGenerated || loop.id.startsWith("rest") ? "" : "Picked by hand");
 </script>
 
 <!-- Spans, because this can be inside a button. -->

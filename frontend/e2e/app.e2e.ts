@@ -133,8 +133,14 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
     await press(page, page.locator("#close-map"), showMap);
   }
 
+  const closed = await shifted(page);
   await press(page, page.locator("#share"), title("sharing"));
   const copy = named("Copy link");
+  await expect(page.locator(".progress")).toHaveText(/^(Others see|Choose where)/);
+  expect(await shifted(page), "something moves while the panel loads").toBe(closed);
+  await checkAccessibility(page, "sharing");
+  await press(page, named("Close"), page.locator("#share"));
+  await press(page, page.locator("#share"), title("sharing"));
   const nearest = page.getByRole("radio", { name: /from your start/ }).first();
   await nearest.focus();
   await page.keyboard.press("Space");
@@ -160,6 +166,7 @@ test("fr58 stamps with the keyboard, and their link on another device", async ({
   browser,
 }) => {
   const wrong = await prepare(page);
+  await watchShifts(page);
   await page.goto("/");
   const passport = page.getByRole("button", { name: "Your passes" });
   await press(page, passport, page.locator("#passport-title"));
@@ -168,19 +175,20 @@ test("fr58 stamps with the keyboard, and their link on another device", async ({
   const furka = page.getByRole("button", { name: "Furka" });
   await page.getByRole("searchbox", { name: "Find a pass" }).fill("furka");
   await furka.focus();
-  const place = await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop);
+  const top = () => furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop);
+  const place = await top();
+  const map = page.getByRole("img", { name: /Map of Switzerland/ });
+  await expect(map.locator(".ridden")).toHaveCount(0);
   await page.keyboard.press("Space");
+  await expect(map.locator(".ridden")).toHaveCount(1);
   await expect(furka).toHaveAttribute("aria-pressed", "true");
   await expect(furka).toBeFocused();
-  expect(await furka.evaluate((one) => (one.parentElement as HTMLElement).offsetTop)).toBe(place);
+  expect(await top()).toBe(place);
 
   await page.getByRole("radio", { name: "To ride" }).focus();
   await page.keyboard.press("ArrowRight");
   await expect(furka).toBeVisible();
   await checkAccessibility(page, "ridden passes");
-  await page.keyboard.press("ArrowRight");
-  await expect(page.getByRole("img", { name: /Map of Switzerland/ })).toBeVisible();
-  await checkAccessibility(page, "map of the passes");
 
   const copy = page.getByRole("button", { name: "Copy my passport link" });
   await copy.focus();
@@ -197,4 +205,198 @@ test("fr58 stamps with the keyboard, and their link on another device", async ({
   expect(new URL(other.url()).hash).toBe("");
   await device.close();
   expect([...wrong, ...alsoWrong]).toEqual([]);
+});
+
+test("qr6 fr52 the colours and the view are in the settings, and are kept", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await page.goto("/");
+  const settings = page.getByRole("button", { name: "Settings" });
+  const simple = page.getByRole("radio", { name: "Simple" });
+  const all = page.getByRole("radio", { name: "All" });
+  const colours = page.getByLabel("Theme");
+  const open = async () => {
+    await settings.focus();
+    await page.keyboard.press("Enter");
+    await expect(simple).toBeVisible();
+  };
+  await open();
+  await checkAccessibility(page, "settings");
+  await simple.focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(all).toBeChecked();
+  await expect(all).toBeFocused();
+  await colours.selectOption("dark");
+
+  await page.reload();
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await open();
+  await expect(all).toBeChecked();
+  await expect(colours).toHaveValue("dark");
+
+  await page.evaluate(() => localStorage.setItem("dryline-passport", '["furka"]'));
+  await page.reload();
+  await open();
+  await page.getByRole("button", { name: "Delete everything" }).press("Enter");
+  await page.getByRole("button", { name: "Yes, delete it all" }).press("Enter");
+  await expect(simple).toBeHidden();
+  await open();
+  await expect(simple).toBeChecked();
+  await expect(colours).toHaveValue("auto");
+  expect(wrong).toEqual([]);
+});
+
+async function search(page: Page, showsAll = false) {
+  await page.goto("/");
+  await page.getByRole("button", { name: "Plan a ride" }).click();
+  if (showsAll) {
+    await page.getByRole("button", { name: "Settings" }).click();
+    await page.getByRole("radio", { name: "All" }).check();
+    await page.keyboard.press("Escape");
+  }
+  await page.fill("#start", "Bahnhofplatz 1 Zürich");
+  await page.locator("#start-0").click();
+  await page.fill("#date", DAY);
+  await page.fill("#leave", "09:00");
+  await page.fill("#back", "17:00");
+  await page.click("#find");
+}
+
+test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await search(page);
+  await page.locator("#show-unknown, [id^=open-]").first().waitFor();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  if (await page.locator("#show-unknown").count()) {
+    await page.click("#show-unknown");
+    await expect(page.locator(".holder").first()).toBeVisible();
+    await expect(page.locator(".holder")).toHaveCount(0);
+  }
+  await press(page, page.locator("[id^=open-]").first(), page.locator("#loop-title"));
+  await page.getByRole("button", { name: "Save on this device" }).click();
+  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
+
+  let answer = () => {};
+  const isAsked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/days", async (route) => {
+    await isAsked;
+    const { days } = route.request().postDataJSON() as { days: string[] };
+    const day = { outlook: "dry", is_closed: false, warnings: ["ice"] };
+    await route.fulfill({
+      json: days.map((date) => ({ ...day, date, departure: `${date}T09:00:00Z` })),
+    });
+  });
+  await page.reload();
+  const row = page.locator("#saved-title");
+  await expect(row).toContainText("Checking");
+  const top = async () => (await page.locator("#start").boundingBox())!.y;
+  const [before, shiftedBefore] = [await top(), await shifted(page)];
+  expect(before + 48, "the start is not on the first screen").toBeLessThan(
+    page.viewportSize()!.height,
+  );
+  answer();
+  await expect(row).toContainText(/day \d+: /);
+  expect(await top()).toBe(before);
+  expect(await shifted(page)).toBe(shiftedBefore);
+  await checkAccessibility(page, "form with a saved ride");
+  await row.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    page.getByRole("button", { name: /Check first: ice possible/ }).first(),
+  ).toBeVisible();
+  await checkAccessibility(page, "saved rides");
+  await press(page, page.getByRole("button", { name: /^Delete / }).last(), page.locator("#ride"));
+  expect(wrong).toEqual([]);
+});
+
+test("fr4 the waypoints keep their place when the ride is calculated again", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await search(page, true);
+  await page.click("#show-unknown");
+  await expect(page.locator(".holder").first()).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await press(page, page.locator("[id^=open-]").first(), page.locator("#loop-title"));
+  const named = (name: string | RegExp) => page.getByRole("button", { name });
+  await press(page, named("Edit waypoints"), page.locator("#own-title"));
+  await checkAccessibility(page, "waypoints");
+
+  let isWrong = false;
+  await page.route("**/api/rides", async (route) => {
+    await new Promise((done) => setTimeout(done, 700)); // Later, the browser blames the page.
+    const json = { detail: "No road connects these places." };
+    await (isWrong ? route.fulfill({ status: 422, json }) : route.continue());
+  });
+  const ride = page.locator("section[aria-labelledby=own-title]");
+  const list = page.locator("section[aria-labelledby=waypoints-title] > ol");
+  const top = async () => (await list.boundingBox())!.y;
+  const change = async (button: Locator) => {
+    await button.focus();
+    const before = await top();
+    await page.keyboard.press("Enter");
+    await expect(ride).toHaveAttribute("aria-busy", "true");
+    await expect(ride).toHaveAttribute("aria-busy", "false");
+    expect(await top(), "the waypoints move").toBe(before);
+    expect(
+      await page.evaluate(() => document.activeElement!.closest("li")),
+      "focus",
+    ).not.toBeNull();
+  };
+  await change(named(/^Move waypoint 1\b.* down/));
+  await expect(page.getByText(/^Calculated again/)).toBeAttached();
+  await change(named(/^Remove waypoint 1\b/));
+  isWrong = true;
+  await change(named(/^Remove waypoint 1\b/));
+  await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
+  await checkAccessibility(page, "waypoints after a change that no road allows");
+  await press(page, named("All loops"), page.locator("#loops-title"));
+  expect(wrong).toEqual([]);
+});
+
+test("fr14 a tap right after the order changed opens no other ride", async ({ page }) => {
+  const wrong = await prepare(page);
+  // The ride picked by hand comes first, and falls behind the others.
+  await page.route("**/api/suggestions", async (route) => {
+    const response = await route.fetch();
+    const found = (await response.json()) as { loops: { forecast: { rank: number[] } }[] };
+    for (const { forecast } of found.loops) forecast.rank = forecast.rank.with(0, 9);
+    await route.fulfill({ response, json: found });
+  });
+  let answer = () => {};
+  const isAsked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/generated", async (route) => {
+    if (!(route.request().postDataJSON() as { include_unknown: boolean }).include_unknown)
+      return route.abort();
+    const response = await route.fetch();
+    await isAsked;
+    await route.fulfill({ response });
+  });
+  await search(page);
+  await page.click("#show-unknown");
+  const cards = page.locator("[id^=open-]");
+  await expect(cards).toHaveCount(1);
+  const place = (await cards.first().boundingBox())!;
+  const [x, y] = [place.x + 40, place.y + place.height / 2];
+  await page.mouse.move(x, y);
+  // As soon as another card is there, as a finger that was already on its way.
+  await page.evaluate(() => {
+    const list = document.querySelector("[id^=open-]")!.closest("ul")!;
+    const first = list.querySelector("[id^=open-]")!.id;
+    const all = window as unknown as { swapped: Promise<void> };
+    all.swapped = new Promise((done) => {
+      new MutationObserver(() => {
+        if (list.querySelector("[id^=open-]")!.id !== first) done();
+      }).observe(list, { childList: true, subtree: true });
+    });
+  });
+  answer();
+  await page.evaluate(() => (window as unknown as { swapped: Promise<void> }).swapped);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(700);
+  await expect(page.locator("#loop-title")).toHaveCount(0);
+  const name = await cards.first().locator(".heading-sm").innerText();
+  await page.mouse.click(x, y);
+  await expect(page.locator("#loop-title")).toContainText(name.split("\n").at(-1)!.trim());
+  expect(wrong).toEqual([]);
 });
