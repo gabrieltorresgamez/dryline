@@ -1,7 +1,11 @@
-.PHONY: install check check-backend check-frontend format map
+.PHONY: install install-backend install-frontend check check-backend check-frontend format map
 
-install:
+install: install-backend install-frontend
+
+install-backend:
 	cd backend && uv sync --locked
+
+install-frontend:
 	cd frontend && npm ci
 
 check: check-backend check-frontend
