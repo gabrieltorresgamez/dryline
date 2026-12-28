@@ -36,6 +36,7 @@ class Pass:
     name: str
     point: Point
     status: PassStatus | None = None
+    closure_metres: float | None = None  # If a closure so far away also closes the pass
 
 
 @dataclass(frozen=True, slots=True)

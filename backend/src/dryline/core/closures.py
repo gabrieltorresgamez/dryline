@@ -19,7 +19,8 @@ from dryline.core.content import (
 )
 from dryline.core.routing import Point
 
-# The points of the location table are up to 621 m from ours, and the next motorway is 1.3 km away.
+# Most passes in FEDRO's location table are closer to ours, and the next motorway is 1.3 km away.
+# Passes that are farther away in the table have their own distance.
 PASS_METRES = 700.0
 ROUTE_METRES = 150.0
 MAX_DETOUR = 5  # Even a winding pass road is shorter than this many times the straight line.
@@ -86,7 +87,7 @@ def closed_passes(closures: Sequence[Closure], passes: Mapping[str, Pass]) -> di
         name: closure
         for closure in closures
         for name, one in passes.items()
-        if distance_to_line_metres(one.point, closure.line) <= PASS_METRES
+        if distance_to_line_metres(one.point, closure.line) <= (one.closure_metres or PASS_METRES)
     }
 
 
