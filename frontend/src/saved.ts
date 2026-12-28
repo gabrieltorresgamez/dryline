@@ -49,11 +49,11 @@ export interface Saved {
   hash: string | null;
 }
 
-const RIDES = "dryline-rides";
+export const RIDES = "dryline-rides";
 const PREFERENCES = "dryline-preferences";
 const VIEW = "dryline-view";
 const PANEL = "dryline-panel";
-const PASSPORT = "dryline-passport";
+export const PASSPORT = "dryline-passport";
 const MOST_OPENED = 5;
 const MOST_HEIGHTS = 250;
 
@@ -217,31 +217,37 @@ export const everything = () =>
   );
 
 /**
- * Adds the rides and passes of a copy (FR29). Those on the device stay. Settings that aren't as usual
- * come from the copy. Gives back how many were added, or null if there is no room for all.
+ * Adds the rides and passes of a copy (FR29). Those on the device stay, and the settings come from
+ * the copy. Gives back how many were added, or null if there is no room for all.
  */
 export function addCopy(copy: Copy): { rides: number; passes: number } | null {
   const [rides, stamps] = [loadRides(), loadStamps()];
   const isNew = ({ id }: Saved, i: number, all: Saved[]) =>
     ![...rides, ...all.slice(0, i)].some((one) => one.id === id);
-  const all = [...rides, ...copy.rides.filter(isNew)];
+  /** A ride that was only opened here, but saved in the copy, is a saved one again. */
+  const saved = (one: Saved) => {
+    const other = !one.isFavourite && copy.rides.find((it) => it.id === one.id && it.isFavourite);
+    return other ? { ...one, name: other.name, isFavourite: true } : one;
+  };
+  const all = [...rides.map(saved), ...copy.rides.filter(isNew)];
   const opened = all.filter((one) => !one.isFavourite).slice(0, MOST_OPENED);
   const now = all.filter((one) => one.isFavourite || opened.includes(one));
   const passes = [...new Set([...stamps, ...(copy.passes ?? [])])];
   const changes: [string, unknown][] = [
     [RIDES, now],
     [PASSPORT, passes],
-    [VIEW, copy.view],
+    [PREFERENCES, copy.preferences],
   ];
+  if (copy.view) changes.push([VIEW, copy.view]);
   if (copy.panel) changes.push([PANEL, copy.panel]);
-  if (JSON.stringify(copy.preferences) !== JSON.stringify(DEFAULT_PREFERENCES)) {
-    changes.push([PREFERENCES, copy.preferences]);
-  }
   const before = changes.map(([key]) => [key, read<unknown>(key, null)] as const);
   if (!changes.every(([key, value]) => write(key, value))) {
     for (const [key] of before) remove(key); // Makes room, so that all of it fits again.
     for (const [key, value] of before) if (value !== null) write(key, value);
     return null;
   }
-  return { rides: now.length - rides.length, passes: passes.length - stamps.length };
+  return {
+    rides: now.filter((one) => !rides.includes(one)).length,
+    passes: passes.length - stamps.length,
+  };
 }

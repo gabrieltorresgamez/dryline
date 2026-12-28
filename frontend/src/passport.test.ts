@@ -52,7 +52,7 @@ test("FR58, QR14: a damaged link is refused, and one from a newer version says s
     made("%%"),
     made("A"),
     made("AAAA"), // No pass at all
-    made("A".repeat(400)),
+    made(`Aw${"A".repeat(300)}`), // Too long
     made("Aw", "x"),
     "#passes=",
   ])
