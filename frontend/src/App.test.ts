@@ -759,6 +759,51 @@ const inList = () =>
   );
 const isAfter = (one: Element, other: Element) =>
   !!(other.compareDocumentPosition(one) & Node.DOCUMENT_POSITION_FOLLOWING);
+/** With a finger or the mouse. For the browser, a click without a count comes from the keyboard. */
+const tap = (card: Element) => fireEvent.click(card, { detail: 1 });
+
+test("FR14: a tap right after the order changed opens nothing, but the keyboard does", async () => {
+  const again = { ...LOOP, id: "other", name: "Other" };
+  let arrive = (_: Loop[]) => {};
+  answers["/api/suggestions"] = () =>
+    Response.json({ ...FOUND, loops: [{ ...LOOP, forecast: wetter(0.4) }] });
+  const later = () =>
+    new Promise<Response>((done) => {
+      arrive = (loops) => done(Response.json({ ...FOUND, loops }));
+    });
+  answers["/api/generated"] = later;
+  await findLoops();
+  await screen.findByText("Looking for more loops…");
+  const card = () => screen.getByRole("button", { name: /^Klausen/ });
+  const isOpened = () => screen.queryByRole("heading", { name: "Klausen" }) !== null;
+  const back = () =>
+    fireEvent.click(screen.getByRole("button", { name: /^(All|Back to the list)/ }));
+  await tap(card()); // Nothing has moved yet.
+  expect(isOpened()).toBe(true);
+  await back();
+
+  arrive([MADE]);
+  await screen.findByRole("heading", { name: "2 loops fit your day" });
+  expect(inList()).toEqual(["Round trip over Ricken", "Klausen"]);
+  await tap(card());
+  expect(isOpened()).toBe(false);
+  expect(card().hasAttribute("disabled")).toBe(false);
+  await fireEvent.click(card()); // From the keyboard
+  expect(isOpened()).toBe(true);
+  await back();
+  await new Promise((done) => setTimeout(done, 600));
+  await tap(card());
+  expect(isOpened()).toBe(true);
+  await back();
+
+  // Further ones come at the end, so nothing moves.
+  await fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
+  arrive([{ ...again, isGenerated: true }]);
+  await screen.findByRole("heading", { name: "3 loops fit your day" });
+  await tap(card());
+  expect(isOpened()).toBe(true);
+});
+
 const wetter = (rain: number): Forecast => ({
   ...FORECAST,
   outlook: "over",

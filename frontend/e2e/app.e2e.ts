@@ -238,9 +238,7 @@ test("qr6 fr52 the colours and the view are in the settings, and are kept", asyn
   expect(wrong).toEqual([]);
 });
 
-test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
-  const wrong = await prepare(page);
-  await watchShifts(page);
+async function search(page: Page) {
   await page.goto("/");
   await page.getByRole("button", { name: "Plan a ride" }).click();
   await page.fill("#start", "Bahnhofplatz 1 Zürich");
@@ -249,10 +247,20 @@ test("fr30 the good days of saved rides arrive without moving the form", async (
   await page.fill("#leave", "09:00");
   await page.fill("#back", "17:00");
   await page.click("#find");
+}
+
+test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await search(page);
   await page.locator("#show-unknown, [id^=open-]").first().waitFor();
   await expect(page.locator(".holder")).toHaveCount(0);
-  if (await page.locator("#show-unknown").count()) await page.click("#show-unknown");
-  await page.locator("[id^=open-]").first().click();
+  if (await page.locator("#show-unknown").count()) {
+    await page.click("#show-unknown");
+    await expect(page.locator(".holder").first()).toBeVisible();
+    await expect(page.locator(".holder")).toHaveCount(0);
+  }
+  await press(page, page.locator("[id^=open-]").first(), page.locator("#loop-title"));
   await page.getByRole("button", { name: "Save on this device" }).click();
   await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
 
@@ -286,5 +294,52 @@ test("fr30 the good days of saved rides arrive without moving the form", async (
   ).toBeVisible();
   await checkAccessibility(page, "saved rides");
   await press(page, page.getByRole("button", { name: /^Delete / }).last(), page.locator("#ride"));
+  expect(wrong).toEqual([]);
+});
+
+test("fr14 a tap right after the order changed opens no other ride", async ({ page }) => {
+  const wrong = await prepare(page);
+  // The ride picked by hand comes first, and falls behind the others.
+  await page.route("**/api/suggestions", async (route) => {
+    const response = await route.fetch();
+    const found = (await response.json()) as { loops: { forecast: { rank: number[] } }[] };
+    for (const { forecast } of found.loops) forecast.rank = forecast.rank.with(0, 9);
+    await route.fulfill({ response, json: found });
+  });
+  let answer = () => {};
+  const isAsked = new Promise<void>((resolve) => (answer = resolve));
+  await page.route("**/api/generated", async (route) => {
+    if (!(route.request().postDataJSON() as { include_unknown: boolean }).include_unknown)
+      return route.abort();
+    const response = await route.fetch();
+    await isAsked;
+    await route.fulfill({ response });
+  });
+  await search(page);
+  await page.click("#show-unknown");
+  const cards = page.locator("[id^=open-]");
+  await expect(cards).toHaveCount(1);
+  const place = (await cards.first().boundingBox())!;
+  const [x, y] = [place.x + 40, place.y + place.height / 2];
+  await page.mouse.move(x, y);
+  // As soon as another card is there, as a finger that was already on its way.
+  await page.evaluate(() => {
+    const list = document.querySelector("[id^=open-]")!.closest("ul")!;
+    const first = list.querySelector("[id^=open-]")!.id;
+    const all = window as unknown as { swapped: Promise<void> };
+    all.swapped = new Promise((done) => {
+      new MutationObserver(() => {
+        if (list.querySelector("[id^=open-]")!.id !== first) done();
+      }).observe(list, { childList: true, subtree: true });
+    });
+  });
+  answer();
+  await page.evaluate(() => (window as unknown as { swapped: Promise<void> }).swapped);
+  await page.mouse.click(x, y);
+  await page.waitForTimeout(700);
+  await expect(page.locator("#loop-title")).toHaveCount(0);
+  const name = await cards.first().locator(".heading-sm").innerText();
+  await page.mouse.click(x, y);
+  await expect(page.locator("#loop-title")).toContainText(name.split("\n").at(-1)!.trim());
   expect(wrong).toEqual([]);
 });
