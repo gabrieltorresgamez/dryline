@@ -1210,13 +1210,16 @@ def with_weather(
     forecasts: FakeForecasts,
     first: Content | None = None,
     closed: Closure | None = None,
+    router: Callable[[], Engine] | None = None,
+    stations: Sequence[Station] = (),
 ) -> FastAPI:
     class Feed(NoClosures):
         current = (closed,) if closed else ()
 
     def load() -> Planner:
         store = FakeContent(first or content())
-        return Planner(FakeRouter(), AREA, store, forecasts, lambda _: 400.0, Feed())
+        engine = (router or FakeRouter)()
+        return Planner(engine, AREA, store, forecasts, lambda _: 400.0, Feed(), stations)
 
     return create_app(web_dir, load)
 
@@ -1359,6 +1362,24 @@ def test_fr56_qr2_a_search_rates_the_days_without_new_routes(tmp_path: Path, pat
         assert answer["best_days"] is None
 
 
+@pytest.mark.parametrize("path", ["/api/suggestions", "/api/generated"])
+def test_qr9_qr2_a_hanging_weather_service_delays_a_search_only_once(
+    tmp_path: Path, path: str
+) -> None:
+    together = threading.Barrier(4)  # The rides of the search, and the bar of three days
+
+    class Hanging(FakeForecasts):
+        def get(self, cells: Collection[Cell], *_: datetime | None) -> dict[Cell, Forecast]:
+            together.wait(10)
+            return {}
+
+    app = with_weather(tmp_path, Hanging(), router=HourRouter, stations=GRID)
+    asked = RIDE | {"date": TOMORROW, "days": days_from(3)}
+    answer = post(app, path, asked).json()
+    assert answer["loops"]
+    assert [one["outlook"] for one in answer["best_days"]] == ["unknown"] * 3
+
+
 def test_fr56_qr18_the_danger_is_that_of_the_best_ride(tmp_path: Path) -> None:
     windy = replace(WET_HOUR, gusts=80.0)  # Only on the ride in the north, which is wet too
     icy = replace(DRY, temperature=1.0)
@@ -1441,11 +1462,12 @@ def test_fr56_a_ride_without_a_road_does_not_stop_the_others(tmp_path: Path) -> 
 
 
 def test_fr56_qr14_qr26_all_rides_together_have_a_longest_length(tmp_path: Path) -> None:
-    far = [{"lon": 8.1, "lat": 46.6}, {"lon": 9.4, "lat": 47.5}] * 3  # About 700 km
+    # About 700 km. The first two ways are about as long as a ride of 12 hours.
+    far = [{"lon": 8.1, "lat": 46.6}, {"lon": 9.4, "lat": 47.5}] * 3
     with TestClient(an_app(tmp_path, FakeRouter, hour=DRY)) as client:
         body = SEVERAL | {"days": [TOMORROW]}
-        assert post(client, "/api/days", body | {"rides": [far] * 15}).status_code == 200
-        answer = post(client, "/api/days", body | {"rides": [far] * 20})
+        assert post(client, "/api/days", body | {"rides": [far[:3]] * 50}).status_code == 200
+        answer = post(client, "/api/days", body | {"rides": [far] * 26})
         assert (answer.status_code, answer.json()["detail"]) == (422, TOO_LONG)
 
 

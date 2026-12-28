@@ -347,6 +347,50 @@ test("FR56, QR18: without an answer the days are unknown, and the list stays as 
   expect(screen.getAllByRole("button", { name: /Details/ })).toHaveLength(2);
 });
 
+test("FR56: the days of the first loops stay if no others can be made", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  const best_days = [onDay(DAYS[0]!), onDay(DAYS[1]!, { checked: "2027-07-03T06:00Z" })];
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, best_days });
+  answers["/api/generated"] = () => Response.json({ detail: "Not now." }, { status: 503 });
+  render(App);
+  await chooseZurich();
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  // The second one is old by now (QR18).
+  await vi.waitFor(() =>
+    expect(cells().slice(0, 3)).toEqual(["Sat 3 Dry", "Sun 4 Unknown", "Mon 5 No ride"]),
+  );
+});
+
+test("FR56, FR22: a tap on the shown day doesn't stop a new search", async () => {
+  const unknown = [{ name: "Susten", passes: ["Susten"] }];
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, unknown });
+  await findOnSaturday(
+    DAYS[0],
+    DAYS.map((date) => onDay(date)),
+  );
+  let answer!: (response: Response) => void;
+  answers["/api/suggestions"] = () => new Promise((resolve) => (answer = resolve));
+  await fireEvent.click(screen.getByRole("button", { name: "Show them anyway" }));
+  await fireEvent.click(bar().getByRole("button", { name: /Sat 3/ }));
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [] });
+  answer(Response.json({ ...FOUND, loops: [{ ...LOOP, name: "Susten" }] }));
+  expect(await screen.findByRole("button", { name: /Susten/ })).toBeTruthy();
+});
+
+test("FR56: on another day, the list says how many of its own rides Dryline made", async () => {
+  await findOnSaturday(
+    DAYS[0],
+    DAYS.map((date) => onDay(date)),
+  );
+  expect(document.body.textContent).toContain("Dryline made 1 of them");
+  answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] });
+  await fireEvent.click(bar().getByRole("button", { name: /Mon 5/ }));
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(document.body.textContent).not.toContain("Dryline made");
+  expect(screen.getByRole("button", { name: "Show 5 more" })).toBeTruthy();
+});
+
 test("FR56: beyond the forecast, the app says when to check again", async () => {
   answers["/api/days"] = () => Response.json(DAYS.map((date) => onDay(date)));
   answers["/api/day"] = () => Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] });
