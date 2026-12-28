@@ -1309,6 +1309,56 @@ def test_fr56_only_rides_that_still_fit_count_for_today(
     assert len(answer["loops"]) == 2
 
 
+@pytest.mark.parametrize("path", ["/api/suggestions", "/api/generated"])
+def test_fr56_qr2_a_search_rates_the_days_without_new_routes(tmp_path: Path, path: str) -> None:
+    made = 0
+    broken = False
+
+    class Counting(HourRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            nonlocal made
+            made += 1
+            if broken and avoid:
+                raise RoutingError
+            return super().route(stops)
+
+    evening = datetime.fromisoformat(f"{days_from(2)[1]}T00:00Z")
+
+    class Feed(NoClosures):
+        current: tuple[Closure, ...] = ()
+
+    app = an_app(tmp_path, Counting, hour=DRY, closures=Feed(), stations=GRID)
+    asked = RIDE | {"date": TOMORROW}
+    with TestClient(app) as client:
+        plain = post(client, path, asked).json()
+        assert not plain["best_days"]
+        before, made = made, 0
+        answer = post(client, path, asked | {"days": days_from(3)}).json()
+        assert made <= before
+        ids = [one["id"] for one in answer["loops"]]
+        assert ids == [one["id"] for one in plain["loops"]] != []
+        assert [one["date"] for one in answer["best_days"]] == days_from(3)
+        # The same as for the same rides on their own
+        stops = [
+            [RIDE["start"], *({"lon": p["lon"], "lat": p["lat"]} for p in its), RIDE["start"]]
+            for its in (loop["waypoints"] for loop in answer["loops"])
+        ]
+        times = {one: asked[one] for one in ("leave", "back", "max_riding_minutes")}
+        body = {"rides": stops, "days": days_from(3), **times}
+        assert [one | {"checked": None} for one in post(client, "/api/days", body).json()] == [
+            one | {"checked": None} for one in answer["best_days"]
+        ]
+        assert post(client, path, asked | {"days": days_from(6)}).status_code == 422
+
+        # A way around a road that closes on the second day needs a route. The loops don't.
+        line = tuple(Point(*position) for position in answer["loops"][0]["line"][:2])
+        Feed.current = (Closure(line, evening, None, NOW),)
+        broken = True
+        answer = post(client, path, asked | {"days": days_from(2)}).json()
+        assert answer["loops"]
+        assert answer["best_days"] is None
+
+
 def test_fr56_qr18_the_danger_is_that_of_the_best_ride(tmp_path: Path) -> None:
     windy = replace(WET_HOUR, gusts=80.0)  # Only on the ride in the north, which is wet too
     icy = replace(DRY, temperature=1.0)

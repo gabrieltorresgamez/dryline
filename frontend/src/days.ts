@@ -34,7 +34,23 @@ export const noOutlook = (date: string): DayOutlook => ({
   checked: null,
   is_closed: false,
   warnings: [],
+  rank: [Infinity],
 });
+
+const isBetter = (one: DayOutlook, other: DayOutlook) => {
+  const [a, b] = [one, other].map(({ is_closed, rank }) => [Number(is_closed), ...rank]);
+  const i = a!.findIndex((value, i) => value !== b![i]);
+  return i >= 0 && a![i]! < (b![i] ?? Infinity);
+};
+
+/** The better ride of each day, from several answers (FR56). An answer that is missing is unknown. */
+export const bestOf = (days: string[], ...parts: (DayOutlook[] | null | undefined)[]) =>
+  days.flatMap((date): DayOutlook[] => {
+    const all = parts.flatMap((part) =>
+      (part ?? [noOutlook(date)]).filter((one) => one.date === date),
+    );
+    return all.length ? [all.reduce((best, one) => (isBetter(one, best) ? one : best))] : [];
+  });
 
 export type Look = "danger" | "sun" | "cloud" | "rain" | "cold" | "wind" | "unknown";
 
