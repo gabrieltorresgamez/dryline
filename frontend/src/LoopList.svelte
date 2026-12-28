@@ -10,6 +10,7 @@
 
 <script lang="ts">
   import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
+  import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
   import { duration, isLink, kilometres, longDate, shortName } from "./format";
   import Sources from "./Sources.svelte";
@@ -348,6 +349,7 @@
       {/snippet}
     </Warning>
   {/if}
+  <ClosedRoads {found} />
   <Sources {found} loops={found.loops} />
 </section>
 
