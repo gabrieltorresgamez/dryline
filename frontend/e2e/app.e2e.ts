@@ -294,7 +294,9 @@ test("fr30 the good days of saved rides arrive without moving the form", async (
   await checkAccessibility(page, "form with a saved ride");
   await row.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByText("Check first: ice possible").first()).toBeVisible();
+  await expect(
+    page.getByRole("button", { name: /Check first: ice possible/ }).first(),
+  ).toBeVisible();
   await checkAccessibility(page, "saved rides");
   await press(page, page.getByRole("button", { name: /^Delete / }).last(), page.locator("#ride"));
   expect(wrong).toEqual([]);
