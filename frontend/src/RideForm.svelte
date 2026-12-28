@@ -67,7 +67,8 @@
     /** Fewer fields. What the others hold still counts. */
     isSimple: boolean;
     onview: (isSimple: boolean) => void;
-    onsubmit: (ride: Ride) => void;
+    /** With a surprise, for one random ride instead of the list (FR57). */
+    onsubmit: (ride: Ride, isSurprise: boolean) => void;
     onfile: (file: File, ride: Omit<Ride, "start" | "end">) => void;
     /** Leaves the own ride. */
     onloops: () => void;
@@ -162,7 +163,7 @@
       return;
     }
     const ride = times();
-    if (ride) onsubmit({ start, end, ...ride });
+    if (ride) onsubmit({ start, end, ...ride }, event.submitter?.id === "surprise");
   }
 
   function comeBack() {
@@ -184,7 +185,7 @@
   <fieldset disabled={busy}>
     {#if own}<p class="own">For your ride “{own}”.</p>{/if}
     {#if !isSimple}
-      <div class="kind" role="radiogroup" aria-label="Kind of ride">
+      <div class="segments" role="radiogroup" aria-label="Kind of ride">
         <label>
           <input type="radio" name="kind" value={false} bind:group={isOneWay} onchange={comeBack} />
           <span>Round trip</span>
@@ -270,7 +271,18 @@
       <Fuel bind:bike={entries.bike} />
     {/if}
     {#if !own && !isSimple}
-      <p id="file-help" class="meta-small help">A GPX file gets the way there and back.</p>
+      <div class="file">
+        <input
+          id="file"
+          class="hidden"
+          type="file"
+          accept=".gpx,application/gpx+xml"
+          aria-describedby="file-help"
+          onchange={open}
+        />
+        <label for="file" class="control">Open a GPX file</label>
+        <p id="file-help" class="meta-small help">It gets the way there and back.</p>
+      </div>
     {/if}
     <!-- Always in sight, also while the fields above are scrolled. -->
     <div class="go" bind:this={bar} bind:offsetHeight={covered}>
@@ -284,16 +296,8 @@
         <button id="find" class="primary">
           {busy ? "Working…" : goesThere ? "Find rides" : "Find loops"}
         </button>
-        {#if !isSimple}
-          <input
-            id="file"
-            class="hidden"
-            type="file"
-            accept=".gpx,application/gpx+xml"
-            aria-describedby="file-help"
-            onchange={open}
-          />
-          <label for="file" class="control">Open a GPX file</label>
+        {#if !goesThere}
+          <button id="surprise" class="control">Surprise me</button>
         {/if}
       {/if}
     </div>
@@ -403,50 +407,6 @@
     margin-top: 0;
   }
 
-  .kind {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    border-radius: var(--radius-sm);
-    background: var(--canvas-soft);
-    box-shadow: inset 0 0 0 1px var(--hairline);
-  }
-
-  .kind label {
-    position: relative;
-    display: grid;
-    min-height: var(--control-height);
-    margin: 0;
-    cursor: pointer;
-  }
-
-  .kind input {
-    position: absolute;
-    inset: 0;
-    margin: 0;
-    opacity: 0;
-    cursor: pointer;
-  }
-
-  .kind span {
-    display: grid;
-    place-items: center;
-    font: var(--text-meta);
-  }
-
-  /* Quieter than the button that starts the search. */
-  .kind input:checked + span {
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--canvas);
-    font-weight: 600;
-  }
-
-  .kind input:focus-visible + span {
-    outline: 2px solid var(--accent);
-    outline-offset: -4px;
-    border-radius: var(--radius-sm);
-  }
-
   .go {
     position: var(--go-position);
     z-index: 1;
@@ -469,7 +429,14 @@
     white-space: nowrap;
   }
 
-  .go label {
+  .file {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0 var(--space-3);
+    align-items: center;
+  }
+
+  .file label {
     display: grid;
     place-items: center;
     width: auto;
@@ -477,7 +444,7 @@
     cursor: pointer;
   }
 
-  .go input:focus-visible + label {
+  .file input:focus-visible + label {
     outline: 2px solid var(--accent);
     outline-offset: 3px;
   }

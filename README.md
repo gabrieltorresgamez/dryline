@@ -6,7 +6,7 @@ Dryline suggests motorcycle rides in Switzerland by how good the roads are to ri
 
 *The weather in these pictures is made up.*
 
-Enter a start, a date, and your times, and Dryline suggests round trips with the reason for each one, the weather along the way, and warnings. Dangers such as closed roads, ice, or thunderstorms are red and come first, and everything else to check is yellow. You can share a ride, save it, or load it into your navigation device as GPX.
+Enter a start, a date, and your times, and Dryline suggests round trips with the reason for each one, the weather along the way, what to take with you, and warnings. A bar above them shows which of the next 5 days is best for these rides. If you don't want to choose, "Surprise me" picks one. Dangers such as closed roads, ice, or thunderstorms are red and come first, and everything else to check is yellow. You can share a ride, save it, or load it into your navigation device as GPX. "Your passes" keeps stamps of the passes that you have ridden.
 
 It starts with a simple view. **More options** adds your own weather limits, rides from A to B, stops, fuel stations, rain and mountain shadows on the map, and more. Both views give the same rides and the same warnings.
 
@@ -15,6 +15,14 @@ It works on phones and computers, in light, dark, and high contrast. Beside the 
 **This is a beta.** The predicted arrival times haven't been compared with recorded rides yet, and many passes have no current status. Dryline then calls them "unknown", never "open".
 
 It is a planning aid: road signs and actual conditions always come first.
+
+## How it works
+
+The planning runs in one container. The browser gets the map, addresses, and elevation profiles straight from swisstopo.
+
+![Diagram of Dryline: one container holds the planner, the web API, and the MCP endpoint. The planner gets roads and heights from the map package, forecasts from Open-Meteo, closed roads from FEDRO, and loops and pass statuses from a Git repository. MeteoSwiss rain pictures go straight to the web API. The browser gets the rides and rain pictures from the web API and map data from swisstopo, and gives a ride to Google Maps only if the rider opens it. Chatbots get the same rides over MCP.](docs/architecture.svg)
+
+## More
 
 - **Run it yourself:** [HOSTING.md](HOSTING.md)
 - **What it does and why:** [SPEC.md](SPEC.md) and [TECHNOLOGIES.md](TECHNOLOGIES.md)

@@ -2,9 +2,12 @@
   import { onMount, setContext, tick, untrack } from "svelte";
   import { MediaQuery } from "svelte/reactivity";
   import {
+    type DayOutlook,
     findLoops,
     legalNotice,
     type Loop,
+    loopDays,
+    loopsOn,
     makeLoops,
     MOST_SHOWN,
     message,
@@ -17,8 +20,11 @@
     together,
     type Waypoint,
   } from "./api";
-  import Export from "./Export.svelte";
+  import type { Copy } from "./copy";
+  import DayBar from "./DayBar.svelte";
   import { nextDaylight, tomorrow } from "./daylight";
+  import { agedDays, bestOf, nextDays } from "./days";
+  import Export from "./Export.svelte";
   import { dayName, duration, minutesLater, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
@@ -31,9 +37,12 @@
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { unusual } from "./RideForm.svelte";
+  import { fromPassportLink, isPassportLink } from "./passport";
+  import Passport from "./Passport.svelte";
   import Overlays from "./Overlays.svelte";
   import RideMap from "./RideMap.svelte";
   import {
+    addCopy,
     addHeights,
     bikeOf,
     drop,
@@ -46,9 +55,13 @@
     isKept,
     keep,
     keepPreferences,
+    keepStamps,
     keepView,
     loadPreferences,
     loadRides,
+    loadStamps,
+    PASSPORT,
+    RIDES,
     loadView,
     rideId,
     type Saved,
@@ -59,6 +72,7 @@
   import Settings from "./Settings.svelte";
   import Tag from "./Tag.svelte";
   import Sources from "./Sources.svelte";
+  import { surprise } from "./surprise";
   import { warnings } from "./warnings";
   import type { Height } from "./swisstopo";
   import ThemeSelect from "./ThemeSelect.svelte";
@@ -78,6 +92,12 @@
   /** The rides on this device. */
   let rides = $state.raw(loadRides());
   let hasPreferences = $state(isKept());
+  /** The ids of the ridden passes (FR58). */
+  let stamps = $state.raw(loadStamps());
+  /** In place of everything else in the panel, which stays as it was. */
+  let isPassport = $state(false);
+  let passportNews = $state("");
+  let passportProblem = $state("");
   /** Fewer options, never fewer warnings (FR52). */
   let isSimple = $state(loadView());
   /** Says what Dryline is for, in place of the form (FR55). */
@@ -187,6 +207,8 @@
   let suggestions = $state.raw<Suggestions | null>(null);
   let own = $state.raw<Own | null>(null);
   let shared = $state.raw<Shared | null>(null);
+  /** Of the shared ride. The address can be that of a passport for a moment. */
+  let rideLink = $state("");
   /** Goes back to the whole ride, while the rest of it is shown. */
   let leaveTrip = $state.raw<(() => void) | null>(null);
   /** The rest of the rider's own plan, which knows what is private. */
@@ -206,7 +228,8 @@
 
   // Only the panel says what is new, or what went wrong.
   $effect(() => {
-    void [view, isOpen, sharing, busy, making, found, problem, shareProblem, told];
+    void [isPassport, passportNews, passportProblem, view, isOpen, sharing, busy, making];
+    void [found, problem, shareProblem, told];
     hidesPanel = false;
   });
 
@@ -302,6 +325,13 @@
   }
   /** What became of the loops that Dryline makes for this ride. */
   let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
+  /** The next days, each with its best loop of this search. found null: not known yet (FR56). */
+  let week = $state.raw<{ days: string[]; found: DayOutlook[] | null }>({ days: [], found: null });
+  let dayProblem = $state("");
+  /** Of this search, also those that don't fit on the day that is shown. */
+  let all: Loop[] = [];
+  /** What the search left out, and for which day. */
+  let left: Pick<Suggestions, "closed" | "unknown" | "best_days"> & { date: string };
   let search = new AbortController();
 
   /** Shows the newest request only. Gives back whether it worked. */
@@ -331,12 +361,14 @@
 
   async function focus(id: string) {
     await tick();
-    document.getElementById(id)?.focus();
+    const target = document.getElementById(id);
+    // Safari's engine refuses the focus on the map that just became visible, unless it is asked.
+    if (target && getComputedStyle(target).visibility === "visible") target.focus();
   }
 
   /** Keeps the ride on the screen on this device, also its forecast and warnings. */
   function keepRide(plan: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
-    const hash = plan ? null : location.hash;
+    const hash = plan ? null : rideLink;
     const now = keep(rides, {
       id: plan ? rideId(plan.own, plan.ride) : hash!,
       name: plan ? plan.own.name : shared?.name || "Shared ride",
@@ -449,11 +481,60 @@
 
   /** Whatever is still loading must not be kept after that. */
   let wipes = 0;
+  function showPassport(news = "", problem = "") {
+    [passportNews, passportProblem] = [news, problem];
+    isPassport = true;
+    void focus("passport-title");
+  }
+
+  async function closePassport() {
+    isPassport = false;
+    await focus("passport");
+  }
+
+  function setStamps(now: string[]) {
+    stamps = now;
+    passportProblem = keepStamps(now)
+      ? ""
+      : "This browser doesn't keep your passes. Copy the link below, or they are gone once you leave.";
+  }
+
+  const count = (many: number, what: string, more = `${what}s`) =>
+    `${many} ${many === 1 ? what : more}`;
+
+  /** Only adds stamps. */
+  function openPassportLink() {
+    try {
+      const added = fromPassportLink(location.hash).filter((id) => !stamps.includes(id));
+      showPassport(added.length ? `${count(added.length, "pass", "passes")} added` : "Nothing new");
+      if (added.length) setStamps([...stamps, ...added]);
+    } catch (error) {
+      showPassport("", message(error));
+    }
+    // Otherwise, loading the page again would bring back a stamp that was removed since.
+    // A shared ride behind it keeps its own link.
+    history.replaceState(null, "", location.pathname + rideLink);
+  }
+
+  function addSaved(copy: Copy): string | null {
+    const added = addCopy(copy);
+    if (!added) return null;
+    rides = loadRides();
+    stamps = loadStamps();
+    hasPreferences = isKept();
+    entries = { ...entries, ...loadPreferences() };
+    panelWidth = loadPanel();
+    showView(loadView());
+    isWelcome = false;
+    return `Added ${count(added.rides, "ride")} and ${count(added.passes, "pass", "passes")}.`;
+  }
+
   function forgetEverything() {
     wipes++;
     told = "";
     dropEverything();
     rides = [];
+    stamps = [];
     hasPreferences = false;
     panelWidth = null;
     const { date: day, ...times } = nextDaylight();
@@ -538,7 +619,8 @@
           sharing = false;
           leaveTrip = null;
           ({ view, isOpen, own, ride, found, selected, suggestions, loaded, making } = whole);
-          if (making.isBusy) void makeMore(ride!, making.added !== undefined); // It was stopped by the update.
+          // They were stopped by the update.
+          if (making.isBusy) void makeMore(ride!, making.added !== undefined);
           age();
           void focus(
             view === "loops" && !isOpen
@@ -553,13 +635,41 @@
     if (worked) await focus("loops-title");
   }
 
-  async function find(asked: Ride) {
+  /** The ids of the random rides so far. null: the rider sees the list (FR57). */
+  let surprises = $state.raw<string[] | null>(null);
+  let noSurprise = $state("");
+  const isSurprise = $derived(surprises !== null && leaveTrip === null);
+
+  function showSurprise() {
+    age(); // An old forecast must not look good (QR18).
+    const loop = surprise(found!.loops, surprises!);
+    if (loop && loop.id !== surprises!.at(-1)) {
+      surprises = [...surprises!, loop.id];
+      void closeLoop(); // What is open belongs to the one before.
+      return openLoop(loop);
+    }
+    const [what, other] = surprises!.length ? ["No other surprise", "other "] : ["No surprise", ""];
+    surprises = null;
+    // An empty list says itself why there is none.
+    noSurprise = found!.loops.length
+      ? `${what} this time: no ${other}loop is sure to meet your weather limits without a danger. Here are all of them.`
+      : "";
+    void closeLoop("loops-title");
+  }
+
+  async function find(asked: Ride, wantsSurprise = false) {
     const from = view;
+    const days = nextDays(asked.date, asked.back);
     const worked = await show(
-      () => findLoops(asked),
+      () => findLoops(asked, ratedOf(asked, days)),
       () => {
         ride = asked;
         suggestions = found;
+        left = { ...found!, date: asked.date };
+        week = { days, found: null };
+        dayProblem = "";
+        surprises = wantsSurprise ? [] : null;
+        noSurprise = "";
         view = "loops";
         if (isWelcome) {
           // The example, as if the rider had entered it, so that it can be changed.
@@ -567,12 +677,17 @@
           entries = { ...entries, leave: asked.leave, back: asked.back };
           isWelcome = false;
         }
-        void makeMore(asked);
+        const none = surprises;
+        if (none) selected = null;
+        void makeMore(asked).then(() => {
+          if (none && none === surprises && ride === asked) showSurprise(); // Still wanted
+        });
       },
     );
     if (!worked) isWelcome = false; // An answer that came too late leaves it open.
     // The button lost the focus while it was disabled.
-    await focus(worked ? "loops-title" : from === "form" ? "find" : "show-unknown");
+    const pressed = from !== "form" ? "show-unknown" : wantsSurprise ? "surprise" : "find";
+    await focus(worked ? "loops-title" : pressed);
   }
 
   function stopSearch() {
@@ -592,13 +707,24 @@
     const count = kept().filter((loop) => loop.isGenerated).length;
     const added = isFurther ? 0 : undefined;
     making = { isBusy: true, count, added, problem: "" };
+    const rated = leaveTrip ? [] : ratedOf(asked, week.days);
+    /** The bar, with the days of the new loops. */
+    const rate = (...more: Suggestions["best_days"][]) => {
+      if (!rated.length) return;
+      week = {
+        days: rated,
+        found: bestOf(rated, isFurther ? week.found : left.best_days, ...more),
+      };
+    };
     try {
       const made = await makeLoops(
         asked,
-        asked.end ? [] : kept().slice(0, MOST_SHOWN),
+        asked.end ? [] : (isFurther ? all : kept()).slice(0, MOST_SHOWN),
         current.signal,
+        rated,
       );
       if (current.signal.aborted) return;
+      rate(made.best_days);
       const more = made.loops.length;
       making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
       if (!suggestions) return;
@@ -618,6 +744,7 @@
         asked,
         isFurther,
       );
+      if (!leaveTrip) all = isFurther ? [...all, ...fresh] : suggestions.loops;
       if (view !== "loops") return;
       found = suggestions;
       const same = found.loops.find((loop) => loop.id === selected?.id);
@@ -626,8 +753,70 @@
     } catch (error) {
       if (current.signal.aborted) return;
       making = { isBusy: false, count, added, problem: message(error) };
+      if (!isFurther && !leaveTrip) all = suggestions?.loops ?? [];
+      rate();
     }
   }
+
+  /** Beyond the forecast, there is nothing to ask for. */
+  const ratedOf = (asked: Ride, days: string[]) => (days.includes(asked.date) ? days : []);
+
+  let dayRun = 0;
+
+  /** The same loops on another day. */
+  async function showDay(day: string): Promise<boolean> {
+    dayProblem = "";
+    if (day === ride!.date) {
+      if (!busy || run !== dayRun) return true;
+      run++; // The other day that is still loading isn't wanted any more.
+      busy = false;
+      return true;
+    }
+    const asked = { ...ride!, date: day };
+    dayRun = run + 1;
+    const worked = await show(
+      () => loopsOn(all, asked),
+      () => {
+        ride = asked;
+        date = day;
+        noSurprise = "";
+        const { loops, unknown, closures_checked, closures_old } = found!;
+        found = suggestions = {
+          ...suggestions!,
+          loops,
+          // A closure can be over on another day. Those rides aren't compared again.
+          closed: day === left.date ? left.closed : [],
+          unknown: [...left.unknown, ...unknown],
+          closures_checked,
+          closures_old,
+        };
+      },
+    );
+    if (!worked) [dayProblem, problem] = [problem, ""];
+    return worked;
+  }
+
+  /** From a day beyond the forecast. */
+  async function showNextDays() {
+    if (busy || making.isBusy) return;
+    const current = ++run;
+    const days = nextDays(swissDate(), ride!.back);
+    busy = true;
+    dayProblem = "";
+    try {
+      const answer = await loopDays(all, ride!, days);
+      if (current !== run) return;
+      const first = answer[0]?.date ?? days[0]!;
+      if (!(await showDay(first)) || ride?.date !== first) return;
+      week = { days, found: answer };
+      await focus(`day-${first}`);
+    } catch (error) {
+      if (current !== run) return;
+      busy = false;
+      dayProblem = message(error);
+    }
+  }
+
   let opened = 0;
 
   function openLoop(loop: Loop) {
@@ -641,6 +830,7 @@
 
   /** Chosen on the map, from the list or while another one is open. */
   async function selectLoop(loop: Loop) {
+    isPassport = false;
     hidesPanel = false; // Only the panel shows the warnings of this ride.
     if (isOpen) {
       void closeLoop();
@@ -703,6 +893,7 @@
   }
 
   function edit(loop: Loop) {
+    surprises = null;
     run++; // A late answer must not close the editor.
     told = "";
     busy = false;
@@ -761,6 +952,7 @@
   }
 
   function moveWaypoint(i: number, position: Position) {
+    isPassport = false;
     void change(own!.waypoints.with(i, { name: "", position, isPublic: false }));
   }
 
@@ -783,6 +975,7 @@
   }
 
   function backToForm() {
+    surprises = null;
     leaveTrip = null;
     listener = null;
     if (busy && view === "own") own = working; // The last change isn't checked yet.
@@ -798,7 +991,10 @@
   }
 
   async function openLink() {
+    if (isPassportLink(location.hash)) return openPassportLink();
     if (!isRideLink(location.hash)) return;
+    rideLink = location.hash;
+    isPassport = false;
     leaveTrip = null;
     stopSearch();
     const before = wipes;
@@ -821,13 +1017,14 @@
     if (found && selected) {
       if (before === wipes) void keepOpened(null, selected);
     } else {
-      const saved = rides.find((one) => one.hash === location.hash);
+      const saved = rides.find((one) => one.hash === rideLink);
       if (saved && shared) showSaved(saved); // Without a network
     }
     await focus("shared-title");
   }
 
   function leaveLink() {
+    rideLink = "";
     history.replaceState(null, "", location.pathname);
     shared = null;
     backToForm();
@@ -837,6 +1034,10 @@
 
   /** A forecast can get old while the page stays open. */
   function age() {
+    if (week.found) {
+      const found = agedDays(week.found);
+      if (found !== week.found) week = { ...week, found };
+    }
     if (!found) return;
     const now = aged(found, Date.now());
     if (now === found) return;
@@ -851,6 +1052,7 @@
 
   /** Gives back whether the place was needed for something. */
   function pick(position: Position): boolean {
+    isPassport = false; // The tap is for what is behind it.
     const place = { name: "Position on the map", position };
     if (view !== "form") {
       const needed = problem === LOST ? lost : listener; // It can be gone after the call.
@@ -911,7 +1113,16 @@
 </script>
 
 <svelte:document onvisibilitychange={age} />
-<svelte:window bind:innerWidth={windowWidth} onhashchange={openLink} onpopstate={mapClosed} />
+<svelte:window
+  bind:innerWidth={windowWidth}
+  onhashchange={openLink}
+  onpopstate={mapClosed}
+  onstorage={({ key }) => {
+    // Another tab. What this one couldn't keep stays on the screen.
+    if (key === null || key === PASSPORT) stamps = loadStamps();
+    if (key === null || key === RIDES) rides = loadRides();
+  }}
+/>
 
 {#snippet charts(loop: Loop)}
   <div class="charts" bind:offsetHeight={chartHeight}>
@@ -931,11 +1142,25 @@
   <header inert={isMapOnTop}>
     <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
     <div class="settings">
+      <button
+        id="passport"
+        type="button"
+        class="control"
+        aria-label="Your passes"
+        title="Your passes"
+        aria-pressed={isPassport}
+        onclick={() => (isPassport ? closePassport() : showPassport())}
+      >
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M5 3h12a2 2 0 0 1 2 2v16H5ZM8 16l4-7 4 7Z" />
+        </svg>
+      </button>
       <Settings
-        hasAny={rides.length > 0 || hasPreferences || panelWidth !== null}
+        hasAny={rides.length > 0 || stamps.length > 0 || hasPreferences || panelWidth !== null}
         {isSimple}
         onview={setView}
         ondeleteall={forgetEverything}
+        oncopy={addSaved}
       />
       <ThemeSelect />
     </div>
@@ -962,15 +1187,13 @@
     <button
       type="button"
       class="control"
-      aria-label={isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)
+      aria-label={isSaved(plan ? rideId(plan.own, plan.ride) : rideLink)
         ? "Saved"
         : "Save on this device"}
-      disabled={busy ||
-        loaded !== null ||
-        isSaved(plan ? rideId(plan.own, plan.ride) : location.hash)}
+      disabled={busy || loaded !== null || isSaved(plan ? rideId(plan.own, plan.ride) : rideLink)}
       onclick={() => saveRide(plan, loop)}
     >
-      {isSaved(plan ? rideId(plan.own, plan.ride) : location.hash) ? "Saved" : "Save"}
+      {isSaved(plan ? rideId(plan.own, plan.ride) : rideLink) ? "Saved" : "Save"}
     </button>
   {/snippet}
 
@@ -1101,7 +1324,23 @@
     {/if}
     <div class="side" inert={isMapOnTop} bind:offsetWidth={sideWidth}>
       <div class="scroll">
-        <div class={["panel", view]}>
+        {#if isPassport}
+          <div class="panel">
+            <Passport
+              {stamps}
+              news={passportNews}
+              problem={passportProblem}
+              onstamp={(id) => {
+                passportNews = "";
+                setStamps(
+                  stamps.includes(id) ? stamps.filter((one) => one !== id) : [...stamps, id],
+                );
+              }}
+              onclose={closePassport}
+            />
+          </div>
+        {/if}
+        <div class={["panel", view]} hidden={isPassport}>
           <!-- Hidden instead of removed, so your entries stay. -->
           {#if view === "form" && isWelcome}
             <Welcome
@@ -1132,11 +1371,11 @@
               {isSimple}
               onview={setView}
               own={own?.name ?? null}
-              onsubmit={(asked) => {
+              onsubmit={(asked, isSurprise) => {
                 if (keepPreferences(entries)) hasPreferences = true;
                 keepView(isSimple); // As above
                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
-                void (own ? update(asked) : find(asked));
+                void (own ? update(asked) : find(asked, isSurprise));
               }}
               onfile={open}
               onloops={() => {
@@ -1148,12 +1387,35 @@
           </div>
           {#if view === "loops" && ride && found && isOpen && selected}
             <section class="ride" aria-labelledby="loop-title">
-              <button type="button" class="control back" onclick={() => closeLoop()}>
-                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
-                {found.loops.length > 1
-                  ? `All ${found.loops.length} ${ride.end ? "rides" : "loops"}`
-                  : "Back to the list"}
-              </button>
+              {#if isSurprise}
+                <div class="surprise">
+                  <button type="button" class="control back" onclick={backToForm}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true">
+                      <path d="M19 12H5m6-6-6 6 6 6" />
+                    </svg>
+                    Back to the form
+                  </button>
+                  {#if found.loops.length > 1}
+                    <button type="button" class="control" onclick={showSurprise}>
+                      Another one
+                    </button>
+                  {/if}
+                </div>
+                {#if making.problem || found.is_partial}
+                  <p role="status">
+                    Some loops couldn't be loaded, so there are fewer to choose from.
+                  </p>
+                {/if}
+              {:else}
+                <button type="button" class="control back" onclick={() => closeLoop()}>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M19 12H5m6-6-6 6 6 6" />
+                  </svg>
+                  {found.loops.length > 1
+                    ? `All ${found.loops.length} ${ride.end ? "rides" : "loops"}`
+                    : "Back to the list"}
+                </button>
+              {/if}
               <h2 id="loop-title" tabindex="-1">{selected.name}</h2>
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
@@ -1175,8 +1437,15 @@
               <Sources {found} loops={[selected]} />
               {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
             </section>
+          {:else if view === "loops" && ride && isSurprise}
+            {@render summary()}
+            <section class="ride" aria-labelledby="loops-title">
+              <h2 id="loops-title" tabindex="-1">Looking for your ride…</h2>
+              <p role="status">This takes a few seconds.</p>
+            </section>
           {:else if view === "loops" && ride && found}
             {@render summary()}
+            {#if noSurprise && !leaveTrip}<p role="status">{noSurprise}</p>{/if}
             <LoopList
               {found}
               {busy}
@@ -1189,11 +1458,26 @@
                 if (leaveTrip) void makeMore((ride = next));
                 else void find(next);
               }}
-              onfurther={() => makeMore(ride!, true)}
+              onfurther={() => {
+                noSurprise = "";
+                return makeMore(ride!, true);
+              }}
               {selected}
               onopen={openLoop}
               bind:pointed
-            />
+            >
+              {#snippet days()}
+                <DayBar
+                  {...week}
+                  chosen={ride!.date}
+                  isWaiting={making.isBusy}
+                  isBusy={busy}
+                  onday={showDay}
+                  onnext={showNextDays}
+                />
+                {#if dayProblem}<p class="problem" role="alert">{dayProblem}</p>{/if}
+              {/snippet}
+            </LoopList>
 
             {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
           {:else if view === "own" && own && ride && found && selected}
@@ -1300,7 +1584,7 @@
           </p>
         </details>
       </div>
-      {#if !isSide.current && view !== "form" && selected}
+      {#if !isSide.current && view !== "form" && selected && !isPassport}
         <button id="show-map" type="button" class="control show-map" onclick={openMap}>
           Show map & weather
         </button>
@@ -1348,7 +1632,7 @@
         {#if isSide.current || wasMapOpen}<RideMap
             start={marked}
             end={markedEnd}
-            loops={found?.loops ?? []}
+            loops={isSurprise ? (isOpen && selected ? [selected] : []) : (found?.loops ?? [])}
             {selected}
             {pointed}
             {rain}
@@ -1433,7 +1717,25 @@
 
   .settings {
     display: flex;
+    flex: 1 1 13rem; /* Below the wordmark with large text. */
     gap: var(--space-2);
+    justify-content: flex-end;
+    min-width: 0;
+  }
+
+  #passport {
+    display: grid;
+    place-items: center;
+    width: var(--control-height);
+    padding: 0;
+  }
+
+  #passport svg {
+    width: 1.5rem;
+    fill: none;
+    stroke: currentColor;
+    stroke-width: 1.5;
+    stroke-linejoin: round;
   }
 
   .ride {
@@ -1484,6 +1786,12 @@
     display: flex;
     flex-wrap: wrap;
     column-gap: var(--space-5);
+  }
+
+  .surprise {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
   }
 
   .back {
