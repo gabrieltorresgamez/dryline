@@ -1,6 +1,6 @@
 import type { DayOutlook } from "./api";
 import { swissDate } from "./format";
-import { clock, isOld } from "./weather";
+import { agedRank, clock, isOld } from "./weather";
 
 const DAYS = 5; // As far as the forecast reaches
 
@@ -22,7 +22,11 @@ export function agedDays(found: DayOutlook[], now = Date.now()): DayOutlook[] {
   const isLost = ({ outlook, checked }: DayOutlook) =>
     outlook !== "unknown" && isOld({ is_old: false, checked, fetched: checked }, now);
   if (!found.some(isLost)) return found;
-  return found.map((day) => (isLost(day) ? { ...day, outlook: "unknown" } : day));
+  return found.map((day) => {
+    if (!isLost(day)) return day;
+    const isGood = day.outlook !== "over";
+    return { ...day, outlook: "unknown", rank: isGood ? agedRank(day.rank) : day.rank };
+  });
 }
 
 export const noOutlook = (date: string): DayOutlook => ({
@@ -43,11 +47,14 @@ const isBetter = (one: DayOutlook, other: DayOutlook) => {
   return i >= 0 && a![i]! < (b![i] ?? Infinity);
 };
 
-/** The better ride of each day, from several answers (FR56). An answer that is missing is unknown. */
+/**
+ * The better ride of each day, from several answers (FR56). An answer that is missing is unknown,
+ * and an old one doesn't hide a new one.
+ */
 export const bestOf = (days: string[], ...parts: (DayOutlook[] | null | undefined)[]) =>
   days.flatMap((date): DayOutlook[] => {
     const all = parts.flatMap((part) =>
-      (part ?? [noOutlook(date)]).filter((one) => one.date === date),
+      agedDays(part ?? [noOutlook(date)]).filter((one) => one.date === date),
     );
     return all.length ? [all.reduce((best, one) => (isBetter(one, best) ? one : best))] : [];
   });

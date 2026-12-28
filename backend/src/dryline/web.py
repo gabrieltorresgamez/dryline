@@ -865,6 +865,7 @@ def create_app(
     # Routes get their own few threads. On the 40 web threads, memory grew to 1.6 GB.
     pool = ThreadPoolExecutor(GENERATED_AT_ONCE + 1, thread_name_prefix="route")
     generating = asyncio.Semaphore(GENERATED_AT_ONCE)
+    comparing = asyncio.Semaphore(1)  # A long list of long rides needs about 650 MB (QR26).
     waiting = 0  # For generated loops, with the ones being calculated
 
     def keep_fresh(planner: Planner) -> None:
@@ -978,24 +979,24 @@ def create_app(
         except NoRouteError:
             raise HTTPException(422, no_road) from None
 
-    def rank(
+    def ranked(
         planner: Planner,
         found: Found,
         leave: datetime,
         back: datetime,
         now: datetime,
         request: SuggestionRequest | OwnRideRequest | DayRequest,
-        best_days: list[DayAnswer] | None = None,
-    ) -> Response:
+    ) -> SuggestionAnswer:
         limits = request.limits.limits
-        answer = _suggestion_answer(
+        return _suggestion_answer(
             planner.rank(found, leave, back, now, limits),
             limits,
             # It can ask for routes, so it belongs in the pool.
             lambda legs: pool.submit(planner.places_along, legs, request.roads.roads).result(),
             request.fuel,
         )
-        answer.best_days = best_days
+
+    def as_response(answer: SuggestionAnswer) -> Response:
         return Response(answer.model_dump_json(), media_type="application/json")
 
     def times(day: date, leave: time, back: time) -> tuple[datetime, datetime, datetime]:
@@ -1031,7 +1032,9 @@ def create_app(
             else timedelta(minutes=request.break_minutes),
         )
         found = await in_pool(partial(planner.own, ride, request.roads.roads))
-        return await asyncio.to_thread(rank, planner, found, leave, back, now, request)
+        return as_response(
+            await asyncio.to_thread(ranked, planner, found, leave, back, now, request)
+        )
 
     async def on_days(
         planner: Planner,
@@ -1077,11 +1080,14 @@ def create_app(
         def best(day: date, *found: *tuple[Found, datetime, datetime, datetime]) -> DayAnswer:
             return _day_answer(day, planner.rank(*found, limits), limits)
 
-        return [
-            await asyncio.to_thread(best, *one)
-            for one in await on_days(planner, request, rides, days, ways)
-            if one[1].places
-        ]
+        # At the same time, so that a slow weather service delays them only once (QR9).
+        return await asyncio.gather(
+            *(
+                asyncio.to_thread(best, *one)
+                for one in await on_days(planner, request, rides, days, ways)
+                if one[1].places
+            )
+        )
 
     async def days_of_search(
         planner: Planner, request: SuggestionRequest, found: Found
@@ -1103,6 +1109,22 @@ def create_app(
         except (HTTPException, RoutingError):
             return None
 
+    async def with_days(
+        planner: Planner,
+        found: Found,
+        leave: datetime,
+        back: datetime,
+        now: datetime,
+        request: SuggestionRequest,
+    ) -> Response:
+        """Not in the pool: a slow weather service must not hold up the routes (QR9)."""
+        answer, days = await asyncio.gather(
+            asyncio.to_thread(ranked, planner, found, leave, back, now, request),
+            days_of_search(planner, request, found),
+        )
+        answer.best_days = days
+        return as_response(answer)
+
     def points(request: SeveralRequest) -> list[tuple[Point, ...]]:
         return [tuple(Point(stop.lon, stop.lat) for stop in stops) for stops in request.rides]
 
@@ -1111,7 +1133,8 @@ def create_app(
         """The outlook of the best ride on several days. Days without a ride are left out."""
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
-        return await best_days(planner, request, points(request), request.days)
+        async with comparing:
+            return await best_days(planner, request, points(request), request.days)
 
     @app.post("/api/day", response_model=SuggestionAnswer)
     async def one_day(request: DayRequest) -> Response:
@@ -1119,12 +1142,15 @@ def create_app(
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         times(request.date, request.leave, request.back)  # Says what is wrong with them.
-        ((_, rides, leave, back, now),) = await on_days(
-            planner, request, points(request), [request.date]
-        )
-        if not rides.places:
-            raise HTTPException(422, "None of these rides fits this day.")
-        return await asyncio.to_thread(rank, planner, rides, leave, back, now, request)
+        async with comparing:
+            ((_, rides, leave, back, now),) = await on_days(
+                planner, request, points(request), [request.date]
+            )
+            if not rides.places:
+                raise HTTPException(422, "None of these rides fits this day.")
+            return as_response(
+                await asyncio.to_thread(ranked, planner, rides, leave, back, now, request)
+            )
 
     @app.post(TRACK_PATH)
     async def follow(request: TrackRequest) -> TrackAnswer:
@@ -1214,9 +1240,7 @@ def create_app(
             partial(planner.find, ride, leave, request.roads.roads),
             "No road leads from your start to a loop. Choose a place closer to a road.",
         )
-        days = await days_of_search(planner, request, found)
-        # Not in the pool: a slow weather service must not hold up the routes (QR9).
-        return await asyncio.to_thread(rank, planner, found, leave, back, now, request, days)
+        return await with_days(planner, found, leave, back, now, request)
 
     @app.post("/api/generated", response_model=SuggestionAnswer)
     async def generated(request: GeneratedRequest, connection: Request) -> Response:
@@ -1254,8 +1278,7 @@ def create_app(
             raise HTTPException(503, MANY_SEARCHING)  # With more time, there can be loops.
         if await connection.is_disconnected():  # Saves the forecast calls.
             return Response(status_code=499)
-        days = await days_of_search(planner, request, found)
-        return await asyncio.to_thread(rank, planner, found, leave, back, now, request, days)
+        return await with_days(planner, found, leave, back, now, request)
 
     @app.get("/api/host")
     async def host() -> HostAnswer:
