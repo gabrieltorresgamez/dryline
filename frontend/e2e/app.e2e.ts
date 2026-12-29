@@ -264,6 +264,24 @@ async function search(page: Page, showsAll = false, button = "#find") {
   await page.click(button);
 }
 
+test("fr47 c3 the sources and limits open beside the search", async ({ page, context }) => {
+  const wrong = await prepare(page);
+  await search(page);
+  const title = page.locator("#loops-title");
+  await expect(title).not.toHaveText(/Looking/);
+  await expect(page.getByText(/^Dryline is a planning aid/)).toBeVisible();
+  const opened = context.waitForEvent("page");
+  await page.getByRole("link", { name: /^Sources and limits/ }).focus();
+  await page.keyboard.press("Enter");
+  const sources = await opened;
+  await sources.waitForLoadState();
+  await expect(sources.getByRole("heading", { level: 1 })).toHaveText("Sources and limits");
+  await expect(sources.getByRole("img", { name: /How data reaches you/ })).toBeVisible();
+  await checkAccessibility(sources, "sources");
+  await expect(title).toBeVisible();
+  expect(wrong).toEqual([]);
+});
+
 test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
   const wrong = await prepare(page);
   await watchShifts(page);
