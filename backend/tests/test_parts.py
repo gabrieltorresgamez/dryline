@@ -5,7 +5,8 @@ import json
 import threading
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Collection
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import replace
 from datetime import datetime
 from pathlib import Path
@@ -32,6 +33,8 @@ from dryline.core.closures import NoClosures
 from dryline.core.generating import Shown
 from dryline.core.planning import Ride
 from dryline.core.routing import Roads, RoutingError
+from dryline.core.weather import Cell, Forecast, Forecasts
+from dryline.limits import MOST_AT_ONCE
 from dryline.planner import USUAL_ROADS, Found, Planner
 from dryline.web import GENERATED_AT_ONCE, create_app
 
@@ -73,13 +76,21 @@ class Halves(Planner):
         return replace(found, suggestions=every, places=found.places * 3)
 
 
-def an_app(web_dir: Path, kind: type[Halves]) -> FastAPI:
+def an_app(
+    web_dir: Path, kind: type[Halves], weather: Forecasts | None = None, **options: Any
+) -> FastAPI:
     kind.release, kind.started = threading.Event(), 0
     return create_app(
         web_dir,
         lambda: kind(
-            FakeRouter(), AREA, FakeContent(content()), Spotty(), lambda _: 1.0, NoClosures()
+            FakeRouter(),
+            AREA,
+            FakeContent(content()),
+            weather or Spotty(),
+            lambda _: 1.0,
+            NoClosures(),
         ),
+        **options,
     )
 
 
@@ -163,17 +174,39 @@ def test_fr2_all_rides_come_together_if_none_is_early_or_nobody_asked(tmp_path: 
         assert not answer["has_more"]
 
 
-def test_qr3_a_search_counts_until_its_end_although_the_rider_left_after_the_first_rides(
+def test_qr9_the_first_rides_stay_if_the_search_fails_while_their_weather_loads(
     tmp_path: Path,
 ) -> None:
-    """Otherwise more searches would run at once than the memory allows (QR26)."""
-    with TestClient(an_app(tmp_path, Halves)) as client:
-        for _ in range(GENERATED_AT_ONCE):
-            assert len(parts_of(client, BODY)) == 1
-        last = threading.Thread(target=answer_of, args=(client, "/api/generated", BODY))
-        last.start()
-        time.sleep(0.5)
-        assert Halves.started == GENERATED_AT_ONCE
-        Halves.release.set()
-        last.join(10)
-        assert Halves.started == GENERATED_AT_ONCE + 1
+    class Failing(Halves):
+        problem = RoutingError()
+
+    class Slow(Spotty):
+        def get(self, cells: Collection[Cell], *when: datetime | None) -> dict[Cell, Forecast]:
+            Failing.release.set()
+            time.sleep(0.3)
+            return super().get(cells, *when)
+
+    with TestClient(an_app(tmp_path, Failing, Slow())) as client:
+        (first,) = parts_of(client, BODY, Failing.release)
+    assert first["has_more"]
+    assert len(first["loops"]) == 2
+
+
+@pytest.mark.parametrize(("per_minute", "most"), [(0, GENERATED_AT_ONCE), (60, MOST_AT_ONCE)])
+def test_qr3_qr14_a_search_counts_until_its_end_although_the_rider_left_after_the_first_rides(
+    tmp_path: Path, per_minute: int, most: int
+) -> None:
+    """Otherwise more searches would run at once than the memory allows (QR26), or one address
+    could take all places.
+    """
+    app = an_app(tmp_path, Halves, requests_per_minute=per_minute)
+    with TestClient(app) as client, ThreadPoolExecutor() as riders:
+        until_ready(client)
+        try:
+            asked = [riders.submit(parts_of, client, BODY) for _ in range(most + 1)]
+            time.sleep(1)
+            assert Halves.started == most
+        finally:
+            Halves.release.set()
+        assert all(one.result(10) for one in asked)
+        assert Halves.started == most + 1
