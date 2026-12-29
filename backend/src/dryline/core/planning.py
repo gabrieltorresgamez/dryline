@@ -41,6 +41,12 @@ class Track:
 
 
 @dataclass(frozen=True, slots=True)
+class ClosedPlace:
+    name: str | None  # Of the pass. None: another road
+    metres: float
+
+
+@dataclass(frozen=True, slots=True)
 class Suggestion:
     """A loop from the rider's start and back. The first and last leg lead there and home.
 
@@ -56,6 +62,7 @@ class Suggestion:
     possible_closures: tuple[Closure, ...] = ()  # The rider has to check them.
     closed_road: Closure | None = None  # Only on the rider's own rides.
     dead_end_metres: float = 0.0  # On the same road out and back, one way (FR2, FR14)
+    closed_on_plan: ClosedPlace | None = None  # On the way as the rider planned it (FR20)
 
 
 @dataclass(frozen=True, slots=True)

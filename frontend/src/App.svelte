@@ -77,12 +77,13 @@
   import { surprise } from "./surprise";
   import { noted, warnings } from "./warnings";
   import type { Height } from "./swisstopo";
-  import { ahead, isTrouble, rest, whereAmI } from "./trip";
+  import { isUnderway, type Trip } from "./trip";
+  import TripStop from "./Trip.svelte";
   import Welcome from "./Welcome.svelte";
   import WaypointEditor from "./WaypointEditor.svelte";
   import { aged, clock, dayAndClock, partAt } from "./weather";
 
-  let view = $state<"form" | "loops" | "own" | "shared">("form");
+  let view = $state<"form" | "loops" | "own" | "shared" | "trip">("form");
   let start = $state<Start | null>(null);
   let end = $state<Start | null>(null);
   let isOneWay = $state(false);
@@ -219,17 +220,16 @@
   let shared = $state.raw<Shared | null>(null);
   /** Of the shared ride. The address can be that of a passport for a moment. */
   let rideLink = $state("");
-  /** Goes back to the whole ride, while the rest of it is shown. */
-  let leaveTrip = $state.raw<(() => void) | null>(null);
-  /** The rest of the rider's own plan, which knows what is private. */
-  let restOfPlan = $state.raw<Own | null>(null);
-  let locating = $state(false);
+  /** The ride that has begun, for the screen at a stop (FR20). */
+  let trip = $state.raw<(Trip & { leave: () => void }) | null>(null);
+  /** Where the rider is, or should be by the plan. */
+  let here = $state.raw<Position | null>(null);
+  let tripBar = $state(0);
   let sharing = $state(false);
   let shareProblem = $state("");
   let busy = $state(false);
   /** The other day that is on its way, as long as the app is busy. */
   let loadingDay = $state("");
-  let isUpdating = $state(false);
   let problem = $state("");
   /** Who gets a tapped place. It can say what became of it. */
   let listener = $state.raw<((place: Start) => string | void) | null>(null);
@@ -300,10 +300,9 @@
     if (isPassport) return 20;
     if (view === "form") return isWelcome ? 0 : 2;
     if (view === "shared") return 5; // The form lists it, too.
-    // The rest of a ride is asked for on any of the screens after the list.
-    const rest = leaveTrip ? 10 : 0;
-    if (view === "own") return rest + (showsEditor ? 6 : 5);
-    return rest + (isOpen || isSurprise ? 4 : 3);
+    if (view === "trip") return 10; // From any of the screens after the list
+    if (view === "own") return showsEditor ? 6 : 5;
+    return isOpen || isSurprise ? 4 : 3;
   });
   let panel: HTMLElement;
   let passport = $state<HTMLElement>();
@@ -379,7 +378,6 @@
     const current = ++run;
     busy = true;
     loadingDay = "";
-    isUpdating = false;
     problem = "";
     news = "";
     try {
@@ -475,14 +473,16 @@
 
   /** Shows it at once as it was, and loads the current forecast if the day isn't over. */
   async function openSaved(saved: Saved, day?: string) {
+    const isTrip = !day && isUnderway(saved.found.loops[0]!, Date.now());
     if (!saved.plan) {
+      if (isTrip && openSharedTrip(saved)) return;
       if (location.hash === saved.hash) return openLink();
       location.hash = saved.hash!;
       return;
     }
     const { own: plan, ride: asked } = saved.plan;
-    leaveTrip = null;
     run++;
+    busy = false;
     stopSearch();
     own = plan;
     isEditing = false;
@@ -499,9 +499,13 @@
     problem = "";
     showSaved(saved);
     view = "own";
-    await focus("own-title");
-    if (date < swissDate()) return;
     const next = { ...asked, date, limits, fuel: fuelOf(bike) };
+    if (isTrip) return openTrip(plan, selected!, () => reload(plan, next));
+    await focus("own-title");
+    if (date >= swissDate()) await reload(plan, next);
+  }
+
+  async function reload(plan: Own, next: Ride) {
     const before = wipes;
     const warned = allWarnings();
     const worked = await show(
@@ -513,6 +517,26 @@
     );
     if (worked && before === wipes && ride === next && selected)
       void keepOpened({ own: plan, ride: next }, selected);
+  }
+
+  /** From the device, because at a stop there can be no network. */
+  function openSharedTrip(saved: Saved): boolean {
+    try {
+      shared = fromLink(saved.hash!);
+    } catch {
+      return false; // From another version. The link says what is wrong.
+    }
+    run++;
+    busy = false;
+    stopSearch();
+    rideLink = saved.hash!;
+    history.replaceState(null, "", rideLink);
+    ride = own = null;
+    problem = "";
+    showSaved(saved);
+    view = "shared";
+    openTrip(ownOfShared(shared), selected!, openLink);
+    return true;
   }
 
   function showSaved(saved: Saved) {
@@ -600,98 +624,53 @@
 
   const LOST = "Your location isn't available. Tap the map where you are.";
 
-  /** The rest of a ride from where the rider is, and other ways if it needs them (FR20). */
-  async function updateHere(plan: Own, loop: Loop) {
-    const current = run;
-    locating = true;
+  /** The screen for a stop, in place of the whole ride (FR20). */
+  function openTrip(plan: Own, loop: Loop, refresh?: () => void) {
+    const whole = { view, isOpen, own, ride, found, selected, loaded };
+    const before = wipes;
+    sharing = false;
+    listener = null;
+    told = "";
     problem = "";
-    try {
-      const here = await whereAmI();
-      if (current === run) void takeRest(plan, loop, here);
-    } catch {
-      if (current !== run) return;
-      problem = LOST;
-      lost = ({ position }) => {
-        lost = null;
-        problem = "";
-        if (isMapOnTop) closeMap();
-        void takeRest(plan, loop, position);
-      };
-      if (!isSide.current) openMap();
-    } finally {
-      locating = false;
-    }
+    trip = {
+      own: plan,
+      loop,
+      start: ride?.start ?? { name: shared!.meeting, position: shared!.stops[0]! },
+      roads: ride?.roads ?? shared!.roads,
+      breakMinutes: (ride ?? shared)!.breakMinutes,
+      back: ride?.back ?? null,
+      leave: () => {
+        ({ view, isOpen, own, ride, found, selected, loaded } = whole);
+        // More loops can have arrived in the meantime.
+        if (view === "loops") found = suggestions;
+        trip = null;
+        age();
+        void focus(`${view === "loops" ? "loop" : view}-title`);
+        if (before === wipes) refresh?.(); // It would keep the ride again.
+      },
+    };
+    found = { ...found!, loops: [loop], closed: [], unknown: [] };
+    selected = loop;
+    view = "trip";
+    void focus("trip-title");
   }
 
-  async function takeRest(plan: Own, loop: Loop, here: Position) {
-    const whole = { view, isOpen, own, ride, found, selected, suggestions, loaded, making };
-    const now = Date.now();
-    const start = { name: "Where you are", position: here };
-    const left: Own = {
-      ...plan,
-      name: `${plan.name}, from where you are`,
-      waypoints: ahead(loop, plan.waypoints, here, now),
-      end: plan.end ?? ride?.start ?? { name: shared!.meeting, position: shared!.stops[0]! },
-      // Where the ride began can be the rider's home (FR35).
-      privatePlaces: [...plan.privatePlaces, ...(ride ? [ride.start.position] : [])].slice(0, 10),
+  /** The next tap on the map says where the rider is (FR38). */
+  function waitForPlace(next: ((place: Position) => void) | null) {
+    if (problem === LOST) problem = "";
+    lost = null;
+    if (!next) return;
+    problem = LOST;
+    lost = ({ position }) => {
+      if (isMapOnTop) closeMap();
+      next(position);
     };
-    const leave = clock(new Date(now).toISOString());
-    const { limits } = entries;
-    const roads = ride?.roads ?? shared!.roads;
-    const breakMinutes = (ride ?? shared)?.breakMinutes === 0 ? 0 : null; // Those before are over.
-    let asked: Ride;
-    const showing = show(
-      async () => {
-        const plain = { start, end: left.end, date: swissDate(now), leave, roads, limits };
-        // Nobody knows what is left in the tank now.
-        asked = { ...plain, back: "23:59", maxRidingMinutes: 0, breakMinutes, fuel: null };
-        const answer = await calculate(left, asked, true);
-        const { riding_seconds: riding, break_seconds: breaks } = answer.loops[0]!;
-        // Some time to wait for better weather, also if the rider is late.
-        const least = minutes(leave) + (riding + breaks) / 60 + 30;
-        const back = Math.min(Math.max(minutes(ride?.back ?? "00:00"), least), 24 * 60 - 1);
-        asked.back = minutesLater("00:00", Math.ceil(back));
-        asked.maxRidingMinutes = Math.max(30, Math.ceil(riding / 60) + 10);
-        const hasTime = isTrouble(answer.loops[0]!) && back >= least;
-        return rest(answer, hasTime ? await calculate(left, asked) : null);
-      },
-      () => {
-        listener = null;
-        own = null;
-        ride = asked;
-        suggestions = found;
-        restOfPlan = left;
-        view = "loops";
-        search.abort(); // It is for the whole ride.
-        leaveTrip = () => {
-          run++;
-          search.abort();
-          busy = false;
-          problem = "";
-          sharing = false;
-          leaveTrip = null;
-          ({ view, isOpen, own, ride, found, selected, suggestions, loaded, making } = whole);
-          // They were stopped by the update.
-          if (making.isBusy) void makeMore(ride!, making.added !== undefined);
-          age();
-          void focus(
-            view === "loops" && !isOpen
-              ? "loops-title"
-              : `${view === "loops" ? "loop" : view}-title`,
-          );
-        };
-        making = { isBusy: false, count: 0, problem: "" };
-        if (isTrouble(found!.loops.at(-1)!)) void makeMore(asked);
-      },
-    );
-    isUpdating = true;
-    if (await showing) await focus("loops-title");
   }
 
   /** The ids of the random rides so far. null: the rider sees the list (FR57). */
   let surprises = $state.raw<string[] | null>(null);
   let noSurprise = $state("");
-  const isSurprise = $derived(surprises !== null && leaveTrip === null);
+  const isSurprise = $derived(surprises !== null);
 
   function showSurprise() {
     age(); // An old forecast must not look good (QR18).
@@ -763,7 +742,7 @@
     const count = kept().filter((loop) => loop.isGenerated).length;
     const added = isFurther ? 0 : undefined;
     making = { isBusy: true, count, added, problem: "" };
-    const rated = leaveTrip ? [] : ratedOf(asked, week.days);
+    const rated = ratedOf(asked, week.days);
     /** The bar, with the days of the new loops. */
     const rate = (...more: Suggestions["best_days"][]) => {
       if (!rated.length) return;
@@ -790,19 +769,15 @@
         more ? { ...loop, isNew: false } : loop,
       );
       const fresh = made.loops.map((loop) => ({ ...loop, isNew: isLast }));
-      // The direct way can be what is left of the ride anyway.
-      const isNew = (loop: Loop) =>
-        loop.id !== "direct" || !before.some((one) => Math.abs(one.metres - loop.metres) < 200);
       // A further search doesn't always meet the same unknown roads.
       made.avoids_unknown ||= isLast && suggestions.avoids_unknown;
-      const others = { ...made, loops: leaveTrip ? fresh.filter(isNew) : fresh };
       suggestions = together(
         aged({ ...suggestions, loops: before }, now),
-        aged(others, now),
+        aged({ ...made, loops: fresh }, now),
         asked,
         isLast,
       );
-      if (!leaveTrip) all = isFurther ? [...all, ...fresh] : suggestions.loops;
+      all = isFurther ? [...all, ...fresh] : suggestions.loops;
       if (view !== "loops") return;
       found = suggestions;
       const same = found.loops.find((loop) => loop.id === selected?.id);
@@ -828,7 +803,7 @@
       // Those that came before the problem, also in a search that was stopped and repeated.
       const count = suggestions?.loops.filter((loop) => loop.isGenerated).length ?? 0;
       making = { isBusy: false, count, added, problem: message(error) };
-      if (!isFurther && !leaveTrip) all = suggestions?.loops ?? [];
+      if (!isFurther) all = suggestions?.loops ?? [];
       if (count && !isFurther)
         rate(null); // Nobody has compared their days.
       else rate();
@@ -896,11 +871,8 @@
     }
   }
 
-  let opened = 0;
-
   function openLoop(loop: Loop) {
     selected = loop;
-    opened = run;
     told = "";
     problem = "";
     isOpen = true;
@@ -922,10 +894,6 @@
   }
 
   async function closeLoop(next = selected ? `open-${selected.id}` : "loops-title") {
-    if (locating || run !== opened) {
-      run++; // An update from here belongs to this ride. A search from the list goes on.
-      busy = locating = false;
-    }
     isOpen = false;
     sharing = false;
     problem = "";
@@ -989,12 +957,7 @@
     void focus("own-title");
   }
 
-  const ownOf = (loop: Loop): Own =>
-    leaveTrip && loop.id.startsWith("rest")
-      ? { ...restOfPlan!, name: loop.name }
-      : madeOf(loop, leaveTrip ? restOfPlan!.privatePlaces : []);
-
-  const madeOf = (loop: Loop, privatePlaces: Position[]): Own => ({
+  const ownOf = (loop: Loop): Own => ({
     name: loop.name,
     publicName: loop.name,
     waypoints: loop.waypoints.map(({ name, lon, lat }) => ({
@@ -1003,7 +966,7 @@
       isPublic: !loop.isGenerated,
     })),
     end: ride?.end ?? null,
-    privatePlaces,
+    privatePlaces: [],
     notes: [],
   });
 
@@ -1082,7 +1045,6 @@
 
   function backToForm() {
     surprises = null;
-    leaveTrip = null;
     listener = null;
     if (busy && view === "own") own = working; // The last change isn't checked yet.
     run++;
@@ -1101,7 +1063,7 @@
     if (!isRideLink(location.hash)) return;
     rideLink = location.hash;
     isPassport = false;
-    leaveTrip = null;
+    trip = null;
     stopSearch();
     const before = wipes;
     shared = null;
@@ -1204,12 +1166,19 @@
   const hasPlaces = $derived((isSimple ? null : wantsPlaces) ?? !!selected?.fuel);
 
   const marked = $derived.by((): Start | null => {
+    if (view === "trip") return null;
     if (view === "shared") return shared && { name: shared.meeting, position: shared.stops[0]! };
     return view === "form" ? start : (ride?.start ?? null);
   });
 
   const markedEnd = $derived(
-    view === "form" ? end : view === "shared" ? null : (ride?.end ?? null),
+    view === "form"
+      ? end
+      : view === "shared"
+        ? null
+        : trip
+          ? (trip.own.end ?? trip.start)
+          : (ride?.end ?? null),
   );
 
   const isTooLong = $derived.by(() => {
@@ -1252,11 +1221,13 @@
   class={["app", { wide: isPanelHidden }]}
   style:--covered="{view === 'form'
     ? covered
-    : isWide.current
-      ? actionsHeight
-      : isSide.current
-        ? 0
-        : dockHeight}px"
+    : view === 'trip'
+      ? tripBar
+      : isWide.current
+        ? actionsHeight
+        : isSide.current
+          ? 0
+          : dockHeight}px"
   style:--panel={panelWidth && `clamp(${NARROWEST}px, ${panelWidth}px, ${widest}px)`}
 >
   <header inert={isMapOnTop}>
@@ -1294,11 +1265,7 @@
           {dayName(ride.date)}, {ride.leave} to {ride.back}
           {#if isSimple && others.length}<br />Also set: {others.join(", ")}{/if}
         </p>
-        {#if leaveTrip}
-          <button type="button" class="control" onclick={leaveTrip}>Whole ride</button>
-        {:else}
-          <button type="button" class="control" onclick={backToForm}>Change</button>
-        {/if}
+        <button type="button" class="control" onclick={backToForm}>Change</button>
       </div>
     {/if}
   {/snippet}
@@ -1336,22 +1303,10 @@
   {/snippet}
 
   {#snippet updating(plan: Own, loop: Loop, day: string)}
-    {#if !isSimple && !leaveTrip && day === swissDate()}
-      <button
-        type="button"
-        class="quiet"
-        disabled={busy || locating}
-        onclick={() => updateHere(plan, loop)}
-      >
-        {locating
-          ? "Finding out where you are…"
-          : busy && isUpdating
-            ? "Looking for the way from there…"
-            : "On the way? Update from here"}
+    {#if day === swissDate()}
+      <button type="button" class="quiet" disabled={busy} onclick={() => openTrip(plan, loop)}>
+        On the way? Check from here
       </button>
-      <p class="hidden" role="status">
-        {busy && isUpdating ? "Looking for the way from there…" : ""}
-      </p>
     {/if}
   {/snippet}
 
@@ -1543,11 +1498,7 @@
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
               </p>
               <div class="facts">
-                <LoopFacts
-                  loop={selected}
-                  isOneWay={ride.end !== null}
-                  isFixed={selected.id === "rest"}
-                />
+                <LoopFacts loop={selected} isOneWay={ride.end !== null} />
                 <LoopWeather loop={selected} />
               </div>
               <!-- Above the ride, it would push its name down. -->
@@ -1586,26 +1537,21 @@
             </section>
           {:else if view === "loops" && ride && found}
             {@render summary()}
-            {#if noSurprise && !leaveTrip}<p role="status">{noSurprise}</p>{/if}
+            {#if noSurprise}<p role="status">{noSurprise}</p>{/if}
             <LoopList
               {found}
               {busy}
               {making}
               isOneWay={ride.end !== null}
-              isRest={leaveTrip !== null}
               start={ride.start.position}
               hasMaps={!isSide.current}
               includesUnknown={!!ride.includeUnknown}
-              onunknown={(isIn) => {
-                const next = { ...ride!, includeUnknown: isIn };
-                if (!leaveTrip)
-                  return void find(next, false, isIn ? "show-unknown" : "leave-unknown");
-                const before = ride;
-                void makeMore((ride = next)).then(() => {
-                  if (making.problem && ride === next) ride = before; // As the list still is.
-                });
-                void focus("loops-title"); // The button goes away.
-              }}
+              onunknown={(isIn) =>
+                void find(
+                  { ...ride!, includeUnknown: isIn },
+                  false,
+                  isIn ? "show-unknown" : "leave-unknown",
+                )}
               includesClosed={!!ride.includeClosed}
               onclosed={(isIn) =>
                 void find(
@@ -1645,11 +1591,7 @@
                   </svg>
                   {suggestions ? `All ${wordFor(!!ride.end, suggestions.loops)}s` : "Find loops"}
                 </button>
-                {#if leaveTrip}
-                  <button type="button" class="control" onclick={leaveTrip}>Whole ride</button>
-                {:else}
-                  <button type="button" class="control" onclick={backToForm}>Change times</button>
-                {/if}
+                <button type="button" class="control" onclick={backToForm}>Change times</button>
               </div>
               <!-- Nothing above the waypoints may change its height, or they would move away from
                    the finger. So the name stays, and all that depends on the ride comes later. -->
@@ -1704,6 +1646,17 @@
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
               {#if isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
             </section>
+          {:else if view === "trip" && trip && found && selected}
+            <TripStop
+              {trip}
+              limits={entries.limits}
+              bind:found
+              bind:selected
+              bind:here
+              bind:covered={tripBar}
+              onback={trip.leave}
+              onlost={waitForPlace}
+            />
           {:else if view === "shared"}
             <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
               <h2 id="shared-title" tabindex="-1">{shared?.name || "Shared ride"}</h2>
@@ -1773,7 +1726,7 @@
           </p>
         </details>
       </div>
-      {#if !isSide.current && view !== "form" && selected && !isPassport}
+      {#if !isSide.current && view !== "form" && view !== "trip" && selected && !isPassport}
         <div class="dock" bind:offsetHeight={dockHeight}>
           <button id="show-map" type="button" class="control" onclick={openMap}>
             Map & weather
@@ -1824,7 +1777,12 @@
         {#if isSide.current || wasMapOpen}<RideMap
             start={marked}
             end={markedEnd}
-            loops={isSurprise ? (isOpen && selected ? [selected] : []) : (found?.loops ?? [])}
+            rider={view === "trip" ? here : null}
+            loops={isSurprise && view !== "trip"
+              ? isOpen && selected
+                ? [selected]
+                : []
+              : (found?.loops ?? [])}
             {selected}
             {pointed}
             closed={found?.passes_closed}
@@ -1841,9 +1799,16 @@
             }
             waypoints={view === "own" && own ? own.waypoints : []}
             onpick={pick}
-            onselect={view === "loops" && !sharing && !listener && problem !== LOST
-              ? selectLoop
-              : undefined}
+            onselect={problem === LOST || sharing || listener
+              ? undefined
+              : view === "loops"
+                ? selectLoop
+                : view === "trip"
+                  ? (loop) => {
+                      isPassport = hidesPanel = false; // Only the panel shows its warnings.
+                      selected = loop;
+                    }
+                  : undefined}
             onmove={showsEditor && !sharing ? moveWaypoint : undefined}
           />{/if}
         <div class="layers" bind:offsetHeight={layersHeight}>

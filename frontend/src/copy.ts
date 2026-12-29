@@ -152,6 +152,7 @@ const shut = distinct(
   }),
   ({ name }: PassStatus) => name,
 );
+const anything: Check = () => true;
 const loop = shape<Loop>({
   id: text,
   name: text,
@@ -166,6 +167,7 @@ const loop = shape<Loop>({
   possible_closures: list(shape<Closure>(closure)),
   disruptions: list(shape<Disruption>({ ...closure, kind: oneOf("works", "jam", "hazard") })),
   closed_road: orNull(shape<Closure>(closure)),
+  closed_on_plan: anything,
   waypoints: list(shape<Loop["waypoints"][number]>({ name: text, lon, lat })),
   forecast,
   places: list(
@@ -233,7 +235,6 @@ const plan = shape<NonNullable<Saved["plan"]>>({
     includeClosed: maybe(flag),
   }),
 });
-const anything: Check = () => true;
 const saved = shape<Saved>({
   id: text,
   name: text,
@@ -253,6 +254,8 @@ const saved = shape<Saved>({
     closures_old: maybe(flag),
     is_partial: anything,
     has_more: maybe(flag),
+    detour: anything,
+    skipped: anything,
   }),
   plan: orNull(plan),
   hash: orNull((value) => text(value) && isRideLink(value as string)),

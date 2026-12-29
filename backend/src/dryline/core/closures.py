@@ -208,16 +208,23 @@ def _is_ridden(a: Point, b: Point, line: Sequence[Point]) -> bool:
     return shortest <= MAX_DETOUR * distance_metres(a, b) + 1000.0
 
 
-def _passings(point: Point, line: Sequence[Point]) -> list[float]:
+def _passings(point: Point, line: Sequence[Point], most: float = ROUTE_METRES) -> list[float]:
     """How far along the ride it comes past this place, every time. Needs one that is near."""
     found = []
     ridden = 0.0
     for a, b in pairwise(line):
         away = distance_to_line_metres(point, (a, b))
-        if away <= ROUTE_METRES:
+        if away <= most:
             found.append(ridden + math.sqrt(max(0.0, distance_metres(a, point) ** 2 - away**2)))
         ridden += distance_metres(a, b)
     return found
+
+
+def metres_along(
+    line: Sequence[Point], places: Iterable[Point], most: float = ROUTE_METRES
+) -> float:
+    """How far along the ride it first comes past one of these places. Needs one that is near."""
+    return min(at for place in places for at in _passings(place, line, most))
 
 
 def metres_until(line: Sequence[Point], closure: Closure) -> float:
