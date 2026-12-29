@@ -336,7 +336,8 @@
         </button>
       </li>
     {/each}
-    {#each { length: holders }}
+    <!-- By their place from the end, so that a new card takes the place of the first one. -->
+    {#each Array.from({ length: holders }, (_, i) => holders - i) as left (left)}
       <li class={["holder pulse", { mapped: hasMaps }]} aria-hidden="true">
         <i class="placeholder"></i><i class="placeholder"></i><i class="placeholder"></i>
       </li>
