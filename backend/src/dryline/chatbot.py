@@ -465,10 +465,15 @@ def _notes(found: SuggestionAnswer) -> list[str]:
         )
         if any(one.status == "closed" and not one.ban for one in found.not_usable):
             notes.append("With include_closed, Dryline plans ahead over closed passes.")
+    if found.unreachable:
+        notes.append(
+            f"Dryline found no open road from the start to {', '.join(found.unreachable)}."
+        )
     if found.needed:
         breaks = found.needed.break_seconds
+        others = "other " if found.not_usable or found.unreachable else ""
         notes.append(
-            f"{'The other chosen passes' if found.not_usable else 'The chosen passes'} don't all "
+            f"The {others}chosen passes don't all "
             f"fit. Together, they need {duration(found.needed.riding_seconds)} of riding"
             f"{f' and {duration(breaks)} of breaks' if breaks else ''}. "
             + (

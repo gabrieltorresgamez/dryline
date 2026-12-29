@@ -43,6 +43,7 @@ from dryline.chatbot import (
     _chosen,
     _days,
     _next_five_minutes,
+    _notes,
     _ride,
     to_link,
 )
@@ -697,6 +698,14 @@ def test_fr62_fr40_the_chatbot_gets_the_ways_of_the_app(tmp_path: Path) -> None:
         assert not any(
             "missing_passes" in one or "also_on_the_way" in one for one in usual["rides"]
         )
+
+
+def test_fr62_fr40_the_chatbot_names_passes_without_a_way() -> None:
+    needed = {"riding_seconds": 7200, "break_seconds": 900}
+    answer = an_answer([]) | {"unreachable": ["Furka"], "needed": needed}
+    notes = " ".join(_notes(SuggestionAnswer.model_validate(answer)))
+    assert "no open road from the start to Furka." in notes
+    assert "The other chosen passes don't all fit. Together, they need 2 h of riding" in notes
 
 
 def test_fr62_fr39_a_name_is_never_guessed_or_left_out(tmp_path: Path) -> None:
