@@ -14,8 +14,8 @@ DEFAULT_BREAK = timedelta(minutes=15)
 RIDING_PER_BREAK = timedelta(minutes=90)
 ENTRIES_TRIED = 3
 FAR_TOO_LONG = 1.15  # Of the maximum. Joining the loop elsewhere never saved that much.
-# Times the loop. Joining it elsewhere saved at most 28% of the way (24 towns), but up to 60% with
-# motorways.
+# Times the loop. From 391 places all over Switzerland, joining it elsewhere never made such a loop
+# fit. With motorways it can.
 FAR_TOO_FAR = 1.5
 FASTEST = 25.0  # Metres per second in a straight line. No way to a loop is quicker.
 
