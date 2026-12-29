@@ -142,8 +142,9 @@ jobs:
           python3 backend/scripts/load_routes.py http://localhost:8000 --seconds 10 --at-once 100 | tee --append result.txt
           # GitHub's machines differ in speed, so searches may take 1.5 times as long as QR2 allows (#90).
           # On a slow machine, the generated ones aren't judged at all (#205).
+          # A machine can also get slow for a moment, so only being too slow twice counts.
           speed=$(sed -nE 's/.*, 3 at a time: ([0-9]+) per second.*/\1/p' result.txt)
-          python3 backend/scripts/load_loops.py http://localhost:8000 --only riders --seconds 30 --tolerance 1.5 --routes-per-second "$speed" | tee --append result.txt
+          python3 backend/scripts/load_loops.py http://localhost:8000 --only riders --seconds 30 --tolerance 1.5 --tries 2 --routes-per-second "$speed" | tee --append result.txt
       - name: It stayed within 2 GB (QR26)
         run: bash .github/scripts/memory.sh result.txt
       - name: The log has no IP addresses or positions (QR11)
