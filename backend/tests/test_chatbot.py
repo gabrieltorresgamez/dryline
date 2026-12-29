@@ -489,6 +489,10 @@ def test_fr61_fr40_the_chatbot_says_when_a_pass_is_banned(tmp_path: Path) -> Non
         notes = call(client, "suggest_rides", {"ride": ride | sunday})["notes"]
         both = "Klausen, which is closed, as of 1 January 2027, source: https://x.ch, and closed to"
         assert any(both in note for note in notes)
+        # Planning ahead doesn't end a ban.
+        chosen = call(client, "suggest_rides", {"ride": ride | sunday, "passes": ["Klausen"]})
+        assert chosen["not_usable"][0]["closed_to_motorcycles"] == WHEN
+        assert not any("include_closed" in note for note in chosen["notes"])
     with a_chatbot(tmp_path, router=AroundIt, content=banned()) as client:
         checked = call(client, "check_ride", {"ride": WHOLE | sunday | {"stops": over}})["ride"]
         assert (checked["passes"], checked["goes_around"][0]["name"]) == ([], "Klausen")
@@ -684,6 +688,10 @@ def test_fr62_fr40_the_chatbot_gets_the_ways_of_the_app(tmp_path: Path) -> None:
                 assert "With include_closed" in notes
             else:
                 assert answer["not_usable"] == []
+        far = RIDE | {"max_riding_minutes": 5}
+        notes = " ".join(call(client, "suggest_rides", {"ride": far, "passes": ["Far"]})["notes"])
+        assert "Leave earlier, or ride longer." in notes
+        assert "Each ride names" not in notes
         usual = call(client, "suggest_rides", {"ride": RIDE})
         assert "not_usable" not in usual
         assert not any(
@@ -711,6 +719,11 @@ def test_fr62_fr39_a_name_is_never_guessed_or_left_out(tmp_path: Path) -> None:
         several.value
     )
     assert "a pass called 'Brinig'. The closest names are Br\u00fcnig." in str(several.value)
+    # A part of a word can be another pass.
+    more = known | {"san-bernardino": "San Bernardino", "passwang": "Passwang"}
+    for part, meant in (("Bernard", "San Bernardino"), ("Pass", "Passwang")):
+        with pytest.raises(ToolError, match=f"closest names are {meant}"):
+            _chosen([part], more)
     for nothing in ("Stelvio", "\U0001f3cd"):
         with pytest.raises(ToolError, match="doesn't know a pass called"):
             _chosen([nothing], known)
@@ -726,6 +739,8 @@ def test_fr62_qr25_qr11_the_passes_are_checked_and_not_logged(
         end = {"lon": 9.1, "lat": 47.2}
         text = fails(client, "suggest_rides", {"ride": RIDE | {"end": end}, "passes": ["Klausen"]})
         assert "only be chosen for round trips" in text
+        inside = fails(client, "suggest_rides", {"ride": RIDE | {"passes": ["Klausen"]}})
+        assert "beside ride, not inside it" in inside
         assert "Secretpass" in fails(
             client, "suggest_rides", {"ride": RIDE, "passes": ["Secretpass"]}
         )
