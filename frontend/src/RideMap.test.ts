@@ -217,6 +217,20 @@ const FURKA = {
   lat: 46.5726,
 };
 
+test("QR6: the line about closed passes has its place before they are known", async () => {
+  const { rerender } = render(RideMap, {
+    ...{ start: null, loops: [], selected: null, onpick: () => false },
+    isWaiting: true,
+  });
+  const line = screen.getByText(/Others can be closed too\./);
+  expect([line.hidden, line.classList.contains("waiting")]).toEqual([false, true]);
+  await rerender({ isWaiting: false, closed: [FURKA] });
+  await vi.waitFor(() => expect(line.classList.contains("waiting")).toBe(false));
+  expect(line.hidden).toBe(false);
+  await rerender({ closed: [] });
+  expect(line.hidden).toBe(true);
+});
+
 test("FR21, QR6: a sign for each closed pass says since when and who says so", async () => {
   const picked = vi.fn(() => false);
   zoom = 8;

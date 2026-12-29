@@ -28,6 +28,7 @@
     selected,
     pointed = null,
     closed = [],
+    isWaiting = false,
     rain = null,
     shadows = null,
     hasPlaces = true,
@@ -49,6 +50,8 @@
     pointed?: Loop | null;
     /** The passes that are closed, wherever they are. */
     closed?: PassStatus[];
+    /** They are still to come, so there is room for the line about them. */
+    isWaiting?: boolean;
     rain?: RainPicture | null;
     shadows?: Shadows | null;
     /** Whether fuel stations and rest stops are shown. */
@@ -680,7 +683,7 @@
     role="region"
     aria-label={selected ? `Map of ${selected.name}` : "Map of Switzerland"}
   ></div>
-  <p class="legend" hidden={!map || !closed.length}>
+  <p class={["legend", { waiting: !map || !closed.length }]} hidden={!closed.length && !isWaiting}>
     <svg viewBox="0 0 24 24" aria-hidden="true" bind:this={icon}>
       <path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8Z" /><path class="bar" d="M7 12h10" />
     </svg>
@@ -734,6 +737,11 @@
 
   .legend[hidden] {
     display: none;
+  }
+
+  /* Otherwise the map would shrink when it comes. */
+  .legend.waiting {
+    visibility: hidden;
   }
 
   .map :global(:is(.legend, .closed) svg) {
