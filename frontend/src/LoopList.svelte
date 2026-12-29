@@ -272,7 +272,7 @@
             href={pass.source}
           >
             source
-          </a>{:else}reported by the Federal Roads Office{/if}.
+          </a>{:else}reported by the Federal Roads Office{/if}.{" "}
       {/each}
       {#if loop.road_updated && !loop.passes.length}
         A road on the way is closed, as of {longDate(loop.road_updated)}, reported by the Federal

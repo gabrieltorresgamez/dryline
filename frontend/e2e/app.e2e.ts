@@ -594,7 +594,8 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   if (!(await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")))) return;
   if (page.viewportSize()!.width < 640)
     await press(page, page.locator("#show-map"), page.locator("#close-map"));
-  await expect(page.getByText("Others can be closed too.")).toBeVisible();
+  const [map, inside] = [page.locator(".map:has(> .canvas)"), page.locator(".map > .canvas")];
+  expect((await inside.boundingBox())!.height).toBe((await map.boundingBox())!.height);
   const sign = page.getByRole("button", { name: /^Farpass closed, as of/ });
   // Also one that is outside of what the map shows
   const far = page.getByRole("button", { name: /^Outside closed, as of/ });
@@ -610,7 +611,10 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   const canvas = (await page.locator(".map .canvas").boundingBox())!;
   expect(isInside((await far.boundingBox())!, canvas)).toBe(true);
   const before = await shifted(page);
-  await press(page, sign, page.getByRole("link", { name: "Source for Farpass" }));
+  const source = page.getByRole("link", { name: "Source for Farpass" });
+  await press(page, sign, source);
+  await expect(source).toHaveAccessibleDescription("Passes without a sign can be closed too.");
+  await expect(page.getByText("Passes without a sign can be closed too.")).toBeVisible();
   await checkAccessibility(page, "a closed pass on the map");
   expect(await shifted(page), "something moves when a sign opens").toBe(before);
   await page.keyboard.press("Escape");

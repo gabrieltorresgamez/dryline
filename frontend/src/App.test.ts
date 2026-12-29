@@ -1688,7 +1688,7 @@ test("names the shortest loop when none fits, and the closed ones", async () => 
     "5 h of riding",
   );
   const closed = screen.getByText(/Left out: Klausen loop/);
-  expect(closed.textContent).toMatch(/Klausen is closed, as of 1 January 2027, source\./);
+  expect(closed.textContent).toMatch(/Klausen is closed, as of 1 January 2027, source\. Albis/);
   expect(closed.textContent).toMatch(/Albis is closed.*reported by the Federal Roads Office\./);
   expect(closed.querySelectorAll("a").length).toBe(1);
   expect(screen.getByText(/Other loop/).textContent).toMatch(/A road on the way.*1 March 2027/);
