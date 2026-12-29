@@ -154,11 +154,13 @@
         // After a tap here or beside the map, a phone also says that a mouse left. The rider still
         // wants to read then.
         let isHovering = false;
-        created.on("mousemove", ({ lngLat, point }) => {
+        created.on("mousemove", ({ lngLat, point, originalEvent }) => {
           isHovering = true;
           const place: Position = [lngLat.lng, lngLat.lat];
           const chosen = chosenAt(place, point);
-          offer(otherAt(place, point, chosen), place);
+          // A click on a sign opens the sign.
+          const isSign = (originalEvent.target as Element).closest(".closed");
+          offer(isSign ? undefined : otherAt(place, point, chosen), place);
           look(chosen);
         });
         created.on("mouseout", () => {
@@ -483,10 +485,7 @@
     // The marker stands above its point, and below the switches.
     const top = Math.min(untrack(() => covered) + 56, container.clientHeight * 0.45);
     map.fitBounds([southWest, northEast], {
-      padding:
-        container.clientHeight < 260
-          ? 16
-          : { top, right: 68, bottom: untrack(() => closed.length) ? 80 : 48, left: 32 },
+      padding: container.clientHeight < 260 ? 16 : { top, right: 68, bottom: 48, left: 32 },
       // Otherwise it takes longer the farther the rider has zoomed in, up to 3.5 s.
       linear: true,
       duration: 300,
@@ -553,11 +552,24 @@
     return text;
   }
 
+  let held = ""; // The pass with the keyboard focus, while its sign is replaced.
+
+  /** All signs can have the keyboard focus, also those outside of what the map shows. */
+  function reveal(at: Position) {
+    const { x, y } = map!.project(at);
+    const { clientWidth: width, clientHeight: height } = container;
+    const edge = 24; // Half a sign
+    if (x >= edge && x <= width - edge && y >= covered + edge && y <= height - edge) return;
+    isMoved = true;
+    map!.jumpTo({ center: at });
+  }
+
   $effect(() => {
     if (!map || !MarkerClass || !PopupClass) return;
     const target = map;
     const Sign = MarkerClass;
     let open: Popup | undefined;
+    let opened = "";
     const signs = (JSON.parse(closedNow) as PassStatus[]).map((pass) => {
       const at: Position = [pass.lon!, pass.lat!];
       const element = document.createElement("button");
@@ -569,10 +581,14 @@
       element.append(icon.cloneNode(true), name);
       element.addEventListener("click", (event) => {
         event.stopPropagation();
-        if (onpick(at)) return;
-        const wasOpen = open?.isOpen() && open.getLngLat().lng === at[0];
+        // The rider can want the place beside the pass. With the keyboard, there is only the pass.
+        const { left, top } = container.getBoundingClientRect();
+        const tapped = target.unproject([event.clientX - left, event.clientY - top]);
+        if (onpick(event.detail ? [tapped.lng, tapped.lat] : at)) return;
+        const wasOpen = open?.isOpen() && opened === pass.name;
         open?.remove();
         if (wasOpen) return;
+        opened = pass.name;
         const text = about(pass);
         text.addEventListener("keydown", ({ key }) => {
           if (key !== "Escape") return;
@@ -584,15 +600,25 @@
           .setDOMContent(text)
           .addTo(target);
       });
-      return new Sign({ element }).setLngLat(at).addTo(target);
+      element.addEventListener("focus", () => {
+        if (element.matches(":focus-visible")) reveal(at);
+      });
+      const added = new Sign({ element }).setLngLat(at).addTo(target);
+      if (held === pass.name) untrack(() => element.focus());
+      return { name: pass.name, element, added };
     });
+    if (held && !signs.some(({ name }) => name === held)) target.getCanvas().focus();
+    held = "";
     const zoomed = () => container.classList.toggle("near", target.getZoom() >= NAMES_FROM);
     zoomed();
     target.on("zoom", zoomed);
     return () => {
       target.off("zoom", zoomed);
+      const focused = document.activeElement;
+      const isInside = open?.getElement()?.contains(focused);
+      held = isInside ? opened : (signs.find(({ element }) => element === focused)?.name ?? "");
       open?.remove();
-      signs.forEach((one) => one.remove());
+      signs.forEach(({ added }) => added.remove());
     };
   });
   let icon = $state<SVGElement>()!;
@@ -666,6 +692,8 @@
 
   .map {
     position: relative;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
     background: var(--canvas-soft);
   }
 
@@ -682,38 +710,22 @@
     font: var(--text-meta);
   }
 
-  /* As small as the credits on the other side. */
+  /* On the map, it would cover signs, and the credits would cover it. */
   .legend {
-    right: auto;
-    bottom: 0;
-    left: 0;
+    position: static;
     display: flex;
     gap: var(--space-2);
     align-items: center;
-    padding: 0.125rem 0.5rem;
-    border-width: 1px 1px 0 0;
-    border-radius: 0 var(--radius) 0 0;
+    justify-content: center;
+    max-width: none;
+    padding: 0.25rem var(--space-8); /* The handle of the panel can be on the left. */
+    border-width: 1px 0 0;
+    border-radius: 0;
     font: var(--text-label);
   }
 
   .legend[hidden] {
     display: none;
-  }
-
-  /* There, it would cover the signs near the start. */
-  @media (width < 40rem) {
-    .map {
-      display: grid;
-      grid-template-rows: minmax(0, 1fr) auto;
-    }
-
-    .legend {
-      position: static;
-      max-width: none;
-      padding: 0.25rem var(--space-3);
-      border-width: 1px 0 0;
-      border-radius: 0;
-    }
   }
 
   .map :global(:is(.legend, .closed) svg) {

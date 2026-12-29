@@ -525,6 +525,8 @@ test("fr2 the first rides come early, and nothing moves when the others arrive",
   expect(wrong).toEqual([]);
 });
 
+type Box = { x: number; y: number; width: number; height: number };
+
 test("fr21 the closed passes are on the map and below the rides", async ({ page }) => {
   const wrong = await prepare(page);
   await watchShifts(page);
@@ -532,6 +534,7 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   const closed = [
     { name: "Nearpass", lon: 8.7, lat: 47.2 },
     { name: "Farpass", lon: 8.67, lat: 46.66 },
+    { name: "Outside", lon: 6.2, lat: 46.2 },
   ].map((pass) => ({
     ...pass,
     status: "closed",
@@ -571,6 +574,19 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
     await press(page, page.locator("#show-map"), page.locator("#close-map"));
   await expect(page.getByText("Others can be closed too.")).toBeVisible();
   const sign = page.getByRole("button", { name: /^Farpass closed, as of/ });
+  // Also one that is outside of what the map shows
+  const far = page.getByRole("button", { name: /^Outside closed, as of/ });
+  await far.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  await expect(far).toBeFocused();
+  const isInside = (inner: Box, outer: Box) =>
+    inner.x >= outer.x &&
+    inner.y >= outer.y &&
+    inner.x + inner.width <= outer.x + outer.width &&
+    inner.y + inner.height <= outer.y + outer.height;
+  const canvas = (await page.locator(".map .canvas").boundingBox())!;
+  expect(isInside((await far.boundingBox())!, canvas)).toBe(true);
   const before = await shifted(page);
   await press(page, sign, page.getByRole("link", { name: "Source for Farpass" }));
   await checkAccessibility(page, "a closed pass on the map");
