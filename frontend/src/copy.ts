@@ -134,7 +134,6 @@ const ban = maybe(
       when: text,
       source: text,
       date: instant,
-      days: list(matches(/^\d{4}-\d\d-\d\d$/)),
       arrival: orNull(instant),
       next_day: orNull(matches(/^\d{4}-\d\d-\d\d$/)),
     }),

@@ -34,6 +34,7 @@ from dryline.adapters.radar import (
 )
 from dryline.adapters.rain import HOUR, NO_FORECAST, RainSource
 from dryline.content import ContentError
+from dryline.core.bans import Ban
 from dryline.core.closures import (
     FEDRO,
     Closure,
@@ -107,7 +108,6 @@ RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
 SWITZERLAND = ZoneInfo("Europe/Zurich")
-BAN_DAYS = 5  # The day bar can lead that far from the day of the search.
 MOST_RAIN_HOURS = 72  # More than any ride
 GENERATED_AT_ONCE = 3  # A fourth thread is for everything that must answer quickly (QR2).
 MANY_SEARCHING = "Many riders are searching right now. Try again in a minute."
@@ -382,9 +382,8 @@ class BanAnswer(BaseModel):
 
     when: str  # Such as "on Sundays and public holidays, 09:00 to 16:00"
     source: str
-    days: list[date]  # On which it applies, at most BAN_DAYS before or after the ride or search
     arrival: datetime | None  # Of the ride. None: the pass is avoided.
-    next_day: date | None  # The first one after the ride without the ban. Not in a ride.
+    next_day: date | None  # The first one after the ride or search without the ban
     date: date  # When somebody read the source
 
 
@@ -508,6 +507,7 @@ class FuelAnswer(BaseModel):
 class ClosedPlaceAnswer(BaseModel):
     name: str | None  # Of the pass. None: another road
     metres: float
+    ban: BanAnswer | None  # It is only closed at certain times (FR61).
 
 
 class LoopAnswer(BaseModel):
@@ -643,13 +643,21 @@ def _forecast_answer(
     )
 
 
+def _ban_answer(ban: Ban, leave: datetime, arrival: datetime | None = None) -> BanAnswer:
+    return BanAnswer(
+        when=ban.when,
+        source=ban.source,
+        arrival=arrival,
+        next_day=ban.next_day_without(leave.astimezone(SWITZERLAND).date()),
+        date=ban.date,
+    )
+
+
 def _pass_answer(name: str, ranked: Ranked, ride: Suggestion | None = None) -> PassAnswer:
     """On a ride, a ban only counts if it gets there at that time, or goes around it (FR61)."""
     status, one = ranked.statuses[name], ranked.passes[name]
     arrival = next((it.arrival for it in ride.banned if it.name == name), None) if ride else None
     applies = arrival or name in (ride.avoided if ride else ranked.banned)
-    ban, day = one.ban if applies else None, ranked.leave.astimezone(SWITZERLAND).date()
-    near = (day + timedelta(days=i) for i in range(-BAN_DAYS, BAN_DAYS + 1))
     return PassAnswer(
         name=one.name,
         status=status.state,
@@ -658,16 +666,7 @@ def _pass_answer(name: str, ranked: Ranked, ride: Suggestion | None = None) -> P
         expires=status.expires,
         lon=one.point.lon,
         lat=one.point.lat,
-        ban=BanAnswer(
-            when=ban.when,
-            source=ban.source,
-            date=ban.date,
-            days=[one for one in near if ban.applies_on(one)],
-            arrival=arrival,
-            next_day=None if arrival else ban.next_day_without(day),
-        )
-        if ban
-        else None,
+        ban=_ban_answer(one.ban, ranked.leave, arrival) if one.ban and applies else None,
     )
 
 
@@ -799,7 +798,13 @@ def _loop_answer(
             )
         ],
         closed_road=_closure_answer(found.closed_road, points) if found.closed_road else None,
-        closed_on_plan=ClosedPlaceAnswer(name=place.name, metres=place.metres) if place else None,
+        closed_on_plan=ClosedPlaceAnswer(
+            name=place.name,
+            metres=place.metres,
+            ban=_ban_answer(place.ban, ranked.leave) if place.ban else None,
+        )
+        if place
+        else None,
         waypoints=[
             WaypointAnswer(name=one.name, lon=one.point.lon, lat=one.point.lat)
             for one in found.stops
@@ -1242,6 +1247,9 @@ def create_app(
             )
             if not rides.places:
                 raise HTTPException(422, "None of these rides fits this day.")
+            # Also those that none of these rides comes near, as after a search (FR61)
+            start = points(request)[0][0]
+            rides = replace(rides, banned=planner.banned(start, leave, back))
             return as_response(
                 await asyncio.to_thread(ranked, planner, rides, leave, back, now, request)
             )

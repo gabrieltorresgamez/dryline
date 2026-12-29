@@ -630,7 +630,6 @@ WHEN = "on Sundays and public holidays, 09:00 to 16:00"
 BANNED = {
     "when": WHEN,
     "source": "https://x.ch",
-    "days": ["2027-06-29", SUNDAY["date"]],  # The first one is a holiday in some cantons.
     "arrival": None,
     "next_day": "2027-07-05",
     "date": "2027-01-02",
@@ -695,7 +694,7 @@ def test_fr61_an_own_ride_stays_with_the_ban_and_its_arrival(tmp_path: Path) -> 
     own = DAY | {"stops": places([8.8, 47.0], [9.0, 47.0]), "leave": "12:00"}
     with TestClient(an_app(tmp_path, HourLong, banned())) as client:
         answer = post(client, "/api/rides", own | SUNDAY).json()
-        ban = BANNED | {"arrival": "2027-07-04T10:30:00Z", "next_day": None}
+        ban = BANNED | {"arrival": "2027-07-04T10:30:00Z"}
         assert answer["loops"][0]["passes"] == [UNKNOWN | {"ban": ban}]
         assert answer["passes_closed"] == [UNKNOWN | {"ban": ban}]
         answer = post(client, "/api/rides", own).json()
@@ -722,6 +721,22 @@ def test_fr61_an_own_ride_says_which_ban_it_goes_around(tmp_path: Path) -> None:
         assert answer["passes_closed"] == [UNKNOWN | {"ban": BANNED}]
         answer = post(client, "/api/rides", own).json()
         assert (answer["loops"][0]["avoided"], answer["passes_closed"]) == ([], [])
+        # The navigation still has the way over the pass (FR20).
+        planned = {"planned": [[8.8, 47.0], [8.9, 47.0], [9.0, 47.0]]}
+        (loop,) = post(client, "/api/rides", own | SUNDAY | planned).json()["loops"]
+        assert (loop["closed_on_plan"]["name"], loop["closed_on_plan"]["ban"]) == (
+            "Klausen",
+            BANNED,
+        )
+
+
+def test_fr61_fr56_another_day_names_its_bans_also_away_from_these_rides(tmp_path: Path) -> None:
+    several = DAY | {"rides": [places([8.8, 47.3], [8.9, 47.3])], "back": "17:00"}
+    with TestClient(an_app(tmp_path, FakeRouter, banned())) as client:
+        assert post(client, "/api/day", several).json()["passes_closed"] == []
+        answer = post(client, "/api/day", several | SUNDAY).json()
+    assert answer["loops"][0]["passes"] == answer["loops"][0]["avoided"] == []
+    assert answer["passes_closed"] == [UNKNOWN | {"ban": BANNED}]
 
 
 def test_fr21_generated_rides_over_closed_passes_say_so(tmp_path: Path) -> None:

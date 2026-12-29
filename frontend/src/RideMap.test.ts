@@ -262,7 +262,6 @@ test("FR61: the sign of a pass with a ban says when, also if it is closed for ev
     when: "on Sundays",
     source: "https://so.ch/",
     date: "2026-12-29",
-    days: [],
     arrival: null,
     next_day: null,
   };
