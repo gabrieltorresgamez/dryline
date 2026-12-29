@@ -13,7 +13,7 @@
   import ClosedRoads, { isListMissing } from "./ClosedRoads.svelte";
   import Dangers from "./Dangers.svelte";
   import Export from "./Export.svelte";
-  import { duration, swissDate } from "./format";
+  import { duration, longDate, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import Sources from "./Sources.svelte";
@@ -173,6 +173,8 @@
   const next = $derived(whatsNext(selected, from, trip.own.end?.name ?? "Home"));
   const coming = $derived(next.find(({ about }) => about.length));
 
+  /** Why the planned way is closed, and since when somebody knows it (FR61). */
+  const banned = $derived(checked && !problem && found.detour ? plan.closed_on_plan?.ban : null);
   const isBad = $derived(!!found.detour || isTrouble(plan));
   /** Beside good news only. Otherwise the warning below is enough. */
   const doubt = $derived.by(() => {
@@ -288,6 +290,11 @@
       <div class="answer">
         <h2 id="trip-title" tabindex="-1" bind:this={title}>{heading}</h2>
         {#if said}<p>{said}</p>{/if}
+        {#if banned}
+          <p class="meta-small">
+            As of {longDate(banned.date)}, <a href={banned.source}>source for the ban</a>.
+          </p>
+        {/if}
         {#if checked && !problem && found.skipped}
           <p>
             By your plan, {found.skipped === 1

@@ -161,7 +161,7 @@ export interface Loop {
   /** Only on the rider's own rides, and on those planned ahead. */
   closed_road: Closure | null;
   /** The first closed place on the way as it was planned, if the app sent that (FR20). */
-  closed_on_plan?: { name: string | null; metres: number } | null;
+  closed_on_plan?: { name: string | null; metres: number; ban?: Ban | null } | null;
   /** Without the start and the end. */
   waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
@@ -198,8 +198,6 @@ export interface Ban {
   source: string;
   /** When somebody read it there. */
   date: string;
-  /** Those on which it applies, some days before and after the ride or the search. */
-  days: string[];
   /** Of the ride. null: the pass is avoided. */
   arrival: string | null;
   /** The first one after it without the ban. */
