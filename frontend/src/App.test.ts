@@ -811,11 +811,15 @@ test("FR2, FR14: the first loops come early, and the others below them", async (
   const parts = inParts();
   await findLoops();
   await screen.findByText("Looking for more loops…");
+  const places = [...document.querySelectorAll(".holder")];
   parts.send({ loops: [MADE], has_more: true });
   await screen.findByText("1 so far. Looking for more loops…");
   const before = titles();
   expect(before).toHaveLength(2);
-  expect(document.querySelectorAll(".holder")).toHaveLength(4);
+  // The new one takes the place of the first placeholder. The others stay.
+  const left = [...document.querySelectorAll(".holder")];
+  expect(left).toHaveLength(4);
+  expect(left.every((one, i) => one === places[i + 1])).toBe(true);
   expect(screen.queryByRole("button", { name: "Show 5 more" })).toBeNull();
   const chosen = () => cards().map((card) => card.getAttribute("aria-current"));
   const selected = chosen();
