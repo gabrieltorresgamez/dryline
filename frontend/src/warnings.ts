@@ -7,6 +7,7 @@ export type Level = "danger" | "caution";
 /** Every warning in the app, the most urgent first (FR18). The chatbot has the same order. */
 const LEVELS = {
   Closed: "danger",
+  "Closed near you": "danger",
   "Closed road": "danger",
   "Thunderstorm possible": "danger",
   "Ice possible": "danger",

@@ -82,7 +82,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 
 | ID | Priority | Requirement |
 |---|---|---|
-| FR21 | Must | The system avoids known closures and shows the source and age of each status. |
+| FR21 | Must | The system avoids known closures and shows the source and age of each status. The map marks closed passes. |
 | FR22 | Must | Routes over passes with an unknown or expired status are left out by default. The user can include them after a clear warning. |
 | FR23 | Should | The system shows roadworks and major disruptions. |
 
