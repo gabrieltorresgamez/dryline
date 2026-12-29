@@ -5461,9 +5461,12 @@ test("FR62, FR56, FR61: on another day, what the search left out isn't said abou
     ban,
   };
   const days = DAYS.map((date) => ({ ...noOutlook(date), rank: [0] }));
-  const answer = { ...NONE, loops: [OVER], not_usable: [susten], avoids_unknown: true };
+  const [ricken] = MADE.passes;
+  const grimsel = { ...ricken!, name: "Grimsel" };
+  const over = { ...OVER, passes: [grimsel, ricken], missing: ["Susten"], also: ["Ricken"] };
+  const answer = { ...NONE, loops: [over], not_usable: [susten], avoids_unknown: true };
   answers["/api/generated"] = () => Response.json({ ...answer, best_days: days });
-  const passes = [{ ...MADE.passes[0]!, name: "Grimsel" }];
+  const passes = [ricken]; // It goes around the other one on this day.
   answers["/api/day"] = () => Response.json({ ...NONE, loops: [{ ...OVER, id: "0", passes }] });
   render(App);
   await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
@@ -5482,7 +5485,9 @@ test("FR62, FR56, FR61: on another day, what the search left out isn't said abou
   expect(text(box)).toMatch(/found for Sat 3 Jul, without Susten/);
   expect(screen.queryByText("Closed passes left out.")).toBeNull();
   // From the ride as it is on this day
-  expect(text(screen.getByRole("button", { name: /Details/ }))).toContain("Without Susten.");
+  expect(text(screen.getByRole("button", { name: /Details/ }))).toMatch(
+    /Without Susten, Grimsel\. Also on the way: Ricken\./,
+  );
   await fireEvent.click(screen.getByRole("button", { name: "Search again for Sun 4 Jul" }));
   await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
   expect(sent("/api/generated")[1]).toMatchObject({

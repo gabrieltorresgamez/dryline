@@ -1,5 +1,3 @@
-import { namesOf } from "./passport";
-
 export type Position = [lon: number, lat: number];
 
 export interface Start {
@@ -524,14 +522,13 @@ export const loopDays = (loops: Loop[], ride: Ride, days: string[]): Promise<Day
   post("/api/days", { ...ofSearch(loops, ride), days });
 
 /** A closure or a ban can lead it around a chosen pass on another day (FR62). */
-function overPasses(loop: Loop, ride: Ride): Pick<Loop, "missing" | "also"> {
-  if (!ride.passes) return {};
-  const chosen = namesOf(ride.passes);
-  const its = loop.passes.map(({ name }) => name);
-  return {
-    missing: chosen.filter((name) => !its.includes(name)),
-    also: its.filter((name) => !chosen.includes(name)),
-  };
+function overPasses(before: Loop, now: Loop): Pick<Loop, "missing" | "also"> {
+  const { missing = [], also = [] } = before;
+  const others = (loop: Loop, names: string[]) =>
+    loop.passes.map(({ name }) => name).filter((name) => !names.includes(name));
+  const chosen = [...missing, ...others(before, also)];
+  const its = others(now, []);
+  return { missing: chosen.filter((name) => !its.includes(name)), also: others(now, chosen) };
 }
 
 /** The same loops on another day, the best first. Without those that don't fit it. */
@@ -545,7 +542,7 @@ export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
     return {
       ...loop,
       ...{ id, name, description, draft, dead_end_metres, waypoints, isGenerated },
-      ...overPasses(loop, ride),
+      ...(ride.passes && overPasses(before, loop)),
     };
   });
   return { ...found, loops: same };
