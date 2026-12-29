@@ -1308,14 +1308,6 @@ test("FR21, FR22: closed passes nearby are named, and nothing says that they can
   expect(screen.queryByRole("button", { name: /anyway/ })).toBeNull();
 });
 
-const SHUT = {
-  status: "closed" as const,
-  date: "2026-12-26",
-  expires: null,
-  source: "https://x.ch/closed",
-  lon: 8.6,
-  lat: 47.2,
-};
 /** A ride over two closed passes, with better weather than the others. */
 const AHEAD: Loop = {
   ...MADE,
