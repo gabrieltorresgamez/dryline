@@ -500,7 +500,8 @@ def generate(
                 back = _out_and_back(its.steps, metres, its.repeated)
                 one = replace(one, dead_end_metres=back)
                 if metres:
-                    spare.append((its.steps, _Found(one, its.cells, 0.0)))
+                    ends = joined if its.is_joined else spare
+                    ends.append((its.steps, _Found(one, its.cells, 0.0)))
                     continue
                 found.append(_Found(one, its.cells, riding_quality(one)))
                 take(road, its.legs)
@@ -524,7 +525,11 @@ def generate(
             return -one.passes, 1 if one.is_joined else 2 * (one.out > 0), -one.quality
 
         for trip in sorted(trips, key=rank):
+            if not trip.passes:
+                break
             if its := ridden(trip):
+                if its.is_joined and not trip.is_joined:
+                    continue  # Its place among those with as many passes was wrong.
                 if its.is_joined:
                     add_trips([trip], 1, MOST_SAME, may_join=True)
                 if found or not its.is_joined:
@@ -614,11 +619,12 @@ def generate(
     needs_full = False
     if not end:
         trips = add_trips(trips, enough, MOST_SAME)
-    if not end:
         if is_first:
             add_trips(trips, WANTED - len(shown), MOST_SAME_IF_SHORT)
         least = LEAST_RIDES - len(shown)
-        add_trips(joined_trips, least, MOST_SAME, may_join=True)
+        rest = add_trips(joined_trips, least, MOST_SAME, may_join=True)
+        if is_first:
+            add_trips(rest, least, MOST_SAME_IF_SHORT, may_join=True)
         for road, other in fill(spare + joined, least):
             found.append(other)
             take(road, other.suggestion.legs)
