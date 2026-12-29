@@ -212,6 +212,7 @@ class SuggestionRequest(BaseModel):
 class ShownRequest(BaseModel):
     name: Annotated[str, Field(max_length=300)]
     stops: Annotated[list[Position], Field(max_length=MAX_STOPS)]  # Between start and end
+    is_picked: bool = False  # By hand
 
 
 class GeneratedRequest(SuggestionRequest):
@@ -1276,7 +1277,7 @@ def create_app(
             raise HTTPException(503, STILL_LOADING)
         ride, leave, back, now = asked(request)
         shown = tuple(
-            Shown(one.name, tuple(Point(stop.lon, stop.lat) for stop in one.stops))
+            Shown(one.name, tuple(Point(stop.lon, stop.lat) for stop in one.stops), one.is_picked)
             for one in request.shown
         )
         nonlocal waiting

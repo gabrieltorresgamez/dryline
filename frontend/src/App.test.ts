@@ -805,7 +805,8 @@ test("FR2, QR2: loops made for the ride join the others later, the best weather 
   const loops = screen.getAllByRole("button", { name: /riding/ });
   expect(loops.map((loop) => loop.getAttribute("aria-current"))).toEqual(["false", "true"]);
   expect(text(loops[0]!)).toContain("Round trip over Ricken");
-  const curated = { name: LOOP.name, stops: LOOP.waypoints.map(({ lon, lat }) => ({ lon, lat })) };
+  const stops = LOOP.waypoints.map(({ lon, lat }) => ({ lon, lat }));
+  const curated = { name: LOOP.name, is_picked: true, stops };
   expect(sent("/api/generated")).toEqual([
     { ...sent("/api/suggestions")[0], shown: [curated], in_parts: true },
   ]);
