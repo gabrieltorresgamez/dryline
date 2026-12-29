@@ -21,6 +21,7 @@ import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
 let onMap: {
+  loops: Loop[];
   pointed: Loop | null;
   onselect?: (loop: Loop) => void;
   onpick: (position: [number, number]) => boolean;
@@ -3444,6 +3445,7 @@ test("FR20, QR21: at a stop with a storm ahead, the best of three ways is chosen
   expect(now.stops.map(({ lon }: { lon: number }) => lon)).toEqual([8.75, 8.85, 8.54]);
   expect(now.back).toBeNull(); // Leaving right now
   expect(wait.back).toBe("17:00");
+  expect(now.limits.is_riding_first).toBe(false); // A danger counts before the fun.
   const made = sent("/api/generated").at(-1);
   expect(made).toMatchObject({ start: { lon: 8.75 }, end: { lon: 8.54 }, include_unknown: false });
   expect(made.fuel).toBeNull();
@@ -3555,9 +3557,91 @@ test("FR20, QR18: an answer that gets old while the page is open isn't dry any m
   expect(tripTitle()).toBe("Dry all the way home");
   vi.setSystemTime(new Date(`${THIS_DAY}T13:00`));
   await fireEvent(document, new Event("visibilitychange"));
+  expect(tripTitle()).toBe("Check again before you go on");
+  expect(screen.queryByText(/Dry all the way|Stay on your ride/)).toBeNull();
+  // An old forecast that is all the server has
+  answerOnTheWay({ ...GOOD, forecast: { ...FRESH, is_old: true } });
+  await check("Try again");
   expect(tripTitle()).toBe("The forecast is old, so it may rain");
   expect(screen.getByText("Old forecast.")).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Check again" })).toHaveLength(2);
+});
+
+test("FR20, QR18: an answer is only for leaving soon, and the focus isn't lost", async () => {
+  answerOnTheWay(GOOD);
+  await openTrip();
+  await check();
+  const wait = async (time: string) => {
+    vi.setSystemTime(new Date(`${THIS_DAY}T${time}`));
+    await fireEvent(document, new Event("visibilitychange"));
+  };
+  await wait("10:14");
+  expect(tripTitle()).toBe("Dry all the way home");
+  await wait("10:16");
+  expect(tripTitle()).toBe("Check again before you go on");
+  expect(screen.getByText(/^The answer from 10:00 was for leaving then\./)).toBeTruthy();
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("trip-title"));
+  await check("Try again");
+  expect(tripTitle()).toBe("Dry all the way home");
+});
+
+test("FR20, QR18, FR21: a closed pass on the planned way comes first, and the way around has to be opened", async () => {
+  const [lon, lat] = PLANNED.line[1]!;
+  const passes = [{ ...PASS, lon, lat }];
+  answerOnTheWay({ ...GOOD, passes: [], went_around: [[lon, lat]] });
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [{ ...PLANNED, passes }] });
+  await openTrip();
+  await check();
+  expect(tripTitle()).toBe("The Klausen is closed");
+  expect(screen.getByText(/^This way goes around it\. Load it into your navigation/)).toBeTruthy();
+  expect(screen.queryByText(/Dry all the way home|Stay on your ride/)).toBeNull();
+  await press("Take the way around");
+  expect(await screen.findByRole("button", { name: "Save GPX file" })).toBeTruthy();
+});
+
+test.each([
+  ["missing", { closures_checked: null }, "Dry all the way home, but closed roads aren't known"],
+  [
+    "old",
+    { closures_checked: today("06:00") },
+    "Dry all the way home, but the list of closed roads is old",
+  ],
+])("FR20, QR18: with the list of closed roads %s, it isn't only dry", async (_, more, title) => {
+  answerOnTheWay(GOOD);
+  answers["/api/rides"] = () => Response.json({ ...FOUND, ...more, loops: [GOOD] });
+  await openTrip();
+  await check();
+  expect(tripTitle()).toBe(title);
+  expect(screen.queryByText(/Stay on your ride/)).toBeNull();
+});
+
+test("FR20, FR21: waiting isn't offered if a road on the way closes until then", async () => {
+  const [lon, lat] = PLANNED.line[1]!;
+  const forecast = { ...FRESH, departure: today("12:30"), back: today("16:30") };
+  const later = { ...GOOD, forecast, went_around: [[lon, lat]] as [number, number][] };
+  answerOnTheWay(STORMY, later);
+  await openTrip();
+  await check();
+  expect(screen.getByText(/^Dryline found nothing better/)).toBeTruthy();
+  expect(ways()).toEqual([]);
+});
+
+test("FR20: a late rider can say that the stops of the way out are still ahead", async () => {
+  answerOnTheWay(GOOD);
+  const [a, b, c] = [PLANNED.line[0]!, [9.2, 47], [9.2, 46.8]] as [number, number][];
+  const there = { name: "Top", lon: 9.2, lat: 46.8 };
+  const twice = { ...PLANNED, line: [a, b, c, b, a] as [number, number][], waypoints: [there] };
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [twice] });
+  await openTrip((done: PositionCallback) =>
+    done({ coords: { longitude: 8.8, latitude: 47.0 } } as GeolocationPosition),
+  );
+  vi.setSystemTime(new Date(`${THIS_DAY}T14:00`));
+  await check();
+  expect(screen.getByText(/so 1 stop is left out\./)).toBeTruthy();
+  expect(sent("/api/rides")[0].stops).toHaveLength(2);
+  await check("I'm still on the way out");
+  expect(sent("/api/rides").at(-1).stops[1]).toEqual({ lon: 9.2, lat: 46.8 });
+  expect(screen.queryByText(/left out/)).toBeNull();
 });
 
 test("FR20, FR38: without a location, the rider can tap the map", async () => {
@@ -3653,6 +3737,33 @@ test.each([
   await press("Whole ride"); // As it opens at other times
   await screen.findByRole("heading", { name: "Klausen" });
   await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(1));
+});
+
+test("FR20, FR29: a ride that was deleted on this screen doesn't come back", async () => {
+  await openSavedAt("10:00");
+  await screen.findByRole("heading", { name: /^Check the weather/ });
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  await press("Whole ride");
+  await screen.findByRole("heading", { name: "Klausen" });
+  await new Promise((done) => setTimeout(done, 50));
+  expect(localStorage.getItem("dryline-rides") ?? "[]").toBe("[]");
+});
+
+test("FR20, FR57: after a surprise, the map has all ways, and a tap on one shows its warnings", async () => {
+  answerOnTheWay(STORMY, STORMY, [DRY_WAY]);
+  await openTrip();
+  await press("Whole ride");
+  await press("Back to the list");
+  await press("Change");
+  await press("Surprise me");
+  await press(ON_THE_WAY);
+  await check();
+  expect(onMap.loops).toHaveLength(2);
+  await press("Hide panel");
+  onMap.onselect!(onMap.loops[1]!);
+  await vi.waitFor(() => expect(screen.getByRole("button", { name: "Hide panel" })).toBeTruthy());
+  expect(screen.getByRole<HTMLInputElement>("radio", { name: /As planned/ }).checked).toBe(true);
 });
 
 test("FR20, QR18: before the check, what comes next is by the plan, and an expired status is unknown", async () => {

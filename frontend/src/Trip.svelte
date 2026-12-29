@@ -10,7 +10,7 @@
     type Suggestions,
   } from "./api";
   import CardMap from "./CardMap.svelte";
-  import ClosedRoads from "./ClosedRoads.svelte";
+  import ClosedRoads, { isListMissing } from "./ClosedRoads.svelte";
   import Dangers from "./Dangers.svelte";
   import Export from "./Export.svelte";
   import { duration, swissDate } from "./format";
@@ -62,11 +62,14 @@
   let checked = $state<string | null>(null);
   let isChecking = $state(false);
   let isLost = $state(false);
+  /** For screen readers, if the focus is elsewhere. */
+  let news = $state("");
   let problem = $state<{ title: string; text: string } | null>(null);
   /** The id of the way that the rider wants to open in the navigation. */
   let taken = $state("");
   /** Counts what replaces the screen, so that it fades in. */
   let screen = $state(0);
+  let section = $state<HTMLElement>();
   let title = $state<HTMLElement>();
   let bar = $state<HTMLElement>();
   let search = new AbortController();
@@ -81,12 +84,33 @@
     if (!checked) here = follow(trip.loop.line).placeAt(from / trip.loop.metres);
   });
 
+  const EXPIRES = 15 * 60_000;
+  /** An answer is for leaving at the time of the check, not after a long lunch (QR18). */
+  function expire() {
+    if (!checked || problem || isChecking || Date.now() - Date.parse(checked) < EXPIRES) return;
+    problem = {
+      title: "Check again before you go on",
+      text: `The answer from ${clock(checked)} was for leaving then. Below is what Dryline knew before.`,
+    };
+    isLost = false;
+    if (section?.contains(document.activeElement)) void show();
+    else {
+      screen++;
+      news = problem.title;
+    }
+  }
+  $effect(() => {
+    const timer = setInterval(expire, 60_000);
+    return () => clearInterval(timer);
+  });
+
   /** The place is read once for each check, and never followed. */
-  async function check(place?: Position) {
+  async function check(place?: Position, isOut = false) {
     if (isChecking) return;
     const current = (search = new AbortController());
     onlost(null);
     isChecking = true;
+    news = "";
     let next: Position;
     try {
       next = place ?? (await whereAmI());
@@ -101,7 +125,7 @@
       return show();
     }
     try {
-      const answer = await waysOn(trip, limits, next, current.signal);
+      const answer = await waysOn(trip, limits, next, current.signal, isOut);
       if (current.signal.aborted) return;
       found = answer;
       selected = answer.loops[0]!;
@@ -140,10 +164,18 @@
   const next = $derived(whatsNext(selected, from, trip.own.end?.name ?? "Home"));
   const coming = $derived(next.find(({ about }) => about.length));
 
-  const heading = $derived(
-    problem?.title ??
-      (checked ? headline(plan, !trip.own.end) : "Check the weather before you go on"),
-  );
+  const isBad = $derived(!!found.detour || isTrouble(plan));
+  /** Beside good news only. Otherwise the warning below is enough. */
+  const doubt = $derived.by(() => {
+    if (isBad) return "";
+    if (found.closures_old) return ", but the list of closed roads is old";
+    return isListMissing(found) ? ", but closed roads aren't known" : "";
+  });
+  const heading = $derived.by(() => {
+    if (problem) return problem.title;
+    if (!checked) return "Check the weather before you go on";
+    return found.detour ?? headline(plan, !trip.own.end) + doubt;
+  });
   const said = $derived.by(() => {
     if (problem) return problem.text;
     if (!checked) {
@@ -151,13 +183,15 @@
         return `By your plan, you leave at ${clock(trip.loop.forecast.departure)}.`;
       return coming?.time ? `By your plan, ${coming.name} comes next, around ${coming.time}.` : "";
     }
-    if (!isTrouble(plan))
-      return `${outlook(plan).replace(/^Dry all the way, (?:with |but )?(.)/, (_, first) => first.toUpperCase())} Stay on your ride.`;
+    if (!isBad)
+      return `${outlook(plan).replace(/^Dry all the way, (?:with |but )?(.)/, (_, first) => first.toUpperCase())}${doubt ? "" : " Stay on your ride."}`;
     if (isStale) return "Check again for a newer one.";
     const missing = found.is_partial ? " Not all other ways could be checked." : "";
     const unknown = found.avoids_unknown
       ? " Ways over passes with an unknown status are left out."
       : "";
+    if (found.detour)
+      return `${hasChoice ? "These ways go around it. Load one" : "This way goes around it. Load it"} into your navigation, which can still lead to the closed road.${missing}${unknown}`;
     return `${hasChoice ? "There is something better than riding on as planned now." : "Dryline found nothing better than riding on as planned now."}${missing}${unknown}`;
   });
 
@@ -166,15 +200,16 @@
   const isLater = ({ forecast }: Loop) =>
     Date.parse(forecast.departure) - Date.parse(checked!) > 10 * 60_000;
   function nameOf(way: Loop): string {
-    if (way.id === PLAN) return "As planned";
+    if (way.id === PLAN) return found.detour ? "The way around" : "As planned";
     const leave = clock(way.forecast.departure);
+    if (way.id === LATER && found.detour) return `The way around, leaving at ${leave}`;
     if (way.id === LATER) return `Wait until ${leave}`;
     const name = way.id === "direct" ? "the direct way" : way.name.replace(/^Way /, "");
     const what = isShorter(way) ? `Shorter, ${name}` : way.name;
     return isLater(way) ? `${what}, leaving at ${leave}` : what;
   }
   const choice = $derived.by(() => {
-    if (selected.id === PLAN) return "Go on as planned";
+    if (selected.id === PLAN) return found.detour ? "Take the way around" : "Go on as planned";
     return isShorter(selected) ? "Take the shorter way" : "Take the other way";
   });
 
@@ -206,7 +241,9 @@
   });
 </script>
 
-<section aria-labelledby="trip-title" aria-busy={isChecking}>
+<svelte:document onvisibilitychange={expire} />
+
+<section aria-labelledby="trip-title" aria-busy={isChecking} bind:this={section}>
   <div class="head">
     <button type="button" class="control back" onclick={onback}>
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
@@ -231,13 +268,25 @@
       </svg>
     </button>
   </div>
-  <p class="hidden" role="status">{isChecking ? "Checking the weather from where you are…" : ""}</p>
+  <p class="hidden" role="status">
+    {isChecking ? "Checking the weather from where you are…" : news}
+  </p>
 
   {#key screen}
     <div class={["content", { fades: screen }]}>
       <div class="answer">
         <h2 id="trip-title" tabindex="-1" bind:this={title}>{heading}</h2>
         {#if said}<p>{said}</p>{/if}
+        {#if checked && !problem && found.skipped}
+          <p>
+            You pass here twice. By the time, you are on the way back, so {found.skipped === 1
+              ? "1 stop is"
+              : `${found.skipped} stops are`} left out.
+          </p>
+          <button type="button" class="control" onclick={() => check(here!, true)}>
+            I'm still on the way out
+          </button>
+        {/if}
       </div>
 
       {#if hasChoice}
@@ -321,7 +370,7 @@
     </div>
   {/key}
 
-  {#if isUnsure || isTrouble(plan)}
+  {#if isUnsure || isBad}
     <div class="bar" bind:this={bar} bind:offsetHeight={covered}>
       {#if isUnsure}
         <button

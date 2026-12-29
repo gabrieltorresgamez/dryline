@@ -11,7 +11,7 @@ import {
   type Suggestions,
 } from "./api";
 import { kilometres, longDate, minutesLater, swissDate } from "./format";
-import { calculate, type Own } from "./own";
+import { calculate, metres as metresBetween, type Own } from "./own";
 import { hours, KINDS } from "./Stops.svelte";
 import { toSwissGrid } from "./swisstopo";
 import { warnings } from "./warnings";
@@ -56,16 +56,19 @@ export function planned({ metres, forecast }: Loop, now: number): number {
 export const isUnderway = ({ forecast }: Loop, now: number) =>
   Date.parse(forecast.departure) <= now && now < Date.parse(forecast.back);
 
-/** The stops that the rider hasn't reached yet. Where a road is ridden twice, the time decides. */
+/** In metres. Where a road is ridden twice, the time decides, or the rider says "on the way out". */
+export function riddenTo(loop: Loop, here: Position, now: number, isOut = false): number {
+  const by = isOut ? 0 : planned(loop, now);
+  const off = (at: number) => Math.abs(at - by);
+  return along(loop.line, here).at.reduce((a, b) => (off(b) < off(a) ? b : a), Infinity);
+}
+
+/** The stops that the rider hasn't reached yet. */
 export function ahead<Stop extends { position: Position }>(
-  loop: Loop,
+  { line }: Loop,
   stops: Stop[],
-  here: Position,
-  now: number,
+  ridden: number,
 ): Stop[] {
-  const { line } = loop;
-  const off = (at: number) => Math.abs(at - planned(loop, now));
-  const ridden = along(line, here).at.reduce((a, b) => (off(b) < off(a) ? b : a), Infinity);
   let before = 0;
   return stops.filter(({ position }) => {
     before = along(line, position, before).at[0] ?? before;
@@ -78,7 +81,8 @@ export const isTrouble = (loop: Loop) =>
   ["over", "unknown"].includes(loop.forecast.outlook) || warnings(loop).length > 0;
 
 export function isBetter(one: Loop, other: Loop): boolean {
-  if (isClosed(one) !== isClosed(other)) return isClosed(other);
+  if (isClosed(one)) return false; // Waiting for a closed road is no way to go on.
+  if (isClosed(other)) return true;
   const [a, b] = [one.forecast.rank, other.forecast.rank];
   const i = a.findIndex((value, i) => value !== b[i]);
   // More sun or less of the same road, the last two values, are no reason to change the way.
@@ -103,6 +107,28 @@ export interface Trip {
 export const PLAN = "rest";
 export const LATER = "rest-later";
 
+const ON_THE_ROAD = 100; // Metres
+
+/** What is closed on the rest of the planned way, if this ride goes around it. */
+export function closedAhead(
+  { line, passes }: Loop,
+  { went_around: around = [] }: Loop,
+  ridden: number,
+): string | undefined {
+  const [first] = around
+    .flatMap((place) => {
+      const { closest, at } = along(line, place);
+      const next = closest <= ON_THE_ROAD ? at.find((metres) => metres >= ridden) : undefined;
+      return next === undefined ? [] : [{ place, metres: next - ridden }];
+    })
+    .sort((a, b) => a.metres - b.metres);
+  if (!first) return undefined;
+  const near = passes.find(
+    ({ lon, lat }) => lon !== undefined && metresBetween([lon, lat!], first.place) <= NEAR_PASS,
+  );
+  return near ? `The ${near.name} is closed` : `A road is closed ${inKilometres(first.metres)}`;
+}
+
 const inMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 
 /** The rest of the ride leaving now, and up to two better ways if it needs them (FR20). */
@@ -111,12 +137,14 @@ export async function waysOn(
   limits: Limits,
   here: Position,
   signal: AbortSignal,
+  isOut = false,
 ): Promise<Suggestions> {
   const now = Date.now();
   const leave = clock(new Date(now).toISOString());
+  const ridden = riddenTo(loop, here, now, isOut);
   const left = {
     ...own,
-    waypoints: ahead(loop, own.waypoints, here, now),
+    waypoints: ahead(loop, own.waypoints, ridden),
     end: own.end ?? start,
   };
   const asked: Ride = {
@@ -128,11 +156,14 @@ export async function waysOn(
     maxRidingMinutes: 0,
     breakMinutes: breakMinutes === 0 ? 0 : null, // Those before are over.
     roads,
-    limits,
+    limits: { ...limits, is_riding_first: false }, // At a stop, a danger counts before the fun.
     fuel: null, // Nobody knows what is left in the tank now.
   };
-  const found = aged(await calculate(left, asked, true), now);
-  const plan = { ...found.loops[0]!, id: PLAN, name: "As planned" };
+  const answer = aged(await calculate(left, asked, true), now);
+  const plan = { ...answer.loops[0]!, id: PLAN, name: "As planned" };
+  const detour = closedAhead(loop, plan, ridden);
+  const early = ahead(loop, own.waypoints, riddenTo(loop, here, now, true));
+  const found = { ...answer, detour, skipped: early.length - left.waypoints.length };
   if (!isTrouble(plan)) return { ...found, loops: [plan], avoids_unknown: false };
 
   // Some time to wait for better weather, also if the rider is late.
@@ -148,7 +179,13 @@ export async function waysOn(
     (one.status === "fulfilled" && one.value ? aged(one.value, now).loops : [])
       .filter((loop) => isBetter(loop, plan))
       .reduce<Loop[]>(([best], loop) => [best && !isBetter(loop, best) ? best : loop], []);
-  const better = [...good(made), ...good(later).map((loop) => ({ ...loop, id: LATER }))];
+  const better = [
+    ...good(made),
+    ...good(later)
+      // Something else closes until then.
+      .filter((later) => detour || !closedAhead(loop, later, ridden))
+      .map((loop) => ({ ...loop, id: LATER })),
+  ];
   return {
     ...found,
     loops: [...better.sort((a, b) => Number(isBetter(b, a)) - Number(isBetter(a, b))), plan],
@@ -164,6 +201,8 @@ async function all(parts: AsyncGenerator<Suggestions>): Promise<Suggestions> {
   return found!;
 }
 
+const inKilometres = (metres: number) =>
+  metres < 1000 ? "right ahead" : `in ${kilometres(metres)}`;
 const NEAR_PASS = 1500; // Metres, so that weather right before or after a pass is named after it.
 
 /** With how far each is from the start. A pass can be ridden twice. */
@@ -178,7 +217,6 @@ const passesOn = ({ line, passes }: Loop) =>
 export function headline(loop: Loop, isLoop: boolean): string {
   const { parts, outlook, over, wet, sunset, has_gaps: hasGaps } = loop.forecast;
   const found = warnings(loop).map(({ title }) => title);
-  const at = (metres: number) => (metres < 1000 ? "right ahead" : `in ${kilometres(metres)}`);
   const passes = passesOn(loop);
   const where = (part: Part) => {
     const pass = passes.find(({ at }) =>
@@ -186,12 +224,12 @@ export function headline(loop: Loop, isLoop: boolean): string {
         (metres) => metres >= part.from_metres - NEAR_PASS && metres <= part.to_metres + NEAR_PASS,
       ),
     );
-    const place = pass ? `on the ${pass.name}` : at(part.from_metres);
+    const place = pass ? `on the ${pass.name}` : inKilometres(part.from_metres);
     return `${place} around ${clock(part.earliest)}`;
   };
   const closed = passes.find(({ status }) => status === "closed");
   if (closed) return `The ${closed.name} is closed`;
-  if (loop.closed_road) return `A road is closed ${at(loop.closed_road.metres)}`;
+  if (loop.closed_road) return `A road is closed ${inKilometres(loop.closed_road.metres)}`;
   const storm = parts.find((part) => part.thunderstorm);
   if (storm) return `Thunderstorm ${where(storm)}`;
   const icy = parts.find((part) => part.ice);
@@ -214,7 +252,7 @@ export function headline(loop: Loop, isLoop: boolean): string {
   if (unknown) return `The ${unknown.name} may be closed`;
   if (loop.possible_closures.length || loop.unknown_heights.length)
     return "A road ahead may be closed";
-  if (wet) return `Wet roads possible ${at(wet.metres!)}`;
+  if (wet) return `Wet roads possible ${inKilometres(wet.metres!)}`;
   if (sunset) return `The sun sets at ${clock(sunset)}, before the end`;
   if (found.length) return "Something ahead needs your attention";
   if (outlook === "within") return `Rain within your limits ${rainy ? where(rainy) : "ahead"}`;

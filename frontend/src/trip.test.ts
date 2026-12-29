@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Forecast, Loop, Part, PassStatus, Position } from "./api";
-import { ahead, headline, isBetter, whatsNext } from "./trip";
+import { ahead, closedAhead, headline, isBetter, riddenTo, whatsNext } from "./trip";
 
 const at = (hour: number) => Date.UTC(2027, 6, 3, hour);
 /** East on one road, a round trip to the north, and back on the same road. About 76 km each. */
@@ -23,8 +23,8 @@ const stops = [
   stop("top", [9, 47.5]),
   stop("home", [8.4, 47]), // On the way back
 ];
-const names = (here: Position, hour: number) =>
-  ahead(loop, stops, here, at(hour)).map(({ name }) => name);
+const names = (here: Position, hour: number, isOut = false) =>
+  ahead(loop, stops, riddenTo(loop, here, at(hour), isOut)).map(({ name }) => name);
 
 test("FR20: only the stops that are still ahead are left", () => {
   expect(names([8, 47], 8)).toEqual(["out", "top", "home"]);
@@ -38,6 +38,8 @@ test("FR20: on a road that is ridden twice, the time tells which one it is", () 
   expect(names([8.7, 47], 9)).toEqual(["top", "home"]);
   expect(names([8.7, 47], 13)).toEqual(["home"]);
   expect(names([8.2, 47], 15)).toEqual([]);
+  // Or the rider, who can be late
+  expect(names([8.2, 47], 15, true)).toEqual(["out", "top", "home"]);
 });
 
 test("FR20: less danger is better on the way, but more sun alone isn't", () => {
@@ -45,6 +47,11 @@ test("FR20: less danger is better on the way, but more sun alone isn't", () => {
     ({ passes: [], closed_road: null, forecast: { rank } }) as unknown as Loop;
   expect(isBetter(ranked(0, 0, 1, 0, -0.4, 0), ranked(0, 0, 1, 0, 0.7, 1))).toBe(false);
   expect(isBetter(ranked(0, 0, 0, 0, 2, 2), ranked(0, 0, 1, 0, -0.9, 0))).toBe(true);
+  // Waiting for a closed pass is no way to go on, also with less rain.
+  const closed = { ...ranked(0, 0, 0, 0, 0, 0), passes: [pass("Klausen", [9, 47.35], "closed")] };
+  expect(isBetter(closed, { ...closed, ...ranked(2, 0, 0, 0, 0, 0), passes: closed.passes })).toBe(
+    false,
+  );
 });
 
 const PART = {
@@ -101,6 +108,17 @@ const onPass = (part: Partial<Part>, forecast: Partial<Forecast> = {}) =>
     parts: dry.forecast.parts.with(1, { ...dry.forecast.parts[1]!, ...part }),
     ...forecast,
   });
+
+test("FR20, QR18: a closure that the new way goes around is named if it is on the planned way", () => {
+  const around = (...places: Position[]) => ({ ...dry, went_around: places });
+  expect(closedAhead(dry, around([9, 47.35]), 0)).toBe("The Klausen is closed");
+  expect(closedAhead(dry, around([8.95, 47.5], [8.5, 47]), 10_000)).toBe(
+    "A road is closed in 28 km",
+  );
+  expect(closedAhead(dry, around([9, 47.35]), 150_000)).toBeUndefined(); // Behind the rider
+  expect(closedAhead(dry, around([9.2, 47.35]), 0)).toBeUndefined(); // Never on the planned way
+  expect(closedAhead(dry, dry, 0)).toBeUndefined();
+});
 
 test("FR20: the headline says what, where, and when, and the worst comes first", () => {
   vi.useFakeTimers({ now: Date.parse("2027-07-03T09:00:00Z") });
