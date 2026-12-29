@@ -1,0 +1,148 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sources and limits – Dryline</title>
+    <link rel="icon" href="/favicon.svg" />
+    <script src="/theme.js"></script>
+    <link rel="stylesheet" href="/src/torres/tokens.css" />
+    <link rel="stylesheet" href="/src/dryline.css" />
+    <link rel="stylesheet" href="/src/privacy.css" />
+    <link rel="stylesheet" href="/src/sources.css" />
+  </head>
+  <body>
+    <header>
+      <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
+    </header>
+    <main>
+      <h1>Sources and limits</h1>
+      <p>
+        Dryline is a planning aid. Its information is best effort: it can be wrong, late, or
+        incomplete. Road signs and actual conditions come first. Don't use it while riding.
+      </p>
+
+      <h2>Where the data comes from</h2>
+      <figure>
+        <svg viewBox="0 0 320 534" role="img" aria-labelledby="flow-title flow-desc">
+          <title id="flow-title">How data reaches you</title>
+          <desc id="flow-desc">
+            Dryline gets roads from OpenStreetMap, heights from swisstopo, the forecast from
+            Open-Meteo, rain for the map from MeteoSwiss, closed roads from FEDRO, and pass statuses
+            and loops entered by hand. Your browser sends Dryline your entries and gets rides and
+            warnings. It gets the map straight from swisstopo, which learns what you view, and sends
+            a ride to Google Maps only if you open it there.
+          </desc>
+          <defs>
+            <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto">
+              <polygon points="0 0, 8 3, 0 6" />
+            </marker>
+          </defs>
+          <rect x="1" y="1" width="146" height="44" rx="8" />
+          <text class="name" x="74" y="20.5">OpenStreetMap</text>
+          <text x="74" y="35.5">roads, fuel stations</text>
+          <path d="M147 23L199 23" marker-end="url(#arrow)" />
+          <rect x="1" y="53" width="146" height="44" rx="8" />
+          <text class="name" x="74" y="72.5">swisstopo</text>
+          <text x="74" y="87.5">heights of the roads</text>
+          <path d="M147 75L199 75" marker-end="url(#arrow)" />
+          <rect x="1" y="105" width="146" height="44" rx="8" />
+          <text class="name" x="74" y="124.5">Open-Meteo</text>
+          <text x="74" y="139.5">forecast</text>
+          <path d="M147 127L199 127" marker-end="url(#arrow)" />
+          <rect x="1" y="157" width="146" height="44" rx="8" />
+          <text class="name" x="74" y="176.5">MeteoSwiss</text>
+          <text x="74" y="191.5">rain on the map</text>
+          <path d="M147 179L199 179" marker-end="url(#arrow)" />
+          <rect x="1" y="209" width="146" height="44" rx="8" />
+          <text class="name" x="74" y="228.5">FEDRO</text>
+          <text x="74" y="243.5">closed roads</text>
+          <path d="M147 231L199 231" marker-end="url(#arrow)" />
+          <rect x="1" y="261" width="146" height="44" rx="8" />
+          <text class="name" x="74" y="280.5">Entered by hand</text>
+          <text x="74" y="295.5">pass status, loops</text>
+          <path d="M147 283L199 283" marker-end="url(#arrow)" />
+          <rect class="focal" x="201" y="1" width="118" height="304" rx="8" />
+          <text class="name" x="260" y="135.5">Dryline</text>
+          <text x="260" y="150.5">finds rides,</text>
+          <text x="260" y="165.5">checks them,</text>
+          <text x="260" y="180.5">and warns you</text>
+          <path d="M215 305L215 361" marker-end="url(#arrow)" />
+          <path d="M240 363L240 307" marker-end="url(#arrow)" />
+          <text class="end" x="207" y="338">rides, warnings</text>
+          <text class="start" x="248" y="338">your entries</text>
+          <rect x="1" y="363" width="318" height="48" rx="8" />
+          <text class="name" x="160" y="384.5">Your browser</text>
+          <text x="160" y="399.5">keeps your saved rides</text>
+          <path d="M40 473L40 413" marker-end="url(#arrow)" />
+          <path d="M84 411L84 471" marker-end="url(#arrow)" />
+          <path d="M246 411L246 471" marker-end="url(#arrow)" />
+          <text class="start" x="47" y="446">map</text>
+          <text class="start" x="91" y="446">what you view</text>
+          <text class="end" x="238" y="446">your ride</text>
+          <rect x="1" y="473" width="146" height="60" rx="8" />
+          <text class="name" x="74" y="493">swisstopo</text>
+          <text x="74" y="508">map, addresses,</text>
+          <text x="74" y="523">height profile</text>
+          <rect x="173" y="473" width="146" height="60" rx="8" />
+          <text class="name" x="246" y="493">Google Maps</text>
+          <text x="246" y="508">only if you</text>
+          <text x="246" y="523">open a ride there</text>
+        </svg>
+        <figcaption>
+          Arrows point where the data goes. What each service learns about you is in the
+          <a href="/privacy">privacy notice</a>.
+        </figcaption>
+      </figure>
+
+      <h2>Passes and closed roads</h2>
+      <p>
+        <strong>A closure can be missing or late.</strong> The list of the Federal Roads Office is
+        incomplete, and the status of a pass is entered by hand from official pages. “Unknown” means
+        that there is no current status, not that the pass is open. Dryline only knows the passes
+        that it names. Check the official road information before you leave.
+      </p>
+      <p class="credit">
+        Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP). Each pass status
+        links to its own source.
+      </p>
+
+      <h2>Weather</h2>
+      <p>
+        A forecast can be wrong, and more so for later days. Showers can be in another place than on
+        the map. When cold air lies in a valley, the road can be colder than shown, and a warning
+        about ice can be missing.
+      </p>
+      <p class="credit">
+        <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from
+        <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a> models (<a
+          href="https://creativecommons.org/licenses/by/4.0/"
+          >CC BY 4.0</a
+        >). Rain on the map: source MeteoSwiss.
+      </p>
+
+      <h2>Roads, times, and fuel</h2>
+      <p>
+        Dryline doesn't know the state of the road. It knows bans at certain times, such as on
+        Sundays, only for a few passes. Riding times are estimates, and haven't been compared with
+        real rides yet. Fuel stations can be closed, gone, or missing.
+      </p>
+      <p class="credit">
+        Roads, fuel stations, and rest stops:
+        <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>. Map,
+        addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>. Loops
+        picked by hand: Dryline contributors,
+        <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
+      </p>
+
+      <h2>Responsibility</h2>
+      <p>
+        You decide whether and where you ride, and you ride at your own risk. Dryline is free and
+        comes without a guarantee that its information is right, complete, or current, or that it
+        always works. As far as the law allows, those who make and run Dryline aren't liable for
+        damage that comes from using it.
+      </p>
+      <p class="updated">Last updated: 29 December 2026</p>
+    </main>
+  </body>
+</html>

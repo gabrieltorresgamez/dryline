@@ -1168,6 +1168,33 @@ def test_c4_c9_the_notice_of_the_host_replaces_the_one_that_names_the_author(
         assert (answer.status_code, answer.headers["location"]) == (307, "https://x.ch/privacy")
 
 
+def test_c3_fr47_the_sources_and_limits_are_on_a_page_of_every_host(tmp_path: Path) -> None:
+    # The real page, whose text a host can't replace.
+    page = Path(__file__).parents[2] / "frontend" / "sources.html"
+    (tmp_path / "sources.html").write_bytes(page.read_bytes())
+    app = create_app(
+        tmp_path,
+        lambda: a_planner(FakeRouter(), FakeContent(content())),
+        privacy_url="https://x.ch/privacy",
+    )
+    for path in ("/sources", "/sources/", "/sources.html"):
+        text = " ".join(TestClient(app).get(path).text.split())
+        assert "Dryline is a planning aid" in text
+        for credit in (
+            "https://www.openstreetmap.org/copyright",
+            "https://www.swisstopo.admin.ch",
+            "https://open-meteo.com/",
+            "https://www.meteoswiss.admin.ch",
+            "https://creativecommons.org/licenses/by/4.0/",
+            "Rain on the map: source MeteoSwiss",
+            FEDRO,
+            "Dryline contributors",
+            "https://creativecommons.org/licenses/by-sa/4.0/",
+        ):
+            assert credit in text
+        assert 'href="/privacy"' in text  # Leads to the notice of the host
+
+
 def test_c6_chat_apps_get_the_whole_address_of_the_preview_picture(tmp_path: Path) -> None:
     # The real page, so that a change there can't break this in silence.
     page = Path(__file__).parents[2] / "frontend" / "index.html"
