@@ -134,7 +134,9 @@
   }
 
   #settings {
-    inset: 4.5rem auto auto var(--gutter);
+    inset: calc(4.5rem + 1px + var(--space-2)) auto auto var(--gutter);
+    /* On a phone held sideways, it scrolls. */
+    max-height: calc(100dvh - 4.5rem - 1px - 2 * var(--space-2));
     width: min(22rem, calc(100vw - 2 * var(--gutter)));
     margin: 0;
     padding: var(--space-4);

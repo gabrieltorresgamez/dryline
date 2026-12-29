@@ -19,6 +19,7 @@
   .warning {
     position: relative;
     display: flex;
+    flex-wrap: wrap; /* With large text, the icon is above the text. */
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
     padding-left: calc(var(--space-4) + 4px);
@@ -39,9 +40,10 @@
 
   .text {
     display: grid;
-    flex: 1;
+    flex: 1 1 8rem;
     gap: var(--space-3);
     justify-items: start;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 </style>

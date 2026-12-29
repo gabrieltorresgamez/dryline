@@ -232,7 +232,7 @@
     margin: var(--space-2) 0 0;
     padding: 0;
     overflow: hidden;
-    border: 1px solid var(--hairline);
+    border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--surface-raised);
     box-shadow: var(--elevation-2);
