@@ -1,0 +1,22 @@
+<!doctype html><meta charset=utf-8><style>
+:root{--e:cubic-bezier(0.23,1,0.32,1);--ink:#201515;--c:#fffefb;--s:#f8f4f0;--b:#8a877b}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:20px}h3{font-size:15px;margin:0 0 4px}p{font-size:13px;margin:0 0 10px;color:var(--muted-foreground)}
+.box{background:var(--c);color:var(--ink);padding:16px;border-radius:12px;border:1px solid var(--border)}.r{display:grid;grid-template-columns:1fr 1fr;gap:12px}small{font-size:12px;color:#605d52;display:block;margin-bottom:6px}
+button{font:inherit;color:var(--ink);cursor:pointer}
+.st{width:100%;height:72px;border:1px dashed var(--b);border-radius:12px;background:none;color:#605d52;font-weight:600}
+.st[aria-pressed=true]{border:2px solid var(--ink);background:var(--s);color:var(--ink);rotate:-1.5deg}
+.new.st{transition:scale 180ms var(--e),rotate 180ms var(--e)}.new.st:active{scale:.94}
+.d{width:100%;height:64px;border:1px solid var(--b);border-radius:12px;background:var(--c)}.d.new{transition:scale 140ms var(--e)}.d.new:active{scale:.97}
+.l div{border:1px solid var(--b);border-radius:12px;padding:10px;margin-bottom:6px;font-size:14px}.busy{opacity:.5}.l.new{transition:opacity 160ms ease}
+.go{border:1px solid var(--b);border-radius:12px;background:var(--c);height:48px;padding:0 12px;margin-top:6px}
+.f{width:100%;height:48px;border:1px solid var(--b);border-radius:12px;background:var(--c);display:flex;justify-content:space-between;align-items:center;padding:0 14px}
+.f i{width:8px;height:8px;border:solid;border-width:0 1.5px 1.5px 0;rotate:45deg;translate:0 -2px}.f[aria-expanded=true] i{rotate:225deg;translate:0 2px}.f.new i{transition:rotate 160ms var(--e),translate 160ms var(--e)}
+@media(prefers-reduced-motion:reduce){.new,.new i{transition:none!important}.new:active{scale:none!important}}
+</style><div class=g>
+<div><h3>1 · Stamp a pass</h3><p>Press it. It gives way, then lands tilted.</p><div class="box r"><div><small>Now</small><button class=st aria-pressed=false>Furka</button></div><div><small>Suggested</small><button class="st new" aria-pressed=false>Furka</button></div></div></div>
+<div><h3>2 · Press a day</h3><p>Hold it for a moment.</p><div class="box r"><div><small>Now</small><button class=d>Wed 30</button></div><div><small>Suggested</small><button class="d new">Wed 30</button></div></div></div>
+<div><h3>3 · The list while another day loads</h3><p>It dims, then comes back.</p><div class=box><div class=r><div class=l><small>Now</small><div>Furka and Susten</div><div>Klausen</div></div><div class="l new"><small>Suggested</small><div>Furka and Susten</div><div>Klausen</div></div></div><button class=go id=go>Choose another day</button></div></div>
+<div><h3>4 · The arrow of a box that opens</h3><p>Only the arrow turns. The box still opens at once.</p><div class="box r"><div><small>Now</small><button class=f aria-expanded=false>Bike<i></i></button></div><div><small>Suggested</small><button class="f new" aria-expanded=false>Bike<i></i></button></div></div></div>
+</div><script>
+document.querySelectorAll('.st').forEach(b=>b.onclick=()=>b.ariaPressed=b.ariaPressed!=='true');document.querySelectorAll('.f').forEach(b=>b.onclick=()=>b.ariaExpanded=b.ariaExpanded!=='true');
+go.onclick=()=>{document.querySelectorAll('.l').forEach(l=>l.classList.add('busy'));setTimeout(()=>document.querySelectorAll('.l').forEach(l=>l.classList.remove('busy')),1200)}</script>
