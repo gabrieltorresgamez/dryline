@@ -376,6 +376,7 @@ test("fr14 a tap right after the order changed opens no other ride", async ({ pa
   await page.click("#show-unknown");
   const cards = page.locator("[id^=open-]");
   await expect(cards).toHaveCount(1);
+  await cards.first().scrollIntoViewIfNeeded(); // The mouse only reaches what is in the window.
   const place = (await cards.first().boundingBox())!;
   const [x, y] = [place.x + 40, place.y + place.height / 2];
   await page.mouse.move(x, y);
@@ -544,11 +545,12 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await page.route("**/api/{suggestions,generated}", async (route) => {
     const response = await route.fetch();
     const answers = (await response.text()).trim().split("\n");
-    const isAhead = route.request().postDataJSON().include_closed;
+    const { include_closed: isAhead, include_unknown } = route.request().postDataJSON();
+    const avoids_unknown = !isAhead && !include_unknown;
     const told = answers.map((one) => {
       const answer = JSON.parse(one);
       if (isAhead && answer.loops[0]) answer.loops[0].passes = [{ ...closed[0], expires: null }];
-      return JSON.stringify({ ...answer, passes_closed: closed, avoids_unknown: true });
+      return JSON.stringify({ ...answer, passes_closed: closed, avoids_unknown });
     });
     await route.fulfill({ response, body: told.join("\n") });
   });
@@ -569,6 +571,19 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await checkAccessibility(page, "list with closed passes");
   await press(page, page.locator("#leave-closed"), title);
   await expect(box).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+
+  await press(page, page.locator("#show-unknown"), title);
+  const included = page.getByText("Unknown passes included");
+  await expect(included).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await checkAccessibility(page, "list with unknown passes");
+  await page.getByRole("button", { name: "Change", exact: true }).click();
+  await page.getByRole("button", { name: "Find loops" }).click(); // The choice stays (FR22).
+  await expect(included).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await press(page, page.locator("#leave-unknown"), title);
+  await expect(included).toHaveCount(0);
   await expect(page.locator(".holder")).toHaveCount(0);
 
   expect(wrong).toEqual([]);

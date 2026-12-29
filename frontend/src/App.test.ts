@@ -1415,6 +1415,116 @@ test("FR21: after a reload, closed passes are left out again", async () => {
   expect(screen.queryByText(/^Closed passes included/)).toBeNull();
 });
 
+/** Unknown passes are left out unless the rider asks for them, also those that closed ones need. */
+function answerByChoice() {
+  const passes_closed = [{ ...SHUT, name: "Furka" }];
+  const answer = (body: string) => {
+    const { include_closed, include_unknown } = JSON.parse(body);
+    const loops = [LOOP, ...(include_closed ? [AHEAD] : [])];
+    return { ...FOUND, passes_closed, loops, avoids_unknown: !include_closed && !include_unknown };
+  };
+  answers["/api/suggestions"] = () => Response.json({ ...NONE, passes_closed });
+  answers["/api/generated"] = (body) => Response.json(answer(body));
+}
+const press = async (name: string) => fireEvent.click(await screen.findByRole("button", { name }));
+const LEAVE_CLOSED = "Leave closed passes out";
+const LEAVE_UNKNOWN = "Leave unknown passes out";
+/** What the last search asked for, in both of its requests. */
+async function lastChoice(searches: number) {
+  await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(searches));
+  const [picked, made] = ["/api/suggestions", "/api/generated"].map((path) => sent(path).at(-1));
+  expect(picked.include_unknown).toBe(made.include_unknown);
+  expect(picked.include_closed).toBe(made.include_closed);
+  return { unknown: made.include_unknown, closed: made.include_closed };
+}
+
+test.each([
+  ["FR22", INCLUDE, LEAVE_UNKNOWN, { unknown: true, closed: false }],
+  ["FR21", "Plan with closed passes", LEAVE_CLOSED, { unknown: false, closed: true }],
+])(
+  "%s: the choice stays after a change in the form and for a surprise, until it is turned off",
+  async (_, include, leave, chosen) => {
+    answerByChoice();
+    await findLoops();
+    await press(include);
+    expect(await lastChoice(2)).toEqual(chosen);
+    await press("Change");
+    await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "08:00" } });
+    await press("Find loops");
+    expect(await lastChoice(3)).toEqual(chosen);
+    await screen.findByRole("button", { name: leave });
+    await press("Change");
+    await press("Surprise me");
+    expect(await lastChoice(4)).toEqual(chosen);
+    // Never a closed one, although it has the best weather (FR57).
+    await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(LOOP.name));
+    await press("Back to the form");
+    await press("Find loops");
+    expect(await lastChoice(5)).toEqual(chosen);
+    await press(leave);
+    expect(await lastChoice(6)).toEqual({ unknown: false, closed: false });
+    await screen.findByRole("button", { name: include });
+    await press("Change");
+    await press("Find loops");
+    expect(await lastChoice(7)).toEqual({ unknown: false, closed: false });
+    expect(screen.queryByRole("button", { name: leave })).toBeNull();
+  },
+);
+
+test("FR22: after a reload, unknown passes are left out again", async () => {
+  answerByChoice();
+  await findLoops();
+  await press(INCLUDE);
+  const box = (await screen.findByText(/^Unknown passes included/)).closest(".warning")!;
+  expect(box.classList).toContain("caution");
+  await vi.waitFor(() => expect(isAfter(cards()[0]!, box)).toBe(true));
+  expect(screen.queryByRole("button", { name: INCLUDE })).toBeNull();
+  cleanup();
+  await findLoops();
+  await screen.findByRole("button", { name: INCLUDE });
+  expect(await lastChoice(3)).toEqual({ unknown: false, closed: false });
+  expect(screen.queryByText(/^Unknown passes included/)).toBeNull();
+});
+
+test("FR21, FR22: with closed passes, nothing says that unknown ones are left out", async () => {
+  answerByChoice();
+  await findLoops();
+  await press(INCLUDE);
+  await press("Plan with closed passes");
+  expect(await lastChoice(3)).toEqual({ unknown: true, closed: true });
+  await screen.findByRole("button", { name: LEAVE_CLOSED });
+  expect(screen.getByText(/^Unknown passes included/)).toBeTruthy();
+  expect(screen.queryByRole("button", { name: LEAVE_UNKNOWN })).toBeNull();
+  await press(LEAVE_CLOSED);
+  expect(await lastChoice(4)).toEqual({ unknown: true, closed: false });
+  await press(LEAVE_UNKNOWN);
+  expect(await lastChoice(5)).toEqual({ unknown: false, closed: false });
+});
+
+test("FR22, QR6: a search that fails doesn't change the choice", async () => {
+  answerByChoice();
+  await findLoops();
+  const works = answers["/api/suggestions"]!;
+  const fails = () => Response.json({ detail: "Too busy." }, { status: 503 });
+  await screen.findByRole("button", { name: INCLUDE });
+  answers["/api/suggestions"] = fails;
+  await press(INCLUDE);
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("show-unknown"));
+  answers["/api/suggestions"] = works;
+  await press("Change");
+  await press("Find loops");
+  expect(await lastChoice(2)).toEqual({ unknown: false, closed: false });
+  await press(INCLUDE);
+  await screen.findByRole("button", { name: LEAVE_UNKNOWN });
+  answers["/api/suggestions"] = fails;
+  await press(LEAVE_UNKNOWN);
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("leave-unknown"));
+  answers["/api/suggestions"] = works;
+  await press("Change");
+  await press("Find loops");
+  expect(await lastChoice(4)).toEqual({ unknown: true, closed: false });
+});
+
 test("FR21, QR19: a ride over closed passes says so on the ride, saved, shared, and in the file", async () => {
   const saved = watchSaving();
   const copied: string[] = [];
@@ -3570,6 +3680,11 @@ test("FR20, FR22: unknown passes replace the ways before, and equal length isn't
   await screen.findByRole("button", { name: /Direct way.* 60 km/ });
   expect(screen.queryByRole("button", { name: /Direct way.* 90 km/ })).toBeNull();
   expect(screen.getAllByRole("button", { name: /Way over Ricken/ })).toHaveLength(1);
+  expect(document.activeElement?.id).toBe("loops-title"); // The button is gone (QR6).
+  await press(LEAVE_UNKNOWN);
+  await screen.findByRole("button", { name: /Direct way.* 90 km/ });
+  expect(sent("/api/generated").at(-1).include_unknown).toBe(false);
+  expect(document.activeElement?.id).toBe("loops-title");
 });
 
 test("FR20: updating a shared ride uses its own roads and breaks, not those of a search before", async () => {

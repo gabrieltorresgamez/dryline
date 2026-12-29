@@ -198,6 +198,8 @@
   /** What a new calculation of the rider's own ride brought, for screen readers. */
   let news = $state("");
   let ride = $state.raw<Ride | null>(null);
+  /** The rider's choice from the last search that worked, for all further ones until a reload. */
+  let included: Pick<Ride, "includeUnknown" | "includeClosed"> = {};
   let found = $state.raw<Suggestions | null>(null);
   let selected = $state.raw<Loop | null>(null);
   /** The one whose card the rider points at in the list. */
@@ -590,6 +592,7 @@
     const { date: day, ...times } = nextDaylight();
     date = day;
     entries = { ...loadPreferences(), ...times };
+    included = {};
     showView(loadView());
     window.applyTheme();
     void dropMaps([]);
@@ -718,6 +721,7 @@
       () => findLoops(asked, ratedOf(asked, days)),
       () => {
         ride = asked;
+        included = { includeUnknown: asked.includeUnknown, includeClosed: asked.includeClosed };
         suggestions = found;
         left = { ...found!, date: asked.date };
         week = { days, found: null };
@@ -931,7 +935,7 @@
   }
 
   async function update(changed: Ride) {
-    const asked = { ...changed, includeClosed: ride?.includeClosed }; // The form doesn't know it.
+    const asked = { ...changed, includeClosed: ride?.includeClosed }; // Of this ride, not of the searches
     const current = { ...own!, end: asked.end };
     const worked = await show(
       () => calculate(current, asked),
@@ -1504,7 +1508,7 @@
                 if (keepPreferences(entries)) hasPreferences = true;
                 keepView(isSimple); // As above
                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
-                void (own ? update(asked) : find(asked, isSurprise));
+                void (own ? update(asked) : find({ ...asked, ...included }, isSurprise));
               }}
               onfile={open}
               onloops={() => {
@@ -1592,10 +1596,13 @@
               isRest={leaveTrip !== null}
               start={ride.start.position}
               hasMaps={!isSide.current}
-              onunknown={() => {
-                const next = { ...ride!, includeUnknown: true };
-                if (leaveTrip) void makeMore((ride = next));
-                else void find(next, false, "show-unknown");
+              includesUnknown={!!ride.includeUnknown}
+              onunknown={(isIn) => {
+                const next = { ...ride!, includeUnknown: isIn };
+                if (!leaveTrip)
+                  return void find(next, false, isIn ? "show-unknown" : "leave-unknown");
+                void makeMore((ride = next));
+                void focus("loops-title"); // The button goes away.
               }}
               includesClosed={!!ride.includeClosed}
               onclosed={(isIn) =>

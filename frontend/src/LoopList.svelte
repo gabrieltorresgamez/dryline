@@ -33,6 +33,7 @@
     isRest = false,
     start,
     hasMaps,
+    includesUnknown,
     onunknown,
     includesClosed,
     onclosed,
@@ -53,7 +54,9 @@
     start: Position;
     /** On each card, where no map is beside the list. */
     hasMaps: boolean;
-    onunknown: () => void;
+    includesUnknown: boolean;
+    /** Also rides over passes with an unknown status, or without them again (FR22). */
+    onunknown: (isIn: boolean) => void;
     includesClosed: boolean;
     /** Also rides over closed passes, or without them again (FR21). */
     onclosed: (isIn: boolean) => void;
@@ -235,6 +238,26 @@
       {/snippet}
     </Warning>
   {/if}
+  {#if includesUnknown}
+    <Warning title="Unknown passes included">
+      They can be closed, or have snow and ice.
+      {#if includesClosed}To leave them out, leave closed passes out first.{/if}
+      {#snippet action()}
+        <!-- A search with closed passes always has the unknown ones too. -->
+        {#if !includesClosed}
+          <button
+            id="leave-unknown"
+            type="button"
+            class="control"
+            disabled={busy}
+            onclick={() => onunknown(false)}
+          >
+            Leave unknown passes out
+          </button>
+        {/if}
+      {/snippet}
+    </Warning>
+  {/if}
   {#if making.problem && making.added === undefined && !isPart}
     {@render trouble()}
   {/if}
@@ -385,7 +408,13 @@
       {/if}
       The roads can be closed, or have snow and ice. Passes that are known to be closed stay out.
       {#snippet action()}
-        <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
+        <button
+          id="show-unknown"
+          type="button"
+          class="control"
+          disabled={busy}
+          onclick={() => onunknown(true)}
+        >
           {busy ? `Looking for ${what}s…` : "Include unknown passes"}
         </button>
       {/snippet}
