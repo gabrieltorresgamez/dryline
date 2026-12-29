@@ -852,7 +852,9 @@ test("fr62 chosen passes with the keyboard and on the map, and the rides over th
   await press(page, page.locator("#options"), page.locator("#options"));
   const kinds = page.getByRole("radio");
   await kinds.first().focus();
-  await page.keyboard.press("ArrowLeft"); // To the last one
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "A to B" })).toBeChecked();
+  await page.keyboard.press("ArrowRight");
   await expect(page.getByRole("radio", { name: "Passes" })).toBeChecked();
 
   const field = page.locator("#passes");
