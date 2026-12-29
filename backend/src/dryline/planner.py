@@ -15,6 +15,7 @@ from dryline.core.closures import (
     during,
     on_the_way,
     statuses,
+    with_bans,
 )
 from dryline.core.content import Content, KnownStatus, Pass
 from dryline.core.fuel import RoutePlace, places_along, without_detour
@@ -32,7 +33,7 @@ from dryline.core.judging import (
     wet_road,
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
-from dryline.core.own import OwnRide, check_total, follow, own_ride
+from dryline.core.own import OwnRide, check_total, follow, own_ride, with_banned
 from dryline.core.places import Place, Station, Town, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
@@ -85,13 +86,16 @@ class Ranked:
     others: Suggestions
     passes: dict[str, Pass]
     statuses: dict[str, KnownStatus]
+    leave: datetime
     end: datetime  # Of the forecast (FR44)
     closures_checked: datetime | None
     disruptions: tuple[Disruption, ...]  # Everywhere, and at any time
 
 
 def is_closed(ride: Suggestion, known: Mapping[str, KnownStatus]) -> bool:
-    return ride.closed_road is not None or any(known[one].state == "closed" for one in ride.passes)
+    return bool(ride.closed_road or ride.banned) or any(
+        known[one].state == "closed" for one in ride.passes
+    )
 
 
 def _penalty(ride: Suggestion) -> float:
@@ -178,12 +182,24 @@ def _ahead(
     passes: Mapping[str, Pass],
     known: dict[str, KnownStatus],
     closures: tuple[Closure, ...],
+    leave: datetime,
 ) -> tuple[Ride, dict[str, KnownStatus], tuple[Closure, ...]]:
-    """What the search may use. With closed passes, also unknown ones (FR21)."""
+    """What the search may use. With closed passes, also unknown ones (FR21), but none with a ban,
+    because that is still there when the pass has opened (FR61).
+    """
     if not ride.include_closed:
         return ride, known, closures
     passes, closures = as_if_open(passes, closures, ride.day)
-    return replace(ride, include_unknown=True), statuses(passes, closures, ride.day), closures
+    allowed = _with_bans(statuses(passes, closures, ride.day), passes, ride, leave)
+    return replace(ride, include_unknown=True), allowed, closures
+
+
+def _with_bans(
+    known: Mapping[str, KnownStatus], passes: Mapping[str, Pass], ride: Ride, leave: datetime
+) -> dict[str, KnownStatus]:
+    back = leave + ride.window + MAX_SPREAD  # Riders can be late.
+    also_closed = ride.include_closed
+    return with_bans(known, passes, ride.start, leave, back, also_closed=also_closed)
 
 
 def _with_closed_roads(
@@ -212,7 +228,7 @@ def fitting(
         if one.riding + one.breaks > room or one.riding > max_riding:
             continue
         states = [found.statuses[name].state for name in one.passes]
-        if include_unknown or "unknown" not in states or "closed" in states:
+        if include_unknown or "unknown" not in states or is_closed(one, found.statuses):
             kept.append((one, its))
         else:
             unknown.append(one)
@@ -319,7 +335,7 @@ class Planner:
         router = self._router(roads)
         if roads not in shown.tracks:
             shown.tracks[roads] = self._tracks(shown.content, router)
-        ride, allowed, avoided = _ahead(ride, passes, known, closures)
+        ride, allowed, avoided = _ahead(ride, passes, known, closures, leave)
         tracks = shown.tracks[roads]
         found = suggest(ride, tracks, passes, allowed, avoided, router, motorways=roads.motorways)
         found = _with_closed_roads(found, ride, closures)
@@ -348,7 +364,7 @@ class Planner:
         self._check_area([stop for one in shown for stop in one.stops])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
-        ride, allowed, avoided = _ahead(ride, passes, known, closures)
+        ride, allowed, avoided = _ahead(ride, passes, known, closures, leave)
 
         def as_found(some: Suggestions) -> Found:
             some = _with_closed_roads(some, ride, closures)
@@ -373,7 +389,8 @@ class Planner:
     ) -> tuple[datetime | None, tuple[Closure, ...], dict[str, KnownStatus]]:
         checked = self._closures.checked  # First, so that it isn't newer than what is used.
         closures = during(self._closures.current, leave, leave + ride.window)
-        return checked, closures, statuses(passes, closures, ride.day)
+        known = _with_bans(statuses(passes, closures, ride.day), passes, ride, leave)
+        return checked, closures, known
 
     def own(self, ride: OwnRide, roads: Roads = USUAL_ROADS) -> Found:
         """One ride with the rider's own stops."""
@@ -514,6 +531,11 @@ class Planner:
         ]
         if self._horizon:
             bests = with_sun(bests, forecasts, self._horizon)
+        # With the departure, the arrival at a pass with a ban is known better than before (FR61).
+        fitting = tuple(
+            with_banned(one, found.passes, best.departure, best.departure) if one.banned else one
+            for one, best in zip(fitting, bests, strict=True)
+        )
         assessed = [
             (one, replace(best, wet=wet_road(best.weather, forecasts)))
             for one, best in zip(fitting, bests, strict=True)
@@ -530,6 +552,7 @@ class Planner:
             found.suggestions,
             found.passes,
             found.statuses,
+            leave,
             end,
             found.closures_checked,
             self._closures.disruptions,

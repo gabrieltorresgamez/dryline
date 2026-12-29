@@ -1217,6 +1217,138 @@
       ]
     },
     {
+      "name": "a ban",
+      "loop": {
+        "id": "x",
+        "name": "Klausen",
+        "description": "",
+        "draft": false,
+        "metres": 200000,
+        "riding_seconds": 16200,
+        "break_seconds": 2700,
+        "passes": [
+          {
+            "name": "Weissenstein",
+            "status": "closed",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47,
+            "ban": {
+              "when": "on Sundays and public holidays, 09:00 to 16:00",
+              "day": "2027-07-03",
+              "arrival": "2027-07-03T09:20:00Z",
+              "next_day": null
+            }
+          },
+          {
+            "name": "Pragel",
+            "status": "closed",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47,
+            "ban": {
+              "when": "on Saturdays and Sundays",
+              "day": "2027-07-03",
+              "arrival": "2027-07-03T11:00:00Z",
+              "next_day": null
+            }
+          },
+          {
+            "name": "Klausen",
+            "status": "closed",
+            "source": "https://example.org/",
+            "date": "2027-07-01",
+            "expires": null,
+            "lon": 8.9,
+            "lat": 47
+          }
+        ],
+        "unknown_heights": [],
+        "possible_closures": [],
+        "disruptions": [],
+        "closed_road": null,
+        "waypoints": [],
+        "places": [],
+        "fuel": null,
+        "line": [],
+        "forecast": {
+          "departure": "2027-07-03T08:30:00Z",
+          "back": "2027-07-03T13:45:00Z",
+          "outlook": "dry",
+          "over": [],
+          "is_old": false,
+          "has_gaps": false,
+          "is_beyond": false,
+          "fetched": "2027-07-03T06:00:00Z",
+          "checked": "2027-07-03T06:00:00Z",
+          "top_height": 1948,
+          "top_temperature": 11.5,
+          "parts": [
+            {
+              "from_metres": 0,
+              "to_metres": 100000,
+              "earliest": "2027-07-03T08:30:00Z",
+              "latest": "2027-07-03T10:30:00Z",
+              "rain": 0,
+              "least_rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "wind": null,
+              "wind_from": null,
+              "sun": null,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            },
+            {
+              "from_metres": 100000,
+              "to_metres": 200000,
+              "earliest": "2027-07-03T10:20:00Z",
+              "latest": "2027-07-03T13:45:00Z",
+              "rain": 0,
+              "least_rain": 0,
+              "rain_probability": 10,
+              "temperature": 12,
+              "gusts": 20,
+              "wind": null,
+              "wind_from": null,
+              "sun": null,
+              "thunderstorm": false,
+              "ice": false,
+              "strong_gusts": false,
+              "is_complete": true
+            }
+          ],
+          "wet": null,
+          "sunset": null,
+          "is_sunny": false,
+          "shadow_from": null,
+          "sunrise": null,
+          "rank": [
+            0,
+            0
+          ]
+        }
+      },
+      "outlook": "Dry all the way, with up to 10% chance of rain. 12 °C at the highest point.",
+      "warnings": [
+        {
+          "title": "Closed",
+          "text": "Klausen, as of 1 July 2027. You can't ride there until it opens."
+        },
+        {
+          "title": "Closed when you get there",
+          "text": "Weissenstein: no motorcycles on Sundays and public holidays, 09:00 to 16:00, as of 1 July 2027. You arrive around 11:20. Pragel: no motorcycles on Saturdays and Sundays, as of 1 July 2027. You arrive around 13:00."
+        }
+      ]
+    },
+    {
       "name": "every warning at once",
       "loop": {
         "id": "x",

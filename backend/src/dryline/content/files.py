@@ -11,7 +11,9 @@ import urllib.parse
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, TypeGuard
+from zoneinfo import ZoneInfo
 
+from dryline.core.bans import WEEKDAYS, Ban
 from dryline.core.closures import PASS_METRES
 from dryline.core.content import (
     Content,
@@ -33,10 +35,12 @@ MIN_WAYPOINTS = 3
 MAX_WAYPOINTS = 20
 MOST_METRES = 2000.0  # From a pass to a closure that closes it
 _SAME_PLACE_METRES = 1.0
+_SWITZERLAND = ZoneInfo("Europe/Zurich")
 
 _ID_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
-_PASS_KEYS = frozenset({"name", "lon", "lat", "status", "closure_metres"})
+_PASS_KEYS = frozenset({"name", "lon", "lat", "status", "closure_metres", "ban"})
 _STATUS_KEYS = frozenset({"state", "source", "date", "expires"})
+_BAN_KEYS = frozenset({"days", "holidays", "months", "from", "until", "source", "date"})
 _LOOP_KEYS = frozenset({"name", "description", "draft", "passes", "waypoints"})
 _WAYPOINT_KEYS = frozenset({"name", "lon", "lat"})
 
@@ -142,6 +146,77 @@ def _parse_toml(path: str, raw: bytes, problems: list[str]) -> dict[str, Any] | 
     return data
 
 
+def _check_source(
+    table: Mapping[str, Any], path: str, problems: list[str], prefix: str
+) -> tuple[str | None, datetime.date | None]:
+    """Where it is from, and when that was read."""
+    source = _check_non_empty_str(table, "source", path, problems, prefix=prefix)
+    if source is not None and not _is_http_url(source):
+        problems.append(f"{path}: '{prefix}source' must be an http(s) URL")
+
+    read = table.get("date")
+    if "date" not in table:
+        problems.append(f"{path}: missing required field '{prefix}date'")
+    elif not _is_date(read):
+        problems.append(f"{path}: '{prefix}date' must be a TOML date")
+    elif read > datetime.date.today() + datetime.timedelta(days=1):
+        # One day of room, because the server's clock can be on another time zone.
+        problems.append(
+            f"{path}: '{prefix}date' is in the future, so nobody can have read the source"
+        )
+    else:
+        return source, read
+    return source, None
+
+
+def _parse_ban(table: Any, path: str, problems: list[str]) -> Ban | None:
+    if not isinstance(table, dict):
+        problems.append(f"{path}: 'ban' must be a table")
+        return None
+
+    before = len(problems)
+    _check_unknown_keys(table, _BAN_KEYS, path, problems, prefix="ban.")
+
+    days = table.get("days", [])
+    if not isinstance(days, list) or any(one not in WEEKDAYS for one in days):
+        problems.append(f"{path}: 'ban.days' must be a list of days such as 'Sunday'")
+        days = []
+    holidays = table.get("holidays", False)
+    if not isinstance(holidays, bool):
+        problems.append(f"{path}: 'ban.holidays' must be a boolean")
+    elif not days and not holidays:
+        problems.append(f"{path}: 'ban' needs 'days' or 'holidays'")
+
+    months = table.get("months", [])
+    if not isinstance(months, list) or any(
+        not isinstance(one, int) or isinstance(one, bool) or not 1 <= one <= 12 for one in months
+    ):
+        problems.append(f"{path}: 'ban.months' must be a list of numbers from 1 to 12")
+        months = []
+
+    starts, ends = table.get("from"), table.get("until")
+    if (starts is None) != (ends is None):
+        problems.append(f"{path}: 'ban.from' and 'ban.until' belong together")
+    elif starts is not None and not (
+        isinstance(starts, datetime.time) and isinstance(ends, datetime.time) and starts < ends
+    ):
+        problems.append(f"{path}: 'ban.from' and 'ban.until' must be times on the same day")
+
+    source, read = _check_source(table, path, problems, "ban.")
+    if len(problems) > before or source is None or read is None:
+        return None
+    return Ban(
+        weekdays=tuple(i for i, one in enumerate(WEEKDAYS) if one in days),
+        holidays=holidays,
+        months=tuple(sorted(set(months))),
+        starts=starts,
+        ends=ends,
+        source=source,
+        date=read,
+        zone=_SWITZERLAND,
+    )
+
+
 def _parse_status(table: Any, path: str, problems: list[str]) -> PassStatus | None:
     if not isinstance(table, dict):
         problems.append(f"{path}: 'status' must be a table")
@@ -161,23 +236,7 @@ def _parse_status(table: Any, path: str, problems: list[str]) -> PassStatus | No
     else:
         problems.append(f"{path}: 'status.state' must be 'open' or 'closed'")
 
-    source = _check_non_empty_str(table, "source", path, problems, prefix="status.")
-    if source is not None and not _is_http_url(source):
-        problems.append(f"{path}: 'status.source' must be an http(s) URL")
-
-    issued_raw = table.get("date")
-    issued: datetime.date | None = None
-    if "date" not in table:
-        problems.append(f"{path}: missing required field 'status.date'")
-    elif not _is_date(issued_raw):
-        problems.append(f"{path}: 'status.date' must be a TOML date")
-    elif issued_raw > datetime.date.today() + datetime.timedelta(days=1):
-        # One day of room, because the server's clock can be on another time zone.
-        problems.append(
-            f"{path}: 'status.date' is in the future, so nobody can have read the source"
-        )
-    else:
-        issued = issued_raw
+    source, issued = _check_source(table, path, problems, "status.")
 
     expires: datetime.date | None = None
     if state == "open":
@@ -218,6 +277,7 @@ def _parse_pass(pass_id: str, path: str, raw: bytes, problems: list[str]) -> Pas
     status: PassStatus | None = None
     if "status" in data:
         status = _parse_status(data["status"], path, problems)
+    ban = _parse_ban(data["ban"], path, problems) if "ban" in data else None
 
     metres = data.get("closure_metres")
     if metres is not None and not (_is_number(metres) and PASS_METRES < metres <= MOST_METRES):
@@ -228,7 +288,7 @@ def _parse_pass(pass_id: str, path: str, raw: bytes, problems: list[str]) -> Pas
 
     if len(problems) > before or name is None or point is None:
         return None
-    return Pass(id=pass_id, name=name, point=point, status=status, closure_metres=metres)
+    return Pass(id=pass_id, name=name, point=point, status=status, closure_metres=metres, ban=ban)
 
 
 def _parse_loop(loop_id: str, path: str, raw: bytes, problems: list[str]) -> Loop | None:

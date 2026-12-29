@@ -14,7 +14,7 @@
   import type { Loop, PassStatus, Position, RainPicture, Start, Waypoint } from "./api";
   import { OUTLINE, ROUTE } from "./cardmap";
   import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
-  import { isLink, kilometres, longDate } from "./format";
+  import { isLink, kilometres, sinceWhen } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
   import { hours, KINDS } from "./Stops.svelte";
@@ -545,11 +545,11 @@
   const NAMES_FROM = 9; // Below this zoom, there is only space for the signs.
 
   /** With what the rider has to know about it. The list beside the map says it for those nearby. */
-  function about({ name, date, source }: PassStatus): HTMLElement {
+  function about({ name, source, ...rest }: PassStatus): HTMLElement {
     const text = document.createElement("div");
     const title = document.createElement("strong");
     title.textContent = `${name} is closed`;
-    text.append(title, `, as of ${longDate(date!)}. `);
+    text.append(title, `${sinceWhen(rest)}. `);
     if (isLink(source)) {
       const link = document.createElement("a");
       link.href = source!;
@@ -588,7 +588,7 @@
       const element = document.createElement("button");
       element.type = "button";
       element.className = "closed";
-      element.setAttribute("aria-label", `${pass.name} closed, as of ${longDate(pass.date!)}`);
+      element.setAttribute("aria-label", `${pass.name} closed${sinceWhen(pass)}`);
       const name = document.createElement("span");
       name.textContent = `${pass.name} closed`;
       element.append(icon.content.cloneNode(true), name);

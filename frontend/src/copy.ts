@@ -3,6 +3,7 @@ import {
   type Closure,
   type Disruption,
   type Forecast,
+  type Ban,
   type FuelRange,
   type Limits,
   type Loop,
@@ -127,6 +128,16 @@ const forecast = shape<Forecast>({
   shadow_from: maybe(orNull(instant)),
   rank: list(number),
 });
+const ban = maybe(
+  orNull(
+    shape<Ban>({
+      when: text,
+      day: matches(/^\d{4}-\d\d-\d\d$/),
+      arrival: orNull(instant),
+      next_day: orNull(matches(/^\d{4}-\d\d-\d\d$/)),
+    }),
+  ),
+);
 const passes = distinct(
   shape<PassStatus>({
     name: text,
@@ -136,6 +147,7 @@ const passes = distinct(
     expires: orNull(instant),
     lon: maybe(lon),
     lat: maybe(lat),
+    ban,
   }),
   ({ name }: PassStatus) => name,
 );
@@ -149,6 +161,7 @@ const shut = distinct(
     expires: orNull(instant),
     lon,
     lat,
+    ban,
   }),
   ({ name }: PassStatus) => name,
 );

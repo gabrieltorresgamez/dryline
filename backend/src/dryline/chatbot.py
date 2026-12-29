@@ -191,6 +191,8 @@ def _pass(one: PassAnswer) -> dict[str, Any]:
     if one.date:
         found["as_of"] = one.date.isoformat()
         found["source"] = one.source
+    if one.ban:
+        found["closed_to_motorcycles"] = one.ban.when
     if one.expires:
         found["valid_until"] = one.expires.isoformat()
     return found
@@ -347,12 +349,17 @@ def _closures(checked: datetime | None) -> list[str]:
     return notes
 
 
+def _when(one: PassAnswer) -> str:
+    return f" to motorcycles {one.ban.when}" if one.ban else ""
+
+
 def _notes(found: SuggestionAnswer) -> list[str]:
     """What was left out and why, as in the app (FR21, FR22)."""
     notes = []
     for one in found.closed:
         reasons = [
-            f"{a_pass.name} is closed, as of {long_date(a_pass.date)}, source: {a_pass.source}"
+            f"{a_pass.name} is closed{_when(a_pass)}, as of {long_date(a_pass.date)}, "
+            f"source: {a_pass.source}"
             for a_pass in one.passes
             if a_pass.date
         ]
@@ -362,6 +369,19 @@ def _notes(found: SuggestionAnswer) -> list[str]:
                 "reported by the Federal Roads Office"
             )
         notes.append(f"Left out: {one.name}. {', '.join(reasons)}.")
+    # Not those of a ride, which has its own warning.
+    notes += [
+        f"The rides avoid {one.name}, which is closed{_when(one)}, as of {long_date(one.date)}, "
+        f"source: {one.source}."
+        + (
+            f" The first day without this ban is {long_date(one.ban.next_day)}, but the pass can "
+            "still be closed for other reasons then."
+            if one.ban.next_day
+            else ""
+        )
+        for one in found.passes_closed
+        if one.ban and not one.ban.arrival and one.date
+    ]
     if found.unknown:
         names = ", ".join(dict.fromkeys(name for one in found.unknown for name in one.passes))
         notes.append(
@@ -568,6 +588,11 @@ class Chatbot:
                     )
                 )
                 | {"lon": one.point.lon, "lat": one.point.lat}
+                | (
+                    {"closed_to_motorcycles": one.ban.when, "ban_source": one.ban.source}
+                    if one.ban and one.ban.applies_on(date)
+                    else {}
+                )
             )
         notes = [
             f"Dryline doesn't know a pass called {name!r}, so it can't say whether it is open."

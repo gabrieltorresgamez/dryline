@@ -186,6 +186,18 @@ export interface Closure {
   is_part_time: boolean;
 }
 
+/** The pass is only closed at certain times, and the ride or the search is about such a time. */
+export interface Ban {
+  /** Such as "on Sundays and public holidays, 09:00 to 16:00". */
+  when: string;
+  /** Of the ride or the search. */
+  day: string;
+  /** Of the ride. null: the pass is avoided. */
+  arrival: string | null;
+  /** The first one after it without the ban. */
+  next_day: string | null;
+}
+
 export interface PassStatus {
   name: string;
   status: "open" | "closed" | "unknown";
@@ -197,6 +209,7 @@ export interface PassStatus {
   /** Rides saved by an older version don't have it. */
   lon?: number;
   lat?: number;
+  ban?: Ban | null;
 }
 
 export interface Suggestions {

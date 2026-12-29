@@ -7,6 +7,8 @@ export type Level = "danger" | "caution";
 /** Every warning in the app, the most urgent first (FR18). The chatbot has the same order. */
 const LEVELS = {
   Closed: "danger",
+  "Closed when you get there": "danger",
+  "Closed on this day": "danger",
   "Closed near you": "danger",
   "Closed passes included": "danger",
   "Closed road": "danger",
@@ -64,8 +66,10 @@ export function onCard(loop: Loop, most: number): { shown: Brief[]; more: number
 }
 
 export function brief(loop: Loop): Brief[] {
-  const passes = (status: string) =>
-    loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
+  const passes = (status: string, isBanned = false) =>
+    loop.passes
+      .filter((pass) => pass.status === status && !!pass.ban === isBanned)
+      .map((pass) => pass.name);
   const unknown = passes("unknown");
   const name = (title: Title) => {
     if (title === "Pass status unknown")
@@ -73,6 +77,8 @@ export function brief(loop: Loop): Brief[] {
         ? `${unknown.length} unknown passes`
         : `Unknown pass: ${unknown[0]}`;
     if (title === "Closed") return `Closed: ${passes("closed").join(", ")}`;
+    if (title === "Closed when you get there")
+      return `Closed at that time: ${passes("closed", true).join(", ")}`;
     return title;
   };
   return warnings(loop).map(({ title }) => ({ title, name: name(title) }));
@@ -83,11 +89,14 @@ export function brief(loop: Loop): Brief[] {
  * that is only a bit different isn't new, but another pass or closure is.
  */
 export function noted(loop: Loop): string[] {
-  const passes = (status: string) =>
-    loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
+  const passes = (status: string, isBanned = false) =>
+    loop.passes
+      .filter((pass) => pass.status === status && !!pass.ban === isBanned)
+      .map((pass) => pass.name);
   const numbered = (all: unknown[]) => all.map((_, i) => (i ? `number ${i + 1}` : ""));
   const several: Partial<Record<Title, string[]>> = {
     Closed: passes("closed"),
+    "Closed when you get there": passes("closed", true),
     "Pass status unknown": passes("unknown"),
     "Possible closure on the way": numbered(loop.possible_closures),
     "High road with unknown status": numbered(loop.unknown_heights),
@@ -164,11 +173,23 @@ export function warnings(loop: Loop): Warning[] {
       text: `No fuel station that may be open is in reach with your reserve: ${where.join("; ")}. Look for one off your way before that.`,
     });
   }
-  const closed = loop.passes.filter((pass) => pass.status === "closed");
+  const closed = loop.passes.filter((pass) => pass.status === "closed" && !pass.ban);
   if (closed.length) {
     found.push({
       title: "Closed",
       text: `${closed.map((pass) => `${pass.name}, as of ${longDate(pass.date!)}`).join("; ")}. You can't ride there until ${closed.length > 1 ? "they open" : "it opens"}.`,
+    });
+  }
+  const banned = loop.passes.filter((pass) => pass.ban?.arrival);
+  if (banned.length) {
+    found.push({
+      title: "Closed when you get there",
+      text: banned
+        .map(
+          ({ name, date, ban }) =>
+            `${name}: no motorcycles ${ban!.when}, as of ${longDate(date!)}. You arrive around ${clock(ban!.arrival!)}.`,
+        )
+        .join(" "),
     });
   }
   if (loop.closed_road) {
