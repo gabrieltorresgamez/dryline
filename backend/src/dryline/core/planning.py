@@ -109,6 +109,7 @@ class Suggestions:
     unusable: tuple[str, ...] = ()
     needed: Needed | None = None
     has_others: bool = False  # Over the chosen passes, for a further search
+    unreachable: tuple[str, ...] = ()  # Chosen passes without a way from the start
 
 
 def track(loop: Loop, passes: dict[str, Pass], router: Router) -> Track:
