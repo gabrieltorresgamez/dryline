@@ -18,6 +18,7 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
 const updates: string[] = [];
 /** How the map was told to move to a ride. */
 const fits: object[] = [];
+const jumps: object[] = [];
 const painted: Record<string, unknown> = {};
 const below: Record<string, string> = {};
 const signs: Record<string, unknown> = {};
@@ -83,8 +84,14 @@ vi.mock("maplibre-gl", () => {
       // The line and its light edge belong together.
       offered.id = filters.offered === filters["offered-outline"] ? filters.offered : "differs";
     }
+    canvas?: HTMLCanvasElement;
     getCanvas() {
-      return document.createElement("canvas");
+      if (!this.canvas) {
+        this.canvas = document.createElement("canvas");
+        this.canvas.tabIndex = 0;
+        document.querySelector(".canvas")!.append(this.canvas);
+      }
+      return this.canvas;
     }
     setMaxZoom() {}
     setPaintProperty(id: string, name: string, value: unknown) {
@@ -112,21 +119,20 @@ vi.mock("maplibre-gl", () => {
       return { lng: (x * cos + y * sin) / 1000, lat: (x * sin - y * cos) / 1000 };
     }
     getBounds() {}
+    jumpTo(options: object) {
+      jumps.push(options);
+    }
     queryRenderedFeatures() {
       return [];
     }
   }
   class Other {}
   class Popup {
-    setLngLat = ([lon]: [number]) => {
-      this.at = lon;
-      return this;
-    };
+    setLngLat = () => this;
     addTo = () => this;
     content?: HTMLElement;
+    getElement = () => this.content;
     isOpen = () => !!this.content?.isConnected;
-    getLngLat = () => ({ lng: this.at });
-    at = 0;
     setDOMContent = (content: HTMLElement) => {
       this.content = content;
       document.body.append(content);
@@ -250,6 +256,51 @@ test("FR21, QR6: a sign for each closed pass says since when and who says so", a
   expect(screen.getByText(/Closed pass\./).hidden).toBe(true);
 });
 
+test("FR21: the signs of closed passes have names once there is space", async () => {
+  zoom = 8;
+  render(RideMap, { start: null, loops: [], selected: null, onpick: () => false, closed: [FURKA] });
+  const box = (await screen.findByRole("button", { name: /^Furka closed/ })).parentElement!;
+  expect(box.classList).not.toContain("near");
+  zoom = 9;
+  calls.zoom!({});
+  expect(box.classList).toContain("near");
+  zoom = 8;
+  calls.zoom!({});
+  expect(box.classList).not.toContain("near");
+});
+
+test("FR4, FR21: a tap on a sign picks the place under the finger, and with the keyboard the pass", async () => {
+  const picked = vi.fn(() => true);
+  const outside = vi.fn();
+  const props = { start: null, loops: [], selected: null, onpick: picked };
+  const { container } = render(RideMap, { ...props, closed: [FURKA] });
+  const sign = await screen.findByRole("button", { name: /^Furka closed/ });
+  container.addEventListener("click", outside);
+  await fireEvent.click(sign, { detail: 1, clientX: 8435, clientY: -46_590 });
+  expect(picked).toHaveBeenLastCalledWith([8.435, 46.59]);
+  await fireEvent.click(sign, { detail: 0 });
+  expect(picked).toHaveBeenLastCalledWith([8.415, 46.5726]);
+  expect(outside).not.toHaveBeenCalled(); // Or the map would pick a place too.
+});
+
+test("QR6: a sign out of sight comes into sight with the focus, and the focus is never lost", async () => {
+  const susten = { ...FURKA, name: "Susten", lon: 8.4466 };
+  const props = { start: null, loops: [], selected: null, onpick: () => false };
+  const { rerender } = render(RideMap, { ...props, closed: [FURKA, susten] });
+  const sign = (name: string) => screen.findByRole("button", { name: new RegExp(`^${name} cl`) });
+  jumps.length = 0;
+  (await sign("Furka")).focus(); // In jsdom, the map has no size, so everything is out of sight.
+  expect(jumps).toEqual([{ center: [8.415, 46.5726] }]);
+  await rerender({ closed: [FURKA] });
+  expect(document.activeElement).toBe(await sign("Furka"));
+  await fireEvent.click(await sign("Furka"));
+  screen.getByRole("link", { name: "Source for Furka" }).focus();
+  await rerender({ closed: [FURKA, susten] });
+  expect(document.activeElement).toBe(await sign("Furka"));
+  await rerender({ closed: [susten] });
+  expect(document.activeElement?.tagName).toBe("CANVAS");
+});
+
 test("QR6: the map is at the next ride after 0.3 s, however far the rider has zoomed in", async () => {
   const { rerender } = show(false);
   await vi.waitFor(() => expect(fits).not.toHaveLength(0));
@@ -370,9 +421,10 @@ test("FR24: the map and the chart show the same place on the ride", async () => 
     },
   });
   await vi.waitFor(() => expect(shown.route).toBeTruthy());
-  const at = (lng: number, lat: number) => ({
+  const at = (lng: number, lat: number, target = document.body as Element) => ({
     lngLat: { lng, lat },
     point: { x: lng * 1000, y: -lat * 1000 },
+    originalEvent: { target },
   });
   await vi.waitFor(() => {
     calls.mousemove!(at(8.6, 47.05));
@@ -417,12 +469,18 @@ test("QR21: a grey ride can be chosen on the map, but not where the orange one i
     onselect: (loop: Loop) => chosen.push(loop.name),
   });
   await vi.waitFor(() => expect(shown.others?.features).toHaveLength(1));
-  const at = (lng: number, lat: number) => ({
+  const at = (lng: number, lat: number, target = document.body as Element) => ({
     lngLat: { lng, lat },
     point: { x: lng * 1000, y: -lat * 1000 },
+    originalEvent: { target },
   });
   calls.mousemove!(at(8.69, 47.053));
   expect(offered).toEqual({ id: "grey", text: "Click to select: Ibergeregg (98 km)" });
+  const sign = document.createElement("button"); // Of a closed pass. A click would open it.
+  sign.className = "closed";
+  calls.mousemove!(at(8.69, 47.053, sign));
+  expect(offered).toEqual({ id: "", text: "" });
+  calls.mousemove!(at(8.69, 47.053));
   calls.mouseout!({});
   expect(offered).toEqual({ id: "", text: "" });
   await rerender({ pointed: props.loops.find((loop) => loop.id === "grey") }); // On its card
@@ -480,6 +538,7 @@ test("QR21, FR24: a grey ride is also found on a map that the rider has turned",
     calls.mousemove!({
       lngLat: { lng, lat },
       point: { x: x * cos - y * sin, y: x * sin + y * cos },
+      originalEvent: { target: document.body },
     });
     expect(offered.id, `turned by ${eighths * 45} degrees`).toBe("grey");
   }

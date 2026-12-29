@@ -1270,6 +1270,16 @@ test("FR22: made loops avoid passes with an unknown status, unless the rider wan
   await vi.waitFor(() => expect(screen.queryByText(/avoids some passes/)).toBeNull());
 });
 
+const SHUT = {
+  name: "Furka",
+  status: "closed" as const,
+  date: "2026-12-26",
+  expires: null,
+  source: "https://x.ch/closed",
+  lon: 8.6,
+  lat: 47.2,
+};
+
 test("FR21, FR22: closed passes nearby are named, and nothing says that they can be included", async () => {
   const pass = { status: "closed" as const, date: "2026-12-26", expires: null };
   const passes_closed = [
@@ -1278,7 +1288,8 @@ test("FR21, FR22: closed passes nearby are named, and nothing says that they can
     { ...pass, name: "Klausen", source: "https://x.ch/klausen", lon: 8.6, lat: 47.2 },
   ];
   const answer = { ...FOUND, passes_closed, avoids_unknown: true };
-  answers["/api/suggestions"] = () => Response.json({ ...NONE, passes_closed });
+  // The second answer is newer.
+  answers["/api/suggestions"] = () => Response.json({ ...NONE, passes_closed: [] });
   answers["/api/generated"] = () => Response.json({ ...answer, loops: [MADE] });
   await findLoops();
   await screen.findByText(/Dryline made/);
@@ -4402,6 +4413,9 @@ test("FR29, QR14: a damaged, foreign, or too large copy changes nothing", async 
     bad((copy) => (copy.rides[0].plan = null)),
     bad((copy) => (copy.preferences.breaks = "<b>")),
     bad((copy) => (copy.passes = [{}])),
+    ...[{ lon: undefined }, { date: null }, { status: "open" }].map((wrong) =>
+      bad((copy) => (copy.rides[0].found.passes_closed = [{ ...SHUT, ...wrong }])),
+    ),
     bad((copy) => (copy.view = "other")),
     bad((copy) => copy.rides[0].found.loops[0].passes.push(copy.rides[0].found.loops[0].passes[0])),
     bad((copy) => (copy.rides[0].plan.own.notes = ["Same", "Same"])),
