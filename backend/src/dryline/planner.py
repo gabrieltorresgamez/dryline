@@ -7,6 +7,7 @@ from functools import cache
 from typing import Protocol
 
 from dryline.core.area import Area
+from dryline.core.chosen import better_directions, ways_over
 from dryline.core.closures import (
     Closure,
     Closures,
@@ -53,6 +54,10 @@ class OutsideError(Exception):
     """A place is outside the covered area (FR49)."""
 
 
+class UnknownPassError(Exception):
+    """The rider chose a pass that isn't there (any more)."""
+
+
 class ContentStore(Protocol):
     @property
     def current(self) -> Content: ...
@@ -79,6 +84,7 @@ class Found:
     closures_checked: datetime | None
     # Passes that the search avoided because of a ban (FR61). None for the rider's own rides.
     banned: frozenset[str] = frozenset()
+    chosen: tuple[str, ...] = ()  # Passes that all rides should have (FR62)
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +100,7 @@ class Ranked:
     closures_checked: datetime | None
     disruptions: tuple[Disruption, ...]  # Everywhere, and at any time
     banned: frozenset[str]
+    chosen: tuple[str, ...]
 
 
 def is_closed(ride: Suggestion, known: Mapping[str, KnownStatus]) -> bool:
@@ -162,6 +169,19 @@ class HereGenerator:
         shown: tuple[Shown, ...] = (),
         first: Callable[[Suggestions], None] | None = None,
     ) -> Suggestions:
+        if ride.chosen:
+            return ways_over(
+                ride,
+                passes,
+                statuses,
+                closures,
+                road_places,
+                preferring(self._router, roads),
+                self._height,
+                others_waiting=others_waiting,
+                towns=self._towns,
+                shown=shown,
+            )
         return generate(
             ride,
             passes,
@@ -359,13 +379,15 @@ class Planner:
         self._check_area([ride.start, *([ride.end] if ride.end else [])])
         self._check_area([stop for one in shown for stop in one.stops])
         passes = self._shown.content.passes
+        if any(one not in passes for one in ride.chosen):
+            raise UnknownPassError
         checked, closures, known, banned = self._closed(passes, ride, leave)
         ride, allowed, avoided = _ahead(ride, passes, known, closures, banned)
 
         def as_found(some: Suggestions) -> Found:
             some = _with_closed_roads(some, ride, closures)
             places = tuple(spots(one.legs, self._height) for one in some.fitting)
-            return Found(some, places, passes, known, checked, banned)
+            return Found(some, places, passes, known, checked, banned, ride.chosen)
 
         found = self._generator(
             ride,
@@ -548,6 +570,8 @@ class Planner:
                 *rank_of(pair[0], pair[1], limits),
             )
         )
+        if any(one.loop.id.endswith("-back") for one in fitting):
+            assessed = [assessed[i] for i in better_directions(assessed)]
         return Ranked(
             tuple(assessed),
             found.suggestions,
@@ -558,4 +582,5 @@ class Planner:
             found.closures_checked,
             self._closures.disruptions,
             found.banned,
+            found.chosen,
         )

@@ -35,6 +35,7 @@ from dryline.adapters.radar import (
 from dryline.adapters.rain import HOUR, NO_FORECAST, RainSource
 from dryline.content import ContentError
 from dryline.core.bans import Ban
+from dryline.core.chosen import MOST_CHOSEN
 from dryline.core.closures import (
     FEDRO,
     Closure,
@@ -92,6 +93,7 @@ from dryline.planner import (
     OutsideError,
     Planner,
     Ranked,
+    UnknownPassError,
     Ways,
     fitting,
     is_closed,
@@ -225,6 +227,16 @@ class GeneratedRequest(SuggestionRequest):
     shown: Annotated[list[ShownRequest], Field(max_length=MOST_SHOWN)] = []
     # The first loops as soon as they are ready, and the others in a second line of JSON.
     in_parts: bool = False
+    # Ids of passes that a round trip must include, in any order (FR62).
+    passes: Annotated[
+        list[Annotated[str, Field(max_length=60)]], Field(max_length=MOST_CHOSEN)
+    ] = []
+
+    @model_validator(mode="after")
+    def _only_round_trips(self) -> "GeneratedRequest":
+        if self.passes and self.end:
+            raise ValueError("Chosen passes are only for round trips.")
+        return self
 
 
 class OwnRideRequest(BaseModel):
@@ -510,6 +522,11 @@ class ClosedPlaceAnswer(BaseModel):
     ban: BanAnswer | None  # It is only closed at certain times (FR61).
 
 
+class NeededAnswer(BaseModel):
+    riding_seconds: float
+    break_seconds: float
+
+
 class LoopAnswer(BaseModel):
     id: str
     name: str
@@ -523,6 +540,10 @@ class LoopAnswer(BaseModel):
     avoided: list[
         PassAnswer
     ] = []  # With a ban, so the ride goes around them. Only own rides (FR61)
+    # If the rider chose passes (FR62): the names of those that it doesn't cross, and of others that
+    # it does.
+    missing: list[str] = []
+    also: list[str] = []
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
     disruptions: list[DisruptionAnswer]
@@ -570,6 +591,11 @@ class SuggestionAnswer(BaseModel):
     # Of the best of these loops, without days that none fits. None: not known, or not asked for.
     best_days: list[DayAnswer] | None = None
     has_more: bool = False  # The other loops come in the next line.
+    # If the rider chose passes (FR62): those that can't be used, and what all others need together
+    # if that is too long.
+    not_usable: list[PassAnswer] = []
+    needed: NeededAnswer | None = None
+    has_others: bool = False  # Another search finds more.
 
 
 def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None:
@@ -772,6 +798,10 @@ def _loop_answer(
         dead_end_metres=found.dead_end_metres,
         passes=[_pass_answer(name, ranked, found) for name in found.passes],
         avoided=[_pass_answer(name, ranked, found) for name in found.avoided],
+        missing=[ranked.passes[name].name for name in found.missing],
+        also=[ranked.passes[name].name for name in found.passes if name not in ranked.chosen]
+        if ranked.chosen
+        else [],
         unknown_heights=[
             HighPlaceAnswer(metres=spot.metres, height=spot.height)
             for spot in unknown_heights(
@@ -873,6 +903,14 @@ def _suggestion_answer(
         available=len(found.fitting) + len(found.too_long) + len(found.closed) + len(found.unknown),
         closures_checked=ranked.closures_checked,
         passes_closed=closed,
+        not_usable=[_pass_answer(name, ranked) for name in found.unusable],
+        needed=NeededAnswer(
+            riding_seconds=found.needed.riding.total_seconds(),
+            break_seconds=found.needed.breaks.total_seconds(),
+        )
+        if found.needed
+        else None,
+        has_others=found.has_others,
     )
 
 
@@ -1060,6 +1098,10 @@ def create_app(
         except OutsideError:
             raise HTTPException(
                 422, "Part of this is outside Switzerland. Dryline only covers Switzerland."
+            ) from None
+        except UnknownPassError:
+            raise HTTPException(
+                422, "Dryline doesn't know one of these passes any more. Reload the page."
             ) from None
         except TooLongError:
             raise HTTPException(422, TOO_LONG) from None
@@ -1352,6 +1394,7 @@ def create_app(
         if planner is None:
             raise HTTPException(503, STILL_LOADING)
         ride, leave, back, now = asked(request)
+        ride = replace(ride, chosen=tuple(request.passes))
         shown = tuple(
             Shown(one.name, tuple(Point(stop.lon, stop.lat) for stop in one.stops), one.is_picked)
             for one in request.shown
@@ -1388,7 +1431,8 @@ def create_app(
             finally:
                 waiting -= 1
             made = found.suggestions
-            if others and not ride.end and not made.fitting and (shown or not made.avoids_unknown):
+            is_short = shown or not made.avoids_unknown
+            if others and not (ride.end or ride.chosen or made.fitting) and is_short:
                 raise HTTPException(503, MANY_SEARCHING)  # With more time, there can be loops.
             return found
 
