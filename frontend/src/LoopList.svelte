@@ -13,13 +13,11 @@
   import ClosedNear from "./ClosedNear.svelte";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
+  import Dangers from "./Dangers.svelte";
   import { duration, isLink, kilometres, longDate, shortName, wordFor } from "./format";
   import Sources from "./Sources.svelte";
-  import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
-  import WarningIcon from "./WarningIcon.svelte";
-  import { levelOf, onCard } from "./warnings";
   import { type Snippet, tick } from "svelte";
   import { flip } from "svelte/animate";
   import { prefersReducedMotion } from "svelte/motion";
@@ -30,7 +28,6 @@
     busy,
     making,
     isOneWay,
-    isRest = false,
     start,
     hasMaps,
     includesUnknown,
@@ -49,8 +46,6 @@
     making: Making;
     /** All of them are ways to another place, made by Dryline. */
     isOneWay: boolean;
-    /** The first one that Dryline didn't make is the rest of a ride that has begun. */
-    isRest?: boolean;
     start: Position;
     /** On each card, where no map is beside the list. */
     hasMaps: boolean;
@@ -101,15 +96,6 @@
   const said = $derived.by(() => {
     const { isBusy, count, added, problem } = making;
     if (added !== undefined) return ""; // Said at the end of the list, where the button is
-    if (isRest) {
-      const plan = found.loops.find((loop) => loop.id === "rest")!;
-      if (!isTrouble(plan)) return "Nothing on it needs your attention. Stay on your ride.";
-      if (isBusy) return "Looking for ways with better weather…";
-      if (problem) return "";
-      return isBetter(found.loops[0]!, plan)
-        ? "There is something better than riding on as planned now. The best comes first."
-        : "Dryline found nothing better than riding on as planned now.";
-    }
     if (isBusy && count) return `${count} so far. Looking for more ${what}s…`;
     if (isBusy)
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
@@ -140,7 +126,6 @@
   });
   const canAdd = $derived(
     !isOneWay &&
-      !isRest &&
       making.count > 0 &&
       (making.added === undefined
         ? !making.isBusy
@@ -157,14 +142,12 @@
     if (!canAdd) end?.focus({ preventScroll: true }); // The button is gone.
   }
 
-  const MOST = 3; // Warnings on a card. The ride itself names all of them.
-  const cards = $derived(found.loops.map((loop) => ({ loop, ...onCard(loop, MOST) })));
   const what = $derived(wordFor(isOneWay, found.loops));
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
 
   /** One line, in the place of the one that is there during a search. */
   const order = $derived.by(() => {
-    if (isRest || !outlooks.length || (making.isBusy && making.added === undefined)) return "";
+    if (!outlooks.length || (making.isBusy && making.added === undefined)) return "";
     const isOver =
       !outlooks.includes("dry") && !outlooks.includes("within") && outlooks.includes("over");
     const limits = outlooks.includes("unknown")
@@ -206,8 +189,7 @@
 
 <section aria-labelledby="loops-title">
   <h2 id="loops-title" tabindex="-1">
-    {#if isRest}The rest of your ride
-    {:else if includesClosed && found.loops.some(isClosed)}
+    {#if includesClosed && found.loops.some(isClosed)}
       {found.loops.length} {what}{found.loops.length > 1 ? "s" : ""}, also over closed passes
     {:else if found.loops.length === 1}One {what} fits your day
     {:else if found.loops.length}{found.loops.length} {what}s fit your day
@@ -216,7 +198,7 @@
     {:else if found.unknown.length || found.avoids_unknown}No {what} is known to be open
     {:else}No {what} fits your day{/if}
   </h2>
-  {#if !isRest && (found.loops.length || making.isBusy)}{@render days()}{/if}
+  {#if found.loops.length || making.isBusy}{@render days()}{/if}
 
   <p role="status" class={{ hidden: !said && !order }}>
     <span class={{ hidden: order }}>{said}</span>
@@ -300,7 +282,7 @@
   {/each}
 
   <ul class={["cards", { busy }]} inert={busy}>
-    {#each cards as { loop, shown, more }, i (loop.id)}
+    {#each found.loops as loop, i (loop.id)}
       <li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 280 }}>
         <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
         <button
@@ -349,19 +331,7 @@
               </span>
             {/if}
             {#if hasMaps}<span class="picture"><CardMap line={loop.line} /></span>{/if}
-            {#if shown.length}
-              <span class="dangers label">
-                {#each shown as { title, name } (title)}
-                  <span class={levelOf(title)}>
-                    <WarningIcon level={levelOf(title)} />
-                    {name}
-                  </span>
-                {/each}
-                {#if more}
-                  <span class="rest">+{more} more</span>
-                {/if}
-              </span>
-            {/if}
+            <Dangers {loop} />
           </span>
         </button>
       </li>
@@ -372,7 +342,7 @@
       </li>
     {/each}
   </ul>
-  {#if hasMaps && cards.length}
+  {#if hasMaps && found.loops.length}
     <p class="credit">
       Maps <a href="https://www.swisstopo.admin.ch">© swisstopo</a>, routes
       <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
@@ -389,12 +359,7 @@
     </button>
   {/if}
   {#if !includesClosed}
-    <ClosedNear
-      passes={found.passes_closed ?? []}
-      {start}
-      {busy}
-      onplan={isRest ? null : () => onclosed(true)}
-    />
+    <ClosedNear passes={found.passes_closed ?? []} {start} {busy} onplan={() => onclosed(true)} />
   {/if}
   {#if !includesUnknown && (found.unknown.length || found.avoids_unknown)}
     <Warning title="Pass status unknown">
@@ -557,37 +522,6 @@
     border: 1px solid var(--ink);
     border-radius: var(--radius-sm);
     font-weight: 600;
-  }
-
-  .dangers {
-    --icon: 1.25rem;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.375rem;
-  }
-
-  .dangers > span {
-    position: relative;
-    display: flex;
-    gap: 0.25rem;
-    align-items: center;
-    min-width: 0;
-    padding: 0.125rem var(--space-2) 0.125rem 0.25rem;
-    border: 1px solid var(--caution-line);
-    border-radius: var(--radius-sm);
-    background: var(--caution);
-    font-weight: 600;
-  }
-
-  .dangers > .danger {
-    border-color: var(--danger-line);
-    background: var(--danger);
-  }
-
-  .dangers > .rest {
-    padding-left: var(--space-2);
-    border-color: var(--border);
-    background: var(--canvas);
   }
 
   @media (hover: hover) and (pointer: fine) {

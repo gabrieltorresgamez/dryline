@@ -8,6 +8,7 @@
     loop,
     roads,
     meeting = null,
+    canShare = true,
     look = "control",
   }: {
     /** null while it isn't ready. */
@@ -15,6 +16,8 @@
     roads: Roads;
     /** Where the ride starts, if that isn't the rider's own start. */
     meeting?: string | null;
+    /** Whether the rider can choose a meeting point on this screen. */
+    canShare?: boolean;
     look?: "control" | "quiet";
   } = $props();
 
@@ -23,7 +26,7 @@
       title: "Google gets this route",
       text: meeting
         ? `It starts at the meeting point, ${meeting}. Your own start isn't included. Google also gets your IP address.`
-        : "Your start location and the place where the ride ends are included, so Google can guess where you live, or where you are now. To leave your start out, choose a meeting point under “Share” first. Google also gets your IP address.",
+        : `Your start location and the place where the ride ends are included, so Google can guess where you live, or where you are now.${canShare ? " To leave your start out, choose a meeting point under “Share” first." : ""} Google also gets your IP address.`,
     },
     {
       title: "Google may choose other roads",

@@ -8,18 +8,26 @@ const EDGE = 16; // Pixels around the ride, for the dot at the start
 const FINEST = 20; // Metres in one pixel, so that a very short ride still shows where it is
 const RADIUS = 6_378_137; // Of the Web Mercator projection
 
+const project = ([lon, lat]: Position): [number, number] => [
+  (RADIUS * lon * Math.PI) / 180,
+  RADIUS * Math.asinh(Math.tan((lat * Math.PI) / 180)),
+];
+
 /** The whole ride in a small still picture, and the address of the map behind it. */
-export function cardMap(line: Position[], width: number, height: number) {
-  const places = line.map(([lon, lat]) => [
-    (RADIUS * lon * Math.PI) / 180,
-    RADIUS * Math.asinh(Math.tan((lat * Math.PI) / 180)),
-  ]);
+export function cardMap(
+  line: Position[],
+  width: number,
+  height: number,
+  others: Position[][] = [],
+  here: Position | null = null,
+) {
+  const places = [line, ...others, here ? [here] : []].flat().map(project);
   let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of places) {
-    west = Math.min(west, x!);
-    south = Math.min(south, y!);
-    east = Math.max(east, x!);
-    north = Math.max(north, y!);
+    west = Math.min(west, x);
+    south = Math.min(south, y);
+    east = Math.max(east, x);
+    north = Math.max(north, y);
   }
   const scale = Math.max(
     (east - west) / (width - 2 * EDGE),
@@ -28,14 +36,21 @@ export function cardMap(line: Position[], width: number, height: number) {
   );
   const left = (west + east - width * scale) / 2;
   const top = (south + north + height * scale) / 2;
-  const points: [number, number][] = [];
-  places.forEach(([x, y], i) => {
-    const point: [number, number] = [(x! - left) / scale, (top - y!) / scale];
-    const last = points.at(-1);
-    // Closer ones can't be seen, and rides have thousands.
-    if (!last || i === places.length - 1 || Math.hypot(point[0] - last[0], point[1] - last[1]) > 1)
-      points.push(point);
-  });
+  const pointAt = (place: Position): [number, number] => {
+    const [x, y] = project(place);
+    return [(x - left) / scale, (top - y) / scale];
+  };
+  const draw = (line: Position[]) => {
+    const points: [number, number][] = [];
+    line.forEach((place, i) => {
+      const point = pointAt(place);
+      const last = points.at(-1);
+      // Closer ones can't be seen, and rides have thousands.
+      if (!last || i === line.length - 1 || Math.hypot(point[0] - last[0], point[1] - last[1]) > 1)
+        points.push(point);
+    });
+    return points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" ");
+  };
   const box = [left, top - height * scale, left + width * scale, top].map(Math.round);
   const query = new URLSearchParams({
     SERVICE: "WMS",
@@ -50,8 +65,11 @@ export function cardMap(line: Position[], width: number, height: number) {
     FORMAT: "image/jpeg",
   });
   return {
-    start: points[0]!,
-    points: points.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(" "),
+    start: pointAt(line[0]!),
+    end: pointAt(line.at(-1)!),
+    here: here && pointAt(here),
+    points: draw(line),
+    others: others.map(draw),
     url: `https://wms.geo.admin.ch/?${query}`,
   };
 }
