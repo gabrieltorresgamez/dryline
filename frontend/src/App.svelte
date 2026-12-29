@@ -291,6 +291,33 @@
     share = null; // It was on another ride, or nothing would explain it any more.
   });
 
+  /** How far each screen is from the start, so that the next one comes from the right side. */
+  const depth = $derived.by(() => {
+    if (isMapOnTop) return 30;
+    if (isPassport) return 20;
+    if (view === "form") return isWelcome ? 0 : 2;
+    if (view === "shared") return 5; // The form lists it, too.
+    // The rest of a ride is asked for on any of the screens after the list.
+    const rest = leaveTrip ? 10 : 0;
+    if (view === "own") return rest + (showsEditor ? 6 : 5);
+    return rest + (isOpen || isSurprise ? 4 : 3);
+  });
+  let panel: HTMLElement;
+  let passport = $state<HTMLElement>();
+  let mapView: HTMLElement;
+  let last: number | null = null; // null: the page is only being opened.
+  $effect(() => {
+    const now = depth;
+    if (last !== null && now !== last) {
+      const screen = now === 30 ? mapView : now === 20 ? passport! : panel;
+      const side = now > last ? "from-right" : "from-left";
+      screen.classList.add(side);
+      screen.getBoundingClientRect(); // It has to start there.
+      screen.classList.remove(side);
+    }
+    if (last !== null) last = now;
+  });
+
   function showView(simple: boolean) {
     isSimple = simple;
     aim = "start"; // The other field is gone.
@@ -1078,7 +1105,11 @@
     backToForm();
   }
 
-  onMount(openLink);
+  onMount(async () => {
+    void openLink();
+    await tick();
+    last = depth;
+  });
 
   /** A forecast can get old while the page stays open. */
   function age() {
@@ -1391,7 +1422,7 @@
     <div class="side" inert={isMapOnTop} bind:offsetWidth={sideWidth}>
       <div class="scroll">
         {#if isPassport}
-          <div class="panel">
+          <div class="panel" bind:this={passport}>
             <Passport
               {stamps}
               news={passportNews}
@@ -1406,7 +1437,7 @@
             />
           </div>
         {/if}
-        <div class={["panel", view]} hidden={isPassport}>
+        <div class={["panel", view]} hidden={isPassport} bind:this={panel}>
           <!-- Hidden instead of removed, so your entries stay. -->
           {#if view === "form" && isWelcome}
             <Welcome
@@ -1702,7 +1733,7 @@
         </div>
       {/if}
     </div>
-    <div class={["view", { open: isMapOpen }]}>
+    <div class={["view", { open: isMapOpen }]} bind:this={mapView}>
       {#if isSide.current}
         <button
           type="button"
@@ -1813,6 +1844,7 @@
 
   .scroll {
     position: relative; /* For hidden texts, which would make the page longer. */
+    overflow-x: clip; /* While a screen comes from the right */
   }
 
   .summary {
@@ -1898,6 +1930,29 @@
   /* As high as the longer text, so that nothing moves once the ride is calculated again. */
   .seen {
     min-height: 3lh;
+  }
+
+  /* The one before is gone at once, and everything can be used while the new one moves. */
+  .panel,
+  .view {
+    transition:
+      opacity 180ms var(--ease-out),
+      translate 180ms var(--ease-out);
+  }
+
+  :global(:is(.from-left, .from-right)) {
+    opacity: 0;
+    transition: none !important;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    :global(.from-left) {
+      translate: -12px;
+    }
+
+    :global(.from-right) {
+      translate: 12px;
+    }
   }
 
   /* In sight wherever the rider is on the page. */
