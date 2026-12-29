@@ -7,7 +7,15 @@ from functools import cache
 from typing import Protocol
 
 from dryline.core.area import Area
-from dryline.core.closures import Closure, Closures, Disruption, during, statuses
+from dryline.core.closures import (
+    Closure,
+    Closures,
+    Disruption,
+    as_if_open,
+    during,
+    on_the_way,
+    statuses,
+)
 from dryline.core.content import Content, KnownStatus, Pass
 from dryline.core.fuel import RoutePlace, places_along, without_detour
 from dryline.core.generating import Shown, generate, riding_quality
@@ -165,6 +173,32 @@ def preferring(router: Engine, roads: Roads) -> Router:
     return router if roads == USUAL_ROADS else router.preferring(roads)
 
 
+def _ahead(
+    ride: Ride,
+    passes: Mapping[str, Pass],
+    known: dict[str, KnownStatus],
+    closures: tuple[Closure, ...],
+) -> tuple[Ride, dict[str, KnownStatus], tuple[Closure, ...]]:
+    """What the search may use. With closed passes, also unknown ones (FR21)."""
+    if not ride.include_closed:
+        return ride, known, closures
+    passes, closures = as_if_open(passes, closures, ride.day)
+    return replace(ride, include_unknown=True), statuses(passes, closures, ride.day), closures
+
+
+def _with_closed_roads(
+    found: Suggestions, ride: Ride, closures: tuple[Closure, ...]
+) -> Suggestions:
+    """The search didn't know the winter closures if it included closed passes."""
+    if not ride.include_closed:
+        return found
+    fitting = []
+    for one in found.fitting:
+        road, possible = on_the_way([point for leg in one.legs for point in leg.line], closures)
+        fitting.append(replace(one, closed_road=road, possible_closures=possible))
+    return replace(found, fitting=tuple(fitting))
+
+
 def fitting(
     found: Found,
     room: timedelta,
@@ -285,7 +319,9 @@ class Planner:
         router = self._router(roads)
         if roads not in shown.tracks:
             shown.tracks[roads] = self._tracks(shown.content, router)
-        found = suggest(ride, shown.tracks[roads], passes, known, closures, router)
+        ride, allowed, avoided = _ahead(ride, passes, known, closures)
+        found = suggest(ride, shown.tracks[roads], passes, allowed, avoided, router)
+        found = _with_closed_roads(found, ride, closures)
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
 
@@ -311,16 +347,18 @@ class Planner:
         self._check_area([stop for one in shown for stop in one.stops])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
+        ride, allowed, avoided = _ahead(ride, passes, known, closures)
 
         def as_found(some: Suggestions) -> Found:
+            some = _with_closed_roads(some, ride, closures)
             places = tuple(spots(one.legs, self._height) for one in some.fitting)
             return Found(some, places, passes, known, checked)
 
         found = self._generator(
             ride,
             passes,
-            known,
-            closures,
+            allowed,
+            avoided,
             self._road_places,
             roads,
             others_waiting=others_waiting,

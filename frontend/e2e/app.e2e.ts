@@ -553,6 +553,17 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await expect(page.getByRole("button", { name: "Include unknown passes" })).toBeVisible();
   await expect(page.locator(".holder")).toHaveCount(0);
 
+  const title = page.locator("#loops-title");
+  await press(page, page.locator("#plan-closed"), title);
+  await expect(page.getByText("Closed passes included")).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await expect(title).toHaveText(/also over closed passes/);
+  await expect(box).toHaveCount(0);
+  await checkAccessibility(page, "list with closed passes");
+  await press(page, page.locator("#leave-closed"), title);
+  await expect(box).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+
   expect(wrong).toEqual([]);
   // Some browsers have no map without a screen.
   if (!(await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")))) return;

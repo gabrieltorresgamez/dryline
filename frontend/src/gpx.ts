@@ -1,4 +1,5 @@
-import { ApiError, type Loop, type Position } from "./api";
+import { ApiError, isClosed, type Loop, type Position } from "./api";
+import { longDate } from "./format";
 import { toSwissGrid } from "./swisstopo";
 
 const ESCAPES: Record<string, string> = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" };
@@ -38,15 +39,25 @@ export function gpx(loop: Loop, way: string, isFromLoop: boolean): string {
   const credit = isFromLoop
     ? " Loop: Dryline contributors, CC BY-SA 4.0, https://creativecommons.org/licenses/by-sa/4.0/."
     : "";
+  // Devices show the name, and often not the description.
+  const name = isClosed(loop) ? `Closed: ${loop.name}` : loop.name;
+  const closed = loop.passes
+    .filter(({ status }) => status === "closed")
+    .map(({ name, date, source }) => `${name}, as of ${longDate(date!)} (${source})`);
+  if (loop.closed_road)
+    closed.push(
+      `a road on the way, as of ${longDate(loop.closed_road.updated)} (Federal Roads Office)`,
+    );
+  const warning = closed.length ? ` Closed when this file was saved: ${closed.join("; ")}.` : "";
   const points = thin(loop.line).map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Dryline" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">
 <metadata>
-<name>${xml(loop.name)}</name>
-<desc>${xml(`${way}. Road signs and actual conditions come first. Roads: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright.${credit}`)}</desc>
+<name>${xml(name)}</name>
+<desc>${xml(`${way}.${warning} Road signs and actual conditions come first. Roads: © OpenStreetMap contributors, ODbL, https://www.openstreetmap.org/copyright.${credit}`)}</desc>
 </metadata>
 <trk>
-<name>${xml(loop.name)}</name>
+<name>${xml(name)}</name>
 <trkseg>
 ${points.join("\n")}
 </trkseg>

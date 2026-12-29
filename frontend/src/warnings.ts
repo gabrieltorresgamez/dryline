@@ -8,6 +8,7 @@ export type Level = "danger" | "caution";
 const LEVELS = {
   Closed: "danger",
   "Closed near you": "danger",
+  "Closed passes included": "danger",
   "Closed road": "danger",
   "Thunderstorm possible": "danger",
   "Ice possible": "danger",
@@ -166,14 +167,14 @@ export function warnings(loop: Loop): Warning[] {
   if (closed.length) {
     found.push({
       title: "Closed",
-      text: `${closed.map((pass) => `${pass.name}, as of ${longDate(pass.date!)}`).join("; ")}. Your stops leave no way around it.`,
+      text: `${closed.map((pass) => `${pass.name}, as of ${longDate(pass.date!)}`).join("; ")}. You can't ride there until ${closed.length > 1 ? "they open" : "it opens"}.`,
     });
   }
   if (loop.closed_road) {
     const { metres, updated } = loop.closed_road;
     found.push({
       title: "Closed road",
-      text: `Around ${kilometres(metres)} from the start, reported by the Federal Roads Office. Last change: ${longDate(updated)}. Your stops leave no way around it.`,
+      text: `Around ${kilometres(metres)} from the start, reported by the Federal Roads Office. Last change: ${longDate(updated)}. You can't ride there until it opens.`,
     });
   }
   const unknown = loop.passes.filter((pass) => pass.status === "unknown").map((pass) => pass.name);

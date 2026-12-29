@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 
-from dryline.core.closures import Closure, during, on_the_way, ridden_places, statuses
+from dryline.core.closures import Closure, as_if_open, during, on_the_way, ridden_places, statuses
 from dryline.core.content import (
     KnownStatus,
     Loop,
@@ -45,6 +45,7 @@ class OwnRide:
     leave: datetime
     back: datetime
     breaks: timedelta | None = None
+    include_closed: bool = False  # Stays on closed passes, to plan ahead (FR21).
 
 
 def own_ride(
@@ -54,11 +55,17 @@ def own_ride(
     router: Router,
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
     """Goes around closed roads and passes if it can. Otherwise the answer names them (FR21)."""
+
+    def closed_on(found: tuple[Suggestion, dict[str, KnownStatus]]) -> tuple[Point, ...]:
+        if ride.include_closed:
+            found = _described(ride, found[0].legs, *as_if_open(passes, closures, ride.day))
+        return _closed_places(*found, passes)
+
     check_length(ride.stops)
     first = found = _described(ride, router.route(ride.stops), passes, closures)
     avoid: list[Point] = []
     for _ in range(WAYS_AROUND):
-        closed = _closed_places(*found, passes)
+        closed = closed_on(found)
         if not closed:
             return found
         avoid += closed
@@ -66,7 +73,7 @@ def own_ride(
             found = _described(ride, router.route(ride.stops, avoid), passes, closures)
         except (NoRouteError, TooLongError):
             return first
-    return first if _closed_places(*found, passes) else found
+    return first if closed_on(found) else found
 
 
 def _described(
