@@ -23,6 +23,8 @@ const LEVELS = {
   "Unknown passes included": "caution",
   "Unknown passes left out": "caution",
   "Your passes don't all fit": "caution",
+  "No way to your passes": "caution",
+  "Some of your passes left out": "caution",
   "Possible closure on the way": "caution",
   "High road with unknown status": "caution",
   "Wet roads possible": "caution",

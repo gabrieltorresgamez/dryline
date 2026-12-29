@@ -7,7 +7,7 @@ from datetime import timedelta
 from itertools import combinations, pairwise, permutations
 
 import pytest
-from test_generating import CLOSED, DAY, OPEN, START, StraightRoads
+from test_generating import CLOSED, DAY, OPEN, START, GridRoads, StraightRoads
 
 from dryline.core import chosen
 from dryline.core.chosen import MOST_CHOSEN, better_directions, ways_over
@@ -163,6 +163,31 @@ def test_fr62_a_pass_without_a_road_is_missing() -> None:
     found = ask("abc", router=Island())
     assert found.fitting
     assert all(one.missing == ("b",) for one in found.fitting)
+    assert (found.unreachable, found.needed) == (("b",), None)
+    alone = ask("b", router=Island())
+    assert (alone.fitting, alone.unreachable) == ((), ("b",))
+
+
+def test_fr62_what_all_need_is_only_there_if_no_ride_has_all_of_them() -> None:
+    class Uphill(StraightRoads):
+        """One direction takes longer, so an estimate from only one of them is wrong."""
+
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            legs = super().route(stops, avoid)
+            return tuple(
+                replace(leg, seconds=leg.seconds * (1.04 if a.lon < b.lon else 1.0))
+                for leg, (a, b) in zip(legs, pairwise(stops), strict=True)
+            )
+
+    has_all = set()
+    for hundredths in range(374, 400, 2):  # Around what all of them need
+        found = ask("abcde", hundredths / 100, router=Uphill())
+        assert found.fitting
+        is_whole = any(not one.missing for one in found.fitting)
+        assert (found.needed is None) == is_whole, hundredths
+        assert not found.needed or found.needed.riding > hundredths / 100 * HOUR
+        has_all.add(is_whole)
+    assert has_all == {True, False}
 
 
 def test_fr62_a_further_search_has_others_and_says_when_there_are_none() -> None:
@@ -174,6 +199,26 @@ def test_fr62_a_further_search_has_others_and_says_when_there_are_none() -> None
     assert not {one.loop.id for one in more.fitting} & {one.loop.id for one in first.fitting}
     if not first.has_others:
         assert more.fitting == ()
+
+
+def test_fr62_further_searches_never_repeat_an_id_or_a_name() -> None:
+    known = passes("abcdef")
+    searches = 0
+    for hours in (4.0, 6.0, 8.0, 10.0):
+        for wanted in ("ab", "abc", "bcd", "abcde"):
+            shown: list[Shown] = []
+            ids: list[str] = []
+            for _ in range(3):
+                found = ask(wanted, hours, known, GridRoads(), shown)
+                rides = [one for one in found.fitting if not one.loop.id.endswith("-back")]
+                ids += [one.loop.id for one in found.fitting]
+                shown += [Shown(one.loop.name, tuple(s.point for s in one.stops)) for one in rides]
+                if not found.has_others:
+                    break
+                searches += 1
+            assert len({*ids}) == len(ids)
+            assert len({one.name for one in shown}) == len(shown)
+    assert searches
 
 
 def test_fr62_qr2_twelve_passes_close_together_with_much_time_are_as_fast() -> None:

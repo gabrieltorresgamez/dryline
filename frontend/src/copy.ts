@@ -273,6 +273,8 @@ const saved = shape<Saved>({
     not_usable: anything,
     needed: anything,
     has_others: anything,
+    unreachable: anything,
+    searched: anything,
     available: number,
     closures_checked: orNull(instant),
     best_days: anything,
