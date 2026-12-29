@@ -8,6 +8,7 @@ from itertools import pairwise
 from dryline.core.closures import (
     Closure,
     as_if_open,
+    closed_passes,
     during,
     metres_along,
     on_the_way,
@@ -15,6 +16,7 @@ from dryline.core.closures import (
     statuses,
 )
 from dryline.core.content import (
+    MAX_PASS_DISTANCE_METRES,
     KnownStatus,
     Loop,
     Pass,
@@ -85,14 +87,19 @@ def _first_closed(
     passes: Mapping[str, Pass],
     closures: Sequence[Closure],
 ) -> ClosedPlace | None:
+    closed = [name for name in passes_on(line, passes) if known[name].state == "closed"]
     places = [
-        ClosedPlace(passes[name].name, metres_along(line, [passes[name].point]))
-        for name in passes_on(line, passes)
-        if known[name].state == "closed"
+        ClosedPlace(
+            passes[name].name, metres_along(line, [passes[name].point], MAX_PASS_DISTANCE_METRES)
+        )
+        for name in closed
     ]
-    road, _ = on_the_way(line, closures)
-    if road and not places:  # A pass says more than the road over it.
-        places = [ClosedPlace(None, metres_along(line, road.line))]
+    places += [
+        ClosedPlace(None, metres_along(line, one.line))
+        for one in closures
+        # A pass says more than the road over it.
+        if on_the_way(line, [one])[0] and not closed_passes([one], passes).keys() & set(closed)
+    ]
     return min(places, key=lambda one: one.metres, default=None)
 
 

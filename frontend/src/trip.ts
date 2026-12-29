@@ -20,7 +20,7 @@ import { aged, clock, degrees, isOld, partAt, readoutAt, worst } from "./weather
 
 const SAME_ROAD = 200; // Metres. A ride can use one road twice.
 const REACHED = 300;
-const MOST_POINTS = 700; // The server takes 800, and 20 KB in all.
+const MOST_POINTS = 750; // The server takes 800, and 20 KB in all.
 
 /** How far along the line, for every place where it comes closest. */
 function along(line: Position[], place: Position, from = 0): { closest: number; at: number[] } {
@@ -119,8 +119,8 @@ export function restOf(line: Position[], ridden: number): Position[] {
   if (first < 0) return [];
   const rest = line.slice(Math.max(0, first - 1));
   let few = rest;
-  // Far less than what the server still counts as on the road
-  for (let off = 20; few.length > MOST_POINTS; off *= 1.5) few = thin(rest, off);
+  // 240 km over passes end up at most 40 m off. The server counts 150 m as on the road.
+  for (let off = 20; few.length > MOST_POINTS; off *= 1.1) few = thin(rest, off);
   return few.map((point) => point.map((value) => Number(value.toFixed(5))) as Position);
 }
 

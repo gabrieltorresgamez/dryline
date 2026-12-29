@@ -118,7 +118,7 @@ test("FR20: the server gets the rest of the planned way, with few points", () =>
     47 + (i % 2) / 1500,
   ]);
   const few = restOf(winding, 0);
-  expect(few.length).toBeLessThanOrEqual(700);
+  expect(few.length).toBeLessThanOrEqual(750);
   expect(few.at(-1)).toEqual([8.9998, 47.00067]);
 });
 

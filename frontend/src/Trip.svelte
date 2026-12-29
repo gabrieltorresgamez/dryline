@@ -84,6 +84,11 @@
     if (!checked) here = follow(trip.loop.line).placeAt(from / trip.loop.metres);
   });
 
+  /** Without an answer, there is no list to choose from, and only what leaves now can be opened. */
+  function chooseNow() {
+    if (found.detour && isLater(selected)) selected = plan;
+  }
+
   const EXPIRES = 15 * 60_000;
   /** An answer is for leaving at the time of the check, not after a long lunch (QR18). */
   async function expire() {
@@ -94,6 +99,7 @@
       text: `The answer from ${clock(checked)} was for leaving then. Below is what Dryline knew before.`,
     };
     isLost = false;
+    chooseNow();
     news = problem.title;
     const hadFocus = section?.contains(document.activeElement);
     await tick();
@@ -151,6 +157,7 @@
   }
 
   async function show() {
+    if (problem) chooseNow();
     isChecking = false;
     screen++;
     await tick();
@@ -217,7 +224,7 @@
 
   const isUnsure = $derived(!checked || !!problem || (isStale && !found.detour));
   /** Known from before, and better than riding to a closed road, also without a network. */
-  const hasWayAround = $derived(!!problem && !!found.detour && !isLater(selected));
+  const hasWayAround = $derived(!!problem && !!found.detour);
   const action = $derived.by(() => {
     if (isChecking) return "Checking…";
     if (isLost && map.isApart) return "Show the map";

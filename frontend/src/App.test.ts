@@ -3654,6 +3654,22 @@ test.each(["without a network", "after 15 minutes"])(
   },
 );
 
+test("FR20, QR9: without a new answer, the way around that leaves now can be opened", async () => {
+  const later = { ...AROUND, forecast: { ...FRESH, departure: today("12:30") } };
+  answerOnTheWay({ ...STORMY, passes: [], closed_on_plan: AROUND.closed_on_plan }, later);
+  await openTrip();
+  await check();
+  const chosen = screen.getByRole<HTMLInputElement>("radio", { name: /leaving at 12:30/ });
+  expect(chosen.checked).toBe(true);
+  answers["/api/rides"] = () => Promise.reject(new TypeError("offline"));
+  await check("Check again");
+  await press("Take the way around");
+  const saved = watchSaving();
+  await press("Save GPX file");
+  await screen.findByRole("heading", { name: /^Before you save this ride/ }); // The storm
+  expect(saved).toHaveLength(0);
+});
+
 test("FR20, QR6, QR19: a warning that is open isn't closed by the time, and nothing scrolls", async () => {
   answerOnTheWay(STORMY, STORMY);
   await openTrip();
