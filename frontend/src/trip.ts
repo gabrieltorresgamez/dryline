@@ -11,7 +11,8 @@ import {
   type Suggestions,
 } from "./api";
 import { kilometres, longDate, minutesLater, swissDate } from "./format";
-import { calculate, metres as metresBetween, type Own } from "./own";
+import { thin } from "./gpx";
+import { calculate, metres, type Own } from "./own";
 import { hours, KINDS } from "./Stops.svelte";
 import { toSwissGrid } from "./swisstopo";
 import { warnings } from "./warnings";
@@ -19,6 +20,7 @@ import { aged, clock, degrees, isOld, partAt, readoutAt, worst } from "./weather
 
 const SAME_ROAD = 200; // Metres. A ride can use one road twice.
 const REACHED = 300;
+const MOST_POINTS = 700; // The server takes 800, and 20 KB in all.
 
 /** How far along the line, for every place where it comes closest. */
 function along(line: Position[], place: Position, from = 0): { closest: number; at: number[] } {
@@ -107,26 +109,28 @@ export interface Trip {
 export const PLAN = "rest";
 export const LATER = "rest-later";
 
-const ON_THE_ROAD = 100; // Metres
+/** The rest of the line, with few enough points for the server. */
+export function restOf(line: Position[], ridden: number): Position[] {
+  let before = 0;
+  const first = line.findIndex((point, i) => {
+    if (i) before += metres(line[i - 1]!, point);
+    return before > ridden;
+  });
+  if (first < 0) return [];
+  const rest = line.slice(Math.max(0, first - 1));
+  let few = rest;
+  // Far less than what the server still counts as on the road
+  for (let off = 20; few.length > MOST_POINTS; off *= 1.5) few = thin(rest, off);
+  return few.map((point) => point.map((value) => Number(value.toFixed(5))) as Position);
+}
 
-/** What is closed on the rest of the planned way, if this ride goes around it. */
-export function closedAhead(
-  { line, passes }: Loop,
-  { went_around: around = [] }: Loop,
-  ridden: number,
-): string | undefined {
-  const [first] = around
-    .flatMap((place) => {
-      const { closest, at } = along(line, place);
-      const next = closest <= ON_THE_ROAD ? at.find((metres) => metres >= ridden) : undefined;
-      return next === undefined ? [] : [{ place, metres: next - ridden }];
-    })
-    .sort((a, b) => a.metres - b.metres);
-  if (!first) return undefined;
-  const near = passes.find(
-    ({ lon, lat }) => lon !== undefined && metresBetween([lon, lat!], first.place) <= NEAR_PASS,
-  );
-  return near ? `The ${near.name} is closed` : `A road is closed ${inKilometres(first.metres)}`;
+/** What the rider's navigation still leads to, if this ride goes around it. */
+function closedOnPlan(way: Loop): string | undefined {
+  const place = way.closed_on_plan;
+  if (!place || isClosed(way)) return undefined; // Then its own warnings say it.
+  return place.name
+    ? `The ${place.name} is closed`
+    : `A road is closed ${inKilometres(place.metres)}`;
 }
 
 const inMinutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
@@ -147,7 +151,7 @@ export async function waysOn(
     waypoints: ahead(loop, own.waypoints, ridden),
     end: own.end ?? start,
   };
-  const asked: Ride = {
+  const asked: Ride & { planned: Position[] } = {
     start: { name: "Where you are", position: here },
     end: left.end,
     date: swissDate(now),
@@ -157,11 +161,12 @@ export async function waysOn(
     breakMinutes: breakMinutes === 0 ? 0 : null, // Those before are over.
     roads,
     limits: { ...limits, is_riding_first: false }, // At a stop, a danger counts before the fun.
+    planned: restOf(loop.line, ridden),
     fuel: null, // Nobody knows what is left in the tank now.
   };
   const answer = aged(await calculate(left, asked, true), now);
   const plan = { ...answer.loops[0]!, id: PLAN, name: "As planned" };
-  const detour = closedAhead(loop, plan, ridden);
+  const detour = closedOnPlan(plan);
   const early = ahead(loop, own.waypoints, riddenTo(loop, here, now, true));
   const found = { ...answer, detour, skipped: early.length - left.waypoints.length };
   if (!isTrouble(plan)) return { ...found, loops: [plan], avoids_unknown: false };
@@ -183,7 +188,7 @@ export async function waysOn(
     ...good(made),
     ...good(later)
       // Something else closes until then.
-      .filter((later) => detour || !closedAhead(loop, later, ridden))
+      .filter((later) => detour || !closedOnPlan(later))
       .map((loop) => ({ ...loop, id: LATER })),
   ];
   return {

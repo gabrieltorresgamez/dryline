@@ -86,18 +86,20 @@
 
   const EXPIRES = 15 * 60_000;
   /** An answer is for leaving at the time of the check, not after a long lunch (QR18). */
-  function expire() {
+  async function expire() {
     if (!checked || problem || isChecking || Date.now() - Date.parse(checked) < EXPIRES) return;
+    if (document.querySelector("dialog[open]")) return; // It would close. The next minute is fine.
     problem = {
       title: "Check again before you go on",
       text: `The answer from ${clock(checked)} was for leaving then. Below is what Dryline knew before.`,
     };
     isLost = false;
-    if (section?.contains(document.activeElement)) void show();
-    else {
-      screen++;
-      news = problem.title;
-    }
+    news = problem.title;
+    const hadFocus = section?.contains(document.activeElement);
+    await tick();
+    // What had it can be gone. Without scrolling, because the rider may be reading.
+    if (hadFocus && !section?.contains(document.activeElement))
+      title?.focus({ preventScroll: true });
   }
   $effect(() => {
     const timer = setInterval(expire, 60_000);
@@ -185,7 +187,7 @@
     }
     if (!isBad)
       return `${outlook(plan).replace(/^Dry all the way, (?:with |but )?(.)/, (_, first) => first.toUpperCase())}${doubt ? "" : " Stay on your ride."}`;
-    if (isStale) return "Check again for a newer one.";
+    if (isStale && !found.detour) return "Check again for a newer one.";
     const missing = found.is_partial ? " Not all other ways could be checked." : "";
     const unknown = found.avoids_unknown
       ? " Ways over passes with an unknown status are left out."
@@ -213,7 +215,9 @@
     return isShorter(selected) ? "Take the shorter way" : "Take the other way";
   });
 
-  const isUnsure = $derived(!checked || !!problem || isStale);
+  const isUnsure = $derived(!checked || !!problem || (isStale && !found.detour));
+  /** Known from before, and better than riding to a closed road, also without a network. */
+  const hasWayAround = $derived(!!problem && !!found.detour && !isLater(selected));
   const action = $derived.by(() => {
     if (isChecking) return "Checking…";
     if (isLost && map.isApart) return "Show the map";
@@ -279,12 +283,12 @@
         {#if said}<p>{said}</p>{/if}
         {#if checked && !problem && found.skipped}
           <p>
-            You pass here twice. By the time, you are on the way back, so {found.skipped === 1
-              ? "1 stop is"
-              : `${found.skipped} stops are`} left out.
+            By your plan, {found.skipped === 1
+              ? "1 stop is already behind you, so it is"
+              : `${found.skipped} stops are already behind you, so they are`} left out.
           </p>
           <button type="button" class="control" onclick={() => check(here!, true)}>
-            I'm still on the way out
+            {found.skipped === 1 ? "It is still ahead" : "They are still ahead"}
           </button>
         {/if}
       </div>
@@ -320,6 +324,11 @@
       {/if}
       {#if !checked || problem}<div><Dangers loop={selected} /></div>{/if}
       <div class="warnings">
+        {#if problem && checked && found.detour}
+          <Warning title="Closed road">
+            {found.detour}, as of the check at {clock(checked)}. The way below goes around it.
+          </Warning>
+        {/if}
         {#if checked && !problem && !hasChoice}
           {#each warnings(selected) as warning (warning.title)}
             <Warning title={warning.title}>{warning.text}</Warning>
@@ -372,7 +381,7 @@
 
   {#if isUnsure || isBad}
     <div class="bar" bind:this={bar} bind:offsetHeight={covered}>
-      {#if isUnsure}
+      {#if isUnsure && !(hasWayAround && taken === selected.id)}
         <button
           type="button"
           class="primary"
@@ -381,6 +390,9 @@
         >
           {#key action}<span>{action}</span>{/key}
         </button>
+        {#if hasWayAround}
+          <button type="button" class="quiet" onclick={take}>{choice}</button>
+        {/if}
       {:else if isLater(selected)}
         <p>Check again before you leave at {clock(selected.forecast.departure)}.</p>
       {:else if taken !== selected.id}
