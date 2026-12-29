@@ -106,7 +106,6 @@ const BAN = {
   when: "on Sundays",
   source: "https://x.ch",
   date: "2027-01-02",
-  days: ["2027-07-04"],
   arrival: "2027-07-04T12:15:00Z",
   next_day: null,
 };

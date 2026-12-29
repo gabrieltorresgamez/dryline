@@ -732,15 +732,7 @@
     if (ride === asked) date = day;
   }
 
-  /** The day bar can lead to days without the bans of the search. Shared rides keep their day. */
-  const closed = $derived(
-    (found?.passes_closed ?? [])
-      .map((pass) => {
-        const applies = !ride || pass.ban?.arrival || pass.ban?.days.includes(ride.date);
-        return applies ? pass : { ...pass, ban: null };
-      })
-      .filter(({ status, ban }) => status === "closed" || ban),
-  );
+  const closed = $derived(found?.passes_closed ?? []);
 
   function stopSearch() {
     search.abort();
@@ -849,7 +841,7 @@
         ride = asked;
         date = day;
         noSurprise = "";
-        const { loops, unknown, closures_checked, closures_old } = found!;
+        const { loops, unknown, closures_checked, closures_old, passes_closed } = found!;
         found = suggestions = {
           ...suggestions!,
           loops,
@@ -858,6 +850,7 @@
           unknown: [...left.unknown, ...unknown],
           closures_checked,
           closures_old,
+          passes_closed, // Bans depend on the day (FR61).
         };
       },
     );
