@@ -592,7 +592,6 @@
     const { date: day, ...times } = nextDaylight();
     date = day;
     entries = { ...loadPreferences(), ...times };
-    included = {};
     showView(loadView());
     window.applyTheme();
     void dropMaps([]);
@@ -1601,7 +1600,10 @@
                 const next = { ...ride!, includeUnknown: isIn };
                 if (!leaveTrip)
                   return void find(next, false, isIn ? "show-unknown" : "leave-unknown");
-                void makeMore((ride = next));
+                const before = ride;
+                void makeMore((ride = next)).then(() => {
+                  if (making.problem && ride === next) ride = before; // As the list still is.
+                });
                 void focus("loops-title"); // The button goes away.
               }}
               includesClosed={!!ride.includeClosed}

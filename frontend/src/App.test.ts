@@ -1454,10 +1454,12 @@ test.each([
     expect(await lastChoice(3)).toEqual(chosen);
     await screen.findByRole("button", { name: leave });
     await press("Change");
+    const draw = vi.spyOn(Math, "random").mockReturnValue(0.99); // The last one
     await press("Surprise me");
     expect(await lastChoice(4)).toEqual(chosen);
-    // Never a closed one, although it has the best weather (FR57).
+    // Never a closed one, although it would be drawn (FR57).
     await vi.waitFor(() => expect(document.activeElement?.textContent).toBe(LOOP.name));
+    draw.mockRestore();
     await press("Back to the form");
     await press("Find loops");
     expect(await lastChoice(5)).toEqual(chosen);
@@ -1522,6 +1524,28 @@ test("FR22, QR6: a search that fails doesn't change the choice", async () => {
   answers["/api/suggestions"] = works;
   await press("Change");
   await press("Find loops");
+  expect(await lastChoice(4)).toEqual({ unknown: true, closed: false });
+});
+
+test("FR22, FR25: neither a file nor deleting everything changes the choice", async () => {
+  answerByChoice();
+  answerOwnRides();
+  await findLoops();
+  await press(INCLUDE);
+  await screen.findByRole("button", { name: LEAVE_UNKNOWN });
+  await press("Change");
+  const points = LOOP.line.map(([lon, lat]) => `<rtept lat="${lat}" lon="${lon}"/>`);
+  const file = new File([`<gpx><rte>${points.join("")}</rte></gpx>`], "a.gpx");
+  await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
+  await press("Change times");
+  await press("Find loops instead");
+  await press("Find loops");
+  expect(await lastChoice(3)).toEqual({ unknown: true, closed: false });
+  await screen.findByRole("button", { name: LEAVE_UNKNOWN });
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  await press("Change");
+  await press("Find loops"); // As the list just said
   expect(await lastChoice(4)).toEqual({ unknown: true, closed: false });
 });
 
@@ -3685,6 +3709,23 @@ test("FR20, FR22: unknown passes replace the ways before, and equal length isn't
   await screen.findByRole("button", { name: /Direct way.* 90 km/ });
   expect(sent("/api/generated").at(-1).include_unknown).toBe(false);
   expect(document.activeElement?.id).toBe("loops-title");
+
+  // A search that fails leaves the list as it is, so what is said about it stays too.
+  const works = answers["/api/generated"]!;
+  const fails = () => Response.json({ detail: "Too busy." }, { status: 503 });
+  answers["/api/generated"] = fails;
+  await press(INCLUDE);
+  await screen.findByText(/Too busy/);
+  await screen.findByRole("button", { name: INCLUDE });
+  expect(screen.queryByText(/^Unknown passes included/)).toBeNull();
+  answers["/api/generated"] = works;
+  await press(INCLUDE);
+  await screen.findByRole("button", { name: /Direct way.* 60 km/ });
+  answers["/api/generated"] = fails;
+  await press(LEAVE_UNKNOWN);
+  await screen.findByText(/Too busy/);
+  await screen.findByRole("button", { name: LEAVE_UNKNOWN });
+  expect(screen.queryByRole("button", { name: INCLUDE })).toBeNull();
 });
 
 test("FR20: updating a shared ride uses its own roads and breaks, not those of a search before", async () => {

@@ -396,7 +396,7 @@
       onplan={isRest ? null : () => onclosed(true)}
     />
   {/if}
-  {#if found.unknown.length || found.avoids_unknown}
+  {#if !includesUnknown && (found.unknown.length || found.avoids_unknown)}
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
         {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out, because
