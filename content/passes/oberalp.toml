@@ -1,8 +1,3 @@
 name = "Oberalp"
 lon = 8.6712
 lat = 46.6587
-
-[status]
-state = "closed"
-source = "https://www.ur.ch/mmdirektionen/139684"
-date = 2026-12-26
