@@ -565,6 +565,41 @@ test("QR6, FR56: a tapped day is marked until its rides are there, or can't be",
   expect(marked()).toEqual([]);
 });
 
+test("QR6: a new screen comes from the side it is on, but not when the page opens", async () => {
+  isDesktop = false;
+  const sides: string[] = [];
+  const watcher = new MutationObserver((all) => {
+    for (const { oldValue, target } of all) {
+      const side = oldValue?.match(/from-(left|right)/)?.[1];
+      if (side) sides.push(`${(target as Element).classList[0]} ${side}`);
+    }
+  });
+  watcher.observe(document.body, {
+    subtree: true,
+    attributeOldValue: true,
+    attributeFilter: ["class"],
+  });
+  const press = async (name: string | RegExp) => {
+    sides.length = 0;
+    await fireEvent.click(screen.getAllByRole("button", { name })[0]!);
+    await tick();
+    return sides.join();
+  };
+  try {
+    await findLoops();
+    await screen.findByRole("heading", { name: /fits your day/ });
+    expect(sides).toEqual(["panel right"]); // The list, but not the form that was there first
+    expect(await press(/Details/)).toBe("panel right");
+    expect(await press("Edit waypoints")).toBe("panel right");
+    expect(await press("Your passes")).toBe("panel right");
+    expect(await press("Back")).toBe("panel left");
+    expect(await press(/^All/)).toBe("panel left");
+    expect(await press("Change")).toBe("panel left");
+  } finally {
+    watcher.disconnect();
+  }
+});
+
 test("FR57, QR19: a surprise is one good ride, with another one, and the form as it was", async () => {
   const third = { ...MADE, id: "third", name: "Third" };
   const icy = { ...FORECAST, parts: [{ ...PART, ice: true }] };

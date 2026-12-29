@@ -481,6 +481,9 @@
     const top = Math.min(untrack(() => covered) + 56, container.clientHeight * 0.45);
     map.fitBounds([southWest, northEast], {
       padding: container.clientHeight < 260 ? 16 : { top, right: 68, bottom: 48, left: 32 },
+      // Otherwise it takes longer the farther the rider has zoomed in, up to 3.5 s.
+      linear: true,
+      duration: 300,
       animate: animate && !matchMedia("(prefers-reduced-motion: reduce)").matches,
     });
   }

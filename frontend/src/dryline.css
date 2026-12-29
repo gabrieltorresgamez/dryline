@@ -2,6 +2,7 @@
 :root {
   --chart-axis: 3rem; /* Elevation and rain share it, so they line up. */
   --control-height: 3rem; /* Touch targets for gloves, at least 48 px (QR21). TORRES. uses 2.75rem. */
+  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --gutter: clamp(1.25rem, 5vw, 2rem);
 
   /* The backgrounds and lines of the two levels of warnings. Never for anything else. */
@@ -145,7 +146,7 @@ button.control {
   flex: none;
   width: auto;
   cursor: pointer;
-  transition: scale 140ms cubic-bezier(0.23, 1, 0.32, 1);
+  transition: scale 140ms var(--ease-out);
 }
 
 /* Shows that the tap was noticed, also through gloves (QR21). */
@@ -164,12 +165,37 @@ input:is([type="checkbox"], [type="radio"]):not(.segments input) {
 
 /* A choice of two or three, as radio buttons. */
 .segments {
+  position: relative;
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
   border-radius: var(--radius);
   background: var(--canvas-soft);
   box-shadow: inset 0 0 0 1px var(--border);
+}
+
+/* The outline of the chosen one, which slides to it. */
+.segments::before {
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 50%;
+  border: 2px solid var(--ink);
+  border-radius: var(--radius);
+  background: var(--canvas);
+  content: "";
+  transition: translate 180ms var(--ease-out);
+}
+
+.segments:has(> :nth-child(3))::before {
+  width: calc(100% / 3);
+}
+
+.segments:has(> :nth-child(2) :checked)::before {
+  translate: 100%;
+}
+
+.segments:has(> :nth-child(3) :checked)::before {
+  translate: 200%;
 }
 
 .segments label {
@@ -196,9 +222,6 @@ input:is([type="checkbox"], [type="radio"]):not(.segments input) {
 
 /* Quieter than the button that starts the search. */
 .segments input:checked + span {
-  border: 2px solid var(--ink);
-  border-radius: var(--radius);
-  background: var(--canvas);
   font-weight: 600;
 }
 
@@ -383,7 +406,7 @@ button.plus[aria-expanded="true"]::before {
   cursor: pointer;
   transition:
     background-color 160ms ease,
-    scale 140ms cubic-bezier(0.23, 1, 0.32, 1);
+    scale 140ms var(--ease-out);
 }
 
 .primary:disabled {
@@ -405,7 +428,8 @@ button.plus[aria-expanded="true"]::before {
   }
 
   .primary,
-  button.control {
+  button.control,
+  .segments::before {
     transition: none;
   }
 
