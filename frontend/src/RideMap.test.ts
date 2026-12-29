@@ -16,6 +16,8 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
 }));
 
 const updates: string[] = [];
+/** How the map was told to move to a ride. */
+const fits: object[] = [];
 const painted: Record<string, unknown> = {};
 const below: Record<string, string> = {};
 const signs: Record<string, unknown> = {};
@@ -99,7 +101,9 @@ vi.mock("maplibre-gl", () => {
     }
     resize() {}
     remove() {}
-    fitBounds() {}
+    fitBounds(_: unknown, options: object) {
+      fits.push(options);
+    }
     unproject([x, y]: [number, number]) {
       const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
       return { lng: (x * cos + y * sin) / 1000, lat: (x * sin - y * cos) / 1000 };
@@ -173,6 +177,20 @@ test("FR8: the map shows fuel stations and rest stops only if they are wanted", 
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
   await rerender({ onlyFill: true }); // In the simple view (FR52)
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
+});
+
+test("QR6: the map is at the next ride after 0.3 s, however far the rider has zoomed in", async () => {
+  const { rerender } = show(false);
+  await vi.waitFor(() => expect(fits).not.toHaveLength(0));
+  fits.length = 0;
+  const other = { ...RIDE, line: RIDE.line.toReversed() };
+  await rerender({ loops: [RIDE, other], selected: other });
+  await vi.waitFor(() =>
+    expect(fits).toMatchObject([{ linear: true, duration: 300, animate: true }]),
+  );
+  window.matchMedia = () => ({ matches: true }) as MediaQueryList; // Reduced motion
+  await rerender({ selected: RIDE });
+  await vi.waitFor(() => expect(fits.at(-1)).toMatchObject({ animate: false }));
 });
 
 test("FR54: the rain on the map changes without a gap, and none stays once it is off", async () => {

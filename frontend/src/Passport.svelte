@@ -254,6 +254,18 @@
     cursor: pointer;
   }
 
+  @media (prefers-reduced-motion: no-preference) {
+    li button {
+      transition:
+        scale 180ms var(--ease-out),
+        rotate 180ms var(--ease-out);
+    }
+
+    li button:active {
+      scale: 0.94;
+    }
+  }
+
   .name {
     max-width: 100%;
     font-weight: 600;
