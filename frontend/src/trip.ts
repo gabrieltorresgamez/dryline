@@ -234,6 +234,8 @@ export function headline(loop: Loop, isLoop: boolean): string {
   };
   const closed = passes.find(({ status }) => status === "closed");
   if (closed) return `The ${closed.name} is closed`;
+  const banned = passes.find(({ ban }) => ban);
+  if (banned) return `The ${banned.name} is closed to motorcycles when you get there`;
   if (loop.closed_road) return `A road is closed ${inKilometres(loop.closed_road.metres)}`;
   const storm = parts.find((part) => part.thunderstorm);
   if (storm) return `Thunderstorm ${where(storm)}`;
@@ -282,7 +284,7 @@ export function whatsNext(loop: Loop, from: number, end: string): Next[] {
       : null;
   const passes = passesOn(loop)
     .filter(({ at }) => !at.length || at.some((metres) => metres >= from))
-    .map(({ at, name, status, date }) => {
+    .map(({ at, name, status, date, ban }) => {
       const metres = at.find((metres) => metres >= from) ?? Infinity;
       const part = metres < Infinity ? partOn(metres) : undefined;
       const weather = part && readoutAt(part, is_old);
@@ -293,6 +295,7 @@ export function whatsNext(loop: Loop, from: number, end: string): Next[] {
         name,
         about: [
           date && status !== "unknown" ? `${said}, as of ${longDate(date)}` : said,
+          ...(ban ? [`Closed to motorcycles ${ban.when}, as of ${longDate(ban.date)}`] : []),
           weather
             ? [`Rain ${weather.rain}`, weather.temperature, ...weather.notes].join(", ")
             : "Weather unknown",

@@ -1,5 +1,6 @@
 """Roads that are closed to motorcycles at certain times (FR61)."""
 
+from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from zoneinfo import ZoneInfo
@@ -9,10 +10,10 @@ from test_own import NORTH, TOP, A, B, Roads
 
 from dryline.content.files import ContentError, read_content
 from dryline.core.bans import Ban, may_be_holiday
-from dryline.core.closures import with_bans
-from dryline.core.content import KnownStatus, Pass, PassStatus
+from dryline.core.closures import banned_passes
+from dryline.core.content import Pass, PassStatus
 from dryline.core.own import OwnRide, own_ride, with_banned
-from dryline.core.routing import Point
+from dryline.core.routing import Leg, Point
 
 ZONE = ZoneInfo("Europe/Zurich")
 READ = date(2027, 1, 2)
@@ -69,6 +70,8 @@ def test_fr61_a_ban_can_be_limited_to_some_months() -> None:
         date(2027, 5, 27),  # Corpus Christi, only in some cantons
         date(2027, 9, 9),  # Geneva
         date(2027, 9, 20),  # Vaud
+        date(2027, 9, 22),  # Appenzell Innerrhoden
+        date(2027, 9, 30),  # The town of Solothurn
         date(2027, 11, 1),
     ],
 )
@@ -108,26 +111,18 @@ def passes(ban: Ban | None = BAN, status: PassStatus | None = None) -> dict[str,
     return {"top": Pass("top", "Top", TOP, status, ban=ban)}
 
 
-def test_fr61_a_search_treats_the_pass_as_closed_if_a_ride_can_get_there_during_the_ban() -> None:
-    known = {"top": KnownStatus("open", "https://y.ch", READ)}
+def test_fr61_a_search_avoids_the_pass_if_a_ride_can_get_there_during_the_ban() -> None:
     far = Point(8.1, 47.9)  # 100 km, so more than an hour
 
-    def state(start: Point, leave: datetime, back: datetime) -> KnownStatus:
-        return with_bans(known, passes(), start, leave, back)["top"]
+    def is_banned(start: Point, leave: datetime, back: datetime) -> bool:
+        return "top" in banned_passes(passes(), start, leave, back)
 
-    closed = KnownStatus("closed", "https://x.ch", READ, ban=BAN)
-    assert state(A, at(SUNDAY, 8), at(SUNDAY, 12)) == closed
-    assert state(A, at(SATURDAY, 8), at(SATURDAY, 12)) == known["top"]
-    assert state(A, at(SUNDAY, 6), at(SUNDAY, 8, 30)) == known["top"]
-    assert state(A, at(SUNDAY, 15, 30), at(SUNDAY, 20)) == closed
-    assert state(far, at(SUNDAY, 15, 30), at(SUNDAY, 20)) == known["top"]
-
-
-def test_fr61_a_pass_that_is_closed_anyway_keeps_that_reason_unless_planned_ahead() -> None:
-    known = {"top": KnownStatus("closed", "https://y.ch", READ)}
-    times = A, at(SUNDAY, 8), at(SUNDAY, 12)
-    assert with_bans(known, passes(), *times) == known
-    assert with_bans(known, passes(), *times, also_closed=True)["top"].ban == BAN
+    assert is_banned(A, at(SUNDAY, 8), at(SUNDAY, 12))
+    assert not is_banned(A, at(SATURDAY, 8), at(SATURDAY, 12))
+    assert not is_banned(A, at(SUNDAY, 6), at(SUNDAY, 8, 30))
+    assert is_banned(A, at(SUNDAY, 15, 30), at(SUNDAY, 20))
+    assert not is_banned(far, at(SUNDAY, 15, 30), at(SUNDAY, 20))
+    assert not banned_passes(passes(None), A, at(SUNDAY, 8), at(SUNDAY, 12))
 
 
 def an_own_ride(leave: datetime, back: datetime, **changes: object) -> OwnRide:
@@ -161,10 +156,15 @@ def test_fr61_an_own_ride_stays_and_names_the_ban_at_the_arrival(
 def test_fr61_an_own_ride_goes_around_a_ban_if_it_can() -> None:
     during = at(SUNDAY, 12)
     found, _ = own_ride(an_own_ride(during, during), passes(), [], Roads())
-    assert (NORTH in found.legs[0].line, found.banned) == (True, ())
+    assert (NORTH in found.legs[0].line, found.banned, found.avoided) == (True, (), ("top",))
     # One that is planned over closed passes keeps its way, as others who open its link do.
     found, _ = own_ride(an_own_ride(during, during, include_closed=True), passes(), [], Roads())
-    assert [one.name for one in found.banned] == ["top"]
+    assert ([one.name for one in found.banned], found.avoided) == (["top"], ())
+    # One that goes around it anyway, or that has no other way, avoids nothing.
+    early = at(SUNDAY, 6)
+    assert own_ride(an_own_ride(early, early), passes(), [], Roads())[0].avoided == ()
+    found, _ = own_ride(an_own_ride(during, during), passes(), [], Roads(has_way_around=False))
+    assert found.avoided == ()
 
 
 def test_fr61_without_a_fixed_departure_the_chosen_one_decides() -> None:
@@ -183,6 +183,25 @@ def test_fr61_fr20_a_ban_on_the_planned_way_is_named() -> None:
     assert found.closed_on_plan and found.closed_on_plan.name == "Top"
     early = an_own_ride(at(SUNDAY, 6), at(SUNDAY, 6), planned=(A, TOP, B))
     assert own_ride(early, passes(), [], Roads())[0].closed_on_plan is None
+
+
+@pytest.mark.parametrize("leave", [at(SUNDAY, 15, 25), at(SUNDAY, 8, 26)])
+def test_fr61_fr20_a_ban_on_the_planned_way_is_named_also_if_the_way_around_is_long(
+    leave: datetime,
+) -> None:
+    """The time on the new way says little about when the rider would be at the pass."""
+
+    class Slow(Roads):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            return tuple(
+                replace(leg, seconds=5 * 3600.0) if avoid else leg
+                for leg in super().route(stops, avoid)
+            )
+
+    ride = an_own_ride(leave, leave, planned=(A, TOP, B))
+    found, _ = own_ride(ride, passes(), [], Slow())
+    assert NORTH in found.legs[0].line
+    assert found.closed_on_plan and found.closed_on_plan.name == "Top"
 
 
 GOOD = """

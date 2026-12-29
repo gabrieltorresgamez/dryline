@@ -10,7 +10,6 @@ from datetime import date, datetime, timedelta
 from itertools import pairwise
 from typing import Literal, Protocol
 
-from dryline.core.bans import Ban
 from dryline.core.content import (
     KnownStatus,
     Pass,
@@ -125,31 +124,26 @@ def statuses(
     return found
 
 
-def by_ban(ban: Ban) -> KnownStatus:
-    return KnownStatus("closed", ban.source, ban.date, ban=ban)
+def banned_passes(
+    passes: Mapping[str, Pass], start: Point, leave: datetime, back: datetime
+) -> frozenset[str]:
+    """Those with a ban at any time when a ride from there can cross them (FR61).
 
-
-def with_bans(
-    known: Mapping[str, KnownStatus],
-    passes: Mapping[str, Pass],
-    start: Point,
-    leave: datetime,
-    back: datetime,
-    *,
-    also_closed: bool = False,
-) -> dict[str, KnownStatus]:
-    """Also closed: the passes with a ban at any time when a ride from there can cross them (FR61).
-
-    Before the ride is known, only the quickest way there is. A pass that is closed anyway keeps
-    its own reason, unless that one doesn't count.
+    Before the ride is known, only the quickest way there is.
     """
-    found = dict(known)
+    found = set()
     for name, one in passes.items():
-        if one.ban and (also_closed or known[name].state != "closed"):
-            there = timedelta(seconds=distance_metres(start, one.point) / FASTEST)
-            if one.ban.touches(leave + there, max(back, leave + there)):
-                found[name] = by_ban(one.ban)
-    return found
+        first = leave + timedelta(seconds=distance_metres(start, one.point) / FASTEST)
+        if one.ban and one.ban.touches(first, max(back, first)):
+            found.add(name)
+    return frozenset(found)
+
+
+def without_banned(
+    known: Mapping[str, KnownStatus], banned: Iterable[str]
+) -> dict[str, KnownStatus]:
+    """Only for the way. The answer has to say what is closed, and what has a ban."""
+    return {**known, **dict.fromkeys(banned, KnownStatus("closed"))}
 
 
 def on_the_way(

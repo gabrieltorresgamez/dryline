@@ -732,9 +732,14 @@
     if (ride === asked) date = day;
   }
 
-  /** A ban belongs to the day of the search, and the day bar can lead to others. */
+  /** The day bar can lead to days without the bans of the search. Shared rides keep their day. */
   const closed = $derived(
-    (found?.passes_closed ?? []).filter(({ ban }) => !ban || ban.day === ride?.date),
+    (found?.passes_closed ?? [])
+      .map((pass) => {
+        const applies = !ride || pass.ban?.arrival || pass.ban?.days.includes(ride.date);
+        return applies ? pass : { ...pass, ban: null };
+      })
+      .filter(({ status, ban }) => status === "closed" || ban),
   );
 
   function stopSearch() {

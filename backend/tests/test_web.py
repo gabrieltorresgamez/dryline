@@ -626,8 +626,16 @@ SUNDAY = {"date": "2027-07-04"}
 BAN = Ban(
     (6,), True, (), clock_time(9), clock_time(16), "https://x.ch", date(2027, 1, 2), SWITZERLAND
 )
-AS_BANNED = UNKNOWN | {"status": "closed", "source": "https://x.ch", "date": "2027-01-02"}
 WHEN = "on Sundays and public holidays, 09:00 to 16:00"
+BANNED = {
+    "when": WHEN,
+    "source": "https://x.ch",
+    "days": ["2027-06-29", SUNDAY["date"]],  # The first one is a holiday in some cantons.
+    "arrival": None,
+    "next_day": "2027-07-05",
+    "date": "2027-01-02",
+}
+AS_SHUT = UNKNOWN | {"status": "closed", "source": "https://x.ch", "date": "2027-01-01"}
 
 
 def banned(status: PassStatus | None = None) -> Content:
@@ -636,23 +644,31 @@ def banned(status: PassStatus | None = None) -> Content:
 
 
 def test_fr61_a_search_avoids_a_ban_and_offers_the_next_day(tmp_path: Path) -> None:
-    ban = {"when": WHEN, "day": SUNDAY["date"], "arrival": None, "next_day": "2027-07-05"}
-    expected = [AS_BANNED | {"ban": ban}]
-    # Planning ahead over closed passes doesn't end a ban, and it can be over a closed pass too.
-    for status, more in (
-        (None, {}),
-        (None, {"include_closed": True}),
-        (SHUT, {"include_closed": True}),
+    # Planning ahead over closed passes doesn't end a ban. A pass can also be closed for everyone,
+    # and then the answer has both.
+    for status, more, expected in (
+        (None, {}, UNKNOWN),
+        (None, {"include_closed": True}, UNKNOWN),
+        (SHUT, {}, AS_SHUT),
+        (SHUT, {"include_closed": True}, AS_SHUT),
     ):
         with TestClient(an_app(tmp_path, FakeRouter, banned(status))) as client:
             answer = post(client, "/api/suggestions", RIDE | SUNDAY | more).json()
-            assert (answer["loops"], answer["closed"][0]["passes"]) == ([], expected)
-            assert answer["passes_closed"] == expected
-            (loop,) = post(client, "/api/suggestions", RIDE | more).json()["loops"]
-            assert [one["ban"] for one in loop["passes"]] == [None]
+            both = [expected | {"ban": BANNED}]
+            assert (answer["loops"], answer["closed"][0]["passes"]) == ([], both)
+            assert answer["passes_closed"] == both
+            loops = post(client, "/api/suggestions", RIDE | more).json()["loops"]
+            assert [one["passes"] for one in loops] == ([] if status and not more else [[expected]])
     # Before the ban
     early = {"leave": "04:00", "back": "08:00"}
     assert ask(an_app(tmp_path, FakeRouter, banned()), **SUNDAY, **early).json()["loops"]
+
+
+def test_fr61_fr21_a_ban_on_the_map_does_not_tell_what_only_fedro_closes(tmp_path: Path) -> None:
+    app = an_app(tmp_path, FakeRouter, banned(), closures=Works())
+    answer = ask(app, **SUNDAY).json()
+    assert answer["closed"][0]["passes"][0]["status"] == "closed"
+    assert answer["passes_closed"] == [UNKNOWN | {"ban": BANNED}]
 
 
 def test_fr61_generated_loops_avoid_a_ban(tmp_path: Path) -> None:
@@ -679,20 +695,33 @@ def test_fr61_an_own_ride_stays_with_the_ban_and_its_arrival(tmp_path: Path) -> 
     own = DAY | {"stops": places([8.8, 47.0], [9.0, 47.0]), "leave": "12:00"}
     with TestClient(an_app(tmp_path, HourLong, banned())) as client:
         answer = post(client, "/api/rides", own | SUNDAY).json()
-        ban = {
-            "when": WHEN,
-            "day": SUNDAY["date"],
-            "arrival": "2027-07-04T10:30:00Z",
-            "next_day": None,
-        }
-        assert answer["loops"][0]["passes"] == [AS_BANNED | {"ban": ban}]
-        assert answer["passes_closed"] == [AS_BANNED | {"ban": ban}]
+        ban = BANNED | {"arrival": "2027-07-04T10:30:00Z", "next_day": None}
+        assert answer["loops"][0]["passes"] == [UNKNOWN | {"ban": ban}]
+        assert answer["passes_closed"] == [UNKNOWN | {"ban": ban}]
         answer = post(client, "/api/rides", own).json()
         assert (answer["loops"][0]["passes"], answer["passes_closed"]) == ([UNKNOWN], [])
         several = {"rides": [own["stops"]], "leave": "12:00", "back": "17:00"}
         days = [DAY["date"], SUNDAY["date"]]
         found = post(client, "/api/days", several | {"days": days}).json()
         assert [one["is_closed"] for one in found] == [False, True]
+
+
+def test_fr61_an_own_ride_says_which_ban_it_goes_around(tmp_path: Path) -> None:
+    class Around(FakeRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            over = Point(8.9, 47.2 if avoid else 47.0)
+            return tuple(Leg(1000.0, 3600.0, (a, over, b)) for a, b in pairwise(stops))
+
+    own = DAY | {"stops": places([8.8, 47.0], [9.0, 47.0]), "leave": "12:00"}
+    with TestClient(an_app(tmp_path, Around, banned())) as client:
+        answer = post(client, "/api/rides", own | SUNDAY).json()
+        assert (answer["loops"][0]["passes"], answer["loops"][0]["avoided"]) == (
+            [],
+            [UNKNOWN | {"ban": BANNED}],
+        )
+        assert answer["passes_closed"] == [UNKNOWN | {"ban": BANNED}]
+        answer = post(client, "/api/rides", own).json()
+        assert (answer["loops"][0]["avoided"], answer["passes_closed"]) == ([], [])
 
 
 def test_fr21_generated_rides_over_closed_passes_say_so(tmp_path: Path) -> None:

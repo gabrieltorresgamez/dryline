@@ -233,7 +233,7 @@ def warnings(loop: LoopAnswer) -> list[Notice]:
             "No fuel station that may be open is in reach with your reserve: "
             f"{gaps}. Look for one off your way before that.",
         )
-    closed = [one for one in loop.passes if one.status == "closed" and not one.ban]
+    closed = [one for one in loop.passes if one.status == "closed"]
     if closed:
         names = "; ".join(
             f"{one.name}, as of {long_date(one.date)}" if one.date else one.name for one in closed
@@ -241,10 +241,10 @@ def warnings(loop: LoopAnswer) -> list[Notice]:
         until = "they open" if len(closed) > 1 else "it opens"
         warn("Closed", f"{names}. You can't ride there until {until}.")
     banned = [
-        f"{one.name}: no motorcycles {one.ban.when}, as of {long_date(one.date)}. "
+        f"{one.name}: no motorcycles {one.ban.when}, as of {long_date(one.ban.date)}. "
         f"You arrive around {clock(one.ban.arrival)}."
         for one in loop.passes
-        if one.ban and one.ban.arrival and one.date
+        if one.ban and one.ban.arrival
     ]
     if banned:
         warn("Closed when you get there", " ".join(banned))

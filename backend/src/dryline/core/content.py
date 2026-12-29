@@ -89,7 +89,6 @@ class KnownStatus:
     source: str | None = None
     date: datetime.date | None = None
     expires: datetime.date | None = None
-    ban: Ban | None = None  # Why it is closed, if it is closed only at certain times (FR61)
 
 
 def status_on(a_pass: Pass, day: datetime.date) -> StatusResult:

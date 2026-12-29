@@ -72,12 +72,16 @@ def own_ride(
     found, known = _own_ride(ride, passes, closures, router)
     if len(ride.planned) > 1:
         relevant = _relevant(ride, found.riding + found.breaks, closures)
-        planned = [(ride.planned, found.riding.total_seconds())]  # About as quick as this one.
+        # About as quick as this one, which can be much longer to go around something.
+        metres = max(1.0, _length(_line(found.legs)))
+        seconds = found.riding.total_seconds() * _length(ride.planned) / metres
+        planned = [(ride.planned, seconds)]
         first, last = ride.leave, _last_departure(ride, found)
         crossed = passes_on(ride.planned, passes)
         banned = _banned(crossed, planned, found.breaks, passes, first, last)
         closed = [name for name in crossed if known[name].state == "closed"]
         closed += [one.name for one in banned]
+        closed += [name for name in found.avoided if name in crossed]
         place = _first_closed(ride.planned, closed, passes, relevant)
         found = replace(found, closed_on_plan=place)
     return found, known
@@ -166,16 +170,23 @@ def _own_ride(
     check_length(ride.stops)
     first = found = _described(ride, router.route(ride.stops), passes, closures)
     avoid: list[Point] = []
+    banned: list[str] = []
     for _ in range(WAYS_AROUND):
         closed = closed_on(found)
         if not closed:
-            return found
+            return _around(found[0], banned), found[1]
         avoid += closed
+        banned += [one.name for one in found[0].banned]
         try:
             found = _described(ride, router.route(ride.stops, avoid), passes, closures)
         except (NoRouteError, TooLongError):
             return first
-    return first if closed_on(found) else found
+    return first if closed_on(found) else (_around(found[0], banned), found[1])
+
+
+def _around(found: Suggestion, banned: Iterable[str]) -> Suggestion:
+    avoided = tuple(name for name in dict.fromkeys(banned) if name not in found.passes)
+    return replace(found, avoided=avoided)
 
 
 def _described(

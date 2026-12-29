@@ -31,7 +31,7 @@
 
   const near = $derived(
     nearest(
-      passes.filter((pass) => !pass.ban),
+      passes.filter((pass) => pass.status === "closed"),
       start,
     ),
   );

@@ -545,14 +545,24 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
     source: "https://example.org/pass",
     date: "2026-12-20",
   }));
-  const ban = { when: "on Sundays and public holidays, 09:00 to 16:00", arrival: null };
+  const ban = {
+    when: "on Sundays and public holidays, 09:00 to 16:00",
+    source: "https://example.org/ban",
+    date: "2026-12-20",
+    arrival: null,
+  };
   let free = ""; // The day without the ban, once there was a search on another one
   await page.route("**/api/{suggestions,generated}", async (route) => {
     const response = await route.fetch();
     const answers = (await response.text()).trim().split("\n");
     const { include_closed: isAhead, include_unknown, date } = route.request().postDataJSON();
     free ||= new Date(Date.parse(date) + 864e5).toISOString().slice(0, 10);
-    const banned = { ...closed[0], name: "Banpass", ban: { ...ban, day: date, next_day: free } };
+    const banned = {
+      ...closed[0],
+      name: "Banpass",
+      status: "unknown",
+      ban: { ...ban, days: [date], next_day: free },
+    };
     const passes_closed = date === free ? closed : [...closed, banned];
     const avoids_unknown = !isAhead && !include_unknown;
     const told = answers.map((one) => {
