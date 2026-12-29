@@ -35,6 +35,8 @@
   let steps = $state.raw<RadarImage["steps"]>([]);
   let shadowsTold = $state("");
 
+  const ended = (text: string) => (text.endsWith("…") ? text : `${text}.`);
+
   $effect(() => {
     const timer = setInterval(() => (now = Date.now()), 60_000);
     return () => clearInterval(timer);
@@ -56,8 +58,8 @@
   </p>
   <!-- While the rider moves along the way, it would never stop talking. -->
   <div role={isArrival ? undefined : "status"}>
-    {#if rainTold}<p>Rain: {rainTold}.</p>{/if}
-    {#if shadowsTold}<p>Shadows: {shadowsTold}.</p>{/if}
+    {#if rainTold}<p>Rain: {ended(rainTold)}</p>{/if}
+    {#if shadowsTold}<p>Shadows: {ended(shadowsTold)}</p>{/if}
   </div>
   {#if rainTold && steps.length}
     <ul class="label">

@@ -9,6 +9,7 @@
     chosen,
     isWaiting,
     isBusy,
+    loading,
     onday,
     onnext,
   }: {
@@ -19,6 +20,8 @@
     /** More loops are on their way, so the best one can still change. */
     isWaiting: boolean;
     isBusy: boolean;
+    /** The day whose rides are on their way, or empty. */
+    loading: string;
     onday: (day: string) => void;
     /** Leaves a day that is beyond the forecast. */
     onnext: () => void;
@@ -44,6 +47,9 @@
   };
 </script>
 
+<p class="hidden" role="status">
+  {loading && `Looking at ${dateOf(loading, { weekday: "short", day: "numeric" })}…`}
+</p>
 {#if days.includes(chosen)}
   <div class="days" role="group" aria-label="The best of these rides on each day">
     {#each cells as { date, look, word, isOff } (date)}
@@ -62,7 +68,9 @@
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d={PATHS[look]} /></svg>
           {/if}
         </span>
-        <span class="word">{word}</span>
+        <span class="word">
+          {word}{#if date === loading}<span class="loading placeholder pulse"></span>{/if}
+        </span>
       </button>
     {/each}
   </div>
@@ -95,6 +103,8 @@
   }
 
   .days button {
+    position: relative;
+    isolation: isolate;
     display: grid;
     grid-template-rows: auto auto 1fr;
     gap: 0.25rem;
@@ -116,6 +126,19 @@
     z-index: 1; /* Its neighbours overlap it, and have a background under the pointer. */
     border-color: var(--ink);
     background: var(--canvas);
+  }
+
+  /* Behind the text, which stays easy to read. The old day keeps its outline until then. */
+  .loading {
+    position: absolute;
+    z-index: -1;
+    inset: -2px;
+    border-radius: var(--radius);
+  }
+
+  /* There, the grey is so strong that the text would be too hard to read on it. */
+  :global([data-theme^="hc"]) .loading {
+    background: color-mix(in srgb, var(--hairline) 50%, transparent);
   }
 
   .days button:focus-visible {

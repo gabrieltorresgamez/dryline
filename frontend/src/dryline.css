@@ -221,6 +221,29 @@ button.control:disabled {
   cursor: default;
 }
 
+/* Grey, in the place of something that is on its way. */
+.placeholder {
+  display: block;
+  border-radius: var(--radius-sm);
+  background: var(--hairline);
+  transition: background-color 200ms ease;
+
+  /* A fast answer comes before it can flash. */
+  @starting-style {
+    background-color: transparent;
+  }
+}
+
+.pulse {
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes pulse {
+  50% {
+    opacity: 0.5;
+  }
+}
+
 /* A less important action. As high as the others, for gloves (QR21). */
 .quiet {
   min-height: var(--control-height);
@@ -377,6 +400,10 @@ button.plus[aria-expanded="true"]::before {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .pulse {
+    animation: none;
+  }
+
   .primary,
   button.control {
     transition: none;

@@ -225,7 +225,8 @@
     <legend>Where do you meet?</legend>
     <div class="stations">
       {#if !searched}
-        <p role="status">Looking for fuel stations…</p>
+        <p class="hidden" role="status">Looking for fuel stations…</p>
+        {#each { length: 3 }}<i class="placeholder pulse" aria-hidden="true"></i>{/each}
       {:else if !proposed.length && !problem}
         <p>No fuel station was found.</p>
       {/if}
@@ -349,6 +350,15 @@
     align-content: start;
     min-height: calc(3 * max(var(--control-height), 2lh) + 2 * var(--space-2));
     font: var(--text-meta);
+  }
+
+  .stations i {
+    height: 1.5rem;
+    margin-block: calc((var(--control-height) - 1.5rem) / 2);
+  }
+
+  .stations i:nth-of-type(2) {
+    width: 80%;
   }
 
   #meeting-time:disabled {
