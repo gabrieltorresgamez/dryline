@@ -1,3 +1,9 @@
 name = "Bernina"
 lon = 10.0276
 lat = 46.4109
+
+[status]
+state = "open"
+source = "https://strassen.gr.ch/"
+date = 2026-12-29
+expires = 2027-01-05

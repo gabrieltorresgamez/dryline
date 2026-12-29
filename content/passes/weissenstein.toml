@@ -2,3 +2,8 @@ name = "Weissenstein"
 lon = 7.5083
 lat = 47.2552
 closure_metres = 1100
+
+[status]
+state = "closed"
+source = "https://www.oberdorf.ch/aktuellesinformationen/3055708"
+date = 2026-12-26

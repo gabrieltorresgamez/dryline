@@ -1,3 +1,8 @@
 name = "Nufenen"
 lon = 8.3894
 lat = 46.4776
+
+[status]
+state = "closed"
+source = "https://www.ur.ch/strasseninfos"
+date = 2026-12-29

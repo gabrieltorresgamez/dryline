@@ -1,3 +1,8 @@
 name = "San Bernardino"
 lon = 9.1711
 lat = 46.4971
+
+[status]
+state = "closed"
+source = "https://strassen.gr.ch/"
+date = 2026-12-29

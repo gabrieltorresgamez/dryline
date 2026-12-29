@@ -2,3 +2,8 @@ name = "Glaubenbielen"
 lon = 8.0934
 lat = 46.8192
 closure_metres = 1500
+
+[status]
+state = "closed"
+source = "https://www.ow.ch/aktuellesinformationen/139732"
+date = 2026-12-26
