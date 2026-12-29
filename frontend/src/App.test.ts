@@ -3216,6 +3216,10 @@ test("FR20: updating a shared ride uses its own roads and breaks, not those of a
   await fireEvent.click(
     await screen.findByRole("button", { name: "On the way? Update from here" }),
   );
+  // The ride is still there, so nothing takes its place (QR6).
+  expect(document.querySelector(".coming")).toBeNull();
+  const news = screen.getAllByRole("status").map((one) => text(one));
+  expect(news).toContain("Looking for the way from there…");
   await screen.findByRole("heading", { name: "The rest of your ride" });
   expect(sent("/api/rides").at(-1).break_minutes).not.toBe(0);
   await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
