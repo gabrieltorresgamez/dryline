@@ -81,7 +81,7 @@ Asking doesn't mean stopping. Open an issue with the label `question` and your r
 - Put locations, routes, or IP addresses in logs, error messages, URLs sent to our server, or test data from real people.
 - Weaken, skip, or delete a test to make it pass.
 - Say something works that you didn't run. Say "not tested" instead.
-- Take data from a site that requires consent for reuse, unless there is written consent, not even a single pass status by hand. Read its terms first. If they are unclear, ask. Examples are alpen-paesse.ch, strassen.gr.ch, and ur.ch.
+- Copy data automatically or in bulk from a site without permission, such as all passes of alpen-paesse.ch, TCS, or Viasuisse. Single facts, such as "closed" with its date, may be entered by hand from an official page with a link to it, but never its texts, pictures, or maps.
 - Commit tokens. They come from environment variables.
 - Merge a pull request, or push to `main`. Only the author does that.
 
