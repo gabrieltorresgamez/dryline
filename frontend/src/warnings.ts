@@ -17,6 +17,7 @@ const LEVELS = {
   "Google may choose other roads": "caution",
   // Many passes have no current status. If most rides were red, riders would stop noticing it.
   "Pass status unknown": "caution",
+  "Unknown passes included": "caution",
   "Possible closure on the way": "caution",
   "High road with unknown status": "caution",
   "Wet roads possible": "caution",
