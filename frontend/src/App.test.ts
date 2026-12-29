@@ -3585,18 +3585,91 @@ test("FR20, QR18: an answer is only for leaving soon, and the focus isn't lost",
   expect(tripTitle()).toBe("Dry all the way home");
 });
 
+const AROUND: Loop = {
+  ...GOOD,
+  passes: [],
+  closed_on_plan: { name: "Klausen", metres: 40_000 },
+};
+
 test("FR20, QR18, FR21: a closed pass on the planned way comes first, and the way around has to be opened", async () => {
-  const [lon, lat] = PLANNED.line[1]!;
-  const passes = [{ ...PASS, lon, lat }];
-  answerOnTheWay({ ...GOOD, passes: [], went_around: [[lon, lat]] });
-  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [{ ...PLANNED, passes }] });
+  answerOnTheWay(AROUND);
   await openTrip();
   await check();
+  const { planned } = sent("/api/rides")[0];
+  expect(planned.length).toBeGreaterThan(1);
+  expect(PLANNED.line).toEqual(expect.arrayContaining(planned));
   expect(tripTitle()).toBe("The Klausen is closed");
   expect(screen.getByText(/^This way goes around it\. Load it into your navigation/)).toBeTruthy();
   expect(screen.queryByText(/Dry all the way home|Stay on your ride/)).toBeNull();
   await press("Take the way around");
   expect(await screen.findByRole("button", { name: "Save GPX file" })).toBeTruthy();
+});
+
+test("FR20, QR18: a closed road says how far it is, unless the way itself is closed", async () => {
+  const place = { name: null, metres: 12_000 };
+  answerOnTheWay({ ...AROUND, closed_on_plan: place });
+  await openTrip();
+  await check();
+  expect(tripTitle()).toBe("A road is closed in 12 km");
+  answerOnTheWay({
+    ...GOOD,
+    passes: [{ ...PASS, status: "closed" }],
+    closed_on_plan: { name: "Klausen", metres: 1 },
+  });
+  await check("Check again");
+  expect(tripTitle()).toBe("The Klausen is closed");
+  expect(screen.queryByText(/around it/)).toBeNull();
+  expect(screen.getByRole("button", { name: "Go on as planned" })).toBeTruthy();
+});
+
+test("FR20, QR18: with an old forecast, the way around can still be opened", async () => {
+  answerOnTheWay({ ...AROUND, forecast: { ...FRESH, is_old: true } });
+  await openTrip();
+  await check();
+  expect(tripTitle()).toBe("The Klausen is closed");
+  expect(screen.getByText(/^This way goes around it\./)).toBeTruthy();
+  expect(screen.getByText("Old forecast.")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Take the way around" })).toBeTruthy();
+});
+
+test.each(["without a network", "after 15 minutes"])(
+  "FR20, QR9, QR18: %s, a known closure stays, and so does the way around",
+  async (when) => {
+    answerOnTheWay(AROUND);
+    await openTrip();
+    await check();
+    if (when === "without a network") {
+      answers["/api/rides"] = () => Promise.reject(new TypeError("offline"));
+      await check("Check again");
+      expect(tripTitle()).toMatch(/^No connection/);
+    } else {
+      vi.setSystemTime(new Date(`${THIS_DAY}T10:20`));
+      await fireEvent(document, new Event("visibilitychange"));
+      expect(tripTitle()).toBe("Check again before you go on");
+    }
+    expect(screen.getByText(/The Klausen is closed, as of the check at 10:00\./)).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeTruthy();
+    await press("Take the way around");
+    expect(await screen.findByRole("button", { name: "Save GPX file" })).toBeTruthy();
+  },
+);
+
+test("FR20, QR6, QR19: a warning that is open isn't closed by the time, and nothing scrolls", async () => {
+  answerOnTheWay(STORMY, STORMY);
+  await openTrip();
+  await check();
+  await press("Go on as planned");
+  await press("Save GPX file");
+  await screen.findByRole("heading", { name: /^Before you save this ride/ });
+  vi.setSystemTime(new Date(`${THIS_DAY}T10:20`));
+  const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+  await fireEvent(document, new Event("visibilitychange"));
+  expect(screen.getByRole("heading", { name: /^Before you save this ride/ })).toBeTruthy();
+  await press("Cancel");
+  await fireEvent(document, new Event("visibilitychange"));
+  expect(tripTitle()).toBe("Check again before you go on");
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("trip-title"));
+  expect(scrolled).not.toHaveBeenCalled();
 });
 
 test.each([
@@ -3616,9 +3689,8 @@ test.each([
 });
 
 test("FR20, FR21: waiting isn't offered if a road on the way closes until then", async () => {
-  const [lon, lat] = PLANNED.line[1]!;
   const forecast = { ...FRESH, departure: today("12:30"), back: today("16:30") };
-  const later = { ...GOOD, forecast, went_around: [[lon, lat]] as [number, number][] };
+  const later = { ...GOOD, forecast, closed_on_plan: AROUND.closed_on_plan };
   answerOnTheWay(STORMY, later);
   await openTrip();
   await check();
@@ -3637,9 +3709,11 @@ test("FR20: a late rider can say that the stops of the way out are still ahead",
   );
   vi.setSystemTime(new Date(`${THIS_DAY}T14:00`));
   await check();
-  expect(screen.getByText(/so 1 stop is left out\./)).toBeTruthy();
+  expect(
+    screen.getByText(/^By your plan, 1 stop is already behind you, so it is left out\.$/),
+  ).toBeTruthy();
   expect(sent("/api/rides")[0].stops).toHaveLength(2);
-  await check("I'm still on the way out");
+  await check("It is still ahead");
   expect(sent("/api/rides").at(-1).stops[1]).toEqual({ lon: 9.2, lat: 46.8 });
   expect(screen.queryByText(/left out/)).toBeNull();
 });

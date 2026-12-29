@@ -158,8 +158,8 @@ export interface Loop {
   disruptions: Disruption[];
   /** Only on the rider's own rides, and on those planned ahead. */
   closed_road: Closure | null;
-  /** Closed places on the usual way over the rider's stops. The ride takes other roads there. */
-  went_around?: Position[];
+  /** The first closed place on the way as it was planned, if the app sent that (FR20). */
+  closed_on_plan?: { name: string | null; metres: number } | null;
   /** Without the start and the end. */
   waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
@@ -406,6 +406,8 @@ export async function rideOver(
     limits?: Limits;
     fuel?: FuelRange | null;
     includeClosed?: boolean;
+    /** The rest of the way as it was planned, to hear what is closed on it (FR20). */
+    planned?: Position[];
   },
   name: string,
 ): Promise<Suggestions> {
@@ -419,6 +421,7 @@ export async function rideOver(
     limits: ride.limits ?? DEFAULT_LIMITS,
     fuel: ride.fuel ?? null,
     include_closed: ride.includeClosed ?? false,
+    planned: ride.planned ?? [],
   });
   // The name stays in the browser, because it can come from a private file.
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };

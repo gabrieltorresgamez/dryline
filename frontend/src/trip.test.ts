@@ -1,6 +1,6 @@
 import { expect, test, vi } from "vitest";
 import type { Forecast, Loop, Part, PassStatus, Position } from "./api";
-import { ahead, closedAhead, headline, isBetter, riddenTo, whatsNext } from "./trip";
+import { ahead, headline, isBetter, restOf, riddenTo, whatsNext } from "./trip";
 
 const at = (hour: number) => Date.UTC(2027, 6, 3, hour);
 /** East on one road, a round trip to the north, and back on the same road. About 76 km each. */
@@ -109,15 +109,17 @@ const onPass = (part: Partial<Part>, forecast: Partial<Forecast> = {}) =>
     ...forecast,
   });
 
-test("FR20, QR18: a closure that the new way goes around is named if it is on the planned way", () => {
-  const around = (...places: Position[]) => ({ ...dry, went_around: places });
-  expect(closedAhead(dry, around([9, 47.35]), 0)).toBe("The Klausen is closed");
-  expect(closedAhead(dry, around([8.95, 47.5], [8.5, 47]), 10_000)).toBe(
-    "A road is closed in 28 km",
-  );
-  expect(closedAhead(dry, around([9, 47.35]), 150_000)).toBeUndefined(); // Behind the rider
-  expect(closedAhead(dry, around([9.2, 47.35]), 0)).toBeUndefined(); // Never on the planned way
-  expect(closedAhead(dry, dry, 0)).toBeUndefined();
+test("FR20: the server gets the rest of the planned way, with few points", () => {
+  expect(restOf(line, 0)).toEqual(line);
+  expect(restOf(line, 100_000)).toEqual(line.slice(1)); // From the point before
+  expect(restOf(line, 300_000)).toEqual([]);
+  const winding = Array.from({ length: 5000 }, (_, i): Position => [
+    8 + i / 5000,
+    47 + (i % 2) / 1500,
+  ]);
+  const few = restOf(winding, 0);
+  expect(few.length).toBeLessThanOrEqual(700);
+  expect(few.at(-1)).toEqual([8.9998, 47.00067]);
 });
 
 test("FR20: the headline says what, where, and when, and the worst comes first", () => {

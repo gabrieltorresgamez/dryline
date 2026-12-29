@@ -220,6 +220,22 @@ def _passings(point: Point, line: Sequence[Point]) -> list[float]:
     return found
 
 
+def metres_along(line: Sequence[Point], places: Iterable[Point]) -> float:
+    """How far along the line the first of the places on it is. The line can have few points."""
+    found = []
+    for place in places:
+        ridden, best = 0.0, (math.inf, 0.0)
+        for a, b in pairwise(line):
+            away = distance_to_line_metres(place, (a, b))
+            if away < best[0]:
+                on = math.sqrt(max(0.0, distance_metres(a, place) ** 2 - away**2))
+                best = away, ridden + on
+            ridden += distance_metres(a, b)
+        found.append(best)
+    nearest = min(away for away, _ in found)
+    return min(at for away, at in found if away <= max(nearest, ROUTE_METRES))
+
+
 def metres_until(line: Sequence[Point], closure: Closure) -> float:
     """How far along the ride the closure is, at the point of the ride that is nearest to it."""
     nearest = min(
