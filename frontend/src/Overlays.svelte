@@ -81,7 +81,7 @@
     margin-right: calc(100% - min(100%, 22rem)); /* Otherwise it would fill a gap beside them. */
     padding: var(--space-2) var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--canvas);
     font-variant-numeric: tabular-nums;
   }

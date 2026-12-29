@@ -392,7 +392,7 @@
     height: 10.75rem;
     padding: var(--space-4) var(--space-3);
     border: 1px solid var(--hairline);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     animation: pulse 1.4s ease-in-out infinite;
   }
 
@@ -432,7 +432,7 @@
     min-height: var(--control-height);
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--canvas);
     color: var(--ink);
     text-align: left;
@@ -441,8 +441,7 @@
 
   .choice[aria-current="true"] {
     border-color: var(--ink);
-    background: var(--canvas-soft);
-    box-shadow: inset 4px 0 0 var(--accent);
+    background: linear-gradient(var(--accent) 0 0) no-repeat 0 / 4px 100% var(--canvas-soft);
   }
 
   /* First for the eye. Screen readers get the name of the ride first. */
@@ -457,7 +456,7 @@
 
   /* The map would cover half of the line. The border and the background are enough. */
   .choice.mapped[aria-current="true"] {
-    box-shadow: none;
+    background-image: none;
   }
 
   .credit {
@@ -532,8 +531,9 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
+    /* Only the colour, so that the chosen one keeps its line. */
     .choice:hover {
-      background: var(--canvas-soft);
+      background-color: var(--canvas-soft);
     }
   }
 </style>

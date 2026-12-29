@@ -331,11 +331,12 @@
     gap: var(--space-4);
     padding: var(--space-4);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
   }
 
   .top {
     display: flex;
+    flex-wrap: wrap;
     gap: var(--space-3);
     align-items: center;
     justify-content: space-between;
@@ -403,13 +404,6 @@
     cursor: pointer;
   }
 
-  .choice input {
-    flex: none;
-    width: 1.5rem;
-    height: 1.5rem;
-    margin: 0;
-  }
-
   .choice span {
     min-width: 0;
     overflow-wrap: anywhere;
@@ -426,8 +420,12 @@
     gap: var(--space-3);
   }
 
-  .primary {
-    flex: 1 0 100%;
+  /* As wide as the row, and never wider with large text. */
+  .actions > :global(button) {
+    flex: 1 0 auto;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--control-height);
   }
 
   .primary:disabled {

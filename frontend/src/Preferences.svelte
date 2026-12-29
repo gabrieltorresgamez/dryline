@@ -145,14 +145,6 @@
     cursor: pointer;
   }
 
-  input {
-    flex: none;
-    width: 1.25rem;
-    height: 1.25rem;
-    margin: 0;
-    accent-color: var(--ink);
-  }
-
   p {
     color: var(--ink-muted);
   }

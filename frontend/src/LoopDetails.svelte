@@ -52,6 +52,12 @@
 <Stops {loop} {isSimple} />
 
 <style>
+  .warnings {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+  }
+
   .warnings:not(:has(*)) {
     display: none;
   }
