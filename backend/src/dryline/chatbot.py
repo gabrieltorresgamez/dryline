@@ -10,9 +10,9 @@ import math
 import time
 from base64 import urlsafe_b64encode
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from contextlib import asynccontextmanager
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
 from typing import Annotated, Any
 
@@ -35,6 +35,8 @@ from dryline.web import (
     STILL_LOADING,
     SWITZERLAND,
     Day,
+    DayAnswer,
+    DayWarning,
     LocalTime,
     LoopAnswer,
     OwnRideRequest,
@@ -122,6 +124,7 @@ class GroupRequest(BaseModel):
     leave: LocalTime
     back: LocalTime
     roads: RoadsRequest = RoadsRequest()
+    include_closed: bool = False  # Stays on closed passes, to plan ahead (FR21).
 
 
 class LinkRequest(GroupRequest):
@@ -145,6 +148,7 @@ def to_link(
     stops: Sequence[tuple[float, float]],
     leave: clock_time,
     is_from_loop: bool,
+    is_closed: bool,
 ) -> str:
     """The same as `toLink` in frontend/src/link.ts. The ride is after the #, never sent (FR27)."""
     roads = ride.roads
@@ -164,6 +168,8 @@ def to_link(
         ],
         [math.floor(value * 1e5 + 0.5) for stop in stops for value in stop],
     ]
+    if ride.include_closed and is_closed:  # Otherwise others would get a way around (FR21).
+        content.append(True)
     data = json.dumps(content, ensure_ascii=False, separators=(",", ":")).encode()
     text = urlsafe_b64encode(data).decode().rstrip("=")
     return f"{page}#ride={LINK_VERSION}.{text}.{_checksum(LINK_VERSION + text)}"
@@ -188,6 +194,71 @@ def _pass(one: PassAnswer) -> dict[str, Any]:
     if one.expires:
         found["valid_until"] = one.expires.isoformat()
     return found
+
+
+def _is_closed(loop: LoopAnswer) -> bool:
+    """Nobody can ride it now (FR21)."""
+    return loop.closed_road is not None or any(one.status == "closed" for one in loop.passes)
+
+
+OUTLOOKS = {"dry": "Dry", "within": "Within the limits", "unknown": "Unknown, so it may rain"}
+DAY_WARNINGS: dict[DayWarning, str] = {
+    "storm": "Thunderstorm possible",
+    "ice": "Ice possible",
+    "gusts": "Strong gusts",
+    "unknown": "Pass or high road with unknown status",
+    "closure": "Possible closure on the way",
+    "wet": "Wet roads possible",
+    "dark": "Before sunrise or after sunset",
+}
+
+
+def _days(
+    asked: Iterable[date], parts: Sequence[SuggestionAnswer]
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """The best ride of each day in any of the answers, and what isn't known (FR56, QR7)."""
+    days = list(dict.fromkeys(asked))
+    if not days:
+        return [], []
+    if not any(one.loops for one in parts):
+        return [], ["The days can't be compared, because no ride was found."]
+    rated = [day for one in parts for day in one.best_days or []]
+    found, notes = [], []
+    is_unrated = any(one.best_days is None for one in parts)
+    if is_unrated:
+        notes.append(
+            "Some rides couldn't be rated on the other days. A day can be better than shown here."
+            if rated
+            else "The days couldn't be rated. Try again later."
+        )
+    missing = []
+    for day in days:
+        of_day = [one for one in rated if one.date == day]
+        if not of_day:
+            missing.append(long_date(day))
+            continue
+        best = min(of_day, key=lambda one: (one.is_closed, one.rank))
+        found.append(_day(best))
+    if missing and (rated or not is_unrated):
+        why = (
+            "some rides couldn't be rated"
+            if is_unrated
+            else "the day is over, or none of these rides fits"
+        )
+        notes.append(f"No rating for {', '.join(missing)}: {why}.")
+    return found, notes
+
+
+def _day(best: DayAnswer) -> dict[str, Any]:
+    over = f"Over the limits: {', '.join(best.over)}"
+    return {
+        "date": best.date.isoformat(),
+        "weather": OUTLOOKS.get(best.outlook, over),
+        "is_closed": best.is_closed,
+        "warnings": ["Closed"] * best.is_closed + [DAY_WARNINGS[one] for one in best.warnings],
+        "best_departure": None if best.outlook == "unknown" else clock(best.departure),
+        "forecast_still_newest_at": day_and_clock(best.checked) if best.checked else None,
+    }
 
 
 def _age(loop: LoopAnswer) -> dict[str, str | None]:
@@ -386,7 +457,11 @@ class Chatbot:
         `max_riding_minutes` counts riding without breaks. `limits` says what weather the rider
         accepts: `rain` in mm/h, `coldest` in °C, `gusts` in km/h. `is_riding_first` puts the best
         roads before the driest among the rides within these limits. Set `include_unknown` only if
-        the rider accepts passes that can be closed. `fuel` is the range of the motorcycle.
+        the rider accepts passes that can be closed. `include_closed` is only for planning ahead: it
+        adds rides over closed and unknown passes. Nobody can ride over a closed one now, so say so.
+        They come last. `days` are up to five days within the forecast: the answer then says how
+        good the best of the rides found would be on each. To see the rides of another day, ask
+        again with it as `date`. `fuel` is the range of the motorcycle.
         """
         self._count()
         body = ride.model_dump(mode="json")
@@ -408,7 +483,7 @@ class Chatbot:
             update={
                 "loops": sorted(
                     (loop for one in found for loop in one.loops),
-                    key=lambda loop: loop.forecast.rank,
+                    key=lambda loop: (_is_closed(loop), loop.forecast.rank),
                 ),
                 "avoids_unknown": found[-1].avoids_unknown,
                 "closures_checked": None
@@ -419,6 +494,8 @@ class Chatbot:
         notes = _notes(both)
         if failed:
             notes.insert(0, "Some rides are missing, because a part of Dryline has a problem.")
+        days, about_days = _days(ride.days, found)
+        notes += about_days
         if len(both.loops) > MOST_RIDES:
             notes.insert(0, f"These are the best {MOST_RIDES} of {len(both.loops)} rides.")
         return {
@@ -432,6 +509,7 @@ class Chatbot:
                 )
                 for loop in both.loops[:MOST_RIDES]
             ],
+            **({"days": days} if ride.days else {}),
             "notes": notes,
             **self._about,
         }
@@ -440,7 +518,8 @@ class Chatbot:
         """Check the weather, pass statuses, and dangers of one ride over given stops, in order.
 
         With `back`, Dryline finds the best departure from `leave` on. Without it, the ride leaves
-        exactly at `leave`. The answer has the weather along the way.
+        exactly at `leave`. The answer has the weather along the way. `include_closed` keeps
+        the ride on closed passes, only to plan ahead. Without it, Dryline leads around them.
         """
         self._count()
         async with self._alone():
@@ -537,6 +616,9 @@ class Chatbot:
         forecast, and can save the ride as GPX. If the ride has warnings, there is no link at first:
         tell the rider all of them, and only after a yes, call this again with their titles in
         `confirmed_warnings`. `end` is a public place, needed if the ride doesn't come back.
+        The warnings are only about the ride from the meeting point on, so check the whole ride with
+        check_ride first. Set `include_closed` if the ride was planned with it. Otherwise the link
+        leads around closed passes.
         """
         self._count()
         planner = self._loaded()
@@ -545,7 +627,8 @@ class Chatbot:
         is_from_loop = any(point in published for point in points[1:-1])
         flags = [point in published or (is_from_loop and point in passes) for point in points]
         body = ride.model_dump(
-            mode="json", include={"date", "leave", "back", "roads", "meeting", "end"}
+            mode="json",
+            include={"date", "leave", "back", "roads", "meeting", "end", "include_closed"},
         ) | {
             "stops": [
                 stop.model_dump() | {"is_public": flag}
@@ -568,6 +651,7 @@ class Chatbot:
                     "leave": leave.isoformat(),
                     "break_minutes": ride.break_minutes,
                     "roads": ride.roads.model_dump(),
+                    "include_closed": ride.include_closed,
                 },
                 SuggestionAnswer,
             )
@@ -584,7 +668,7 @@ class Chatbot:
         if any(one.title not in ride.confirmed_warnings for one in dangers):
             notes.insert(0, "No link yet: the rider has to confirm all warnings first.")
             return {"link": None, **about, "notes": notes, **self._about}
-        link = to_link(self._page, ride, seen.stops, leave, is_from_loop)
+        link = to_link(self._page, ride, seen.stops, leave, is_from_loop, _is_closed(loop))
         if len(link) > MOST_LINK:
             raise ToolError("This ride has too many stops for a link.")
         return {"link": link, **about, "notes": notes, **self._about}
