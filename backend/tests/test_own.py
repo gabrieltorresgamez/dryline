@@ -82,6 +82,33 @@ def test_fr20_qr18_what_is_closed_on_the_planned_way_is_named(has_way_around: bo
     assert closed({}, [evening], A, B) is None
 
 
+def test_fr20_the_first_closed_place_counts_also_on_a_road_ridden_twice() -> None:
+    def first(passes: dict[str, Pass], closures: list[Closure], *planned: Point) -> ClosedPlace:
+        found = own_ride(replace(RIDE, planned=planned), passes, closures, Roads())[0]
+        assert found.closed_on_plan
+        return found.closed_on_plan
+
+    # On the way back, the line is a little closer to the places.
+    aside = [replace_lat(one, 47.0002) for one in (A, B)]
+    for passes, closures in ((a_pass("closed"), []), ({}, [CLOSED])):
+        assert round(first(passes, closures, *aside, B, A).metres, -2) == 7600
+    # A closed road before the closed pass, and one after it that the feed reports first
+    before, after = (
+        Closure((Point(a, 47.0), Point(a + 0.02, 47.0)), CLOSED.starts, None, NOON)
+        for a in (8.03, 8.15)
+    )
+    road = first(a_pass("closed"), [after, before], A, B)
+    assert (road.name, round(road.metres, -2)) == (None, 2300)
+    assert first(a_pass("closed"), [after], A, B).name == "Top"
+    # The road over the pass begins before it, but the name says more.
+    over = Closure((Point(8.09, 47.0), Point(8.11, 47.0)), CLOSED.starts, None, NOON)
+    assert first(a_pass("closed"), [over], A, B).name == "Top"
+
+
+def replace_lat(point: Point, lat: float) -> Point:
+    return Point(point.lon, lat)
+
+
 def test_fr20_qr18_a_rider_off_the_route_still_hears_of_a_closure_on_it() -> None:
     aside = replace(RIDE, stops=(SOUTH, B), planned=(A, B))
 

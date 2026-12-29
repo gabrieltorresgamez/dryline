@@ -1102,6 +1102,26 @@ def test_fr4_an_own_ride_has_the_same_warnings_as_a_suggested_one(tmp_path: Path
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
 
 
+def test_fr20_qr14_a_ride_tells_what_is_closed_on_the_planned_way(tmp_path: Path) -> None:
+    class Feed:
+        disruptions: tuple[Disruption, ...] = ()
+        current = (
+            Closure((Point(8.8, 46.6), Point(8.85, 46.6)), NOW - timedelta(days=9), None, NOW),
+        )
+        checked = NOW
+
+    body = {"stops": places(FAR, KLAUSEN), "date": "2027-07-03", "leave": "10:10"}
+    with TestClient(an_app(tmp_path, FakeRouter, closures=Feed())) as app:
+        planned = {**body, "planned": [[8.7, 46.6], [8.9, 46.6]]}
+        (ride,) = post(app, "/api/rides", planned).json()["loops"]
+        assert ride["closed_road"] is None
+        assert ride["closed_on_plan"]["name"] is None
+        assert 7000 < ride["closed_on_plan"]["metres"] < 8000
+        assert post(app, "/api/rides", body).json()["loops"][0]["closed_on_plan"] is None
+        for wrong in ([[8.7, 46.6]] * 801, [[8.7, 146.6]]):
+            assert post(app, "/api/rides", {**body, "planned": wrong}).status_code == 422
+
+
 def test_fr23_roadworks_on_the_ride_are_named(tmp_path: Path) -> None:
     class Feed:
         current = ()
