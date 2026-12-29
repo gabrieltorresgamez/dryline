@@ -174,6 +174,7 @@ class _ParsedRecord:
     periods: tuple[tuple[datetime, datetime | None], ...]
     updated: datetime
     is_part_time: bool
+    is_winter: bool
     disruption: DisruptionKind | None = None  # None: closed
 
 
@@ -546,6 +547,7 @@ def _parse_record(record: ET.Element) -> _ParsedRecord | None:
         periods=periods,
         updated=updated,
         is_part_time=is_part_time,
+        is_winter=kinds[1] == "closedPermanentlyForTheWinter",
         disruption=None if is_closed else disruption,
     )
 
@@ -773,14 +775,21 @@ class FedroClosures:
                 lines, missing = self._resolve_location_locked(loc)
                 unknown_codes += missing
                 for line, (start, end) in product(lines, periods):
-                    where = (line, start, end, rec.updated, rec.is_part_time)
+                    where = (line, start, end, rec.updated, rec.is_part_time, rec.is_winter)
                     if rec.disruption:
                         disruptions.append(Disruption(*where, rec.disruption))
                     else:
                         closures.append(Closure(*where))
 
         self._records = kept
-        self._current = tuple(dict.fromkeys(closures))
+        # Most winter closures are also there as a usual one, at the same place and time.
+        winter = {(one.line, one.starts, one.ends) for one in closures if one.is_winter}
+        self._current = tuple(
+            dict.fromkeys(
+                replace(one, is_winter=(one.line, one.starts, one.ends) in winter)
+                for one in closures
+            )
+        )
         self._disruptions = tuple(dict.fromkeys(disruptions))
         # Without the table, most closures have no place, so nothing was really checked.
         self._checked = self._last_success_utc if self._table else None

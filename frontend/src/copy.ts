@@ -217,6 +217,7 @@ const plan = shape<NonNullable<Saved["plan"]>>({
     limits,
     fuel: orNull(shape<FuelRange>({ full_km: number, remaining_km: number, reserve: number })),
     includeUnknown: maybe(flag),
+    includeClosed: maybe(flag),
   }),
 });
 const anything: Check = () => true;

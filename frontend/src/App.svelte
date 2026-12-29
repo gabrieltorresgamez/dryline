@@ -704,8 +704,11 @@
     void closeLoop("loops-title");
   }
 
-  async function find(asked: Ride, wantsSurprise = false) {
-    const from = view;
+  async function find(
+    asked: Ride,
+    wantsSurprise = false,
+    pressed = wantsSurprise ? "surprise" : "find",
+  ) {
     const days = nextDays(asked.date, asked.back);
     const worked = await show(
       () => findLoops(asked, ratedOf(asked, days)),
@@ -733,7 +736,6 @@
     );
     if (!worked) isWelcome = false; // An answer that came too late leaves it open.
     // The button lost the focus while it was disabled.
-    const pressed = from !== "form" ? "show-unknown" : wantsSurprise ? "surprise" : "find";
     await focus(worked ? "loops-title" : pressed);
   }
 
@@ -924,7 +926,8 @@
     await focus(next);
   }
 
-  async function update(asked: Ride) {
+  async function update(changed: Ride) {
+    const asked = { ...changed, includeClosed: ride?.includeClosed }; // The form doesn't know it.
     const current = { ...own!, end: asked.end };
     const worked = await show(
       () => calculate(current, asked),
@@ -1103,9 +1106,13 @@
     await show(
       () => {
         const read = (shared = fromLink(location.hash));
-        const { date, time, breakMinutes, stops, name, roads } = read;
+        const { date, time, breakMinutes, stops, name, roads, includeClosed } = read;
         const fuel = fuelOf(entries.bike);
-        return rideOver(stops, { date, leave: time, breakMinutes, roads, fuel }, name);
+        return rideOver(
+          stops,
+          { date, leave: time, breakMinutes, roads, fuel, includeClosed },
+          name,
+        );
       },
       () => {},
     );
@@ -1584,8 +1591,15 @@
               onunknown={() => {
                 const next = { ...ride!, includeUnknown: true };
                 if (leaveTrip) void makeMore((ride = next));
-                else void find(next);
+                else void find(next, false, "show-unknown");
               }}
+              includesClosed={!!ride.includeClosed}
+              onclosed={(isIn) =>
+                void find(
+                  { ...ride!, includeClosed: isIn },
+                  false,
+                  isIn ? "plan-closed" : "leave-closed",
+                )}
               onfurther={() => {
                 noSurprise = "";
                 return makeMore(ride!, true);

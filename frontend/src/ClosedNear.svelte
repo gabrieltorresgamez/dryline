@@ -3,7 +3,18 @@
   import { isLink, longDate } from "./format";
   import Warning from "./Warning.svelte";
 
-  let { passes, start }: { passes: PassStatus[]; start: Position } = $props();
+  let {
+    passes,
+    start,
+    busy,
+    onplan,
+  }: {
+    passes: PassStatus[];
+    start: Position;
+    busy: boolean;
+    /** Not for the rest of a ride that has begun. */
+    onplan: (() => void) | null;
+  } = $props();
 
   const REACH_KM = 40;
   /** The nearest first. */
@@ -31,6 +42,11 @@
           </li>
         {/each}
       </ul>
+      {#if onplan}
+        <button id="plan-closed" type="button" class="control" disabled={busy} onclick={onplan}>
+          Plan with closed passes
+        </button>
+      {/if}
     {/snippet}
   </Warning>
 {/if}

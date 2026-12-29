@@ -5,7 +5,7 @@ A feed only ever adds closures. A pass that is missing from it is not open.
 
 import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime
 from itertools import pairwise
 from typing import Literal, Protocol
@@ -40,6 +40,7 @@ class Closure:
     ends: datetime | None  # None: until further notice
     updated: datetime
     is_part_time: bool = False  # Only at night or by day, but the feed doesn't say when.
+    is_winter: bool = False
 
 
 type DisruptionKind = Literal["works", "jam", "hazard"]
@@ -91,6 +92,18 @@ def closed_passes(closures: Sequence[Closure], passes: Mapping[str, Pass]) -> di
         for name, one in passes.items()
         if distance_to_line_metres(one.point, closure.line) <= (one.closure_metres or PASS_METRES)
     }
+
+
+def as_if_open(
+    passes: Mapping[str, Pass], closures: Sequence[Closure], day: date
+) -> tuple[dict[str, Pass], tuple[Closure, ...]]:
+    """To plan ahead (FR21): without the closed passes and their winter closures. Other closed
+    roads stay. Only for the way. The answer still has to say what is closed.
+    """
+    return {
+        name: replace(one, status=None) if status_on(one, day) == "closed" else one
+        for name, one in passes.items()
+    }, tuple(one for one in closures if not (one.is_winter and closed_passes([one], passes)))
 
 
 def statuses(

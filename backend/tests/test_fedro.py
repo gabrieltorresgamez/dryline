@@ -279,6 +279,7 @@ def test_fr21_chain_works_in_both_directions_and_same_code_is_one_point() -> Non
     adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t: xml)
     adapter.refresh()
 
+    assert [c.is_winter for c in adapter.current] == [True, True, False, False]  # FR21
     lines = [c.line for c in adapter.current]
     assert (P101, P102, P103, P104) in lines
     assert (P104, P103, P102, P101) in lines
