@@ -19,15 +19,26 @@
   .warning {
     position: relative;
     display: flex;
+    flex-wrap: wrap; /* With large text, the icon is above the text. */
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border-left: 4px solid var(--caution-line);
-    background: var(--caution);
+    padding-left: calc(var(--space-4) + 4px);
+    border-radius: var(--radius);
+    /* A border would bend around the corners. */
+    background: linear-gradient(var(--caution-line) 0 0) no-repeat 0 / 4px 100% var(--caution);
   }
 
   .danger {
-    border-color: var(--danger-line);
-    background: var(--danger);
+    background-color: var(--danger);
+    background-image: linear-gradient(var(--danger-line) 0 0);
+  }
+
+  /* The colours of the system remove the backgrounds. */
+  @media (forced-colors: active) {
+    .warning {
+      padding-left: var(--space-4);
+      border-left: 4px solid;
+    }
   }
 
   /* The orange of the ring is too weak on yellow. */
@@ -37,9 +48,10 @@
 
   .text {
     display: grid;
-    flex: 1;
+    flex: 1 1 8rem;
     gap: var(--space-3);
     justify-items: start;
     min-width: 0;
+    overflow-wrap: anywhere;
   }
 </style>

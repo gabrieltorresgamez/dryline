@@ -247,7 +247,7 @@
     min-height: 4.5rem;
     padding: 0.25rem;
     border: 1px dashed var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: none;
     color: var(--ink-muted);
     font: var(--text-meta-small);

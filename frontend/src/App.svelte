@@ -1615,7 +1615,7 @@
             </section>
           {/if}
         </div>
-        <details class="about meta-small">
+        <details class="about plus meta-small">
           <summary>Planning aid only · Sources and privacy</summary>
           <p>
             Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
@@ -1862,6 +1862,7 @@
 
   /* As wide as there is room, and never cut. */
   .more > :global(.control) {
+    min-width: var(--control-height);
     flex: 1 0 auto;
   }
 
@@ -1929,7 +1930,7 @@
     height: 4rem;
     border: 1px solid var(--border);
     border-left: 0;
-    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    border-radius: 0 var(--radius) var(--radius) 0;
     background: var(--canvas);
     color: var(--ink);
   }
@@ -2034,13 +2035,6 @@
 
   .about p {
     margin-bottom: var(--space-2);
-  }
-
-  summary {
-    display: list-item;
-    min-height: var(--control-height);
-    padding: var(--space-3) 0;
-    cursor: pointer;
   }
 
   /* Phones, and windows that are very small or zoomed in a lot: the page scrolls as a whole, and
