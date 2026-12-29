@@ -780,6 +780,7 @@ test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page
     new URL("/", page.url()).href,
   );
   await page.goto(link);
+  await expect(page.locator("#shared-title")).toBeFocused(); // The ride before has the same button.
   const update = named("On the way? Check from here");
   await expect(update).toBeEnabled();
   isOpened.is = isFailing = true;
