@@ -1,3 +1,9 @@
 name = "Ofenpass"
 lon = 10.2925
 lat = 46.6397
+
+[status]
+state = "open"
+source = "https://strassen.gr.ch/"
+date = 2026-12-29
+expires = 2027-01-05

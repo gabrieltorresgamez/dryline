@@ -80,7 +80,7 @@ A pass can also have a status. The rules are in [content/README.md](content/READ
 ## What you can't use
 
 - Tracks, waypoint lists, or texts from other websites, apps, magazines, or books. Knowing a road from them is fine, copying isn't.
-- Status data from sites without permission, such as alpen-paesse.ch or strassen.gr.ch.
+- Whole lists of pass statuses from other sites, such as alpen-paesse.ch or TCS. A single status that you read on an official page is fine.
 
 ## Licence
 

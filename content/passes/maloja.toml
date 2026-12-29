@@ -1,3 +1,9 @@
 name = "Maloja"
 lon = 9.6958
 lat = 46.3999
+
+[status]
+state = "open"
+source = "https://strassen.gr.ch/"
+date = 2026-12-29
+expires = 2027-01-05
