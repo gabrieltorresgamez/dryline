@@ -1,6 +1,6 @@
 """Brings the map data and the curated loops together for the entrances (web and MCP)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from functools import cache
@@ -121,6 +121,7 @@ class Generator(Protocol):
         *,
         others_waiting: int,
         shown: tuple[Shown, ...] = (),
+        first: Callable[[Suggestions], None] | None = None,
     ) -> Suggestions: ...
 
 
@@ -143,6 +144,7 @@ class HereGenerator:
         *,
         others_waiting: int,
         shown: tuple[Shown, ...] = (),
+        first: Callable[[Suggestions], None] | None = None,
     ) -> Suggestions:
         return generate(
             ride,
@@ -155,6 +157,7 @@ class HereGenerator:
             others_waiting=others_waiting,
             towns=self._towns,
             shown=shown,
+            first=first,
         )
 
 
@@ -297,15 +300,22 @@ class Planner:
         *,
         others_waiting: int = 0,
         shown: tuple[Shown, ...] = (),
+        first: Callable[[Found], None] | None = None,
     ) -> Found:
         """Rides made for this rider (FR2, FR5), other ones than those that are shown already.
 
-        Takes longer than the curated ones.
+        Takes longer than the curated ones. `first` can get some of them earlier, on any thread.
+        They also come first in the answer.
         """
         self._check_area([ride.start, *([ride.end] if ride.end else [])])
         self._check_area([stop for one in shown for stop in one.stops])
         passes = self._shown.content.passes
         checked, closures, known = self._closed(passes, ride, leave)
+
+        def as_found(some: Suggestions) -> Found:
+            places = tuple(spots(one.legs, self._height) for one in some.fitting)
+            return Found(some, places, passes, known, checked)
+
         found = self._generator(
             ride,
             passes,
@@ -315,9 +325,9 @@ class Planner:
             roads,
             others_waiting=others_waiting,
             shown=shown,
+            first=(lambda some: first(as_found(some))) if first else None,
         )
-        places = tuple(spots(one.legs, self._height) for one in found.fitting)
-        return Found(found, places, passes, known, checked)
+        return as_found(found)
 
     def _closed(
         self, passes: dict[str, Pass], ride: Ride, leave: datetime

@@ -9,6 +9,7 @@ import os
 import shutil
 import threading
 import zipfile
+from collections.abc import Callable
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -25,6 +26,7 @@ from mapfixture import (
     write_fixture_osm,
 )
 
+from dryline.adapters import processes
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.valhalla import ValhallaRouter
@@ -382,6 +384,55 @@ def test_fr8_places_that_only_a_motorway_reaches_are_marked(tmp_path: Path) -> N
     ]
     _mark_motorway_places(osm, places)
     assert [place.get("motorway", False) for place in places] == [True, True, False, False]
+
+
+def early_and_all(*_: object, first: Callable[[Any], None], **__: object) -> str:
+    first("early")
+    first("early")  # The second time, nobody waits.
+    return "all"
+
+
+def make_early() -> None:
+    """Runs in a helper process. The small map has no round trips."""
+    processes._generator = early_and_all  # type: ignore[assignment]
+
+
+def test_fr2_helper_processes_can_send_rides_before_the_search_is_over(
+    built_package: Path,
+) -> None:
+    generator = ProcessGenerator(built_package, 1)
+
+    def check_early() -> None:
+        generator._pool.submit(make_early).result()
+        came: list[Any] = []
+        arrived = threading.Event()
+
+        def first(some: object) -> None:
+            came.append(some)
+            arrived.set()
+
+        # The search ends right after the first rides here, so they can come too late.
+        for _ in range(50):
+            every: Any = generator(first=first)
+            assert every == "all"
+            if arrived.wait(0.05):
+                break
+        assert came == ["early"]
+
+    try:
+        check_early()
+        for helper in multiprocessing.active_children():
+            helper.kill()
+        a, b = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
+        ride = Ride(a, date(2027, 7, 3), timedelta(hours=5), timedelta(hours=3), end=b)
+        early: list[object] = []
+        options: dict[str, Any] = {"others_waiting": 0, "first": early.append}
+        assert generator(ride, {}, {}, (), (), Roads(), **options).fitting
+        assert not early  # Not on the way to another place
+        assert not generator._first
+        check_early()
+    finally:
+        generator.close()
 
 
 def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(

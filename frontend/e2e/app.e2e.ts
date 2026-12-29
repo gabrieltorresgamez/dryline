@@ -471,3 +471,56 @@ test("qr6 what is on its way has a place, and nothing moves when it arrives", as
   expect(await shifted(page), "something moves when the stations arrive").toBe(before);
   expect(wrong).toEqual([]);
 });
+
+test("fr2 the first rides come early, and nothing moves when the others arrive", async ({
+  page,
+}) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  // The real answer, in two lines like in the Alps. The second one waits for the test.
+  await page.addInitScript(() => {
+    const real = window.fetch;
+    window.fetch = async (url, options) => {
+      if (url !== "/api/generated") return real(url, options);
+      const asked = { ...JSON.parse(options!.body as string), include_unknown: true };
+      const response = await real(url, { ...options, body: JSON.stringify(asked) });
+      const all = JSON.parse(await response.text());
+      const line = (part: object) =>
+        new TextEncoder().encode(`${JSON.stringify({ ...all, ...part })}\n`);
+      const body = new ReadableStream({
+        start(to) {
+          to.enqueue(line({ loops: all.loops.slice(0, 2), has_more: true, best_days: null }));
+          (window as unknown as { finish: () => void }).finish = () => {
+            to.enqueue(line({ loops: all.loops.slice(2) }));
+            to.close();
+          };
+        },
+      });
+      return new Response(body);
+    };
+  });
+  await search(page);
+  await expect(page.getByText("2 so far. Looking for more loops…")).toBeVisible();
+  const cards = page.locator("[id^=open-]");
+  const count = await cards.count();
+  await checkAccessibility(page, "list with the first rides");
+  await cards.nth(count - 1).focus();
+  // Where they are in the list, because a phone scrolls to the focus.
+  const places = () =>
+    cards.evaluateAll(
+      (all, count) =>
+        all
+          .slice(0, count)
+          .map((card) => [card.id, card.getBoundingClientRect().top + scrollY].join()),
+      count,
+    );
+  const before = [await places(), await shifted(page)];
+  await page.evaluate(() => (window as unknown as { finish: () => void }).finish());
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await expect(page.getByText(/Newest last\./)).toBeVisible();
+  expect(await cards.count()).toBeGreaterThan(count);
+  expect([await places(), await shifted(page)], "the first rides move").toEqual(before);
+  await expect(cards.nth(count - 1)).toBeFocused();
+  await checkAccessibility(page, "list with rides from later");
+  expect(wrong).toEqual([]);
+});

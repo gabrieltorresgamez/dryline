@@ -51,13 +51,13 @@ def ask(host: str, path: str, ride: dict[str, object]) -> tuple[list[dict[str, o
     connection = http.client.HTTPConnection(host, timeout=120)
     connection.request("POST", path, json.dumps(ride), {"Content-Type": "application/json"})
     answer = connection.getresponse()
-    content = answer.read()
+    parts = answer.read().splitlines()  # The first loops can come before the others.
     connection.close()
     if answer.status == 503:
         return [], math.inf  # Too many were waiting.
     if answer.status != 200:
         raise SystemExit(f"{path}: status {answer.status}")
-    return json.loads(content)["loops"], time.monotonic() - start
+    return [loop for part in parts for loop in json.loads(part)["loops"]], time.monotonic() - start
 
 
 def ride(place: tuple[float, float], hours: float, *, include_unknown: bool) -> dict[str, object]:
@@ -68,6 +68,7 @@ def ride(place: tuple[float, float], hours: float, *, include_unknown: bool) -> 
         "back": f"{9 + math.ceil(hours) + 2}:00",
         "max_riding_minutes": round(hours * 60),
         "include_unknown": include_unknown,
+        "in_parts": True,
     }
 
 

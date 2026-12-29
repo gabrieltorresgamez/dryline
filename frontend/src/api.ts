@@ -213,6 +213,8 @@ export interface Suggestions {
   best_days?: DayOutlook[] | null;
   /** Set by the page itself, which can stay open for hours. */
   closures_old?: boolean;
+  /** The server is still looking for other loops. */
+  has_more?: boolean;
   /** Set by the page itself, if the server had a problem with the loops picked by hand. */
   is_partial?: boolean;
 }
@@ -226,7 +228,9 @@ export class ApiError extends Error {
   }
 }
 
-async function post<Answer>(path: string, body: object, signal?: AbortSignal): Promise<Answer> {
+const UNREACHABLE = "Dryline can't be reached. Check your connection and try again.";
+
+async function ask(path: string, body: object, signal?: AbortSignal): Promise<Response> {
   let answer: Response;
   try {
     answer = await fetch(path, {
@@ -236,9 +240,9 @@ async function post<Answer>(path: string, body: object, signal?: AbortSignal): P
       signal,
     });
   } catch {
-    throw new ApiError("Dryline can't be reached. Check your connection and try again.");
+    throw new ApiError(UNREACHABLE);
   }
-  if (answer.ok) return answer.json();
+  if (answer.ok) return answer;
   const detail = await answer
     .json()
     .then((body) => body.detail)
@@ -248,6 +252,30 @@ async function post<Answer>(path: string, body: object, signal?: AbortSignal): P
     typeof detail === "string" ? detail : "Something went wrong. Check your entries and try again.",
     answer.status,
   );
+}
+
+const post = async <Answer>(path: string, body: object, signal?: AbortSignal): Promise<Answer> =>
+  (await ask(path, body, signal)).json();
+
+/** One or more answers, each on its own line, as soon as they arrive. */
+async function* postForParts<Answer>(
+  path: string,
+  body: object,
+  signal: AbortSignal,
+): AsyncGenerator<Answer> {
+  const reader = (await ask(path, body, signal))
+    .body!.pipeThrough(new TextDecoderStream())
+    .getReader();
+  let text = "";
+  for (;;) {
+    const { done, value } = await reader.read().catch(() => {
+      throw new ApiError(UNREACHABLE);
+    });
+    const lines = (text += value ?? "").split("\n");
+    text = done ? "" : lines.pop()!;
+    for (const line of lines) if (line) yield JSON.parse(line);
+    if (done) return;
+  }
 }
 
 /** What went wrong, in words for the rider. */
@@ -295,23 +323,31 @@ export async function findLoops(ride: Ride, days: string[] = []): Promise<Sugges
 /** The server takes no longer lists. */
 export const MOST_SHOWN = 40;
 
-/** Loops made for this ride, other ones than those shown already. Takes some seconds. */
-export async function makeLoops(
+/**
+ * Loops made for this ride, other ones than those shown already. Takes some seconds. In parts, the
+ * first ones can arrive before the others.
+ */
+export async function* makeLoops(
   ride: Ride,
   shown: Loop[],
   signal: AbortSignal,
   days: string[] = [],
-): Promise<Suggestions> {
+  inParts = false,
+): AsyncGenerator<Suggestions> {
   const others = shown.map(({ name, waypoints }) => ({
     name,
     stops: waypoints.map(({ lon, lat }) => ({ lon: +lon.toFixed(6), lat: +lat.toFixed(6) })),
   }));
-  const found = await post<Suggestions>(
+  let isComplete = false;
+  for await (const found of postForParts<Suggestions>(
     "/api/generated",
-    { ...details(ride), shown: others, days },
+    { ...details(ride), shown: others, days, in_parts: inParts },
     signal,
-  );
-  return { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
+  )) {
+    isComplete = !found.has_more;
+    yield { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
+  }
+  if (!isComplete) throw new Error("The other loops are missing.");
 }
 
 /** Both in one list, the best weather first (FR14). Further ones come after those already shown. */
