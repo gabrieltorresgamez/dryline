@@ -34,6 +34,7 @@ from dryline.core.content import (
     distance_metres,
     distance_to_line_metres,
 )
+from dryline.core.fuel import RoutePlace
 from dryline.core.generating import Shown
 from dryline.core.judging import Spot, Weather
 from dryline.core.places import Place, Station
@@ -1787,6 +1788,25 @@ def test_qr26_all_routes_are_calculated_in_the_three_threads(tmp_path: Path) -> 
         post(client, "/api/rides", body | {"roads": {"motorways": True}})
     assert len(threads) > 1
     assert {name.split("_")[0] for name in threads} == {"route"}
+
+
+def test_qr2_without_motorways_the_places_on_a_ride_dont_wait_for_the_route_threads(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    threads: list[str] = []
+    along = Planner.places_along
+
+    def watched(self: Planner, legs: Sequence[Leg], roads: Roads) -> tuple[RoutePlace, ...]:
+        threads.append(threading.current_thread().name.split("_")[0])
+        return along(self, legs, roads)
+
+    monkeypatch.setattr(Planner, "places_along", watched)
+    app = an_app(tmp_path, HourRouter, places=[Place("fuel", "Shell", Point(*KLAUSEN), None)])
+    body = {"stops": places(START, KLAUSEN), "date": "2027-07-03", "leave": "09:00"}
+    with TestClient(app) as client:
+        (loop,) = post(client, "/api/rides", body).json()["loops"]
+    assert [one["name"] for one in loop["places"]] == ["Shell"]
+    assert threads and "route" not in threads
 
 
 def test_fr35_a_ride_that_was_updated_often_can_still_be_shared(tmp_path: Path) -> None:
