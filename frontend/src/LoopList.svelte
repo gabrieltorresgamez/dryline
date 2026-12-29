@@ -241,7 +241,7 @@
     </p>
   {/each}
 
-  <ul class={{ busy }} inert={busy}>
+  <ul class={["cards", { busy }]} inert={busy}>
     {#each cards as { loop, shown, more }, i (loop.id)}
       <li animate:flip={{ duration: prefersReducedMotion.current ? 0 : 280 }}>
         <!-- Not when the mouse enters, because Tab can scroll another card under a resting mouse. -->
@@ -309,7 +309,9 @@
       </li>
     {/each}
     {#each { length: holders }}
-      <li class={["holder", { mapped: hasMaps }]} aria-hidden="true"><i></i><i></i><i></i></li>
+      <li class={["holder pulse", { mapped: hasMaps }]} aria-hidden="true">
+        <i class="placeholder"></i><i class="placeholder"></i><i class="placeholder"></i>
+      </li>
     {/each}
   </ul>
   {#if hasMaps && cards.length}
@@ -375,6 +377,10 @@
     list-style: none;
   }
 
+  .cards {
+    transition: opacity 160ms ease;
+  }
+
   .busy {
     opacity: 0.5;
   }
@@ -393,14 +399,11 @@
     padding: var(--space-4) var(--space-3);
     border: 1px solid var(--hairline);
     border-radius: var(--radius);
-    animation: pulse 1.4s ease-in-out infinite;
   }
 
   .holder i {
     width: 60%;
     height: 1rem;
-    border-radius: var(--radius-sm);
-    background: var(--hairline);
   }
 
   .holder i:first-child {
@@ -412,18 +415,6 @@
     height: 19.5rem;
     padding-top: calc(140px + var(--space-4));
     background: linear-gradient(var(--hairline) 140px, transparent 0);
-  }
-
-  @keyframes pulse {
-    50% {
-      opacity: 0.5;
-    }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .holder {
-      animation: none;
-    }
   }
 
   .choice {

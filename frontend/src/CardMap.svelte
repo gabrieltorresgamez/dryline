@@ -1,3 +1,8 @@
+<script module lang="ts">
+  /** Pictures that were shown before. They don't fade in again. */
+  const known = new Set<string>();
+</script>
+
 <script lang="ts">
   import type { Position } from "./api";
   import { cardMap, OUTLINE, ROUTE } from "./cardmap";
@@ -9,6 +14,7 @@
   let width = $state(0);
   let isNear = $state(false);
   let missing = $state(""); // The address that failed
+  let there = $state(""); // The one that has loaded
   const map = $derived(width ? cardMap(line, width, HEIGHT) : null);
 
   /** Only the areas that the rider gets to see are asked for. */
@@ -42,6 +48,8 @@
         <img
           src={map.url}
           alt=""
+          class={{ there: there === map.url || known.has(map.url) }}
+          onload={(event) => known.add((there = (event.currentTarget as HTMLImageElement).src))}
           onerror={(event) => (missing = (event.currentTarget as HTMLImageElement).src)}
         />
       {/key}
@@ -72,6 +80,11 @@
   }
 
   img {
+    opacity: 0;
+    transition: opacity 200ms ease;
+  }
+
+  .there {
     opacity: 0.6; /* So that the ride and the warnings below stand out */
   }
 
@@ -81,6 +94,9 @@
 
   :global([data-theme$="dark"]) img {
     filter: invert(1);
+  }
+
+  :global([data-theme$="dark"]) .there {
     opacity: 0.45;
   }
 

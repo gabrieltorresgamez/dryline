@@ -224,6 +224,9 @@
   let sharing = $state(false);
   let shareProblem = $state("");
   let busy = $state(false);
+  /** The other day that is on its way, as long as the app is busy. */
+  let loadingDay = $state("");
+  let isUpdating = $state(false);
   let problem = $state("");
   /** Who gets a tapped place. It can say what became of it. */
   let listener = $state.raw<((place: Start) => string | void) | null>(null);
@@ -345,6 +348,8 @@
   async function show(request: () => Promise<Suggestions>, next: () => void): Promise<boolean> {
     const current = ++run;
     busy = true;
+    loadingDay = "";
+    isUpdating = false;
     problem = "";
     news = "";
     try {
@@ -602,7 +607,7 @@
     const roads = ride?.roads ?? shared!.roads;
     const breakMinutes = (ride ?? shared)?.breakMinutes === 0 ? 0 : null; // Those before are over.
     let asked: Ride;
-    const worked = await show(
+    const showing = show(
       async () => {
         const plain = { start, end: left.end, date: swissDate(now), leave, roads, limits };
         // Nobody knows what is left in the tank now.
@@ -646,7 +651,8 @@
         if (isTrouble(found!.loops.at(-1)!)) void makeMore(asked);
       },
     );
-    if (worked) await focus("loops-title");
+    isUpdating = true;
+    if (await showing) await focus("loops-title");
   }
 
   /** The ids of the random rides so far. null: the rider sees the list (FR57). */
@@ -788,7 +794,7 @@
     }
     const asked = { ...ride!, date: day };
     dayRun = run + 1;
-    const worked = await show(
+    const showing = show(
       () => loopsOn(all, asked),
       () => {
         ride = asked;
@@ -806,6 +812,8 @@
         };
       },
     );
+    loadingDay = day;
+    const worked = await showing;
     if (!worked) [dayProblem, problem] = [problem, ""];
     return worked;
   }
@@ -1229,6 +1237,24 @@
     {/if}
   {/snippet}
 
+  {#snippet backButton()}
+    <button type="button" class="control back" onclick={backToForm}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M19 12H5m6-6-6 6 6 6" />
+      </svg>
+      Back to the form
+    </button>
+  {/snippet}
+
+  <!-- In place of the facts and the rest of a ride. -->
+  {#snippet comingRide(text: string)}
+    <p class="hidden" role="status">{text}</p>
+    <div class="coming" aria-hidden="true">
+      <i class="placeholder pulse"></i><i class="placeholder pulse"></i>
+      <i class="placeholder pulse"></i>
+    </div>
+  {/snippet}
+
   {#snippet saving(plan: Saved["plan"], loop: Loop)}
     <button
       type="button"
@@ -1251,8 +1277,15 @@
         disabled={busy || locating}
         onclick={() => updateHere(plan, loop)}
       >
-        {locating ? "Finding out where you are…" : "On the way? Update from here"}
+        {locating
+          ? "Finding out where you are…"
+          : busy && isUpdating
+            ? "Looking for the way from there…"
+            : "On the way? Update from here"}
       </button>
+      <p class="hidden" role="status">
+        {busy && isUpdating ? "Looking for the way from there…" : ""}
+      </p>
     {/if}
   {/snippet}
 
@@ -1422,23 +1455,13 @@
             <section class="ride" aria-labelledby="loop-title">
               {#if isSurprise}
                 <div class="surprise">
-                  <button type="button" class="control back" onclick={backToForm}>
-                    <svg viewBox="0 0 24 24" aria-hidden="true">
-                      <path d="M19 12H5m6-6-6 6 6 6" />
-                    </svg>
-                    Back to the form
-                  </button>
+                  {@render backButton()}
                   {#if found.loops.length > 1}
                     <button type="button" class="control" onclick={showSurprise}>
                       Another one
                     </button>
                   {/if}
                 </div>
-                {#if making.problem || found.is_partial}
-                  <p role="status">
-                    Some loops couldn't be loaded, so there are fewer to choose from.
-                  </p>
-                {/if}
               {:else}
                 <button type="button" class="control back" onclick={() => closeLoop()}>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1461,6 +1484,12 @@
                 />
                 <LoopWeather loop={selected} />
               </div>
+              <!-- Above the ride, it would push its name down. -->
+              {#if isSurprise && (making.problem || found.is_partial)}
+                <p role="status">
+                  Some loops couldn't be loaded, so there are fewer to choose from.
+                </p>
+              {/if}
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
               <LoopDetails {found} loop={selected} {isSimple}>
                 {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
@@ -1471,10 +1500,23 @@
               {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
             </section>
           {:else if view === "loops" && ride && isSurprise}
-            {@render summary()}
+            <!-- Like the ride that comes, so that little changes its place. -->
             <section class="ride" aria-labelledby="loops-title">
-              <h2 id="loops-title" tabindex="-1">Looking for your ride…</h2>
-              <p role="status">This takes a few seconds.</p>
+              <div class="surprise">
+                {@render backButton()}
+                <!-- It can need a second row. -->
+                <button type="button" class="control later" disabled aria-hidden="true">
+                  Another one
+                </button>
+              </div>
+              <h2 id="loops-title" tabindex="-1">
+                <span class="hidden">Looking for your ride…</span>
+                <i class="placeholder pulse" aria-hidden="true"></i>
+              </h2>
+              <p class="meta-small">
+                {dayName(ride.date)}, from {ride.start.name}
+              </p>
+              {@render comingRide("This takes a few seconds.")}
             </section>
           {:else if view === "loops" && ride && found}
             {@render summary()}
@@ -1505,6 +1547,7 @@
                   chosen={ride!.date}
                   isWaiting={making.isBusy}
                   isBusy={busy}
+                  loading={busy ? loadingDay : ""}
                   onday={showDay}
                   onnext={showNextDays}
                 />
@@ -1592,7 +1635,7 @@
                     : ""}.
                 </p>
               {/if}
-              {#if busy}<p role="status">Loading the ride and its forecast…</p>{/if}
+              {#if busy && !found}{@render comingRide("Loading the ride and its forecast…")}{/if}
               {@render lastSeen()}
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
               {#if shared && found && selected}
@@ -1826,6 +1869,26 @@
   .facts {
     display: grid;
     gap: var(--space-2);
+    transition: opacity 160ms ease;
+  }
+
+  h2 > .placeholder {
+    width: 80%;
+    height: 1lh;
+  }
+
+  .coming {
+    display: grid;
+    gap: var(--space-3);
+  }
+
+  .coming i {
+    height: 2.5rem;
+  }
+
+  .coming i:last-child {
+    height: 75dvh; /* So that what is below the ride doesn't come into sight before. */
+    border-radius: var(--radius);
   }
 
   .ride > button {
@@ -1876,6 +1939,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .later {
+    visibility: hidden;
   }
 
   .back {

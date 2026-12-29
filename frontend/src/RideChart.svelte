@@ -356,11 +356,13 @@
             <polyline points={line} />
           </svg>
         {:else}
-          <p class="none meta-small" role="status">
-            {missing
-              ? "The elevation profile isn't available right now. The loop itself isn't affected."
-              : "Loading the elevation…"}
-          </p>
+          <div class={["none meta-small", { "placeholder pulse": !missing }]}>
+            <p class={{ hidden: !missing }} role="status">
+              {missing
+                ? "The elevation profile isn't available right now. The loop itself isn't affected."
+                : "Loading the elevation…"}
+            </p>
+          </div>
         {/if}
         {#if hasStrip}
           <div class="bars" aria-hidden="true">
