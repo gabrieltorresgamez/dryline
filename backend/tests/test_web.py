@@ -11,7 +11,7 @@ from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
 from itertools import pairwise
 from pathlib import Path
-from typing import ClassVar
+from typing import Any, ClassVar
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -76,6 +76,7 @@ RIDE: dict[str, object] = {
 }
 
 
+NOW = datetime(2027, 7, 1, tzinfo=UTC)
 NEAR = {"start": {"lon": 8.79, "lat": 47.01}}  # Of the test loop
 
 
@@ -553,6 +554,105 @@ def test_fr21_the_map_gets_the_closed_passes_but_none_that_only_fedro_closes(
         assert answer["passes_closed"] == expected
 
 
+SHUT = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
+
+
+class Winter(NoClosures):
+    checked = NOW
+    line = (Point(8.9, 47.0), Point(8.8, 47.0))
+    current = (Closure(line, NOW - timedelta(days=9), None, NOW, is_winter=True),)
+
+
+class Works(NoClosures):
+    checked = NOW
+    current = (Closure(Winter.line, NOW - timedelta(days=9), None, NOW),)
+
+
+def test_fr21_closed_passes_only_if_the_rider_plans_ahead_and_always_marked(
+    tmp_path: Path,
+) -> None:
+    ahead = {"include_closed": True, "include_unknown": False}
+    for status, feed in ((SHUT, NoClosures()), (SHUT, Winter()), (None, Winter())):
+        app = an_app(tmp_path, FakeRouter, content(status=status), closures=feed)
+        with TestClient(app) as client:
+            assert post(client, "/api/suggestions", RIDE).json()["loops"] == []
+            (loop,) = post(client, "/api/suggestions", RIDE | ahead).json()["loops"]
+        assert [one["status"] for one in loop["passes"]] == ["closed"]
+        assert loop["passes"][0]["date"] == ("2027-01-01" if status else "2027-07-01")
+        assert bool(loop["closed_road"]) == isinstance(feed, Winter)
+    # Unknown passes are included too, and still called so.
+    (loop,) = ask(an_app(tmp_path, FakeRouter), **ahead).json()["loops"]
+    assert loop["passes"] == [UNKNOWN]
+    # Other closed roads stay out.
+    app = an_app(tmp_path, FakeRouter, content(status=SHUT), closures=Works())
+    answer = ask(app, **ahead).json()
+    assert (answer["loops"], answer["closed"][0]["name"]) == ([], "Test loop")
+
+
+def test_fr21_generated_rides_over_closed_passes_say_so(tmp_path: Path) -> None:
+    def made(feed: NoClosures, **more: object) -> list[dict[str, Any]]:
+        app = an_app(tmp_path, HourRouter, content(status=SHUT), closures=feed, stations=GRID)
+        with TestClient(app) as client:
+            until_ready(client)
+            loops = client.post("/api/generated", json=RIDE | more).json()["loops"]
+        assert loops
+        return list(loops)
+
+    states = [[one["status"] for one in loop["passes"]] for loop in made(NoClosures())]
+    assert not any(states)
+    planned = made(Winter(), include_closed=True)
+    states = [[one["status"] for one in loop["passes"]] for loop in planned]
+    assert ["closed"] in states
+    # Roads closed for the winter are named too, although the search ignored them.
+    assert any(loop["closed_road"] or loop["possible_closures"] for loop in planned)
+    assert states == sorted(states)  # Those that nobody can ride now come last.
+    assert not any(loop["passes"] for loop in made(Works(), include_closed=True))
+
+
+def test_fr21_fr56_a_ride_planned_ahead_is_closed_on_every_day(tmp_path: Path) -> None:
+    class AroundIt(FakeRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            over = Point(8.9, 47.2 if avoid else 47.0)
+            return tuple(Leg(1000.0, 60.0, (a, over, b)) for a, b in pairwise(stops))
+
+    app = an_app(tmp_path, AroundIt, content(status=SHUT))
+    stops = places(START, FAR)
+    several = {"rides": [stops], "leave": "09:00", "back": "17:00", "max_riding_minutes": 60}
+    with TestClient(app) as client:
+        for is_ahead in (False, True):
+            ahead = {"include_closed": is_ahead, "include_unknown": False}
+            own = DAY | {"stops": stops, "include_closed": is_ahead}
+            for path, body in (("rides", own), ("day", several | ahead | {"date": DAY["date"]})):
+                (loop,) = post(client, f"/api/{path}", body).json()["loops"]
+                assert [one["status"] for one in loop["passes"]] == ["closed"] * is_ahead
+            (day,) = post(client, "/api/days", several | ahead | {"days": [DAY["date"]]}).json()
+            assert day["is_closed"] == is_ahead
+    # Unknown passes are included too.
+    with TestClient(an_app(tmp_path, AroundIt)) as client:
+        for is_ahead in (False, True):
+            asked = several | {"include_closed": is_ahead, "include_unknown": False}
+            answer = post(client, "/api/day", asked | {"date": DAY["date"]})
+            assert answer.status_code == (200 if is_ahead else 422)
+
+
+def test_fr21_fr28_others_see_the_same_ride_over_a_closed_pass(tmp_path: Path) -> None:
+    avoided: list[bool] = []
+
+    class Avoids(FakeRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            avoided.append(bool(avoid))
+            return super().route(stops, avoid)
+
+    app = an_app(tmp_path, Avoids, content(status=SHUT))
+    stops = [*places(START), *places(FAR, KLAUSEN, is_public=True), *places(START)]
+    with TestClient(app) as client:
+        for is_ahead in (False, True):
+            avoided.clear()
+            body = {"stops": stops, "meeting": places(FAR)[0], "include_closed": is_ahead, **DAY}
+            assert post(client, "/api/shared-stops", body).status_code == 200
+            assert any(avoided) != is_ahead
+
+
 def test_the_shortest_loop_is_named_when_none_fits(tmp_path: Path) -> None:
     answer = ask(an_app(tmp_path, FakeRouter), max_riding_minutes=4).json()
     assert answer["loops"] == []
@@ -868,9 +968,6 @@ def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
     assert ask(an_app(tmp_path, FakeRouter)).json()["closures_checked"] is None
 
 
-NOW = datetime(2027, 7, 1, tzinfo=UTC)
-
-
 def test_qr18_a_check_during_the_search_is_not_claimed(tmp_path: Path) -> None:
     """The ride was planned with the list from before, so the answer names that time."""
 
@@ -1009,8 +1106,8 @@ def test_fr23_roadworks_on_the_ride_are_named(tmp_path: Path) -> None:
     class Feed:
         current = ()
         disruptions = (
-            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), None, NOW, False, "works"),
-            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), NOW, NOW, False, "jam"),
+            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), None, NOW, kind="works"),
+            Disruption((Point(8.8, 47.0),), NOW - timedelta(days=9), NOW, NOW, kind="jam"),
         )
         checked = NOW
 

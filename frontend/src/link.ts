@@ -13,6 +13,8 @@ export interface Shared {
   isFromLoop: boolean;
   /** Without them, others would get other roads between the stops. */
   roads: Roads;
+  /** Over a pass that is closed now. Without it, others would get a way around (FR21). */
+  includeClosed?: boolean;
   /** From the meeting point to the end. */
   stops: Position[];
 }
@@ -65,6 +67,7 @@ export function toLink(ride: Shared, page: string): string {
       Number(ride.roads.unpaved),
     ],
     ride.stops.flat().map((value) => Math.round(value * SCALE)),
+    ...(ride.includeClosed ? [ride.includeClosed] : []),
   ]);
   const text = toText(new TextEncoder().encode(content));
   return `${page}${MARK}${VERSION}.${text}.${checksum(VERSION + text)}`;
@@ -87,7 +90,8 @@ export function fromLink(hash: string): Shared {
     throw new ApiError(DAMAGED);
   }
   if (!isValid(content)) throw new ApiError(DAMAGED);
-  const [name, meeting, end, date, time, breakMinutes, isFromLoop, likes, numbers] = content;
+  const [name, meeting, end, date, time, breakMinutes, isFromLoop, likes, numbers, includeClosed] =
+    content;
   const [curves, motorways, tolls, unpaved] = likes;
   const roads: Roads = {
     curviness: CURVES[curves]!,
@@ -99,7 +103,7 @@ export function fromLink(hash: string): Shared {
   for (let i = 0; i < numbers.length; i += 2) {
     stops.push([numbers[i]! / SCALE, numbers[i + 1]! / SCALE]);
   }
-  return { name, meeting, end, date, time, breakMinutes, isFromLoop, roads, stops };
+  return { name, meeting, end, date, time, breakMinutes, isFromLoop, roads, stops, includeClosed };
 }
 
 /** JavaScript would turn 30 February into 2 March. */
@@ -118,11 +122,13 @@ type Content = [
   boolean,
   [number, number, number, number],
   number[],
+  true?,
 ];
 
 /** Anyone can make a link, so nothing in it is trusted (QR14). */
 function isValid(content: unknown): content is Content {
-  if (!Array.isArray(content) || content.length !== 9) return false;
+  if (!Array.isArray(content) || content.length < 9 || content.length > 10) return false;
+  if (content.length === 10 && content[9] !== true) return false;
   const [name, meeting, end, date, time, breaks, isFromLoop, likes, numbers] = content as unknown[];
   const isName = (value: unknown) => typeof value === "string" && [...value].length <= MAX_NAME;
   return (

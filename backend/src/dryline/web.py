@@ -203,6 +203,7 @@ class SuggestionRequest(BaseModel):
     max_riding_minutes: Annotated[int, Field(ge=1, le=1440)]
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
     include_unknown: bool = False
+    include_closed: bool = False  # And unknown ones, to plan ahead (FR21)
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
     fuel: FuelRequest | None = None
@@ -232,6 +233,7 @@ class OwnRideRequest(BaseModel):
     leave: LocalTime
     back: LocalTime | None = None  # None: leave exactly then, such as from a meeting point.
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
+    include_closed: bool = False  # Stays on closed passes (FR21).
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
     fuel: FuelRequest | None = None
@@ -253,6 +255,7 @@ class SeveralRequest(BaseModel):
     max_riding_minutes: Annotated[int, Field(ge=1, le=1440)] | None = None
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
     include_unknown: bool = True
+    include_closed: bool = False
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
 
@@ -309,6 +312,7 @@ class SharedStopsRequest(BaseModel):
     meeting: Position | None = None
     end: Position | None = None  # Only for rides that don't come back
     roads: RoadsRequest = RoadsRequest()
+    include_closed: bool = False
 
 
 class MeetingPointAnswer(BaseModel):
@@ -496,7 +500,7 @@ class LoopAnswer(BaseModel):
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
     disruptions: list[DisruptionAnswer]
-    closed_road: PossibleClosureAnswer | None  # Only if the rider's own stops leave no way around.
+    closed_road: PossibleClosureAnswer | None  # On own rides, and those planned ahead
     waypoints: list[WaypointAnswer]  # Without the start and the end
     forecast: ForecastAnswer
     places: list[PlaceAnswer]
@@ -1061,6 +1065,7 @@ def create_app(
             breaks=None
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
+            include_closed=request.include_closed,
         )
         found = await in_pool(partial(planner.own, ride, request.roads.roads))
         return as_response(
@@ -1084,7 +1089,7 @@ def create_app(
         breaks = None if request.break_minutes is None else timedelta(minutes=request.break_minutes)
         rides = tuple(rides)
         asked = [
-            [OwnRide(stops, day, leave, back, breaks) for stops in rides]
+            [OwnRide(stops, day, leave, back, breaks, request.include_closed) for stops in rides]
             for day, leave, back, _ in left
         ]
         all_found = await in_pool(partial(planner.own_on_days, asked, request.roads.roads, ways))
@@ -1092,7 +1097,7 @@ def create_app(
         for (day, leave, back, now), found in zip(left, all_found, strict=True):
             if request.max_riding_minutes:
                 longest = timedelta(minutes=request.max_riding_minutes)
-                unknown = request.include_unknown
+                unknown = request.include_unknown or request.include_closed
                 found = fitting(found, back - leave, longest, include_unknown=unknown)
             elif leave > in_utc(day, request.leave):  # Too little can be left of today.
                 found = fitting(found, back - leave)
@@ -1209,6 +1214,7 @@ def create_app(
             day=request.date,
             leave=in_utc(request.date, request.leave),
             back=in_utc(request.date, request.back),
+            include_closed=request.include_closed,
         )
         if not request.meeting:
             proposed = await in_pool(partial(planner.meeting_points, ride))
@@ -1265,6 +1271,7 @@ def create_app(
             else timedelta(minutes=request.break_minutes),
             end=Point(request.end.lon, request.end.lat) if request.end else None,
             include_unknown=request.include_unknown,
+            include_closed=request.include_closed,
         )
         return ride, leave, back, now
 
