@@ -530,6 +530,41 @@ test("FR56: while a day loads, no more loops are made, and the shown day keeps t
   expect(cells().slice(0, 3)).toEqual(["Sat 3 Dry", "Sun 4 Dry", "Mon 5 Within limits"]);
 });
 
+test("QR6, FR56: a tapped day is marked until its rides are there, or can't be", async () => {
+  await findOnSaturday(
+    DAYS[0],
+    DAYS.map((date) => onDay(date)),
+  );
+  let answer!: (response: Response) => void;
+  answers["/api/day"] = () => new Promise((resolve) => (answer = resolve));
+  const day = (name: RegExp) => bar().getByRole("button", { name });
+  const marked = () =>
+    cells().filter((_, i) => bar().getAllByRole("button")[i]!.querySelector(".loading"));
+  const chosen = () => text(bar().getByRole("button", { pressed: true }));
+  expect(marked()).toEqual([]);
+
+  await fireEvent.click(day(/Mon 5/));
+  expect(marked()).toEqual(["Mon 5 Dry"]);
+  expect(chosen()).toBe("Sat 3 Dry"); // The rides on the screen are still for it.
+  expect(screen.getByText("Looking at Mon 5…").getAttribute("role")).toBe("status");
+  await fireEvent.click(day(/Sat 3/)); // Back
+  expect(marked()).toEqual([]);
+  expect(screen.queryByText(/^Looking at/)).toBeNull();
+
+  await fireEvent.click(day(/Sun 4/));
+  await fireEvent.click(day(/Mon 5/)); // Another one, while the first is on its way
+  expect(marked()).toEqual(["Mon 5 Dry"]);
+  answer(Response.json({ detail: "Not now." }, { status: 503 }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Not now.");
+  expect(marked()).toEqual([]);
+  expect(chosen()).toBe("Sat 3 Dry");
+
+  await fireEvent.click(day(/Mon 5/));
+  answer(Response.json({ ...FOUND, loops: [{ ...LOOP, id: "0" }] }));
+  await vi.waitFor(() => expect(chosen()).toBe("Mon 5 Dry"));
+  expect(marked()).toEqual([]);
+});
+
 test("FR57, QR19: a surprise is one good ride, with another one, and the form as it was", async () => {
   const third = { ...MADE, id: "third", name: "Third" };
   const icy = { ...FORECAST, parts: [{ ...PART, ice: true }] };
@@ -604,7 +639,8 @@ test("FR57, QR9: a surprise says that some loops are missing, and a refused one 
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("surprise"));
   answers["/api/suggestions"] = works;
   await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
-  await screen.findByRole("button", { name: "Back to the form" });
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("loop-title"));
+  expect(screen.getByRole("button", { name: "Back to the form" })).toBeTruthy();
   expect(document.body.textContent).toContain("Some loops couldn't be loaded");
 });
 
@@ -616,7 +652,7 @@ test("FR57: whoever leaves while the surprise is on its way doesn't get it", asy
   await fireEvent.click(screen.getByRole("button", { name: "Surprise me" }));
   await screen.findByRole("heading", { name: "Looking for your ride…" });
   expect(screen.queryByText("Klausen")).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Back to the form" }));
   arrive(Response.json({ ...FOUND, loops: [MADE] }));
   await tick();
   await tick();
