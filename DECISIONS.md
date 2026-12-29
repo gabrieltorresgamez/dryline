@@ -10,6 +10,7 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 
 ### Pass status (FR33)
 
+- The pass status is best effort. FEDRO's feed is incomplete and the rest is entered by hand, so a closure can be missing or late, and an open pass can be shown as unknown (#1).
 - Until #1 is solved, rides over passes without a current status are left out unless the rider asks for them. This also affects passes that stay open in winter, such as Sattelegg, and low ones such as Ricken and Hirzel.
 - The author has to protect `main` on GitHub, so that only maintainers can publish loops and pass statuses (QR13).
 
@@ -259,3 +260,4 @@ Numbers such as 3.1 mean items of these milestones. Their text and evidence are 
 | 2026-12-29 | A list with fewer than 5 rides may have round trips that share up to 80% with another | FR2 (#214), suggested by the author. With 60 or 70%, about half as many of the shortest lists reached 3 rides |
 | 2026-12-29 | If the search still looks for more after the network of real roads, the page gets those first rides at once, and the others together at the end, below them and marked "New". If the search is over by the time the first rides have their weather, all come together, the best first | Decided by the author (#216). The first rides from Andermatt, Brig, Chur, and Davos at 5 hours come after 1.2 to 2.7 s instead of 5.2 to 6.8 s, with a weather forecast that nobody had asked for yet. In the lowlands, all rides come at once as before. The price: the best ride can be in the second part, and is then not at the top. A surprise waits for all rides |
 | 2026-12-29 | Both parts are lines of one answer, instead of two requests | #216. A second request would calculate many ways again, or need the same instance. A proxy that keeps an answer until it is complete only takes away the gain. The app tells nginx not to. Chatbots still get one answer |
+| 2026-12-29 | The pass status stays best effort for now, with the rules as they are. No nightly copy of the road pages of Uri or Graubünden, and no status worked out from buses that cross a pass | Decided by the author (#1). Both cantons require written consent to reuse their pages (C3), an automatic merge would skip the approval (QR13), and a feed from Viasuisse costs more than C2 allows |
