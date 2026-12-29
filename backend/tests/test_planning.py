@@ -277,6 +277,43 @@ def test_qr2_a_loop_that_is_much_too_far_needs_few_routes(hours_away: float, tri
     assert len(starts) == tried
 
 
+class SlowNear(StraightRouter):
+    """The way to each corner takes these hours, whatever its distance."""
+
+    def __init__(self, start: Point, hours: Sequence[float]) -> None:
+        super().__init__()
+        self.hours = {
+            frozenset((start, corner)): one for corner, one in zip(NEAREST, hours, strict=True)
+        }
+
+    def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+        hours = self.hours.get(frozenset(stops))
+        if hours is None:
+            return super().route(stops)
+        # Only the way to the nearest corner is straight.
+        around = () if CORNERS[0] in stops else (Point(8.2, 46.9),)
+        return (Leg(1000.0, hours * 3600, (stops[0], *around, stops[1])),)
+
+
+NEAREST = (CORNERS[0], CORNERS[3], CORNERS[1])  # From the start of `ride`
+
+
+def test_fr3_with_motorways_a_loop_that_seems_much_too_far_is_joined_elsewhere() -> None:
+    asked = ride(40, 40)  # The loop takes 12 hours, so 18 there and back is 1.5 times that.
+    router = SlowNear(asked.start, (10, 10, 5))
+    known = statuses(a_pass(), (), DAY)
+    found = suggest(asked, TRACKS, a_pass(), known, (), router, motorways=True)
+    assert found.fitting[0].legs[1].line[0] == CORNERS[1]
+    assert not suggest(asked, TRACKS, a_pass(), known, (), router).fitting
+
+
+def test_fr3_fr21_after_a_closed_way_a_far_one_does_not_end_the_search() -> None:
+    asked = ride(40, 40)
+    passes = a_pass() | {"way": Pass("way", "Way", ON_THE_WAY, PassStatus("closed", "x", DAY))}
+    found = plan(asked, TRACKS, passes, SlowNear(asked.start, (2, 10, 5)))
+    assert found.fitting[0].legs[1].line[0] == CORNERS[1]
+
+
 def test_fr3_fr14_a_loop_says_how_far_the_way_there_and_back_is_the_same() -> None:
     (found,) = plan(ride(20, 20), TRACKS, a_pass(), ROUTER).fitting
     # 7.6 km there, and nearly 100 km around. The router says 1 km for each way, but draws more.

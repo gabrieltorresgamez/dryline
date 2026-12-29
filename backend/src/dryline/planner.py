@@ -320,7 +320,8 @@ class Planner:
         if roads not in shown.tracks:
             shown.tracks[roads] = self._tracks(shown.content, router)
         ride, allowed, avoided = _ahead(ride, passes, known, closures)
-        found = suggest(ride, shown.tracks[roads], passes, allowed, avoided, router)
+        tracks = shown.tracks[roads]
+        found = suggest(ride, tracks, passes, allowed, avoided, router, motorways=roads.motorways)
         found = _with_closed_roads(found, ride, closures)
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)

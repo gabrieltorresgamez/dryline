@@ -14,7 +14,9 @@ DEFAULT_BREAK = timedelta(minutes=15)
 RIDING_PER_BREAK = timedelta(minutes=90)
 ENTRIES_TRIED = 3
 FAR_TOO_LONG = 1.15  # Of the maximum. Joining the loop elsewhere never saved that much.
-FAR_TOO_FAR = 1.5  # Times the loop. Joining it elsewhere saved at most 28% of the way (24 towns).
+# Times the loop. Joining it elsewhere saved at most 28% of the way (24 towns), but up to 60% with
+# motorways.
+FAR_TOO_FAR = 1.5
 FASTEST = 25.0  # Metres per second in a straight line. No way to a loop is quicker.
 
 
@@ -102,6 +104,8 @@ def suggest(
     statuses: Mapping[str, KnownStatus],
     closures: Sequence[Closure],
     router: Router,
+    *,
+    motorways: bool = False,
 ) -> Suggestions:
     """Raises NoRouteError if no road leads from the start to any loop."""
     fitting: list[Suggestion] = []
@@ -131,7 +135,8 @@ def suggest(
         for there, around, back, stops in _ways_there_and_back(ride.start, candidate, router):
             if there.seconds + back.seconds > loop_seconds:
                 is_far = True  # Most of the ride wouldn't be the loop.
-                if there.seconds + back.seconds > loop_seconds * FAR_TOO_FAR:
+                is_much_too_far = there.seconds + back.seconds > loop_seconds * FAR_TOO_FAR
+                if is_much_too_far and not (motorways or usable or blocked):
                     break
                 continue
             crossed = _with_passes_on((there, back), candidate.passes, passes)
