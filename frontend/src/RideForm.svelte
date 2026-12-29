@@ -4,6 +4,9 @@
   import Preferences, { changes } from "./Preferences.svelte";
   import { DEFAULT_PREFERENCES, fuelOf, type Entries } from "./saved";
 
+  /** Back to the start, to another place, or over the passes that the rider chose (FR62). */
+  export type Kind = "round" | "oneWay" | "passes";
+
   /** What the simple view has no fields for, if it isn't as usual (FR52). */
   export function unusual({
     breaks,
@@ -25,14 +28,16 @@
 </script>
 
 <script lang="ts">
-  import { tick } from "svelte";
+  import { tick, untrack } from "svelte";
   import type { Ride, Start } from "./api";
+  import { byName, MOST_CHOSEN, namesOf, suggest } from "./passport";
   import PlaceField from "./PlaceField.svelte";
 
   let {
     start = $bindable(),
     end = $bindable(),
-    isOneWay = $bindable(),
+    kind = $bindable(),
+    chosen = $bindable(),
     aim = $bindable(),
     date = $bindable(),
     entries = $bindable(),
@@ -49,9 +54,11 @@
     start: Start | null;
     /** null: back to the start, or not chosen yet. */
     end: Start | null;
-    isOneWay: boolean;
+    kind: Kind;
+    /** The ids of the passes, in any order. They stay while the rider looks at another kind. */
+    chosen: string[];
     /** Which of them gets a place that is tapped on the map: the one used last. */
-    aim: "start" | "end";
+    aim: "start" | "end" | "passes";
     date: string;
     entries: Entries;
     problem: string;
@@ -70,6 +77,12 @@
     onloops: () => void;
   } = $props();
 
+  const KINDS = [
+    ["round", "Round trip"],
+    ["oneWay", "A to B"],
+    ["passes", "Passes"],
+  ] as const;
+
   /** Of the slider, in minutes. */
   const SHORTEST = 120;
   const LONGEST = 720;
@@ -77,10 +90,13 @@
   const today = new Date();
   // A new place can solve the problem.
   $effect(() => {
-    if (start) problem = "";
+    if (!start) return;
+    problem = "";
+    // From now on, a tap beside a pass must not move it.
+    if (untrack(() => shown) === "passes") aim = "passes";
   });
   $effect(() => {
-    if (end) problem = "";
+    if (end || chosen.length) problem = "";
   });
 
   /** Everything except the places, or nothing if something is wrong. */
@@ -126,14 +142,42 @@
   }
 
   // Without a destination, nothing was entered that the simple view could forget.
-  const goesThere = $derived(isOneWay && (!isSimple || end !== null));
-  const others = $derived([...(end ? [`to ${end.name}`] : []), ...unusual(entries)]);
+  const goesThere = $derived(kind === "oneWay" && (!isSimple || end !== null));
+  /** The rider's own ride already has its way, and the simple view has no field for passes. */
+  const shown = $derived(kind === "passes" && (own || isSimple) ? "round" : kind);
+  const goesOver = $derived(kind === "passes" && !own && (!isSimple || chosen.length > 0));
+  const others = $derived([
+    ...(end ? [`to ${end.name}`] : []),
+    ...(goesOver ? [`over ${namesOf(chosen).join(", ")}`] : []),
+    ...unusual(entries),
+  ]);
+
+  let said = $state("");
+
+  async function findPasses(text: string): Promise<Start[]> {
+    if (chosen.length >= MOST_CHOSEN) return [];
+    const left = byName.filter(({ id }) => !chosen.includes(id));
+    return suggest(left, text).map(({ name, lon, lat }) => ({ name, position: [lon, lat] }));
+  }
+
+  function add({ name }: Start) {
+    chosen = [...chosen, byName.find((one) => one.name === name)!.id];
+    said = `${name} added.`;
+  }
+
+  function remove(id: string) {
+    const place = chosen.indexOf(id);
+    said = `${namesOf([id])[0]} removed.`;
+    chosen = chosen.filter((one) => one !== id);
+    const next = chosen[Math.min(place, chosen.length - 1)];
+    void focus(next ? `chosen-${next}` : "passes"); // The button is gone.
+  }
 
   function reset() {
     const { leave, back, riding } = entries;
     entries = { ...structuredClone(DEFAULT_PREFERENCES), leave, back, riding };
-    isOneWay = false;
-    comeBack();
+    chosen = [];
+    change("round");
     void focus("options");
   }
 
@@ -158,14 +202,23 @@
       void focus("destination");
       return;
     }
+    if (goesOver && !chosen.length) {
+      problem = "Choose at least one pass from the list, or on the map.";
+      void focus("passes");
+      return;
+    }
     const ride = times();
-    if (ride) onsubmit({ start, end, ...ride }, event.submitter?.id === "surprise");
+    if (!ride) return;
+    const over = goesOver ? { passes: chosen } : {};
+    onsubmit({ start, end, ...ride, ...over }, event.submitter?.id === "surprise");
   }
 
-  function comeBack() {
-    end = null;
-    aim = "start";
+  function change(next: Kind) {
+    kind = next;
+    if (next !== "oneWay") end = null;
+    aim = !start || next === "round" ? "start" : next === "oneWay" ? "end" : "passes";
     problem = "";
+    said = "";
   }
 
   function open({ currentTarget: field }: { currentTarget: HTMLInputElement }) {
@@ -182,26 +235,62 @@
     {#if own}<p class="own">For your ride “{own}”.</p>{/if}
     {#if !isSimple}
       <div class="segments" role="radiogroup" aria-label="Kind of ride">
-        <label>
-          <input type="radio" name="kind" value={false} bind:group={isOneWay} onchange={comeBack} />
-          <span>Round trip</span>
-        </label>
-        <label>
-          <input
-            type="radio"
-            name="kind"
-            value={true}
-            bind:group={isOneWay}
-            onchange={() => start && (aim = "end")}
-          />
-          <span>A to B</span>
-        </label>
+        {#each KINDS as [value, name] (value)}
+          {#if value !== "passes" || !own}
+            <label>
+              <input
+                type="radio"
+                name="kind"
+                {value}
+                checked={shown === value}
+                onchange={() => change(value)}
+              />
+              <span>{name}</span>
+            </label>
+          {/if}
+        {/each}
       </div>
     {/if}
     <div onfocusin={() => (aim = "start")}>
       <PlaceField id="start" label="Start" bind:place={start} canLocate canTap={aim === "start"} />
     </div>
-    {#if isOneWay}
+    {#if shown === "passes"}
+      <div onfocusin={() => start && (aim = "passes")}>
+        <PlaceField
+          id="passes"
+          label="Passes, in any order"
+          what="passes"
+          placeholder="Find a pass"
+          none={chosen.length >= MOST_CHOSEN
+            ? `${MOST_CHOSEN} passes are the most. Remove one first.`
+            : "Dryline knows no other pass with this name."}
+          find={findPasses}
+          onchoose={add}
+        />
+        <p class="hidden" role="status">{said} {chosen.length} of up to {MOST_CHOSEN} chosen.</p>
+        {#if chosen.length}
+          <ul class="chosen" aria-label="Chosen passes">
+            {#each chosen.map((id) => ({ id, name: namesOf([id])[0] })) as { id, name } (id)}
+              <li>
+                <button
+                  id="chosen-{id}"
+                  type="button"
+                  class="control"
+                  aria-label="Remove {name}"
+                  onclick={() => remove(id)}
+                >
+                  <span lang="de">{name}</span>
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="m7 7 10 10M17 7 7 17" />
+                  </svg>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {/if}
+      </div>
+    {/if}
+    {#if kind === "oneWay"}
       <!-- Hidden instead of removed, so what was typed stays. -->
       <div hidden={isSimple} onfocusin={() => (aim = "end")}>
         <PlaceField id="destination" label="Destination" bind:place={end} canTap={aim === "end"} />
@@ -282,7 +371,7 @@
         <button id="find" class="primary">
           {busy ? "Working…" : goesThere ? "Find rides" : "Find loops"}
         </button>
-        {#if !goesThere}
+        {#if !goesThere && !goesOver}
           <button id="surprise" class="control">Surprise me</button>
         {/if}
       {/if}
@@ -320,6 +409,29 @@
     min-width: 0;
     margin: 0;
     overflow-wrap: anywhere;
+  }
+
+  .chosen {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2);
+    margin: var(--space-2) 0 0;
+    padding: 0;
+    list-style: none;
+  }
+
+  .chosen button {
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    border: 2px solid var(--ink);
+    font-weight: 600;
+  }
+
+  .chosen svg {
+    width: 1rem;
+    stroke: currentColor;
+    stroke-width: 2.5;
   }
 
   .riding {

@@ -86,7 +86,7 @@
     Back
   </button>
   <div>
-    <h1 id="passport-title" tabindex="-1">Your passes</h1>
+    <h1 id="passport-title" tabindex="-1">Your passport</h1>
     <p class="muted" role="status">
       {ridden.length} of {PASSES.length} ridden{news && `. ${news}`}
     </p>
