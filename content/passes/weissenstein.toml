@@ -7,3 +7,13 @@ closure_metres = 1100
 state = "closed"
 source = "https://www.oberdorf.ch/aktuellesinformationen/3055708"
 date = 2026-12-26
+
+# The hours are from 2014. On 18 February 2025, the government of the canton wrote that the ban
+# still exists: page 45 of https://so.ch/fileadmin/internet/pd/PD-Downloadcenter/Sessionen/2025-06_Juni-Session/2025_Session_IV_Sitzung_9.pdf
+[ban]
+days = ["Sunday"]
+holidays = true
+from = 09:00:00
+until = 16:00:00
+source = "https://so.ch/fileadmin/internet/staatskanzlei/stk-sekretariat/pdf/medienmitteilungen/2014/Dezember/pmWeissenstein.pdf"
+date = 2026-12-29
