@@ -1283,6 +1283,9 @@
             ? "Looking for the way from there…"
             : "On the way? Update from here"}
       </button>
+      <p class="hidden" role="status">
+        {busy && isUpdating ? "Looking for the way from there…" : ""}
+      </p>
     {/if}
   {/snippet}
 
@@ -1632,7 +1635,7 @@
                     : ""}.
                 </p>
               {/if}
-              {#if busy}{@render comingRide("Loading the ride and its forecast…")}{/if}
+              {#if busy && !found}{@render comingRide("Loading the ride and its forecast…")}{/if}
               {@render lastSeen()}
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
               {#if shared && found && selected}
