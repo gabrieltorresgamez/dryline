@@ -1786,6 +1786,7 @@
             {selected}
             {pointed}
             closed={found?.passes_closed}
+            isWaiting={!found && busy}
             {rain}
             {shadows}
             {hasPlaces}
