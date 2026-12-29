@@ -158,6 +158,8 @@ export interface Loop {
   disruptions: Disruption[];
   /** Only on the rider's own rides, and on those planned ahead. */
   closed_road: Closure | null;
+  /** Closed places on the usual way over the rider's stops. The ride takes other roads there. */
+  went_around?: Position[];
   /** Without the start and the end. */
   waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
@@ -221,6 +223,10 @@ export interface Suggestions {
   has_more?: boolean;
   /** Set by the page itself, if the server had a problem with the loops picked by hand. */
   is_partial?: boolean;
+  /** Set by the page itself: what is closed on the planned way, if there is a way around (FR20). */
+  detour?: string;
+  /** Set by the page itself: how many stops count as reached only because of the time (FR20). */
+  skipped?: number;
 }
 
 export class ApiError extends Error {

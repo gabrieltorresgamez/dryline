@@ -56,6 +56,8 @@ class Suggestion:
     possible_closures: tuple[Closure, ...] = ()  # The rider has to check them.
     closed_road: Closure | None = None  # Only on the rider's own rides.
     dead_end_metres: float = 0.0  # On the same road out and back, one way (FR2, FR14)
+    # Where the way over the rider's stops would be closed, so it takes other roads (FR20).
+    went_around: tuple[Point, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

@@ -627,6 +627,7 @@
   /** The screen for a stop, in place of the whole ride (FR20). */
   function openTrip(plan: Own, loop: Loop, refresh?: () => void) {
     const whole = { view, isOpen, own, ride, found, selected, loaded };
+    const before = wipes;
     sharing = false;
     listener = null;
     told = "";
@@ -645,7 +646,7 @@
         trip = null;
         age();
         void focus(`${view === "loops" ? "loop" : view}-title`);
-        refresh?.();
+        if (before === wipes) refresh?.(); // It would keep the ride again.
       },
     };
     found = { ...found!, loops: [loop], closed: [], unknown: [] };
@@ -1777,7 +1778,11 @@
             start={marked}
             end={markedEnd}
             rider={view === "trip" ? here : null}
-            loops={isSurprise ? (isOpen && selected ? [selected] : []) : (found?.loops ?? [])}
+            loops={isSurprise && view !== "trip"
+              ? isOpen && selected
+                ? [selected]
+                : []
+              : (found?.loops ?? [])}
             {selected}
             {pointed}
             closed={found?.passes_closed}
@@ -1799,7 +1804,10 @@
               : view === "loops"
                 ? selectLoop
                 : view === "trip"
-                  ? (loop) => (selected = loop)
+                  ? (loop) => {
+                      isPassport = hidesPanel = false; // Only the panel shows its warnings.
+                      selected = loop;
+                    }
                   : undefined}
             onmove={showsEditor && !sharing ? moveWaypoint : undefined}
           />{/if}

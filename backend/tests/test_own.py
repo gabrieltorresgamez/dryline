@@ -53,12 +53,18 @@ def test_fr21_the_ride_goes_around_a_closed_pass_or_road() -> None:
         found, _ = own_ride(RIDE, passes, closures, Roads())
         assert NORTH in found.legs[0].line
         assert (found.passes, found.closed_road) == ((), None)
+        # Places of the way that it would take otherwise
+        assert found.went_around
+        assert set(found.went_around) <= {A, TOP, B}
+    found, _ = own_ride(RIDE, a_pass(None), [], Roads())
+    assert found.went_around == ()
 
 
 def test_qr19_without_a_way_around_the_closure_is_named() -> None:
     found, known = own_ride(RIDE, a_pass("closed"), [CLOSED], Roads(has_way_around=False))
     assert TOP in found.legs[0].line
     assert (known["top"].state, found.closed_road) == ("closed", CLOSED)
+    assert found.went_around == ()  # It is still on it.
 
 
 def test_fr21_a_ride_planned_ahead_stays_on_a_closed_pass_but_not_on_a_closed_road() -> None:

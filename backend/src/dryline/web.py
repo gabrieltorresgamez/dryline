@@ -501,6 +501,7 @@ class LoopAnswer(BaseModel):
     possible_closures: list[PossibleClosureAnswer]
     disruptions: list[DisruptionAnswer]
     closed_road: PossibleClosureAnswer | None  # On own rides, and those planned ahead
+    went_around: list[tuple[float, float]] = []  # Closed places on the usual way of an own ride
     waypoints: list[WaypointAnswer]  # Without the start and the end
     forecast: ForecastAnswer
     places: list[PlaceAnswer]
@@ -760,6 +761,7 @@ def _loop_answer(
             )
         ],
         closed_road=_closure_answer(found.closed_road, points) if found.closed_road else None,
+        went_around=[(one.lon, one.lat) for one in found.went_around],
         waypoints=[
             WaypointAnswer(name=one.name, lon=one.point.lon, lat=one.point.lat)
             for one in found.stops

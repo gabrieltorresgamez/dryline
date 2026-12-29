@@ -1,7 +1,7 @@
 """Rides that the rider makes: from changed waypoints, or from a GPX file (FR4, FR25)."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 
@@ -61,19 +61,24 @@ def own_ride(
             found = _described(ride, found[0].legs, *as_if_open(passes, closures, ride.day))
         return _closed_places(*found, passes)
 
+    def around(
+        found: tuple[Suggestion, dict[str, KnownStatus]],
+    ) -> tuple[Suggestion, dict[str, KnownStatus]]:
+        return replace(found[0], went_around=tuple(avoid)), found[1]
+
     check_length(ride.stops)
     first = found = _described(ride, router.route(ride.stops), passes, closures)
     avoid: list[Point] = []
     for _ in range(WAYS_AROUND):
         closed = closed_on(found)
         if not closed:
-            return found
+            return around(found)
         avoid += closed
         try:
             found = _described(ride, router.route(ride.stops, avoid), passes, closures)
         except (NoRouteError, TooLongError):
             return first
-    return first if closed_on(found) else found
+    return first if closed_on(found) else around(found)
 
 
 def _described(
