@@ -159,6 +159,7 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   await expect(other.locator("#shared-title")).toBeFocused();
   await expect(other.getByRole("button", { name: "Save as GPX" })).toBeVisible();
   await checkAccessibility(other, "shared ride");
+  expect(await shifted(other), "something moves when the shared ride arrives").toBe(0);
   expect([...wrong, ...alsoWrong]).toEqual([]);
 });
 
