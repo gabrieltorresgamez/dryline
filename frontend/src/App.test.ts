@@ -595,7 +595,13 @@ test("QR6: a new screen comes from the side it is on, but not when the page open
     expect(await press("Back")).toBe("panel left");
     expect(await press(/^All/)).toBe("panel left");
     expect(await press("Change")).toBe("panel left");
+    sides.length = 0;
+    location.hash = new URL(toLink(LINK, "https://x.ch/")).hash; // Also in the list of saved rides
+    await fireEvent(window, new HashChangeEvent("hashchange"));
+    expect(sides).toEqual(["panel right"]);
+    expect(await press("Plan your own ride")).toBe("panel left");
   } finally {
+    location.hash = "";
     watcher.disconnect();
   }
 });
