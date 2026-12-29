@@ -1,0 +1,54 @@
+name = "Brünig, Susten, Furka, and Grimsel"
+description = "From the Brünig (1008 m) down to Innertkirchen, over the Susten (2230 m) to Wassen, through the Schöllenen gorge to Andermatt, over the Furka (2429 m) to Gletsch, over the Grimsel (2164 m) back to Innertkirchen, and up to the Brünig again."
+draft = false
+passes = ["bruenig", "susten", "furka", "grimsel"]
+
+[[waypoints]]
+name = "Brünig"
+lon = 8.1366
+lat = 46.7565
+
+[[waypoints]]
+name = "Innertkirchen"
+lon = 8.22937
+lat = 46.70399
+
+[[waypoints]]
+name = "Susten"
+lon = 8.4512
+lat = 46.7313
+
+[[waypoints]]
+name = "Wassen"
+lon = 8.59932
+lat = 46.70656
+
+[[waypoints]]
+name = "Göschenen"
+lon = 8.58902
+lat = 46.66813
+
+[[waypoints]]
+name = "Andermatt"
+lon = 8.59359
+lat = 46.63593
+
+[[waypoints]]
+name = "Furka"
+lon = 8.415
+lat = 46.5726
+
+[[waypoints]]
+name = "Gletsch"
+lon = 8.36333
+lat = 46.56181
+
+[[waypoints]]
+name = "Grimsel"
+lon = 8.3377
+lat = 46.5615
+
+[[waypoints]]
+name = "Innertkirchen"
+lon = 8.22937
+lat = 46.70399

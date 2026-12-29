@@ -1,0 +1,89 @@
+name = "Ricken and Schwägalp"
+description = "From Zürich Schwamendingen through Rüti and over the Ricken (795 m) to Wattwil, up to the Schwägalp (1299 m), and down through Urnäsch to Gossau. Back to Zürich on the A1 motorway, which needs the motorway sticker."
+draft = false
+passes = ["ricken", "schwaegalp"]
+
+[[waypoints]]
+name = "Zürich Schwamendingen"
+lon = 8.5713
+lat = 47.4049
+
+[[waypoints]]
+name = "Rüti"
+lon = 8.85447
+lat = 47.25764
+
+[[waypoints]]
+name = "Ricken"
+lon = 9.047
+lat = 47.2661
+
+[[waypoints]]
+name = "Wattwil"
+lon = 9.0886
+lat = 47.29941
+
+[[waypoints]]
+name = "Schwägalp"
+lon = 9.3038
+lat = 47.2536
+
+[[waypoints]]
+name = "Urnäsch"
+lon = 9.27938
+lat = 47.3129
+
+[[waypoints]]
+name = "Gossau"
+lon = 9.25814
+lat = 47.41502
+
+[[waypoints]]
+name = "A1 near Uzwil"
+lon = 9.15511
+lat = 47.44791
+
+[[waypoints]]
+name = "A1 near Münchwilen"
+lon = 8.99819
+lat = 47.47134
+
+[[waypoints]]
+name = "A1 near Aadorf"
+lon = 8.95437
+lat = 47.48996
+
+[[waypoints]]
+name = "A1 near Matzingen"
+lon = 8.93389
+lat = 47.50675
+
+[[waypoints]]
+name = "A1 near Oberwinterthur"
+lon = 8.77296
+lat = 47.53036
+
+[[waypoints]]
+name = "A1 near Ohringen"
+lon = 8.70958
+lat = 47.52481
+
+[[waypoints]]
+name = "A1 near Wülflingen"
+lon = 8.68769
+lat = 47.51095
+
+[[waypoints]]
+name = "A1 near Töss"
+lon = 8.70368
+lat = 47.48224
+
+[[waypoints]]
+name = "A1 near Effretikon"
+lon = 8.69108
+lat = 47.44189
+
+[[waypoints]]
+name = "A1 near Brüttisellen"
+lon = 8.6315
+lat = 47.41903

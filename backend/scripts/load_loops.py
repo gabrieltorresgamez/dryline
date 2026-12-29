@@ -45,6 +45,7 @@ FEW = 3  # Below, rides to a pass and back on the same road fill the list.
 CURATED_SECONDS = 3.0
 GENERATED_SECONDS = 10.0
 USUAL_ROUTES = 35  # Per second. With 28 to 33, GitHub's machines can be too slow for the same app.
+SLOW_MACHINE = 2.5  # Times the limit of curated loops there. They took up to 5.3 s with 32 (#242).
 LEAST_ROUTES = 20  # No machine was that slow, so it is the app.
 
 
@@ -299,11 +300,12 @@ def judge(
     """What to say about a slow machine. Stops if the app is too slow."""
     if routes is not None and routes < LEAST_ROUTES:
         raise SystemExit(f"too slow: only {routes:g} routes per second")
-    if curated > CURATED_SECONDS * tolerance:
+    is_slow_machine = routes is not None and routes < USUAL_ROUTES
+    if curated > CURATED_SECONDS * (max(tolerance, SLOW_MACHINE) if is_slow_machine else tolerance):
         raise SystemExit("too slow")
     if generated <= GENERATED_SECONDS * tolerance:
         return ""
-    if routes is None or routes >= USUAL_ROUTES:
+    if not is_slow_machine:
         raise SystemExit("too slow")
     return f"Slow machine, {routes:g} routes per second: generated searches not judged"
 
