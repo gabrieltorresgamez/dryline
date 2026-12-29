@@ -8,7 +8,8 @@ The day is beyond the forecast, so the weather isn't part of this, and neither a
 python backend/scripts/load_loops.py http://localhost:8000 --seconds 60 --per-second 2
 
 With --only, one of the two parts. With --routes-per-second from load_routes.py, 3 at a time, a slow
-machine isn't mistaken for a slow app.
+machine isn't mistaken for a slow app. With --tries 2, being too slow only counts if it happens
+twice, because a machine can also get slow for a moment.
 """
 
 import argparse
@@ -17,6 +18,7 @@ import json
 import math
 import random
 import time
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from itertools import combinations, pairwise
@@ -42,7 +44,7 @@ MOST_SHARED = 0.8  # Lists with fewer than 5 clearly different loops may have si
 FEW = 3  # Below, rides to a pass and back on the same road fill the list.
 CURATED_SECONDS = 3.0
 GENERATED_SECONDS = 10.0
-USUAL_ROUTES = 31  # Per second. In #205, GitHub's machines had 28 to 30, or 32 to 43.
+USUAL_ROUTES = 35  # Per second. With 28 to 33, GitHub's machines can be too slow for the same app.
 LEAST_ROUTES = 20  # No machine was that slow, so it is the app.
 
 
@@ -306,6 +308,23 @@ def judge(
     return f"Slow machine, {routes:g} routes per second: generated searches not judged"
 
 
+def judge_again(
+    measure: Callable[[], tuple[float, float]],
+    tries: int,
+    tolerance: float = 1,
+    routes: float | None = None,
+) -> str:
+    """Like `judge`, but stops only if every try is too slow."""
+    while True:
+        try:
+            return judge(*measure(), tolerance, routes)
+        except SystemExit as slow:
+            tries -= 1
+            if tries < 1:
+                raise
+            print(f"{slow}, so it is measured again")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("url")
@@ -313,22 +332,27 @@ def main() -> None:
     parser.add_argument("--per-second", type=float, default=2)
     parser.add_argument("--tolerance", type=float, default=1, help="times the limits of QR2")
     parser.add_argument("--routes-per-second", type=float)
+    parser.add_argument("--tries", type=int, default=1, help="until the riders aren't too slow")
     parser.add_argument("--only", choices=("searches", "riders"))
     args = parser.parse_args()
     host = urlsplit(args.url).netloc
 
     found = []
-    curated = generated = 0.0
     if args.only != "riders":
         found = [cases(host, include_unknown=unknown) for unknown in (True, False)]
-    if args.only != "searches":
-        curated, generated = many(host, args.seconds, args.per_second)
     if any(good < ENOUGH or most > MOST_REPEATED for good, _, most in found):
         raise SystemExit("too few good loops")
     if any(with_enough < ENOUGH_WANTED for _, with_enough, _ in found):
         raise SystemExit(f"too few rides with {WANTED} loops")
-    if said := judge(curated, generated, args.tolerance, args.routes_per_second):
-        print(said)
+    if args.only != "searches":
+        print(
+            judge_again(
+                lambda: many(host, args.seconds, args.per_second),
+                args.tries,
+                args.tolerance,
+                args.routes_per_second,
+            )
+        )
 
 
 if __name__ == "__main__":
