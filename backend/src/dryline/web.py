@@ -38,7 +38,6 @@ from dryline.core.closures import (
     FEDRO,
     Closure,
     DisruptionKind,
-    by_ban,
     disruptions_on,
     during,
     metres_until,
@@ -108,6 +107,7 @@ RETRY_SECONDS = 60.0
 MAX_RETRY_SECONDS = 3600.0
 REFRESH_SECONDS = 900.0
 SWITZERLAND = ZoneInfo("Europe/Zurich")
+BAN_DAYS = 5  # The day bar can lead that far from the day of the search.
 MOST_RAIN_HOURS = 72  # More than any ride
 GENERATED_AT_ONCE = 3  # A fourth thread is for everything that must answer quickly (QR2).
 MANY_SEARCHING = "Many riders are searching right now. Try again in a minute."
@@ -376,12 +376,16 @@ class RainForecastAnswer(BaseModel):
 
 
 class BanAnswer(BaseModel):
-    """The pass is only closed at certain times, and this ride or search is about such a time."""
+    """No motorcycles at certain times, and this ride or search is about such a time (FR61). The
+    pass can be closed for everyone too, which its status says.
+    """
 
     when: str  # Such as "on Sundays and public holidays, 09:00 to 16:00"
-    day: date  # Of the ride or the search
+    source: str
+    days: list[date]  # On which it applies, at most BAN_DAYS before or after the ride or search
     arrival: datetime | None  # Of the ride. None: the pass is avoided.
     next_day: date | None  # The first one after the ride without the ban. Not in a ride.
+    date: date  # When somebody read the source
 
 
 class PassAnswer(BaseModel):
@@ -516,6 +520,9 @@ class LoopAnswer(BaseModel):
     break_seconds: float
     dead_end_metres: float = 0.0  # On the same road out and back, one way
     passes: list[PassAnswer]
+    avoided: list[
+        PassAnswer
+    ] = []  # With a ban, so the ride goes around them. Only own rides (FR61)
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]
     disruptions: list[DisruptionAnswer]
@@ -557,8 +564,8 @@ class SuggestionAnswer(BaseModel):
     avoids_unknown: bool  # There could be other loops with passes without a current status.
     available: int
     closures_checked: datetime | None  # None: never, or the traffic feed is off
-    # In all of Switzerland, for the map. Without those that only FEDRO closes, because its terms
-    # don't allow to pass on its data.
+    # Or with a ban. In all of Switzerland, for the map. Without what only FEDRO closes, because its
+    # terms don't allow to pass on its data.
     passes_closed: list[PassAnswer]
     # Of the best of these loops, without days that none fits. None: not known, or not asked for.
     best_days: list[DayAnswer] | None = None
@@ -637,12 +644,12 @@ def _forecast_answer(
 
 
 def _pass_answer(name: str, ranked: Ranked, ride: Suggestion | None = None) -> PassAnswer:
-    """On a ride, a ban only counts if the ride gets there at that time (FR61)."""
+    """On a ride, a ban only counts if it gets there at that time, or goes around it (FR61)."""
     status, one = ranked.statuses[name], ranked.passes[name]
     arrival = next((it.arrival for it in ride.banned if it.name == name), None) if ride else None
-    if arrival and one.ban and status.state != "closed":
-        status = by_ban(one.ban)
-    ban, day = status.ban, ranked.leave.astimezone(SWITZERLAND).date()
+    applies = arrival or name in (ride.avoided if ride else ranked.banned)
+    ban, day = one.ban if applies else None, ranked.leave.astimezone(SWITZERLAND).date()
+    near = (day + timedelta(days=i) for i in range(-BAN_DAYS, BAN_DAYS + 1))
     return PassAnswer(
         name=one.name,
         status=status.state,
@@ -653,7 +660,9 @@ def _pass_answer(name: str, ranked: Ranked, ride: Suggestion | None = None) -> P
         lat=one.point.lat,
         ban=BanAnswer(
             when=ban.when,
-            day=day,
+            source=ban.source,
+            date=ban.date,
+            days=[one for one in near if ban.applies_on(one)],
             arrival=arrival,
             next_day=None if arrival else ban.next_day_without(day),
         )
@@ -763,6 +772,7 @@ def _loop_answer(
         break_seconds=found.breaks.total_seconds(),
         dead_end_metres=found.dead_end_metres,
         passes=[_pass_answer(name, ranked, found) for name in found.passes],
+        avoided=[_pass_answer(name, ranked, found) for name in found.avoided],
         unknown_heights=[
             HighPlaceAnswer(metres=spot.metres, height=spot.height)
             for spot in unknown_heights(
@@ -818,7 +828,17 @@ def _suggestion_answer(
             riding_seconds=first.riding.total_seconds(),
             break_seconds=first.breaks.total_seconds(),
         )
-    banned = {one.name: ride for ride, _ in ranked.fitting for one in ride.banned}
+    # A ride that gets there says more than one that goes around.
+    rides = {name: ride for ride, _ in ranked.fitting for name in ride.avoided}
+    rides |= {one.name: ride for ride, _ in ranked.fitting for one in ride.banned}
+    closed = []
+    for name, one in ranked.statuses.items():
+        is_ours = one.state == "closed" and one.source != FEDRO
+        if is_ours or name in rides or name in ranked.banned:
+            answer = _pass_answer(name, ranked, rides.get(name))
+            if one.source == FEDRO:
+                answer.status, answer.source, answer.date = "unknown", None, None
+            closed.append(answer)
     return SuggestionAnswer(
         loops=[
             _loop_answer(one, forecast, ranked, limits, places, bike)
@@ -847,11 +867,7 @@ def _suggestion_answer(
         avoids_unknown=found.avoids_unknown,
         available=len(found.fitting) + len(found.too_long) + len(found.closed) + len(found.unknown),
         closures_checked=ranked.closures_checked,
-        passes_closed=[
-            _pass_answer(name, ranked, banned.get(name))
-            for name, one in ranked.statuses.items()
-            if (one.source != FEDRO if one.state == "closed" else name in banned)
-        ],
+        passes_closed=closed,
     )
 
 

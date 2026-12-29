@@ -1229,7 +1229,7 @@
         "passes": [
           {
             "name": "Weissenstein",
-            "status": "closed",
+            "status": "open",
             "source": "https://example.org/",
             "date": "2027-07-01",
             "expires": null,
@@ -1237,7 +1237,9 @@
             "lat": 47,
             "ban": {
               "when": "on Sundays and public holidays, 09:00 to 16:00",
-              "day": "2027-07-03",
+              "source": "https://example.org/",
+              "date": "2027-07-01",
+              "days": ["2027-07-03"],
               "arrival": "2027-07-03T09:20:00Z",
               "next_day": null
             }
@@ -1252,7 +1254,9 @@
             "lat": 47,
             "ban": {
               "when": "on Saturdays and Sundays",
-              "day": "2027-07-03",
+              "source": "https://example.org/",
+              "date": "2027-07-01",
+              "days": ["2027-07-03"],
               "arrival": "2027-07-03T11:00:00Z",
               "next_day": null
             }
@@ -1340,7 +1344,7 @@
       "warnings": [
         {
           "title": "Closed",
-          "text": "Klausen, as of 1 July 2027. You can't ride there until it opens."
+          "text": "Pragel, as of 1 July 2027; Klausen, as of 1 July 2027. You can't ride there until they open."
         },
         {
           "title": "Closed when you get there",

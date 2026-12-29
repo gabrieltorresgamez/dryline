@@ -1289,15 +1289,28 @@ test("FR21, FR22: closed passes nearby are named, and nothing says that they can
   expect(screen.queryByRole("button", { name: /anyway/ })).toBeNull();
 });
 
-const BAN = { when: "on Sundays and public holidays, 09:00 to 16:00", arrival: null };
+const BAN = {
+  when: "on Sundays and public holidays, 09:00 to 16:00",
+  source: "https://x.ch/ban",
+  date: "2026-12-29",
+  arrival: null,
+  next_day: null,
+};
+/** Nobody knows whether it is open, but it has a ban. */
+const BANNED = { ...SHUT, name: "Weissenstein", status: "unknown" as const, date: null };
 
 test("FR61: a pass with a ban on that day is named above the loops, with the next day without it", async () => {
   const searched: string[] = [];
   const answer = (body: string, loops: Loop[]) => {
     const day: string = JSON.parse(body).date;
     searched.push(day);
-    const ban = { ...BAN, day, next_day: "2030-01-07" };
-    const passes_closed = day === "2030-01-07" ? [] : [{ ...SHUT, name: "Weissenstein", ban }];
+    const ban = { ...BAN, days: [day], next_day: "2030-01-07" };
+    // One that is closed anyway wouldn't be there on the other day either.
+    const all = [
+      { ...BANNED, ban },
+      { ...SHUT, ban },
+    ];
+    const passes_closed = day === "2030-01-07" ? [] : all;
     return Response.json({ ...FOUND, loops, passes_closed });
   };
   answers["/api/suggestions"] = (body) => answer(body, []);
@@ -1307,16 +1320,36 @@ test("FR61: a pass with a ban on that day is named above the loops, with the nex
   const box = screen.getByText(/^Closed on this day/).closest(".warning")!;
   expect(box.classList).toContain("danger");
   expect([...box.querySelectorAll("li")].map((one) => text(one))).toEqual([
-    "Weissenstein: on Sundays and public holidays, 09:00 to 16:00, as of 26 December 2026",
+    "Weissenstein: on Sundays and public holidays, 09:00 to 16:00, as of 29 December 2026",
   ]);
   expect(box.textContent).not.toMatch(/open/);
   expect(isAfter(cards()[0]!, box)).toBe(true);
   // Closed passes can be planned, but not those with a ban.
-  expect(screen.queryByText(/^Closed near you/)).toBeNull();
+  const near = screen.getByText(/^Closed near you/).closest(".warning")!;
+  expect([...near.querySelectorAll("li")].map((one) => text(one))).toEqual([
+    "Furka, as of 26 December 2026",
+  ]);
   await fireEvent.click(screen.getByRole("button", { name: "Show Mon 7 Jan instead" }));
   await vi.waitFor(() => expect(searched.slice(2)).toEqual(["2030-01-07", "2030-01-07"]));
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("loops-title"));
   expect(screen.queryByText(/^Closed on this day/)).toBeNull();
+});
+
+test("FR61, FR21: a ride says which ban it goes around, and the file says what is banned", async () => {
+  const ban = { ...BAN, days: [] };
+  answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [] });
+  const avoided = [{ ...BANNED, ban }];
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [{ ...MADE, avoided }] });
+  await findLoops();
+  await screen.findByText(/Dryline made/);
+  await fireEvent.click(cards()[0]!);
+  expect(text(await screen.findByText(/goes around the/))).toBe(
+    `This ride goes around the Weissenstein: closed to motorcycles ${BAN.when}, as of 29 December 2026, source.`,
+  );
+  const there = { ...BANNED, ban: { ...ban, arrival: "2027-07-04T10:30:00Z" } };
+  const file = gpx({ ...LOOP, passes: [there] }, "Way", true);
+  expect(file).toContain(`Closed to motorcycles: Weissenstein, ${BAN.when}, as of 29 December`);
+  expect(file).not.toContain("Closed when this file was saved");
 });
 
 /** A ride over two closed passes, with better weather than the others. */

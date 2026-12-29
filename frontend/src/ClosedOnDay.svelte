@@ -1,24 +1,27 @@
 <script lang="ts">
   import type { PassStatus, Position } from "./api";
   import { nearest } from "./ClosedNear.svelte";
-  import { dayName, isLink, longDate } from "./format";
+  import { dayName, longDate } from "./format";
   import Warning from "./Warning.svelte";
 
   let {
     passes,
     start,
     busy,
+    includesClosed,
     onday,
   }: {
     passes: PassStatus[];
     start: Position;
     busy: boolean;
+    includesClosed: boolean;
     onday: (day: string) => void;
   } = $props();
 
   const near = $derived(
     nearest(
-      passes.filter((pass) => pass.ban),
+      // On another day, those that are closed for everyone would still be avoided.
+      passes.filter((pass) => pass.ban && (includesClosed || pass.status !== "closed")),
       start,
     ),
   );
@@ -37,11 +40,10 @@
     sources.
     {#snippet action()}
       <ul>
-        {#each near as { name, date, source, ban } (name)}
+        {#each near as { name, ban } (name)}
           <li>
-            {#if isLink(source)}<a href={source} aria-label="{name}, source">{name}</a>{:else}<b>
-                {name}
-              </b>{/if}: {ban!.when}, as of {longDate(date!)}
+            <a href={ban!.source} aria-label="{name}, source">{name}</a>: {ban!.when}, as of
+            {longDate(ban!.date)}
           </li>
         {/each}
       </ul>

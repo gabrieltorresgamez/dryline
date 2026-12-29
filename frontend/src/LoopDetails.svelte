@@ -2,7 +2,7 @@
   import type { Snippet } from "svelte";
   import type { Loop, Suggestions } from "./api";
   import ClosedRoads from "./ClosedRoads.svelte";
-  import { isLink, sinceWhen } from "./format";
+  import { isLink, longDate } from "./format";
   import ForecastScore from "./ForecastScore.svelte";
   import Disruptions from "./Disruptions.svelte";
   import Stops from "./Stops.svelte";
@@ -24,6 +24,7 @@
   } = $props();
 
   const dangers = $derived(warnings(loop));
+  const banned = $derived(loop.passes.filter((pass) => pass.ban));
   const known = $derived(loop.passes.filter((pass) => pass.status !== "unknown" && pass.source));
 </script>
 
@@ -41,9 +42,17 @@
 {#if !isSimple && loop.forecast.fetched}<ForecastScore />{/if}
 {#each known as pass (pass.name)}
   <p class="meta-small">
-    {pass.name}: {pass.status}{sinceWhen(pass)}, {#if isLink(pass.source)}<a href={pass.source}>
+    {pass.name}: {pass.status}, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a
+        href={pass.source}
+      >
         source
       </a>{:else}reported by the Federal Roads Office{/if}.
+  </p>
+{/each}
+{#each [...banned, ...(loop.avoided ?? [])] as { name, ban } (name)}
+  <p class="meta-small">
+    {ban!.arrival ? name : `This ride goes around the ${name}`}: closed to motorcycles
+    {ban!.when}, as of {longDate(ban!.date)}, <a href={ban!.source}>source</a>.
   </p>
 {/each}
 <Disruptions {loop} {isSimple} />

@@ -46,9 +46,18 @@ export function isoDate(day: Date): string {
 export const swissDate = (now = Date.now()): string =>
   new Date(now).toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
 
-/** Of a closed pass, such as "Furka closed, as of 1 July 2027". */
-export const sinceWhen = ({ date, ban }: Pick<PassStatus, "date" | "ban">) =>
-  `${ban ? ` to motorcycles ${ban.when}` : ""}, as of ${longDate(date!)}`;
+/** Why a pass is closed, such as "closed, as of 1 July 2027". It can be both. */
+export const reasons = ({ status, date, source, ban }: PassStatus) => [
+  ...(status === "closed" ? [{ text: `closed, as of ${longDate(date!)}`, source }] : []),
+  ...(ban
+    ? [
+        {
+          text: `closed to motorcycles ${ban.when}, as of ${longDate(ban.date)}`,
+          source: ban.source,
+        },
+      ]
+    : []),
+];
 
 /** The source of a pass status is a page, or the name of the traffic feed. */
 export const isLink = (source: string | null) => /^https?:/.test(source ?? "");

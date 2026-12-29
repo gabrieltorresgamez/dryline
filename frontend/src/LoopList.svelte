@@ -22,7 +22,7 @@
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
   import Dangers from "./Dangers.svelte";
-  import { duration, isLink, kilometres, longDate, shortName, sinceWhen, wordFor } from "./format";
+  import { duration, isLink, kilometres, longDate, reasons, shortName, wordFor } from "./format";
   import Sources from "./Sources.svelte";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
@@ -218,7 +218,7 @@
     <span class={{ hidden: order }}>{said}</span>
     {order}
   </p>
-  <ClosedOnDay passes={closed} {start} {busy} {onday} />
+  <ClosedOnDay passes={closed} {start} {busy} {includesClosed} {onday} />
   {#if includesClosed}
     <Warning title="Closed passes included">
       You can't ride those with a red “Closed” label now.
@@ -283,9 +283,11 @@
     <p>
       Left out: {loop.name}.
       {#each loop.passes as pass (pass.name)}
-        {pass.name} is closed{sinceWhen(pass)}, {#if isLink(pass.source)}<a href={pass.source}>
-            source
-          </a>{:else}reported by the Federal Roads Office{/if}.{" "}
+        {#each reasons(pass) as { text, source } (text)}
+          {pass.name} is {text}, {#if isLink(source)}<a href={source}>
+              source
+            </a>{:else}{"reported by the Federal Roads Office"}{/if}.{" "}
+        {/each}
       {/each}
       {#if loop.road_updated && !loop.passes.length}
         A road on the way is closed, as of {longDate(loop.road_updated)}, reported by the Federal

@@ -75,6 +75,7 @@ class Suggestion:
     closed_on_plan: ClosedPlace | None = None  # On the way as the rider planned it (FR20)
     # Passes with a ban at the estimated arrival (FR61). Only on the rider's own rides.
     banned: tuple[Banned, ...] = ()
+    avoided: tuple[str, ...] = ()  # Passes with a ban that it goes around, in the same way
 
 
 @dataclass(frozen=True, slots=True)

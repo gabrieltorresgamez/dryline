@@ -132,7 +132,9 @@ const ban = maybe(
   orNull(
     shape<Ban>({
       when: text,
-      day: matches(/^\d{4}-\d\d-\d\d$/),
+      source: text,
+      date: instant,
+      days: list(matches(/^\d{4}-\d\d-\d\d$/)),
       arrival: orNull(instant),
       next_day: orNull(matches(/^\d{4}-\d\d-\d\d$/)),
     }),
@@ -151,18 +153,23 @@ const passes = distinct(
   }),
   ({ name }: PassStatus) => name,
 );
-/** The map needs all of it for its signs. */
+const marked = shape<PassStatus>({
+  name: text,
+  status: oneOf("open", "closed", "unknown"),
+  source: orNull(text),
+  date: orNull(instant),
+  expires: orNull(instant),
+  lon,
+  lat,
+  ban,
+});
+/** The map needs the place for its signs, and why each is closed. */
 const shut = distinct(
-  shape<PassStatus>({
-    name: text,
-    status: oneOf("closed"),
-    source: orNull(text),
-    date: instant,
-    expires: orNull(instant),
-    lon,
-    lat,
-    ban,
-  }),
+  (value) =>
+    marked(value) &&
+    !!((value as PassStatus).status === "closed"
+      ? (value as PassStatus).date
+      : (value as PassStatus).ban),
   ({ name }: PassStatus) => name,
 );
 const anything: Check = () => true;
@@ -176,6 +183,7 @@ const loop = shape<Loop>({
   break_seconds: number,
   dead_end_metres: maybe(number),
   passes,
+  avoided: maybe(passes),
   unknown_heights: list(shape<Loop["unknown_heights"][number]>({ metres: number, height: number })),
   possible_closures: list(shape<Closure>(closure)),
   disruptions: list(shape<Disruption>({ ...closure, kind: oneOf("works", "jam", "hazard") })),

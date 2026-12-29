@@ -6,7 +6,7 @@ from datetime import date as Date
 from datetime import datetime, time, timedelta, tzinfo
 
 HOLIDAYS = {(1, 1), (1, 2), (1, 6), (3, 1), (3, 19), (5, 1), (6, 23), (6, 29), (8, 1), (8, 15)}
-HOLIDAYS |= {(9, 25), (11, 1), (12, 8), (12, 24), (12, 25), (12, 26), (12, 31)}
+HOLIDAYS |= {(9, 22), (9, 25), (9, 30), (11, 1), (12, 8), (12, 24), (12, 25), (12, 26), (12, 31)}
 DAYS_FROM_EASTER = {-2, 0, 1, 39, 49, 50, 60}
 WEEKDAYS = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")
 MONTHS = (

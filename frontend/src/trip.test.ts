@@ -102,6 +102,14 @@ const withForecast = (forecast: Partial<Forecast>, more: Partial<Loop> = {}) => 
   ...more,
   forecast: { ...dry.forecast, ...forecast },
 });
+const BAN = {
+  when: "on Sundays",
+  source: "https://x.ch",
+  date: "2027-01-02",
+  days: ["2027-07-04"],
+  arrival: "2027-07-04T12:15:00Z",
+  next_day: null,
+};
 /** With this weather on the pass. */
 const onPass = (part: Partial<Part>, forecast: Partial<Forecast> = {}) =>
   withForecast({
@@ -152,6 +160,13 @@ test("FR20: the headline says what, where, and when, and the worst comes first",
   expect(say(far)).toBe("Thunderstorm in 200 km around 14:15");
   const closed = { passes: [pass("Klausen", [9, 47.35], "closed")] };
   expect(say({ ...onPass({ thunderstorm: true }), ...closed })).toBe("The Klausen is closed");
+  const banned = { passes: [{ ...pass("Klausen", [9, 47.35], "open"), ban: BAN }] };
+  expect(say({ ...onPass({ thunderstorm: true }), ...banned })).toBe(
+    "The Klausen is closed to motorcycles when you get there",
+  );
+  expect(whatsNext(withForecast({}, banned), 0, "Home")[0]!.about[1]).toBe(
+    "Closed to motorcycles on Sundays, as of 2 January 2027",
+  );
   vi.useRealTimers();
 });
 

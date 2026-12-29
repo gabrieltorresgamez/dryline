@@ -257,6 +257,35 @@ test("FR21, QR6: a sign for each closed pass says since when and who says so", a
   expect(screen.queryByRole("button", { name: /closed/ })).toBeNull();
 });
 
+test("FR61: the sign of a pass with a ban says when, also if it is closed for everyone", async () => {
+  const ban = {
+    when: "on Sundays",
+    source: "https://so.ch/",
+    date: "2026-12-29",
+    days: [],
+    arrival: null,
+    next_day: null,
+  };
+  const only = { ...FURKA, status: "unknown" as const, source: null, date: null, ban };
+  const closed = [
+    { ...only, name: "Weissenstein" },
+    { ...FURKA, ban },
+  ];
+  render(RideMap, { start: null, loops: [], selected: null, onpick: () => false, closed });
+  const when = "closed to motorcycles on Sundays, as of 29 December 2026";
+  await fireEvent.click(await screen.findByRole("button", { name: `Weissenstein ${when}` }));
+  const source = screen.getByRole("link", { name: "Source for Weissenstein" });
+  expect(source.getAttribute("href")).toBe("https://so.ch/");
+  expect(source.parentElement!.textContent).toMatch(`Weissenstein is ${when}. Source`);
+  const both = `Furka closed, as of 26 December 2026, and ${when}`;
+  await fireEvent.click(screen.getByRole("button", { name: both }));
+  const first = screen.getByRole("link", { name: "Source for Furka" });
+  expect(first.parentElement!.textContent).toMatch(
+    `Furka is closed, as of 26 December 2026. Source Also ${when}. Source`,
+  );
+  expect(screen.getByRole("link", { name: "Second source for Furka" })).toBeTruthy();
+});
+
 test("FR21: the signs of closed passes have names once there is space", async () => {
   zoom = 8;
   render(RideMap, { start: null, loops: [], selected: null, onpick: () => false, closed: [FURKA] });
