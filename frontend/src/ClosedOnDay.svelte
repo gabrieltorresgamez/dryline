@@ -36,8 +36,8 @@
 
 {#if near.length}
   <Warning title="Closed on this day">
-    Motorcycles aren't allowed here at certain times, so the rides avoid it. The names lead to the
-    sources.
+    Motorcycles aren't allowed here at certain times, and the rides avoid it if they can. The names
+    lead to the sources.
     {#snippet action()}
       <ul>
         {#each near as { name, ban } (name)}
