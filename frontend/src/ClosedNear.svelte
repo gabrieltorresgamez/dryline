@@ -1,5 +1,19 @@
-<script lang="ts">
+<script module lang="ts">
   import type { PassStatus, Position } from "./api";
+
+  const REACH_KM = 40;
+  /** The nearest first. */
+  export const nearest = (passes: PassStatus[], start: Position) =>
+    passes
+      .map((pass) => ({
+        ...pass,
+        away: Math.hypot((pass.lon! - start[0]) * 76, (pass.lat! - start[1]) * 111),
+      }))
+      .filter(({ away }) => away <= REACH_KM)
+      .sort((a, b) => a.away - b.away);
+</script>
+
+<script lang="ts">
   import { isLink, longDate } from "./format";
   import Warning from "./Warning.svelte";
 
@@ -15,16 +29,11 @@
     onplan: () => void;
   } = $props();
 
-  const REACH_KM = 40;
-  /** The nearest first. */
   const near = $derived(
-    passes
-      .map((pass) => ({
-        ...pass,
-        away: Math.hypot((pass.lon! - start[0]) * 76, (pass.lat! - start[1]) * 111),
-      }))
-      .filter(({ away }) => away <= REACH_KM)
-      .sort((a, b) => a.away - b.away),
+    nearest(
+      passes.filter((pass) => !pass.ban),
+      start,
+    ),
   );
 </script>
 

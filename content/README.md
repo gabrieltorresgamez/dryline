@@ -19,6 +19,21 @@ expires = 2026-07-10
 
 An open status lasts at most 7 days, or 30 days if all of it lies between June and September.
 
+If motorcycles may not use the road at certain times, add the ban with its official source, also read by yourself:
+
+```toml
+[ban]
+days = ["Sunday"]
+holidays = true              # also on public holidays of any canton
+months = [5, 6, 7, 8, 9]     # without it, all year
+from = 09:00:00              # without both times, the whole day
+until = 16:00:00
+source = "https://..."       # an official page or document
+date = 2026-06-20            # when you read it
+```
+
+Leave out exceptions without fixed dates. Dryline then avoids the pass although it would be allowed.
+
 How to propose a change, step by step: [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Licence

@@ -7,6 +7,7 @@ from itertools import pairwise
 from math import asin, cos, inf, radians, sin, sqrt
 from typing import Literal
 
+from dryline.core.bans import Ban
 from dryline.core.routing import Point
 
 type PassState = Literal["open", "closed"]
@@ -37,6 +38,7 @@ class Pass:
     point: Point
     status: PassStatus | None = None
     closure_metres: float | None = None  # If a closure so far away also closes the pass
+    ban: Ban | None = None  # At certain times (FR61)
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,6 +89,7 @@ class KnownStatus:
     source: str | None = None
     date: datetime.date | None = None
     expires: datetime.date | None = None
+    ban: Ban | None = None  # Why it is closed, if it is closed only at certain times (FR61)
 
 
 def status_on(a_pass: Pass, day: datetime.date) -> StatusResult:

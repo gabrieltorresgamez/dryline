@@ -3,9 +3,10 @@
 from bisect import bisect_left, bisect_right
 from collections.abc import Sequence
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import datetime, timedelta
 from itertools import accumulate, pairwise
 
+from dryline.core.bans import may_be_holiday
 from dryline.core.content import distance_metres
 from dryline.core.judging import Spot, arrival
 from dryline.core.near import Nearby
@@ -22,9 +23,6 @@ _MARGIN_DEGREES = 0.01  # About 1 km; skips places far from the ride quickly.
 
 _DAYS = {"Mo": 0, "Tu": 1, "We": 2, "Th": 3, "Fr": 4, "Sa": 5, "Su": 6}
 _DAY_MINUTES = 24 * 60
-_HOLIDAYS = {(1, 1), (1, 2), (1, 6), (3, 1), (3, 19), (5, 1), (6, 23), (6, 29), (8, 1), (8, 15)}
-_HOLIDAYS |= {(9, 25), (11, 1), (12, 8), (12, 24), (12, 25), (12, 26), (12, 31)}
-_DAYS_FROM_EASTER = {-2, 0, 1, 39, 49, 50, 60}
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,23 +206,11 @@ def is_open_during(hours: str | None, first: datetime, last: datetime) -> bool |
     return seen.pop() if len(seen) == 1 else None
 
 
-def _may_be_holiday(day: date) -> bool:
-    """In some canton. Which one the place is in isn't known, and few places give their hours."""
-    if (day.month, day.day) in _HOLIDAYS:
-        return True
-    # The date of Easter, from https://en.wikipedia.org/wiki/Date_of_Easter (1900 to 2099)
-    moon = (19 * (day.year % 19) + 24) % 30
-    moon -= moon == 29 or (moon == 28 and day.year % 19 > 10)
-    sunday = (2 * (day.year % 4) + 4 * (day.year % 7) + 6 * moon + 5) % 7
-    easter = date(day.year, 3, 22) + timedelta(days=moon + sunday)
-    return (day - easter).days in _DAYS_FROM_EASTER
-
-
 def is_open(hours: str | None, local_time: datetime) -> bool | None:
     """Whether a place is open at local_time (Swiss local time). None: unknown."""
     if not hours:
         return None
-    if hours.strip() != "24/7" and _may_be_holiday(local_time.date()):
+    if hours.strip() != "24/7" and may_be_holiday(local_time.date()):
         return None
     text = hours.strip()
     if not text:

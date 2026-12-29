@@ -1289,6 +1289,36 @@ test("FR21, FR22: closed passes nearby are named, and nothing says that they can
   expect(screen.queryByRole("button", { name: /anyway/ })).toBeNull();
 });
 
+const BAN = { when: "on Sundays and public holidays, 09:00 to 16:00", arrival: null };
+
+test("FR61: a pass with a ban on that day is named above the loops, with the next day without it", async () => {
+  const searched: string[] = [];
+  const answer = (body: string, loops: Loop[]) => {
+    const day: string = JSON.parse(body).date;
+    searched.push(day);
+    const ban = { ...BAN, day, next_day: "2030-01-07" };
+    const passes_closed = day === "2030-01-07" ? [] : [{ ...SHUT, name: "Weissenstein", ban }];
+    return Response.json({ ...FOUND, loops, passes_closed });
+  };
+  answers["/api/suggestions"] = (body) => answer(body, []);
+  answers["/api/generated"] = (body) => answer(body, [MADE]);
+  await findLoops();
+  await screen.findByText(/Dryline made/);
+  const box = screen.getByText(/^Closed on this day/).closest(".warning")!;
+  expect(box.classList).toContain("danger");
+  expect([...box.querySelectorAll("li")].map((one) => text(one))).toEqual([
+    "Weissenstein: on Sundays and public holidays, 09:00 to 16:00, as of 26 December 2026",
+  ]);
+  expect(box.textContent).not.toMatch(/open/);
+  expect(isAfter(cards()[0]!, box)).toBe(true);
+  // Closed passes can be planned, but not those with a ban.
+  expect(screen.queryByText(/^Closed near you/)).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Show Monday 7 January instead" }));
+  await vi.waitFor(() => expect(searched.slice(2)).toEqual(["2030-01-07", "2030-01-07"]));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("loops-title"));
+  expect(screen.queryByText(/^Closed on this day/)).toBeNull();
+});
+
 /** A ride over two closed passes, with better weather than the others. */
 const AHEAD: Loop = {
   ...MADE,

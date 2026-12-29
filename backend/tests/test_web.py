@@ -9,6 +9,7 @@ from base64 import b64decode
 from collections.abc import Callable, Collection, Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta, tzinfo
+from datetime import time as clock_time
 from itertools import pairwise
 from pathlib import Path
 from typing import Any, ClassVar
@@ -24,6 +25,7 @@ from dryline.adapters.radar import CORNERS, RADAR_STEPS, RadarImage
 from dryline.adapters.rain import NO_FORECAST, RainHour
 from dryline.content import ContentError
 from dryline.core.area import Area
+from dryline.core.bans import Ban
 from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
 from dryline.core.content import (
     Content,
@@ -44,7 +46,15 @@ from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of, centre_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
 from dryline.planner import USUAL_ROADS, Found, Planner
-from dryline.web import GENERATED_AT_ONCE, MOST_WAITING, TOO_LONG, _part, _thin, create_app
+from dryline.web import (
+    GENERATED_AT_ONCE,
+    MOST_WAITING,
+    SWITZERLAND,
+    TOO_LONG,
+    _part,
+    _thin,
+    create_app,
+)
 
 STOPS = {"stops": [{"lon": 8.5402, "lat": 47.3782}, {"lon": 8.8554, "lat": 46.8681}]}
 
@@ -78,6 +88,16 @@ RIDE: dict[str, object] = {
 
 
 NOW = datetime(2027, 7, 1, tzinfo=UTC)
+KLAUSEN_PLACE = {"lon": 8.9, "lat": 47.0}
+UNKNOWN = {
+    "name": "Klausen",
+    "status": "unknown",
+    "source": None,
+    "date": None,
+    "expires": None,
+    "ban": None,
+    **KLAUSEN_PLACE,
+}
 NEAR = {"start": {"lon": 8.79, "lat": 47.01}}  # Of the test loop
 
 
@@ -533,7 +553,13 @@ def test_qr18_a_pass_without_a_current_status_is_unknown(
 def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None:
     closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
     answer = ask(an_app(tmp_path, FakeRouter, content(status=closed))).json()
-    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01", "expires": None}
+    source = {
+        "status": "closed",
+        "source": "https://x.ch",
+        "date": "2027-01-01",
+        "expires": None,
+        "ban": None,
+    }
     left_out = {"name": "Test loop", "passes": [{"name": "Klausen", **source, **KLAUSEN_PLACE}]}
     assert (answer["loops"], answer["closed"]) == ([], [{**left_out, "road_updated": None}])
 
@@ -545,7 +571,13 @@ def test_fr21_the_map_gets_the_closed_passes_but_none_that_only_fedro_closes(
         checked = NOW
         current = (Closure((Point(8.9, 47.0),), NOW - timedelta(days=9), None, NOW),)
 
-    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01", "expires": None}
+    source = {
+        "status": "closed",
+        "source": "https://x.ch",
+        "date": "2027-01-01",
+        "expires": None,
+        "ban": None,
+    }
     marked = [{"name": "Klausen", **source, **KLAUSEN_PLACE}]
     closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
     for status, expected in ((closed, marked), (None, [])):
@@ -588,6 +620,79 @@ def test_fr21_closed_passes_only_if_the_rider_plans_ahead_and_always_marked(
     app = an_app(tmp_path, FakeRouter, content(status=SHUT), closures=Works())
     answer = ask(app, **ahead).json()
     assert (answer["loops"], answer["closed"][0]["name"]) == ([], "Test loop")
+
+
+SUNDAY = {"date": "2027-07-04"}
+BAN = Ban(
+    (6,), True, (), clock_time(9), clock_time(16), "https://x.ch", date(2027, 1, 2), SWITZERLAND
+)
+AS_BANNED = UNKNOWN | {"status": "closed", "source": "https://x.ch", "date": "2027-01-02"}
+WHEN = "on Sundays and public holidays, 09:00 to 16:00"
+
+
+def banned(status: PassStatus | None = None) -> Content:
+    found = content(status=status)
+    return replace(found, passes={"klausen": replace(found.passes["klausen"], ban=BAN)})
+
+
+def test_fr61_a_search_avoids_a_ban_and_offers_the_next_day(tmp_path: Path) -> None:
+    ban = {"when": WHEN, "day": SUNDAY["date"], "arrival": None, "next_day": "2027-07-05"}
+    expected = [AS_BANNED | {"ban": ban}]
+    # Planning ahead over closed passes doesn't end a ban, and it can be over a closed pass too.
+    for status, more in (
+        (None, {}),
+        (None, {"include_closed": True}),
+        (SHUT, {"include_closed": True}),
+    ):
+        with TestClient(an_app(tmp_path, FakeRouter, banned(status))) as client:
+            answer = post(client, "/api/suggestions", RIDE | SUNDAY | more).json()
+            assert (answer["loops"], answer["closed"][0]["passes"]) == ([], expected)
+            assert answer["passes_closed"] == expected
+            (loop,) = post(client, "/api/suggestions", RIDE | more).json()["loops"]
+            assert [one["ban"] for one in loop["passes"]] == [None]
+    # Before the ban
+    early = {"leave": "04:00", "back": "08:00"}
+    assert ask(an_app(tmp_path, FakeRouter, banned()), **SUNDAY, **early).json()["loops"]
+
+
+def test_fr61_generated_loops_avoid_a_ban(tmp_path: Path) -> None:
+    def crossed(**more: object) -> bool:
+        app = an_app(tmp_path, HourRouter, banned(), stations=GRID)
+        with TestClient(app) as client:
+            until_ready(client)
+            loops = client.post("/api/generated", json=RIDE | more).json()["loops"]
+        assert loops
+        return any(loop["passes"] for loop in loops)
+
+    assert crossed()
+    assert not crossed(**SUNDAY)
+
+
+def test_fr61_an_own_ride_stays_with_the_ban_and_its_arrival(tmp_path: Path) -> None:
+    class HourLong(FakeRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if avoid:
+                raise NoRouteError
+            top = Point(8.9, 47.0)
+            return tuple(Leg(1000.0, 3600.0, (a, top, b)) for a, b in pairwise(stops))
+
+    own = DAY | {"stops": places([8.8, 47.0], [9.0, 47.0]), "leave": "12:00"}
+    with TestClient(an_app(tmp_path, HourLong, banned())) as client:
+        answer = post(client, "/api/rides", own | SUNDAY).json()
+        ban = {
+            "when": WHEN,
+            "day": SUNDAY["date"],
+            "arrival": "2027-07-04T10:30:00Z",
+            "next_day": None,
+        }
+        assert answer["loops"][0]["passes"] == [AS_BANNED | {"ban": ban}]
+        assert answer["passes_closed"] == [AS_BANNED | {"ban": ban}]
+        answer = post(client, "/api/rides", own).json()
+        assert (answer["loops"][0]["passes"], answer["passes_closed"]) == ([UNKNOWN], [])
+        several = {"rides": [own["stops"]], "leave": "12:00", "back": "17:00"}
+        days = [DAY["date"], SUNDAY["date"]]
+        found = post(client, "/api/days", several | {"days": days}).json()
+        assert [one["is_closed"] for one in found] == [False, True]
 
 
 def test_fr21_generated_rides_over_closed_passes_say_so(tmp_path: Path) -> None:
@@ -942,6 +1047,7 @@ def test_fr21_an_open_pass_shows_its_source_and_age(tmp_path: Path) -> None:
             "source": "https://example.org/",
             "date": "2027-07-01",
             "expires": "2027-07-20",
+            "ban": None,
             **KLAUSEN_PLACE,
         }
     ]
@@ -963,6 +1069,7 @@ def test_fr21_the_traffic_feed_closes_a_pass(tmp_path: Path) -> None:
         "source": FEDRO,
         "date": "2027-07-01",
         "expires": None,
+        "ban": None,
         **KLAUSEN_PLACE,
     }
     assert answer["closures_checked"] == "2027-07-01T00:00:00Z"
@@ -1008,17 +1115,6 @@ def test_qr19_a_closure_near_the_ride_says_where(tmp_path: Path) -> None:
     assert loop["possible_closures"] == [
         {"metres": 0.0, "updated": "2027-07-01T00:00:00Z", "is_part_time": False}
     ]
-
-
-KLAUSEN_PLACE = {"lon": 8.9, "lat": 47.0}
-UNKNOWN = {
-    "name": "Klausen",
-    "status": "unknown",
-    "source": None,
-    "date": None,
-    "expires": None,
-    **KLAUSEN_PLACE,
-}
 
 
 def test_c4_c9_the_notice_of_the_host_replaces_the_one_that_names_the_author(
