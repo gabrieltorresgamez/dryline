@@ -113,16 +113,19 @@
 
   .warnings {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: var(--space-3);
   }
 
   .content {
     display: grid;
+    grid-template-columns: minmax(0, 1fr); /* Otherwise a large button would widen it. */
     gap: var(--space-4);
-    padding: var(--space-6) var(--space-5);
+    padding: var(--space-6) min(var(--space-5), 6.25vw);
   }
 
   h2 {
+    overflow-wrap: anywhere;
     font: var(--text-title);
     outline: none;
   }
@@ -130,7 +133,14 @@
   .actions {
     display: flex;
     flex-wrap: wrap;
-    justify-content: flex-end;
     gap: var(--space-3);
+  }
+
+  /* As wide as the row, and never wider with large text. */
+  .actions > button {
+    flex: 1 0 auto;
+    max-width: 100%;
+    padding-inline: min(var(--space-5), 2.5vw);
+    overflow-wrap: anywhere;
   }
 </style>

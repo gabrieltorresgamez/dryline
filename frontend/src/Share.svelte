@@ -403,13 +403,6 @@
     cursor: pointer;
   }
 
-  .choice input {
-    flex: none;
-    width: 1.5rem;
-    height: 1.5rem;
-    margin: 0;
-  }
-
   .choice span {
     min-width: 0;
     overflow-wrap: anywhere;
@@ -426,8 +419,12 @@
     gap: var(--space-3);
   }
 
-  .primary {
-    flex: 1 0 100%;
+  /* As wide as the row, and never wider with large text. */
+  .actions > :global(button) {
+    flex: 1 0 auto;
+    max-width: 100%;
+    height: auto;
+    min-height: var(--control-height);
   }
 
   .primary:disabled {

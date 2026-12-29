@@ -1615,7 +1615,7 @@
             </section>
           {/if}
         </div>
-        <details class="about meta-small">
+        <details class="about plus meta-small">
           <summary>Planning aid only · Sources and privacy</summary>
           <p>
             Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
@@ -2034,13 +2034,6 @@
 
   .about p {
     margin-bottom: var(--space-2);
-  }
-
-  summary {
-    display: list-item;
-    min-height: var(--control-height);
-    padding: var(--space-3) 0;
-    cursor: pointer;
   }
 
   /* Phones, and windows that are very small or zoomed in a lot: the page scrolls as a whole, and
