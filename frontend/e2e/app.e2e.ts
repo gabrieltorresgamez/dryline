@@ -1,7 +1,7 @@
 /** The real app and server in real browsers, with only the keyboard (QR6, QR17). */
 import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { expect, type Locator, type Page, test } from "@playwright/test";
+import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 import type { AxeResults } from "axe-core";
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
@@ -246,7 +246,7 @@ test("qr6 fr52 the colours and the view are in the settings, and are kept", asyn
   expect(wrong).toEqual([]);
 });
 
-async function search(page: Page, showsAll = false) {
+async function search(page: Page, showsAll = false, button = "#find") {
   await page.goto("/");
   await page.getByRole("button", { name: "Plan a ride" }).click();
   if (showsAll) {
@@ -259,7 +259,7 @@ async function search(page: Page, showsAll = false) {
   await page.fill("#date", DAY);
   await page.fill("#leave", "09:00");
   await page.fill("#back", "17:00");
-  await page.click("#find");
+  await page.click(button);
 }
 
 test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
@@ -398,5 +398,76 @@ test("fr14 a tap right after the order changed opens no other ride", async ({ pa
   const name = await cards.first().locator(".heading-sm").innerText();
   await page.mouse.click(x, y);
   await expect(page.locator("#loop-title")).toContainText(name.split("\n").at(-1)!.trim());
+  expect(wrong).toEqual([]);
+});
+
+test("qr6 what is on its way has a place, and nothing moves when it arrives", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  // Each answer waits until the test has looked at the placeholders.
+  const hold = async (url: string | RegExp, answer: (route: Route) => Promise<void>) => {
+    let release = () => {};
+    const isReleased = new Promise<void>((resolve) => (release = resolve));
+    await page.route(url, async (route) => {
+      await isReleased;
+      await answer(route);
+    });
+    return release;
+  };
+  /** Good enough for a surprise, which the days beyond the forecast never are. */
+  const asDry = async (route: Route) => {
+    const asked = { ...(route.request().postDataJSON() as object), include_unknown: true };
+    const response = await route.fetch({ postData: asked });
+    const found = (await response.json()) as { loops: { forecast: object }[] };
+    const dry = { outlook: "dry", has_gaps: false, wet: null, parts: [] };
+    for (const { forecast } of found.loops) Object.assign(forecast, dry);
+    // The rarer case, with one more line on the screen.
+    await route.fulfill({ response, json: { ...found, is_partial: true } });
+  };
+  const top = async (one: Locator) => (await one.boundingBox())!.y;
+
+  await page.route("**/api/suggestions", asDry);
+  const makeRides = await hold("**/api/generated", asDry);
+  const drawHeights = await hold("**/profile.json*", (route) => route.fallback());
+  await search(page, true, "#surprise");
+  const coming = page.locator("#loops-title");
+  await expect(coming).toBeFocused();
+  await expect(coming).toHaveText("Looking for your ride…");
+  await checkAccessibility(page, "looking for a surprise");
+  const back = page.getByRole("button", { name: "Back to the form" });
+  const places = [await top(back), await top(coming)];
+  let before = await shifted(page);
+  makeRides();
+  const title = page.locator("#loop-title");
+  await expect(title).toBeFocused();
+  await expect(page.getByText("Some loops couldn't be loaded")).toBeVisible();
+  expect([await top(back), await top(title)], "the ride isn't in its place").toEqual(places);
+  expect(await shifted(page), "something moves when the surprise arrives").toBe(before);
+
+  const isPhone = page.viewportSize()!.width < 640;
+  if (isPhone) await press(page, page.locator("#show-map"), page.locator("#close-map"));
+  const heights = page.locator(".plot > .placeholder");
+  await expect(heights).toBeVisible();
+  await checkAccessibility(page, "looking for the heights");
+  const box = await heights.boundingBox();
+  before = await shifted(page);
+  drawHeights();
+  const drawn = page.locator(".plot > svg").first();
+  await expect(drawn).toBeVisible();
+  expect(await drawn.boundingBox(), "the heights have another place").toEqual(box);
+  expect(await shifted(page), "something moves when the heights arrive").toBe(before);
+  if (isPhone) await press(page, page.locator("#close-map"), page.locator("#show-map"));
+
+  const findStations = await hold("**/api/shared-stops", (route) => route.continue());
+  await press(page, page.locator("#share"), page.locator("#sharing-title"));
+  await expect(page.locator(".stations > .placeholder")).toHaveCount(3);
+  await checkAccessibility(page, "looking for fuel stations");
+  const below = page.locator("#meeting-time");
+  const place = await top(below);
+  before = await shifted(page);
+  findStations();
+  await expect(page.locator(".stations > .placeholder")).toHaveCount(0);
+  expect(await top(below), "the time moves when the stations arrive").toBe(place);
+  expect(await shifted(page), "something moves when the stations arrive").toBe(before);
   expect(wrong).toEqual([]);
 });
