@@ -23,6 +23,7 @@
   let {
     start,
     end = null,
+    rider = null,
     loops,
     selected,
     pointed = null,
@@ -40,6 +41,8 @@
   }: {
     start: Start | null;
     end?: Start | null;
+    /** Where the rider is, or should be by the plan. */
+    rider?: Position | null;
     loops: Loop[];
     selected: Loop | null;
     /** The one whose card the rider points at in the list. */
@@ -529,6 +532,11 @@
         ? [new Pin({ color: isDark ? PLATE : OUTLINE }).setLngLat(place.position).addTo(target)]
         : [],
     );
+    if (rider) {
+      const element = document.createElement("div");
+      element.className = "rider";
+      pins.push(new Pin({ element }).setLngLat(rider).addTo(target));
+    }
     return () => pins.forEach((pin) => pin.remove());
   });
 
@@ -749,6 +757,15 @@
     border: 0;
     background: none;
     cursor: pointer;
+  }
+
+  .map :global(.rider) {
+    width: 1.5rem;
+    height: 1.5rem;
+    border: 0.5rem solid #fffefb;
+    border-radius: 50%;
+    outline: 2px solid #201515;
+    background: #201515;
   }
 
   /* The start, the waypoints, and what the rider reads stay above the signs. */

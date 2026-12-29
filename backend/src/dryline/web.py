@@ -234,6 +234,8 @@ class OwnRideRequest(BaseModel):
     back: LocalTime | None = None  # None: leave exactly then, such as from a meeting point.
     break_minutes: Annotated[int, Field(ge=0, le=1440)] | None = None
     include_closed: bool = False  # Stays on closed passes (FR21).
+    # The rest of the ride as it was planned, to name what is closed on it (FR20).
+    planned: Annotated[list[tuple[Longitude, Latitude]], Field(max_length=800)] = []
     roads: RoadsRequest = RoadsRequest()
     limits: LimitsRequest = LimitsRequest()
     fuel: FuelRequest | None = None
@@ -487,6 +489,11 @@ class FuelAnswer(BaseModel):
     gaps: list[FuelGapAnswer]
 
 
+class ClosedPlaceAnswer(BaseModel):
+    name: str | None  # Of the pass. None: another road
+    metres: float
+
+
 class LoopAnswer(BaseModel):
     id: str
     name: str
@@ -501,6 +508,7 @@ class LoopAnswer(BaseModel):
     possible_closures: list[PossibleClosureAnswer]
     disruptions: list[DisruptionAnswer]
     closed_road: PossibleClosureAnswer | None  # On own rides, and those planned ahead
+    closed_on_plan: ClosedPlaceAnswer | None = None  # On the way as it was planned (FR20)
     waypoints: list[WaypointAnswer]  # Without the start and the end
     forecast: ForecastAnswer
     places: list[PlaceAnswer]
@@ -724,6 +732,7 @@ def _loop_answer(
                 for gap in planned.gaps
             ],
         )
+    place = found.closed_on_plan
     return LoopAnswer(
         id=loop.id,
         name=loop.name,
@@ -760,6 +769,7 @@ def _loop_answer(
             )
         ],
         closed_road=_closure_answer(found.closed_road, points) if found.closed_road else None,
+        closed_on_plan=ClosedPlaceAnswer(name=place.name, metres=place.metres) if place else None,
         waypoints=[
             WaypointAnswer(name=one.name, lon=one.point.lon, lat=one.point.lat)
             for one in found.stops
@@ -1066,6 +1076,7 @@ def create_app(
             if request.break_minutes is None
             else timedelta(minutes=request.break_minutes),
             include_closed=request.include_closed,
+            planned=tuple(Point(lon, lat) for lon, lat in request.planned),
         )
         found = await in_pool(partial(planner.own, ride, request.roads.roads))
         return as_response(

@@ -12,6 +12,7 @@ from dryline.core.closures import Closure
 from dryline.core.content import Pass, PassStatus, distance_metres
 from dryline.core.near import Nearby
 from dryline.core.own import MAX_STOPS, MOST_ROUTES, OwnRide, follow, own_ride
+from dryline.core.planning import ClosedPlace
 from dryline.core.routing import Leg, NoRouteError, Point, TooLongError
 
 NOON = datetime(2027, 7, 3, 12, tzinfo=UTC)
@@ -53,6 +54,72 @@ def test_fr21_the_ride_goes_around_a_closed_pass_or_road() -> None:
         found, _ = own_ride(RIDE, passes, closures, Roads())
         assert NORTH in found.legs[0].line
         assert (found.passes, found.closed_road) == ((), None)
+
+
+@pytest.mark.parametrize("has_way_around", [True, False])
+def test_fr20_qr18_what_is_closed_on_the_planned_way_is_named(has_way_around: bool) -> None:
+    """The rider's navigation still leads there, whatever way this ride takes."""
+    router = Roads(has_way_around)
+
+    def closed(
+        passes: dict[str, Pass], closures: list[Closure], *planned: Point
+    ) -> ClosedPlace | None:
+        ride = replace(RIDE, planned=planned)
+        return own_ride(ride, passes, closures, router)[0].closed_on_plan
+
+    top = closed(a_pass("closed"), [CLOSED], A, B)
+    assert top
+    assert (top.name, round(top.metres, -2)) == ("Top", 7600)
+    road = closed({}, [CLOSED], A, B)
+    assert road
+    assert (road.name, round(road.metres, -2)) == (None, 7600)
+    assert closed(a_pass(None), [], A, B) is None  # Unknown isn't closed.
+    assert closed(a_pass("closed"), [CLOSED]) is None  # Nobody asked.
+    # The plan already goes around it, also right past one end of the closed road.
+    assert closed(a_pass("closed"), [CLOSED], A, NORTH, B) is None
+    assert closed({}, [CLOSED], A, NORTH, CLOSED.line[1], B) is None
+    evening = replace(CLOSED, starts=NOON + timedelta(hours=9))
+    assert closed({}, [evening], A, B) is None
+
+
+def test_fr20_the_first_closed_place_counts_also_on_a_road_ridden_twice() -> None:
+    def first(passes: dict[str, Pass], closures: list[Closure], *planned: Point) -> ClosedPlace:
+        found = own_ride(replace(RIDE, planned=planned), passes, closures, Roads())[0]
+        assert found.closed_on_plan
+        return found.closed_on_plan
+
+    # On the way back, the line is a little closer to the places.
+    aside = [replace_lat(one, 47.0002) for one in (A, B)]
+    for passes, closures in ((a_pass("closed"), []), ({}, [CLOSED])):
+        assert round(first(passes, closures, *aside, B, A).metres, -2) == 7600
+    # A closed road before the closed pass, and one after it that the feed reports first
+    before, after = (
+        Closure((Point(a, 47.0), Point(a + 0.02, 47.0)), CLOSED.starts, None, NOON)
+        for a in (8.03, 8.15)
+    )
+    road = first(a_pass("closed"), [after, before], A, B)
+    assert (road.name, round(road.metres, -2)) == (None, 2300)
+    assert first(a_pass("closed"), [after], A, B).name == "Top"
+    # The road over the pass begins before it, but the name says more.
+    over = Closure((Point(8.09, 47.0), Point(8.11, 47.0)), CLOSED.starts, None, NOON)
+    assert first(a_pass("closed"), [over], A, B).name == "Top"
+
+
+def replace_lat(point: Point, lat: float) -> Point:
+    return Point(point.lon, lat)
+
+
+def test_fr20_qr18_a_rider_off_the_route_still_hears_of_a_closure_on_it() -> None:
+    aside = replace(RIDE, stops=(SOUTH, B), planned=(A, B))
+
+    class Straight(Roads):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            return tuple(Leg(1000.0, 3600.0, pair) for pair in pairwise(stops))
+
+    found, _ = own_ride(aside, a_pass("closed"), [], Straight())
+    assert found.passes == ()
+    assert found.closed_on_plan
+    assert found.closed_on_plan.name == "Top"
 
 
 def test_qr19_without_a_way_around_the_closure_is_named() -> None:

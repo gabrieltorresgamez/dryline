@@ -1,12 +1,22 @@
 """Rides that the rider makes: from changed waypoints, or from a GPX file (FR4, FR25)."""
 
 from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 
-from dryline.core.closures import Closure, as_if_open, during, on_the_way, ridden_places, statuses
+from dryline.core.closures import (
+    Closure,
+    as_if_open,
+    closed_passes,
+    during,
+    metres_along,
+    on_the_way,
+    ridden_places,
+    statuses,
+)
 from dryline.core.content import (
+    MAX_PASS_DISTANCE_METRES,
     KnownStatus,
     Loop,
     Pass,
@@ -15,7 +25,7 @@ from dryline.core.content import (
     passes_on,
 )
 from dryline.core.near import Nearby
-from dryline.core.planning import Suggestion, default_breaks
+from dryline.core.planning import ClosedPlace, Suggestion, default_breaks
 from dryline.core.routing import (
     MOST_STRAIGHT_METRES,
     Leg,
@@ -46,9 +56,54 @@ class OwnRide:
     back: datetime
     breaks: timedelta | None = None
     include_closed: bool = False  # Stays on closed passes, to plan ahead (FR21).
+    # The line that the rider's navigation still has, from here on. Closures on it are named, also
+    # if this ride takes other roads (FR20).
+    planned: tuple[Point, ...] = ()
 
 
 def own_ride(
+    ride: OwnRide,
+    passes: Mapping[str, Pass],
+    closures: Sequence[Closure],
+    router: Router,
+) -> tuple[Suggestion, dict[str, KnownStatus]]:
+    found, known = _own_ride(ride, passes, closures, router)
+    if len(ride.planned) > 1:
+        relevant = _relevant(ride, found.riding + found.breaks, closures)
+        place = _first_closed(ride.planned, known, passes, relevant)
+        found = replace(found, closed_on_plan=place)
+    return found, known
+
+
+def _relevant(
+    ride: OwnRide, duration: timedelta, closures: Sequence[Closure]
+) -> tuple[Closure, ...]:
+    return during(closures, ride.leave, max(ride.back, ride.leave + duration))
+
+
+def _first_closed(
+    line: Sequence[Point],
+    known: Mapping[str, KnownStatus],
+    passes: Mapping[str, Pass],
+    closures: Sequence[Closure],
+) -> ClosedPlace | None:
+    closed = [name for name in passes_on(line, passes) if known[name].state == "closed"]
+    places = [
+        ClosedPlace(
+            passes[name].name, metres_along(line, [passes[name].point], MAX_PASS_DISTANCE_METRES)
+        )
+        for name in closed
+    ]
+    places += [
+        ClosedPlace(None, metres_along(line, one.line))
+        for one in closures
+        # A pass says more than the road over it.
+        if on_the_way(line, [one])[0] and not closed_passes([one], passes).keys() & set(closed)
+    ]
+    return min(places, key=lambda one: one.metres, default=None)
+
+
+def _own_ride(
     ride: OwnRide,
     passes: Mapping[str, Pass],
     closures: Sequence[Closure],
@@ -84,7 +139,7 @@ def _described(
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
     riding = timedelta(seconds=sum(leg.seconds for leg in legs))
     breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
-    relevant = during(closures, ride.leave, max(ride.back, ride.leave + riding + breaks))
+    relevant = _relevant(ride, riding + breaks, closures)
     line = _line(legs)
     crossed = passes_on(line, passes)
     road, possible = on_the_way(line, relevant)
