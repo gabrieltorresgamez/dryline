@@ -1,6 +1,6 @@
 name = "Brünig, Susten, Furka, and Grimsel"
 description = "From the Brünig (1008 m) down to Innertkirchen, over the Susten (2230 m) to Wassen, through the Schöllenen gorge to Andermatt, over the Furka (2429 m) to Gletsch, over the Grimsel (2164 m) back to Innertkirchen, and up to the Brünig again."
-draft = true
+draft = false
 passes = ["bruenig", "susten", "furka", "grimsel"]
 
 [[waypoints]]

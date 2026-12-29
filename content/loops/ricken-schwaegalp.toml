@@ -1,6 +1,6 @@
 name = "Ricken and Schwägalp"
 description = "From Zürich Schwamendingen through Rüti and over the Ricken (795 m) to Wattwil, up to the Schwägalp (1299 m), and down through Urnäsch to Gossau. Back to Zürich on the A1 motorway, which needs the motorway sticker."
-draft = true
+draft = false
 passes = ["ricken", "schwaegalp"]
 
 [[waypoints]]
