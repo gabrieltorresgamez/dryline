@@ -39,7 +39,7 @@ from dryline.core.judging import Height
 from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions
 from dryline.core.routing import Leg, NoRouteError, Point, TooLongError
-from dryline.core.squares import squares
+from dryline.core.squares import is_joined, squares
 
 DAY = date(2027, 7, 3)
 HOUR = timedelta(hours=1)
@@ -876,6 +876,36 @@ def test_fr2_similar_round_trips_only_fill_a_list_that_is_too_short() -> None:
     many = make(5, router=GridRoads())
     assert len(many) == WANTED
     assert all(shared(one, other) < 0.5 for one, other in permutations(many, 2))
+
+
+# Two rings that only have the start in common, with a pass on each corner
+EAST_RING = ((HOME, (14.0, 7.0)), ((14.0, 7.0), (14.0, -7.0)), ((14.0, -7.0), HOME))
+WEST_RING = ((HOME, (-14.0, 7.0)), ((-14.0, 7.0), (-14.0, -7.0)), ((-14.0, -7.0), HOME))
+
+
+def is_eight(found: Suggestion) -> bool:
+    return is_joined([cell for leg in found.legs for cell in squares(leg.line)])
+
+
+def test_fr2_a_joined_ride_only_fills_a_short_list_and_comes_before_there_and_back() -> None:
+    # Each ring alone is too short for this day.
+    router = FewRoads(*EAST_RING, *WEST_RING, (HOME, SOUTH))
+    corners = [(corner, OPEN) for corner in ((14.0, 7.0), (14.0, -7.0), (-14.0, 7.0))]
+    eight, back = few(router, *corners, ((-14.0, -7.0), OPEN), (SOUTH, OPEN))
+    assert is_eight(eight)
+    assert back.loop.name.startswith("There and back")
+
+
+def test_fr2_only_the_joined_ride_with_the_most_passes_stays_in_a_full_list() -> None:
+    passes = [(Point(8.5 + 0.1 * x, 47.1 + 0.08 * y), OPEN) for x in range(3) for y in range(4)]
+    for seen in ([], [Shown("Another", (Point(8.0, 47.2), Point(8.1, 47.4)))]):
+        found = make(5, passes, shown=seen)
+        assert len(found) == WANTED
+        eights = [one for one in found if is_eight(one)]
+        assert len(eights) <= 1
+        others = [len(one.passes) for one in found if one not in eights]
+        assert all(len(one.passes) >= max(others) for one in eights)
+    assert not any(map(is_eight, make(5, router=GridRoads())))  # Without passes, there is none.
 
 
 def test_fr2_the_first_rides_come_early_and_stay_the_first_ones() -> None:
