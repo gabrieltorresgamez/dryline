@@ -9,7 +9,7 @@
 </script>
 
 <script lang="ts">
-  import { MOST_SHOWN, type Loop, type Position, type Suggestions } from "./api";
+  import { isClosed, MOST_SHOWN, type Loop, type Position, type Suggestions } from "./api";
   import ClosedNear from "./ClosedNear.svelte";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
@@ -204,7 +204,7 @@
 <section aria-labelledby="loops-title">
   <h2 id="loops-title" tabindex="-1">
     {#if isRest}The rest of your ride
-    {:else if includesClosed && found.loops.length}
+    {:else if includesClosed && found.loops.some(isClosed)}
       {found.loops.length} {what}{found.loops.length > 1 ? "s" : ""}, also over closed passes
     {:else if found.loops.length === 1}One {what} fits your day
     {:else if found.loops.length}{found.loops.length} {what}s fit your day
@@ -383,7 +383,7 @@
         Dryline avoids some passes and high roads near you, because nobody has checked lately
         whether they are open.
       {/if}
-      The roads can be closed, or have snow and ice. Passes that are known to be closed always stay out.
+      The roads can be closed, or have snow and ice. Passes that are known to be closed stay out.
       {#snippet action()}
         <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
           {busy ? `Looking for ${what}s…` : "Include unknown passes"}

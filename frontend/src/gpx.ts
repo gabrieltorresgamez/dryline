@@ -112,7 +112,8 @@ export async function readGpx(file: File): Promise<Imported> {
     const { one, points } = all[0]!;
     const name = [...one.children].find((child) => child.localName === "name")?.textContent.trim();
     return {
-      name: name?.slice(0, 80) || "Ride from your file",
+      // The pass can be open again. If not, the ride says so itself.
+      name: name?.replace(/^(Closed: )+/, "").slice(0, 80) || "Ride from your file",
       points,
       isRoute: kind === "rte",
       more: all.length - 1,

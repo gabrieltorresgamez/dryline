@@ -67,7 +67,7 @@ export function toLink(ride: Shared, page: string): string {
       Number(ride.roads.unpaved),
     ],
     ride.stops.flat().map((value) => Math.round(value * SCALE)),
-    ...(ride.includeClosed ? [true] : []),
+    ...(ride.includeClosed ? [ride.includeClosed] : []),
   ]);
   const text = toText(new TextEncoder().encode(content));
   return `${page}${MARK}${VERSION}.${text}.${checksum(VERSION + text)}`;

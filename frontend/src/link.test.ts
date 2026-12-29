@@ -66,6 +66,7 @@ test("QR14: nothing in a link is trusted", () => {
     { time: "25:00" },
     { breakMinutes: -5 },
     { isFromLoop: 1 },
+    { includeClosed: 1 },
     { stops: [[8.75, 47.13]] },
     { stops: Array(53).fill([8.75, 47.13]) },
     {
