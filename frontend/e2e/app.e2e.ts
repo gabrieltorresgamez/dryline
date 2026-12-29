@@ -361,6 +361,7 @@ test("fr14 a tap right after the order changed opens no other ride", async ({ pa
   await page.route("**/api/suggestions", async (route) => {
     const response = await route.fetch();
     const found = (await response.json()) as { loops: { forecast: { rank: number[] } }[] };
+    found.loops.splice(1); // However many `content/` has near Zürich
     for (const { forecast } of found.loops) forecast.rank = forecast.rank.with(0, 9);
     await route.fulfill({ response, json: found });
   });
