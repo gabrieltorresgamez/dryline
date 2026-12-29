@@ -596,6 +596,7 @@ class SuggestionAnswer(BaseModel):
     not_usable: list[PassAnswer] = []
     needed: NeededAnswer | None = None
     has_others: bool = False  # Another search finds more.
+    unreachable: list[str] = []  # Chosen passes without a way from the start
 
 
 def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None:
@@ -911,6 +912,7 @@ def _suggestion_answer(
         if found.needed
         else None,
         has_others=found.has_others,
+        unreachable=[ranked.passes[name].name for name in found.unreachable],
     )
 
 
@@ -1259,10 +1261,16 @@ def create_app(
         """
         left = replace(found.suggestions, fitting=found.suggestions.fitting[sent:])
         rest = replace(found, suggestions=left, places=found.places[sent:])
-        answer, days = await asyncio.gather(
-            asyncio.to_thread(ranked, planner, rest, leave, back, now, request),
-            days_of_search(planner, request, found),
-        )
+        ranking = asyncio.to_thread(ranked, planner, rest, leave, back, now, request)
+        if found.chosen:
+            # The days are only for the directions that the rider sees (FR62).
+            answer = await ranking
+            kept = {one.id for one in answer.loops}
+            fitting = tuple(one for one in left.fitting if one.loop.id in kept)
+            seen = replace(found, suggestions=replace(left, fitting=fitting))
+            days = await days_of_search(planner, request, seen)
+        else:
+            answer, days = await asyncio.gather(ranking, days_of_search(planner, request, found))
         answer.best_days = days
         return answer
 

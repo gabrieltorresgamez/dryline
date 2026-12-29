@@ -6,6 +6,8 @@
   let {
     passes,
     busy,
+    searched,
+    day,
     includesClosed,
     onclosed,
     onunknown,
@@ -14,6 +16,10 @@
     /** That the rider chose, but the search can't use (FR62). */
     passes: PassStatus[];
     busy: boolean;
+    /** The day of the search, if the rides are shown for another one. */
+    searched: string | undefined;
+    /** That is shown. */
+    day: string;
     includesClosed: boolean;
     onclosed: () => void;
     onunknown: () => void;
@@ -27,7 +33,25 @@
   const next = $derived(closed.flatMap(({ ban }) => ban?.next_day ?? []).sort()[0]);
 </script>
 
-{#if closed.length}
+{#if searched && passes.length}
+  <!-- They can be open on this day, or closed. Only a search knows. -->
+  <Warning title="Some of your passes left out">
+    These rides were found for {dayName(searched)}, without {passes
+      .map(({ name }) => name)
+      .join(", ")}. On {dayName(day)}, that can be different.
+    {#snippet action()}
+      <button
+        id="chosen-day"
+        type="button"
+        class="control"
+        disabled={busy}
+        onclick={() => onday(day, "chosen-day")}
+      >
+        Search again for {dayName(day)}
+      </button>
+    {/snippet}
+  </Warning>
+{:else if closed.length}
   <Warning title="Closed passes left out">
     You chose {closed.map(({ name }) => name).join(", ")}, but can't ride there at that time.
     {#snippet action()}
@@ -60,7 +84,7 @@
     {/snippet}
   </Warning>
 {/if}
-{#if unknown.length}
+{#if !searched && unknown.length}
   <Warning title="Unknown passes left out">
     You chose {unknown.map(({ name }) => name).join(", ")}. Dryline doesn't know if
     {unknown.length > 1 ? "they are" : "it is"} open. There can be snow and ice.

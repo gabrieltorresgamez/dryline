@@ -5442,3 +5442,84 @@ test("FR62, FR30: a ride over chosen passes is saved like any other", async () =
   await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
   expect(loadRides()[0]!.plan!.ride).not.toHaveProperty("passes");
 });
+
+test("FR62, FR56, FR61: on another day, what the search left out isn't said about that day", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  const ban = {
+    when: "on Saturdays",
+    source: "https://x.ch/",
+    date: "2027-01-01",
+    arrival: null,
+    next_day: DAYS[1],
+  };
+  const susten = {
+    name: "Susten",
+    status: "unknown",
+    source: null,
+    date: null,
+    expires: null,
+    ban,
+  };
+  const days = DAYS.map((date) => ({ ...noOutlook(date), rank: [0] }));
+  const answer = { ...NONE, loops: [OVER], not_usable: [susten], avoids_unknown: true };
+  answers["/api/generated"] = () => Response.json({ ...answer, best_days: days });
+  const passes = [{ ...MADE.passes[0]!, name: "Grimsel" }];
+  answers["/api/day"] = () => Response.json({ ...NONE, loops: [{ ...OVER, id: "0", passes }] });
+  render(App);
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
+  await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "13:00" } });
+  await fireEvent.input(screen.getByLabelText("Back by"), { target: { value: "20:00" } });
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await choosePass("Grimsel");
+  await search();
+  await screen.findByText("Closed passes left out.");
+  // The pass is only banned, so the button for others with an unknown status is still there.
+  expect(screen.getByRole("button", { name: INCLUDE })).toBeTruthy();
+  await fireEvent.click(bar().getAllByRole("button")[1]!);
+  const box = (await screen.findByText("Some of your passes left out.")).closest(".warning")!;
+  expect(text(box)).toMatch(/found for Sat 3 Jul, without Susten/);
+  expect(screen.queryByText("Closed passes left out.")).toBeNull();
+  // From the ride as it is on this day
+  expect(text(screen.getByRole("button", { name: /Details/ }))).toContain("Without Susten.");
+  await fireEvent.click(screen.getByRole("button", { name: "Search again for Sun 4 Jul" }));
+  await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
+  expect(sent("/api/generated")[1]).toMatchObject({
+    date: DAYS[1],
+    passes: ["susten", "grimsel"],
+  });
+});
+
+test("FR62: chosen passes that no road reaches are named", async () => {
+  const needed = { riding_seconds: 3600, break_seconds: 0 };
+  answers["/api/generated"] = () => Response.json({ ...NONE, unreachable: ["Susten"], needed });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await search();
+  await screen.findByText("No way to your passes.");
+  expect(document.body.textContent).toContain("no open road from your start to Susten.");
+  expect(text(document.body)).toContain("The others together need 1 h of riding.");
+});
+
+test("FR62: after an own ride, a tap beside a pass still doesn't move the start", async () => {
+  answers["/api/generated"] = () => Response.json({ ...NONE, loops: [OVER] });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  onMap.onchoose("grimsel");
+  await tick();
+  expect(screen.queryByText(/Susten added/)).toBeNull(); // It would be about an older choice.
+  await search();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change times" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops instead" }));
+  onMap.onpick([7, 46]);
+  await tick();
+  const { start } = onMap as unknown as { start: { position: number[] } };
+  expect(start.position).toEqual([8.54, 47.38]);
+});
