@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from itertools import combinations, pairwise
 
 from dryline.core.routing import Point
+from dryline.core.squares import is_joined, squares
 
 PIECE_KM = 0.1
 MOST_STOPS = 7
@@ -19,7 +20,7 @@ MOST_TWICE_PER_HOUR = 5.4  # Kilometres. Ends hopeless rides early.
 MOST_SHARED_OUT = 0.7  # Of the ride: the road out of the valley, there and back
 BEST_USE = 0.925  # Of an aimed time. Between 85% and all of it, for the usual aims
 SIDES = 8
-PER_SIDE = 10  # Round trips kept for each direction and length
+PER_SIDE = 10  # Round trips kept for each direction and length, and as many joined ones
 SEEDS = 40  # Rides that a choice is started with
 
 type Way = tuple[int, int]  # From one place to the next. The start is number 0.
@@ -85,6 +86,8 @@ class RoundTrip:
     out: float  # The share that is the road out and the same one home. 0 if it hardly matters.
     quality: float  # Passes and bends
     road: Pieced
+    passes: int = 0
+    is_joined: bool = False  # Looks like several rides joined together
 
 
 def share(one: Pieced, other: Pieced) -> float:
@@ -163,33 +166,47 @@ def round_trips(
 
     go((0,), (), 0.0, 0.0, 0.0)
     kept: dict[frozenset[int], RoundTrip] = {}
+    joined: dict[frozenset[int], bool] = {}  # Only those that are looked at, because it takes time
+    steps = [squares(ways[way].line) for way in keys]
+
+    def looks_joined(order: tuple[int, ...], used: tuple[int, ...]) -> bool:
+        cells = []
+        for (a, b), n in zip(pairwise(order), used, strict=True):
+            cells += steps[n] if a < b else steps[n][::-1]
+        return is_joined(cells)
+
     rated = []
     for key, (order, used, spent, twice, out) in found.items():
         long = sum([kilometres[n] for n in used])
         passes = frozenset().union(*(ways[keys[n]].passes for n in used))
         bends = sum([ways[keys[n]].bends * kilometres[n] for n in used]) / long
-        rated.append((key, order, used, spent / most_hours, twice, out, len(passes) + bends))
+        use = spent / most_hours
+        rated.append((key, order, used, use, twice, out, len(passes) + bends, len(passes)))
     for has_out in (False, True):
         those = [one for one in rated if (one[5] > 0) == has_out]
         for aim in aims:
-            count_of: Counter[int] = Counter()
+            count_of: Counter[tuple[int, bool]] = Counter()
             those.sort(
                 key=lambda one: 8 * abs(one[3] - aim * BEST_USE) + 4 * (one[4] + one[5]) - one[6]
             )
-            for key, order, used, use, twice, out, quality in those:
+            for key, order, used, use, twice, out, quality, many in those:
                 east = sum([flat[i][0] for i in order])
                 north = sum([flat[i][1] for i in order])
                 side = round(math.atan2(north, east) / math.tau * SIDES) % SIDES
-                if count_of[side] >= PER_SIDE:
+                if all(count_of[side, one] >= PER_SIDE for one in (False, True)):
                     continue
-                count_of[side] += 1
+                if key not in joined:
+                    joined[key] = looks_joined(order, used)
+                if count_of[side, joined[key]] >= PER_SIDE:
+                    continue
+                count_of[side, joined[key]] += 1
                 if key not in kept:
                     whole = 0
                     for n in used:
                         whole |= roads[n]
                     own = whole & ~(roads[used[0]] & roads[used[-1]])
                     road = Pieced(whole, own, own.bit_count())
-                    kept[key] = RoundTrip(order, use, twice, out, quality, road)
+                    kept[key] = RoundTrip(order, use, twice, out, quality, road, many, joined[key])
     return list(kept.values())
 
 

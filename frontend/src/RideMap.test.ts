@@ -1,4 +1,4 @@
-import { render } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Loop } from "./api";
@@ -18,10 +18,12 @@ const { shown, calls, placed, offered, layers, plays } = vi.hoisted(() => ({
 const updates: string[] = [];
 /** How the map was told to move to a ride. */
 const fits: object[] = [];
+const jumps: object[] = [];
 const painted: Record<string, unknown> = {};
 const below: Record<string, string> = {};
 const signs: Record<string, unknown> = {};
 const filters: Record<string, unknown> = {};
+let zoom = 8;
 /** How far the rider has turned the map, in radians. */
 let turned = 0;
 /** Until the lines are ready to be drawn. */
@@ -71,6 +73,8 @@ vi.mock("maplibre-gl", () => {
       };
     }
     addControl() {}
+    getZoom = () => zoom;
+    off() {}
     addLayer({ id, source }: { id: string; source: string }) {
       layers[id] = this.sources[source];
     }
@@ -80,8 +84,14 @@ vi.mock("maplibre-gl", () => {
       // The line and its light edge belong together.
       offered.id = filters.offered === filters["offered-outline"] ? filters.offered : "differs";
     }
+    canvas?: HTMLCanvasElement;
     getCanvas() {
-      return document.createElement("canvas");
+      if (!this.canvas) {
+        this.canvas = document.createElement("canvas");
+        this.canvas.tabIndex = 0;
+        document.querySelector(".canvas")!.append(this.canvas);
+      }
+      return this.canvas;
     }
     setMaxZoom() {}
     setPaintProperty(id: string, name: string, value: unknown) {
@@ -109,6 +119,9 @@ vi.mock("maplibre-gl", () => {
       return { lng: (x * cos + y * sin) / 1000, lat: (x * sin - y * cos) / 1000 };
     }
     getBounds() {}
+    jumpTo(options: object) {
+      jumps.push(options);
+    }
     queryRenderedFeatures() {
       return [];
     }
@@ -117,21 +130,36 @@ vi.mock("maplibre-gl", () => {
   class Popup {
     setLngLat = () => this;
     addTo = () => this;
-    remove = () => (offered.text = "");
+    content?: HTMLElement;
+    getElement = () => this.content;
+    isOpen = () => !!this.content?.isConnected;
+    setDOMContent = (content: HTMLElement) => {
+      this.content = content;
+      document.body.append(content);
+      return this;
+    };
+    remove = () => {
+      offered.text = "";
+      this.content?.remove();
+    };
     setText = (text: string) => {
       offered.text = text;
       return this;
     };
   }
   class Marker {
+    constructor(private options?: { element?: HTMLElement }) {}
     setLngLat(place: unknown) {
       placed.push(place);
       return this;
     }
     addTo() {
+      const { element } = this.options ?? {};
+      if (element) document.querySelector(".canvas")!.append(element);
       return this;
     }
     remove() {
+      this.options?.element?.remove();
       placed.push(null);
     }
   }
@@ -177,6 +205,100 @@ test("FR8: the map shows fuel stations and rest stops only if they are wanted", 
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
   await rerender({ onlyFill: true }); // In the simple view (FR52)
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
+});
+
+const FURKA = {
+  name: "Furka",
+  status: "closed" as const,
+  source: "https://www.ur.ch/",
+  date: "2026-12-26",
+  expires: null,
+  lon: 8.415,
+  lat: 46.5726,
+};
+
+test("FR21, QR6: a sign for each closed pass says since when and who says so", async () => {
+  const picked = vi.fn(() => false);
+  zoom = 8;
+  const { rerender } = render(RideMap, {
+    ...{ start: null, loops: [RIDE], selected: RIDE, onpick: picked },
+    closed: [FURKA, { ...FURKA, name: "Susten", lon: 8.4466, source: "A tourist office" }],
+  });
+  const sign = await screen.findByRole("button", {
+    name: "Furka closed, as of 26 December 2026",
+  });
+  expect(screen.getByText(/Closed pass\. Others can be closed too\./)).toBeTruthy();
+  expect(sign.parentElement!.classList).not.toContain("near"); // Then it also shows the names.
+  sign.focus();
+  await fireEvent.click(sign);
+  expect(picked).toHaveBeenLastCalledWith([8.415, 46.5726]);
+  const source = screen.getByRole("link", { name: "Source for Furka" });
+  expect(source.getAttribute("href")).toBe("https://www.ur.ch/");
+  expect(source.parentElement!.textContent).toMatch(/^Furka is closed, as of 26 December 2026\./);
+
+  await rerender({
+    closed: [FURKA, { ...FURKA, name: "Susten", lon: 8.4466, source: "A tourist office" }],
+  });
+  expect(sign.isConnected).toBe(true); // The next answer has the same ones.
+  source.focus();
+  await fireEvent.keyDown(source, { key: "Escape" });
+  expect(document.activeElement).toBe(sign);
+  expect(screen.queryByRole("link", { name: /Furka/ })).toBeNull();
+
+  await fireEvent.click(screen.getByRole("button", { name: /^Susten/ }));
+  expect(screen.queryByRole("link", { name: /Source/ })).toBeNull();
+  picked.mockReturnValue(true); // The rider sets the start there.
+  await fireEvent.click(sign);
+  expect(screen.queryByRole("link", { name: /Source/ })).toBeNull();
+
+  await rerender({ closed: [] });
+  expect(screen.queryByRole("button", { name: /closed/ })).toBeNull();
+  expect(screen.getByText(/Closed pass\./).hidden).toBe(true);
+});
+
+test("FR21: the signs of closed passes have names once there is space", async () => {
+  zoom = 8;
+  render(RideMap, { start: null, loops: [], selected: null, onpick: () => false, closed: [FURKA] });
+  const box = (await screen.findByRole("button", { name: /^Furka closed/ })).parentElement!;
+  expect(box.classList).not.toContain("near");
+  zoom = 9;
+  calls.zoom!({});
+  expect(box.classList).toContain("near");
+  zoom = 8;
+  calls.zoom!({});
+  expect(box.classList).not.toContain("near");
+});
+
+test("FR4, FR21: a tap on a sign picks the place under the finger, and with the keyboard the pass", async () => {
+  const picked = vi.fn(() => true);
+  const outside = vi.fn();
+  const props = { start: null, loops: [], selected: null, onpick: picked };
+  const { container } = render(RideMap, { ...props, closed: [FURKA] });
+  const sign = await screen.findByRole("button", { name: /^Furka closed/ });
+  container.addEventListener("click", outside);
+  await fireEvent.click(sign, { detail: 1, clientX: 8435, clientY: -46_590 });
+  expect(picked).toHaveBeenLastCalledWith([8.435, 46.59]);
+  await fireEvent.click(sign, { detail: 0 });
+  expect(picked).toHaveBeenLastCalledWith([8.415, 46.5726]);
+  expect(outside).not.toHaveBeenCalled(); // Or the map would pick a place too.
+});
+
+test("QR6: a sign out of sight comes into sight with the focus, and the focus is never lost", async () => {
+  const susten = { ...FURKA, name: "Susten", lon: 8.4466 };
+  const props = { start: null, loops: [], selected: null, onpick: () => false };
+  const { rerender } = render(RideMap, { ...props, closed: [FURKA, susten] });
+  const sign = (name: string) => screen.findByRole("button", { name: new RegExp(`^${name} cl`) });
+  jumps.length = 0;
+  (await sign("Furka")).focus(); // In jsdom, the map has no size, so everything is out of sight.
+  expect(jumps).toEqual([{ center: [8.415, 46.5726] }]);
+  await rerender({ closed: [FURKA] });
+  expect(document.activeElement).toBe(await sign("Furka"));
+  await fireEvent.click(await sign("Furka"));
+  screen.getByRole("link", { name: "Source for Furka" }).focus();
+  await rerender({ closed: [FURKA, susten] });
+  expect(document.activeElement).toBe(await sign("Furka"));
+  await rerender({ closed: [susten] });
+  expect(document.activeElement?.tagName).toBe("CANVAS");
 });
 
 test("QR6: the map is at the next ride after 0.3 s, however far the rider has zoomed in", async () => {
@@ -299,9 +421,10 @@ test("FR24: the map and the chart show the same place on the ride", async () => 
     },
   });
   await vi.waitFor(() => expect(shown.route).toBeTruthy());
-  const at = (lng: number, lat: number) => ({
+  const at = (lng: number, lat: number, target = document.body as Element) => ({
     lngLat: { lng, lat },
     point: { x: lng * 1000, y: -lat * 1000 },
+    originalEvent: { target },
   });
   await vi.waitFor(() => {
     calls.mousemove!(at(8.6, 47.05));
@@ -346,12 +469,18 @@ test("QR21: a grey ride can be chosen on the map, but not where the orange one i
     onselect: (loop: Loop) => chosen.push(loop.name),
   });
   await vi.waitFor(() => expect(shown.others?.features).toHaveLength(1));
-  const at = (lng: number, lat: number) => ({
+  const at = (lng: number, lat: number, target = document.body as Element) => ({
     lngLat: { lng, lat },
     point: { x: lng * 1000, y: -lat * 1000 },
+    originalEvent: { target },
   });
   calls.mousemove!(at(8.69, 47.053));
   expect(offered).toEqual({ id: "grey", text: "Click to select: Ibergeregg (98 km)" });
+  const sign = document.createElement("button"); // Of a closed pass. A click would open it.
+  sign.className = "closed";
+  calls.mousemove!(at(8.69, 47.053, sign));
+  expect(offered).toEqual({ id: "", text: "" });
+  calls.mousemove!(at(8.69, 47.053));
   calls.mouseout!({});
   expect(offered).toEqual({ id: "", text: "" });
   await rerender({ pointed: props.loops.find((loop) => loop.id === "grey") }); // On its card
@@ -409,6 +538,7 @@ test("QR21, FR24: a grey ride is also found on a map that the rider has turned",
     calls.mousemove!({
       lngLat: { lng, lat },
       point: { x: x * cos - y * sin, y: x * sin + y * cos },
+      originalEvent: { target: document.body },
     });
     expect(offered.id, `turned by ${eighths * 45} degrees`).toBe("grey");
   }

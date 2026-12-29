@@ -28,6 +28,7 @@ class Ride:
     breaks: timedelta | None = None
     include_unknown: bool = False  # Also loops over passes without a current status (FR22)
     end: Point | None = None  # None: back to the start (FR5)
+    include_closed: bool = False  # To plan ahead, also over closed and unknown passes (FR21)
 
 
 @dataclass(frozen=True, slots=True)
