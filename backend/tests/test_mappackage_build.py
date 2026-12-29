@@ -25,6 +25,7 @@ from mapfixture import (
     write_fixture_osm,
 )
 
+from dryline.adapters import processes
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.valhalla import ValhallaRouter
@@ -382,6 +383,39 @@ def test_fr8_places_that_only_a_motorway_reaches_are_marked(tmp_path: Path) -> N
     ]
     _mark_motorway_places(osm, places)
     assert [place.get("motorway", False) for place in places] == [True, True, False, False]
+
+
+def send_early(number: int) -> None:
+    """Runs in a helper process."""
+    processes._early.send((number, "rides"))
+
+
+def test_fr2_helper_processes_can_send_rides_before_the_search_is_over(
+    built_package: Path,
+) -> None:
+    generator = ProcessGenerator(built_package, 1)
+
+    def arrives(number: int) -> bool:
+        came = threading.Event()
+        generator._first[number] = lambda _: came.set()
+        generator._pool.submit(send_early, number).result()
+        generator._pool.submit(send_early, number).result()  # The second time, nobody waits.
+        return came.wait(10)
+
+    try:
+        assert arrives(100)
+        for helper in multiprocessing.active_children():
+            helper.kill()
+        a, b = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
+        ride = Ride(a, date(2027, 7, 3), timedelta(hours=5), timedelta(hours=3), end=b)
+        early: list[object] = []
+        options: dict[str, Any] = {"others_waiting": 0, "first": early.append}
+        assert generator(ride, {}, {}, (), (), Roads(), **options).fitting
+        assert not early  # Not on the way to another place
+        assert not generator._first
+        assert arrives(101)
+    finally:
+        generator.close()
 
 
 def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(

@@ -7,7 +7,7 @@ ones, and learns from each how long its parts take and which of them share a roa
 
 import math
 import random
-from collections.abc import Collection, Iterable, Iterator, Mapping, Sequence, Set
+from collections.abc import Callable, Collection, Iterable, Iterator, Mapping, Sequence, Set
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from itertools import accumulate, combinations, count, groupby, pairwise
@@ -273,6 +273,7 @@ def generate(
     others_waiting: int = 0,
     towns: Sequence[Town] = (),
     shown: Sequence[Shown] = (),
+    first: Callable[[Suggestions], None] | None = None,
 ) -> Suggestions:
     """Some different round trips, or the direct way to the end and some using the time for better
     roads. If the direct way takes too long, it is the only answer.
@@ -282,6 +283,9 @@ def generate(
 
     Those that are shown already count as found, so the answer has others (FR2).
     The more riders wait, the less it tries, so that the queue gets shorter again (QR3).
+
+    `first` gets the round trips from the network at once, if it then still looks for more. The
+    answer has them too, in the same order before all others.
     """
     most = most_riding(ride)
     if most <= timedelta():
@@ -463,7 +467,19 @@ def generate(
                 needs_full = needs_full and riding < LEAST_OF_MAXIMUM * most
         return similar + trips
 
+    used = {one.name for one in shown}
+    made: list[Suggestion] = []
+
+    def answer(chosen: Sequence[Suggestion]) -> Suggestions:
+        """Those that were named before keep their names."""
+        for one in chosen[len(made) :]:
+            made.append(_named(one, passes, places, end, towns, used))
+            used.add(made[-1].loop.name)
+        return Suggestions(tuple(made), (), (), (), avoids_unknown(most_hours * REACH_PACE))
+
     trips = add_trips(trips, enough, MOST_SAME)
+    if first and not end and 0 < len(found) < enough:
+        first(answer([one.suggestion for one in found]))
     is_hard = is_filling = False
     for number in range(most_calculated):
         if not guesses or len(found) >= enough or (end and found and number >= CALCULATED):
@@ -567,13 +583,7 @@ def generate(
                     metres = sum(leg.metres for leg in one.legs) / 2
                     found.append(_Found(replace(one, dead_end_metres=metres), frozenset(), 0.0))
                     take(road, there)
-    chosen = _different(direct + found) if end else [one.suggestion for one in found]
-    used = {one.name for one in shown}
-    made = []
-    for one in chosen:
-        made.append(_named(one, passes, places, end, towns, used))
-        used.add(made[-1].loop.name)
-    return Suggestions(tuple(made), (), (), (), avoids_unknown(most_hours * REACH_PACE))
+    return answer(_different(direct + found) if end else [one.suggestion for one in found])
 
 
 @dataclass(slots=True)

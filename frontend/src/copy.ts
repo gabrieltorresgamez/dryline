@@ -236,6 +236,7 @@ const saved = shape<Saved>({
     best_days: anything,
     closures_old: maybe(flag),
     is_partial: anything,
+    has_more: maybe(flag),
   }),
   plan: orNull(plan),
   hash: orNull((value) => text(value) && isRideLink(value as string)),
