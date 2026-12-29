@@ -477,6 +477,9 @@ def _extract_locations(group: ET.Element) -> tuple[_ParsedLoc, ...]:
     return tuple(found)
 
 
+NO_START = datetime.min.replace(tzinfo=UTC)  # It has started, but nobody says when.
+
+
 def _parse_validity(
     validity: ET.Element,
 ) -> tuple[tuple[tuple[datetime, datetime | None], ...], bool] | None:
@@ -488,7 +491,7 @@ def _parse_validity(
         spec = ET.Element("validityTimeSpecification")
     overall_start = _parse_iso(_text(_child(spec, "overallStartTime")))
     if overall_start is None and status == "active":
-        overall_start = datetime.min.replace(tzinfo=UTC)  # It has started, but nobody says when.
+        overall_start = NO_START
     overall_end = _parse_iso(_text(_child(spec, "overallEndTime")))
 
     periods: list[tuple[datetime, datetime | None]] = []
@@ -783,10 +786,14 @@ class FedroClosures:
 
         self._records = kept
         # Most winter closures are also there as a usual one, at the same place and time.
-        winter = {(one.line, one.starts, one.ends) for one in closures if one.is_winter}
+        winter = {
+            (one.line, one.starts, one.ends)
+            for one in closures
+            if one.is_winter and one.starts != NO_START
+        }
         self._current = tuple(
             dict.fromkeys(
-                replace(one, is_winter=(one.line, one.starts, one.ends) in winter)
+                replace(one, is_winter=one.is_winter or (one.line, one.starts, one.ends) in winter)
                 for one in closures
             )
         )

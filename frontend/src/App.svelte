@@ -5,6 +5,7 @@
     type DayOutlook,
     findLoops,
     legalNotice,
+    isClosed,
     type Loop,
     loopDays,
     loopsOn,
@@ -407,7 +408,10 @@
   }
 
   /** Keeps the ride on the screen on this device, also its forecast and warnings. */
-  function keepRide(plan: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
+  function keepRide(planned: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
+    // One without closed passes avoids those that close later.
+    const includeClosed = planned?.ride.includeClosed && isClosed(loop);
+    const plan = planned && { ...planned, ride: { ...planned.ride, includeClosed } };
     const hash = plan ? null : rideLink;
     const now = keep(rides, {
       id: plan ? rideId(plan.own, plan.ride) : hash!,

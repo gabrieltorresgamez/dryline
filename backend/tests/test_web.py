@@ -603,6 +603,8 @@ def test_fr21_generated_rides_over_closed_passes_say_so(tmp_path: Path) -> None:
     planned = made(Winter(), include_closed=True)
     states = [[one["status"] for one in loop["passes"]] for loop in planned]
     assert ["closed"] in states
+    # Roads closed for the winter are named too, although the search ignored them.
+    assert any(loop["closed_road"] or loop["possible_closures"] for loop in planned)
     assert states == sorted(states)  # Those that nobody can ride now come last.
     assert not any(loop["passes"] for loop in made(Works(), include_closed=True))
 
@@ -625,6 +627,30 @@ def test_fr21_fr56_a_ride_planned_ahead_is_closed_on_every_day(tmp_path: Path) -
                 assert [one["status"] for one in loop["passes"]] == ["closed"] * is_ahead
             (day,) = post(client, "/api/days", several | ahead | {"days": [DAY["date"]]}).json()
             assert day["is_closed"] == is_ahead
+    # Unknown passes are included too.
+    with TestClient(an_app(tmp_path, AroundIt)) as client:
+        for is_ahead in (False, True):
+            asked = several | {"include_closed": is_ahead, "include_unknown": False}
+            answer = post(client, "/api/day", asked | {"date": DAY["date"]})
+            assert answer.status_code == (200 if is_ahead else 422)
+
+
+def test_fr21_fr28_others_see_the_same_ride_over_a_closed_pass(tmp_path: Path) -> None:
+    avoided: list[bool] = []
+
+    class Avoids(FakeRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            avoided.append(bool(avoid))
+            return super().route(stops, avoid)
+
+    app = an_app(tmp_path, Avoids, content(status=SHUT))
+    stops = [*places(START), *places(FAR, KLAUSEN, is_public=True), *places(START)]
+    with TestClient(app) as client:
+        for is_ahead in (False, True):
+            avoided.clear()
+            body = {"stops": stops, "meeting": places(FAR)[0], "include_closed": is_ahead, **DAY}
+            assert post(client, "/api/shared-stops", body).status_code == 200
+            assert any(avoided) != is_ahead
 
 
 def test_the_shortest_loop_is_named_when_none_fits(tmp_path: Path) -> None:

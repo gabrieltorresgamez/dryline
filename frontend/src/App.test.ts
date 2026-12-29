@@ -13,7 +13,7 @@ import App from "./App.svelte";
 import Rain from "./Rain.svelte";
 import { noOutlook } from "./days";
 import { isoDate } from "./format";
-import { gpx, thin } from "./gpx";
+import { gpx, readGpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
 import { toPassportLink } from "./passport";
 import { DEFAULT_PREFERENCES, everything, loadPreferences, loadRides, loadStamps } from "./saved";
@@ -1303,7 +1303,7 @@ test("FR21, FR22: closed passes nearby are named, and nothing says that they can
   expect(source.getAttribute("href")).toBe("https://x.ch/klausen");
   // Below the rides, so that they keep their place
   expect(isAfter(box, cards().at(-1)!)).toBe(true);
-  expect(screen.getByText(/known to be closed always stay out/)).toBeTruthy();
+  expect(screen.getByText(/known to be closed stay out/)).toBeTruthy();
   expect(screen.getByRole("button", { name: INCLUDE })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /anyway/ })).toBeNull();
 });
@@ -1355,6 +1355,55 @@ test("FR21: rides over closed passes only if the rider plans ahead, and never as
   await screen.findByRole("heading", { name: "One loop fits your day" });
   expect(sent("/api/generated").at(-1).include_closed).toBe(false);
   expect(screen.getByRole("button", { name: "Plan with closed passes" })).toBeTruthy();
+});
+
+test("FR21: only rides over closed passes stay on them later", async () => {
+  const copied: string[] = [];
+  vi.stubGlobal("navigator", {
+    clipboard: { writeText: async (value: string) => void copied.push(value) },
+  });
+  answerOwnRides({ ...MADE, id: "own" });
+  await planAhead();
+  await fireEvent.click(cards()[0]!);
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  const copy = () => screen.getByRole<HTMLButtonElement>("button", { name: "Copy link" });
+  await vi.waitFor(() => expect(copy().disabled).toBe(false));
+  await fireEvent.click(copy());
+  const confirm = screen.queryByRole("button", { name: "I understand, share it" });
+  if (confirm) await fireEvent.click(confirm);
+  await vi.waitFor(() => expect(copied).toHaveLength(1));
+  expect(fromLink(new URL(copied[0]!).hash).includeClosed).toBeUndefined();
+
+  const before = sent("/api/rides").length;
+  cleanup();
+  render(App);
+  await fireEvent.click(await screen.findByRole("button", { name: new RegExp(`^${MADE.name}`) }));
+  await vi.waitFor(() => expect(sent("/api/rides").length).toBeGreaterThan(before));
+  expect(sent("/api/rides").at(-1).include_closed).toBe(false);
+  expect(sent("/api/days").at(-1).include_closed).toBe(false);
+});
+
+test("FR21, QR6: without an answer, the focus stays on the button for closed passes", async () => {
+  const passes_closed = [{ ...SHUT, name: "Furka" }];
+  answers["/api/generated"] = () => Response.json({ ...FOUND, passes_closed, loops: [MADE] });
+  const works = () => Response.json({ ...NONE, passes_closed });
+  const fails = () => Response.json({ detail: "Too busy." }, { status: 503 });
+  const answerWith = (answer: () => Response) => (answers["/api/suggestions"] = answer);
+  answerWith(works);
+  await findLoops();
+  const plan = await screen.findByRole("button", { name: "Plan with closed passes" });
+  answerWith(fails);
+  await fireEvent.click(plan);
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("plan-closed"));
+  answerWith(works);
+  await fireEvent.click(screen.getByRole("button", { name: "Plan with closed passes" }));
+  // None of them is over a closed pass.
+  await screen.findByText(/^Closed passes included/);
+  expect(screen.queryByRole("heading", { name: /also over closed passes/ })).toBeNull();
+  answerWith(fails);
+  await fireEvent.click(await screen.findByRole("button", { name: "Leave closed passes out" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("leave-closed"));
 });
 
 test("FR21: after a reload, closed passes are left out again", async () => {
@@ -1410,12 +1459,17 @@ test("FR21, QR19: a ride over closed passes says so on the ride, saved, shared, 
   expect(sent("/api/rides")[1].include_closed).toBe(true);
   expect(sent("/api/days").at(-1).include_closed).toBe(true);
   expect(text((await screen.findByText(/^Closed\.$/)).closest(".warning")!)).toContain(says);
+  await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change times" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Update your ride" }));
+  await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(3));
+  expect(sent("/api/rides")[2].include_closed).toBe(true);
 
   cleanup();
   location.hash = new URL(copied[0]!).hash;
   render(App);
-  await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(3));
-  expect(sent("/api/rides")[2].include_closed).toBe(true);
+  await vi.waitFor(() => expect(sent("/api/rides")).toHaveLength(4));
+  expect(sent("/api/rides")[3].include_closed).toBe(true);
   expect(text((await screen.findByText(/^Closed\.$/)).closest(".warning")!)).toContain(says);
 });
 
@@ -2229,8 +2283,14 @@ test("FR25: a ride without warnings is saved at once", async () => {
   expect(saved[0]!.type).toBe("application/gpx+xml");
 });
 
-test("QR4, C3: the file is valid XML with the whole track and the credits", () => {
+test("QR4, C3: the file is valid XML with the whole track and the credits", async () => {
   const file = gpx({ ...LOOP, name: "A & <B>" }, 'From Start "1" and back', true);
+  // A closed road without a pass counts too (FR21). The name is only for the device.
+  const closed_road = { metres: 1000, updated: "2026-12-26T08:00:00Z" } as Loop["closed_road"];
+  const shut = gpx({ ...LOOP, passes: [], closed_road }, "Way", true);
+  expect(shut).toContain(`<name>Closed: ${LOOP.name}</name>`);
+  expect(shut).toContain("a road on the way, as of 26 December 2026 (Federal Roads Office)");
+  expect((await readGpx(new File([shut], "a.gpx"))).name).toBe(LOOP.name);
   const parsed = new DOMParser().parseFromString(file, "application/xml");
   expect(parsed.querySelector("parsererror")).toBeNull();
   expect(parsed.querySelector("trk > name")!.textContent).toBe("A & <B>");
@@ -3173,10 +3233,13 @@ test("FR20, QR21: at a stop, the rest of the ride gets a new forecast and a drie
   const over: Forecast = { ...FORECAST, outlook: "over", over: ["rain"], rank: [2, 1, 0, 0] };
   answerOwnRides({ ...LOOP, metres: 120_000, forecast: over });
   answers["/api/generated"] = (body) =>
-    Response.json(JSON.parse(body).end ? { ...FOUND, loops: [DRY_WAY] } : NONE);
+    Response.json(
+      JSON.parse(body).end ? { ...FOUND, loops: [DRY_WAY], passes_closed: [SHUT] } : NONE,
+    );
   await startTrip(HERE);
   await screen.findByRole("heading", { name: "The rest of your ride" });
   await screen.findByText(/^There is something better than riding on/);
+  expect(screen.queryByRole("button", { name: "Plan with closed passes" })).toBeNull(); // FR21
   const names = screen.getAllByRole("button", { current: false }).map((one) => text(one));
   expect(names.some((name) => name.includes("Direct way"))).toBe(true);
 
@@ -4408,6 +4471,7 @@ test("FR29, QR14: a damaged, foreign, or too large copy changes nothing", async 
     ...[{ lon: undefined }, { date: null }, { status: "open" }].map((wrong) =>
       bad((copy) => (copy.rides[0].found.passes_closed = [{ ...SHUT, ...wrong }])),
     ),
+    bad((copy) => (copy.rides[0].plan.ride.includeClosed = "yes")),
     bad((copy) => (copy.view = "other")),
     bad((copy) => copy.rides[0].found.loops[0].passes.push(copy.rides[0].found.loops[0].passes[0])),
     bad((copy) => (copy.rides[0].plan.own.notes = ["Same", "Same"])),
