@@ -217,20 +217,6 @@ const FURKA = {
   lat: 46.5726,
 };
 
-test("QR6: the line about closed passes has its place before they are known", async () => {
-  const { rerender } = render(RideMap, {
-    ...{ start: null, loops: [], selected: null, onpick: () => false },
-    isWaiting: true,
-  });
-  const line = screen.getByText(/Others can be closed too\./);
-  expect([line.hidden, line.classList.contains("waiting")]).toEqual([false, true]);
-  await rerender({ isWaiting: false, closed: [FURKA] });
-  await vi.waitFor(() => expect(line.classList.contains("waiting")).toBe(false));
-  expect(line.hidden).toBe(false);
-  await rerender({ closed: [] });
-  expect(line.hidden).toBe(true);
-});
-
 test("FR21, QR6: a sign for each closed pass says since when and who says so", async () => {
   const picked = vi.fn(() => false);
   zoom = 8;
@@ -241,7 +227,7 @@ test("FR21, QR6: a sign for each closed pass says since when and who says so", a
   const sign = await screen.findByRole("button", {
     name: "Furka closed, as of 26 December 2026",
   });
-  expect(screen.getByText(/Closed pass\. Others can be closed too\./)).toBeTruthy();
+  expect(screen.queryByText(/can be closed too/)).toBeNull(); // Nothing below the map (#240)
   expect(sign.parentElement!.classList).not.toContain("near"); // Then it also shows the names.
   sign.focus();
   await fireEvent.click(sign);
@@ -249,6 +235,8 @@ test("FR21, QR6: a sign for each closed pass says since when and who says so", a
   const source = screen.getByRole("link", { name: "Source for Furka" });
   expect(source.getAttribute("href")).toBe("https://www.ur.ch/");
   expect(source.parentElement!.textContent).toMatch(/^Furka is closed, as of 26 December 2026\./);
+  const others = screen.getByText("Passes without a sign can be closed too.");
+  expect(source.getAttribute("aria-describedby")).toBe(others.id);
 
   await rerender({
     closed: [FURKA, { ...FURKA, name: "Susten", lon: 8.4466, source: "A tourist office" }],
@@ -267,7 +255,6 @@ test("FR21, QR6: a sign for each closed pass says since when and who says so", a
 
   await rerender({ closed: [] });
   expect(screen.queryByRole("button", { name: /closed/ })).toBeNull();
-  expect(screen.getByText(/Closed pass\./).hidden).toBe(true);
 });
 
 test("FR21: the signs of closed passes have names once there is space", async () => {

@@ -28,7 +28,6 @@
     selected,
     pointed = null,
     closed = [],
-    isWaiting = false,
     rain = null,
     shadows = null,
     hasPlaces = true,
@@ -50,8 +49,6 @@
     pointed?: Loop | null;
     /** The passes that are closed, wherever they are. */
     closed?: PassStatus[];
-    /** They are still to come, so there is room for the line about them. */
-    isWaiting?: boolean;
     rain?: RainPicture | null;
     shadows?: Shadows | null;
     /** Whether fuel stations and rest stops are shown. */
@@ -558,8 +555,13 @@
       link.href = source!;
       link.textContent = "Source";
       link.setAttribute("aria-label", `Source for ${name}`);
+      link.setAttribute("aria-describedby", "others-closed"); // It gets the focus, not the text.
       text.append(link);
     }
+    const others = document.createElement("div");
+    others.id = "others-closed";
+    others.textContent = "Passes without a sign can be closed too.";
+    text.append(others);
     return text;
   }
 
@@ -589,7 +591,7 @@
       element.setAttribute("aria-label", `${pass.name} closed, as of ${longDate(pass.date!)}`);
       const name = document.createElement("span");
       name.textContent = `${pass.name} closed`;
-      element.append(icon.cloneNode(true), name);
+      element.append(icon.content.cloneNode(true), name);
       element.addEventListener("click", (event) => {
         event.stopPropagation();
         // The rider can want the place beside the pass. With the keyboard, there is only the pass.
@@ -632,7 +634,7 @@
       signs.forEach(({ added }) => added.remove());
     };
   });
-  let icon = $state<SVGElement>()!;
+  let icon = $state<HTMLTemplateElement>()!;
 
   let here: Marker | undefined;
   const isLooking = $derived(share !== null && !!way);
@@ -683,12 +685,11 @@
     role="region"
     aria-label={selected ? `Map of ${selected.name}` : "Map of Switzerland"}
   ></div>
-  <p class={["legend", { waiting: !map || !closed.length }]} hidden={!closed.length && !isWaiting}>
-    <svg viewBox="0 0 24 24" aria-hidden="true" bind:this={icon}>
+  <template bind:this={icon}>
+    <svg viewBox="0 0 24 24" aria-hidden="true">
       <path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8Z" /><path class="bar" d="M7 12h10" />
     </svg>
-    Closed pass. Others can be closed too.
-  </p>
+  </template>
   {#if missing}
     <p role="status">The map can't be loaded completely. You can still plan a ride.</p>
   {/if}
@@ -703,8 +704,6 @@
 
   .map {
     position: relative;
-    display: grid;
-    grid-template-rows: minmax(0, 1fr) auto;
     background: var(--canvas-soft);
   }
 
@@ -721,37 +720,14 @@
     font: var(--text-meta);
   }
 
-  /* On the map, it would cover signs, and the credits would cover it. */
-  .legend {
-    position: static;
-    display: flex;
-    gap: var(--space-2);
-    align-items: center;
-    justify-content: center;
-    max-width: none;
-    padding: 0.25rem var(--space-8); /* The handle of the panel can be on the left. */
-    border-width: 1px 0 0;
-    border-radius: 0;
-    font: var(--text-label);
-  }
-
-  .legend[hidden] {
-    display: none;
-  }
-
-  /* Otherwise the map would shrink when it comes. */
-  .legend.waiting {
-    visibility: hidden;
-  }
-
-  .map :global(:is(.legend, .closed) svg) {
+  .map :global(.closed svg) {
     flex: none;
     width: 1.25rem;
     height: 1.25rem;
     fill: var(--danger-line);
   }
 
-  .map :global(:is(.legend, .closed) .bar) {
+  .map :global(.closed .bar) {
     stroke: var(--danger);
     stroke-width: 3;
   }
