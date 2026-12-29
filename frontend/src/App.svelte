@@ -1459,11 +1459,6 @@
                     </button>
                   {/if}
                 </div>
-                {#if making.problem || found.is_partial}
-                  <p role="status">
-                    Some loops couldn't be loaded, so there are fewer to choose from.
-                  </p>
-                {/if}
               {:else}
                 <button type="button" class="control back" onclick={() => closeLoop()}>
                   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1486,6 +1481,12 @@
                 />
                 <LoopWeather loop={selected} />
               </div>
+              <!-- Above the ride, it would push its name down. -->
+              {#if isSurprise && (making.problem || found.is_partial)}
+                <p role="status">
+                  Some loops couldn't be loaded, so there are fewer to choose from.
+                </p>
+              {/if}
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
               <LoopDetails {found} loop={selected} {isSimple}>
                 {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
@@ -1498,7 +1499,11 @@
           {:else if view === "loops" && ride && isSurprise}
             <!-- Like the ride that comes, so that little changes its place. -->
             <section class="ride" aria-labelledby="loops-title">
-              <div class="surprise">{@render backButton()}</div>
+              <div class="surprise">
+                {@render backButton()}
+                <!-- It can need a second row. -->
+                <span class="control later" aria-hidden="true">Another one</span>
+              </div>
               <h2 id="loops-title" tabindex="-1">
                 <span class="hidden">Looking for your ride…</span>
                 <i class="placeholder pulse" aria-hidden="true"></i>
@@ -1929,6 +1934,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: var(--space-2);
+  }
+
+  .later {
+    visibility: hidden;
   }
 
   .back {
