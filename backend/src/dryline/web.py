@@ -486,7 +486,7 @@ class LoopAnswer(BaseModel):
     metres: float
     riding_seconds: float
     break_seconds: float
-    dead_end_metres: float = 0.0  # Into places and back out on the same road, one way
+    dead_end_metres: float = 0.0  # On the same road out and back, one way
     passes: list[PassAnswer]
     unknown_heights: list[HighPlaceAnswer]
     possible_closures: list[PossibleClosureAnswer]

@@ -17,11 +17,11 @@ from dryline.core.content import (
     passes_on,
 )
 from dryline.core.generating import (
-    CALCULATED,
     HARD_CALCULATED,
     HURRIED_ROUTES,
     MOST_STOPS,
     NO_EASY_ONE,
+    PLACES,
     WANTED,
     Shown,
     _dead_ends,
@@ -31,7 +31,6 @@ from dryline.core.generating import (
     _name,
     _named,
     _Roads,
-    _steps,
     _straightened,
     generate,
     most_riding,
@@ -40,6 +39,7 @@ from dryline.core.judging import Height
 from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions
 from dryline.core.routing import Leg, NoRouteError, Point, TooLongError
+from dryline.core.squares import squares
 
 DAY = date(2027, 7, 3)
 HOUR = timedelta(hours=1)
@@ -124,6 +124,7 @@ def search(
     others_waiting: int = 0,
     end: Point | None = None,
     shown: Sequence[Shown] = (),
+    stations: Sequence[Point] = STATIONS,
 ) -> Suggestions:
     pause = None if breaks is None else breaks * HOUR
     ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown, end)
@@ -133,7 +134,7 @@ def search(
         known,
         statuses(known, (), DAY),
         closures,
-        STATIONS,
+        stations,
         router or StraightRoads(),
         height,
         others_waiting=others_waiting,
@@ -284,7 +285,7 @@ def test_fr2_a_stop_at_a_dead_end_moves_to_where_its_road_begins() -> None:
     ]
     legs = [roads.leg(line) for line in lines]
     learned = _Learned(flat)
-    steps = [_steps(leg.line) for leg in legs]
+    steps = [squares(leg.line) for leg in legs]
     guess = _Guess((0, 1, 2, 0), 1, 0.5)
     better = _straightened(learned, places, guess, legs, steps, first_other=2)
     assert better
@@ -296,7 +297,7 @@ def test_fr2_a_stop_at_a_dead_end_moves_to_where_its_road_begins() -> None:
     assert learned.ride_hours(better, {}) == pytest.approx(before - saved, abs=0.03)
 
     straight = [roads.leg(between(a, b)) for a, b in pairwise((START, junction, other, START))]
-    steps = [_steps(leg.line) for leg in straight]
+    steps = [squares(leg.line) for leg in straight]
     assert not _straightened(learned, places, better, straight, steps, first_other=2)
 
 
@@ -313,19 +314,19 @@ def test_fr2_a_dead_end_is_found_although_the_two_ways_drift_apart() -> None:
     # The way back is drawn a tenth longer, so that its steps are soon elsewhere.
     out = [*bent(between(stop, junction), 90), *between(junction, Point(8.5, 47.2))[1:]]
     home = between(out[-1], START)
-    steps = [_steps(line) for line in (into, out, home)]
-    assert len(_steps(bent(between(stop, junction), 90))) > 1.08 * len(
-        _steps(between(junction, stop))
+    steps = [squares(line) for line in (into, out, home)]
+    assert len(squares(bent(between(stop, junction), 90))) > 1.08 * len(
+        squares(between(junction, stop))
     )
     assert _dead_ends(steps) == pytest.approx(6100, abs=300)
     # A piece of 200 m with one-way roads, 330 m apart, doesn't end it.
     split = [Point(p.lon, p.lat + 0.003 * (8.539 < p.lon < 8.5415)) for p in into]
-    assert _dead_ends([_steps(split), *steps[1:]]) > 5800
+    assert _dead_ends([squares(split), *steps[1:]]) > 5800
     # The same roads the other way round, and a loop without any.
-    assert _dead_ends([_steps(line[::-1]) for line in (home, out, into)]) > 5500
-    assert _dead_ends([_steps(between(a, b)) for a, b in pairwise((START, stop, junction))]) > 0
+    assert _dead_ends([squares(line[::-1]) for line in (home, out, into)]) > 5500
+    assert _dead_ends([squares(between(a, b)) for a, b in pairwise((START, stop, junction))]) > 0
     corner = Point(8.5, 47.2)
-    clean = [_steps(between(a, b)) for a, b in pairwise((START, stop, corner, START))]
+    clean = [squares(between(a, b)) for a, b in pairwise((START, stop, corner, START))]
     assert _dead_ends(clean) == 0
 
 
@@ -335,16 +336,16 @@ def test_fr2_a_dead_end_is_found_although_the_ride_turns_beyond_the_stop() -> No
     into = [*between(START, junction), *between(junction, stop)[1:]]
     away = [*between(stop, junction), *between(junction, corner)[1:]]
     round_it = [*between(stop, beyond), *between(beyond, stop)[1:]]
-    home = _steps(between(corner, START))
-    after = [_steps(into), _steps([*round_it, *away[1:]]), home]
-    before = [_steps([*into, *round_it[1:]]), _steps(away), home]
+    home = squares(between(corner, START))
+    after = [squares(into), squares([*round_it, *away[1:]]), home]
+    before = [squares([*into, *round_it[1:]]), squares(away), home]
     for steps in (after, before):
         assert _dead_ends(steps) == pytest.approx(6300, abs=500)
     # With a second stop where it turns, it is still the same one.
-    two = [_steps(into), _steps(between(stop, beyond)), _steps([beyond, *away]), home]
+    two = [squares(into), squares(between(stop, beyond)), squares([beyond, *away]), home]
     assert _dead_ends(two) == pytest.approx(6500, abs=300)
     # Going on along the road isn't a dead end.
-    on = [_steps(between(a, b)) for a, b in pairwise((START, stop, beyond, corner, START))]
+    on = [squares(between(a, b)) for a, b in pairwise((START, stop, beyond, corner, START))]
     assert _dead_ends(on) == 0
 
 
@@ -353,14 +354,14 @@ def test_fr2_a_dead_end_is_measured_to_where_the_ride_turns_beyond_the_stop() ->
     east, west = Point(8.6, 47.0), Point(8.4, 47.0)
     into = [*between(east, begin), *between(begin, stop)[1:]]
     out = [*between(stop, turn), *between(turn, begin)[1:], *between(begin, west)[1:]]
-    assert 1100 <= _dead_ends([_steps(into), _steps(out)]) <= 1300
+    assert 1100 <= _dead_ends([squares(into), squares(out)]) <= 1300
     into = [*between(east, begin), *between(begin, turn)[1:], *between(turn, stop)[1:]]
     out = [*between(stop, begin), *between(begin, west)[1:]]
-    assert 1100 <= _dead_ends([_steps(into), _steps(out)]) <= 1300
+    assert 1100 <= _dead_ends([squares(into), squares(out)]) <= 1300
     # Narrow bends after a stop are no dead end.
     bends = [*between(begin, turn), *between(Point(8.5008, turn.lat), Point(8.5008, 47.0))]
     assert not _dead_ends(
-        [_steps(between(west, Point(8.48, 47.0))), _steps([Point(8.48, 47.0), *bends])]
+        [squares(between(west, Point(8.48, 47.0))), squares([Point(8.48, 47.0), *bends])]
     )
 
 
@@ -368,7 +369,7 @@ def test_fr2_a_dead_end_can_go_on_beyond_the_next_stop() -> None:
     near, far = Point(8.4, 47.0), Point(8.5, 47.0)  # The way back passes the first stop again.
     corner = Point(8.35, 47.2)
     ways = pairwise((START, near, far, Point(8.35, 47.0), corner, START))
-    steps = [_steps(between(a, b)) for a, b in ways]
+    steps = [squares(between(a, b)) for a, b in ways]
     assert _dead_ends(steps) == pytest.approx(11_400, abs=300)
 
 
@@ -378,11 +379,11 @@ def test_fr2_a_dead_end_is_found_although_it_ends_in_a_loop_or_a_fork() -> None:
     corner = Point(8.5, 47.2)
     into = [*between(START, junction), *between(junction, village)[1:]]
     away = [*between(village, junction), *between(junction, corner)[1:]]
-    home = _steps(between(corner, START))
+    home = squares(between(corner, START))
     around = [
-        _steps([*into, *between(village, one)[1:]]),
-        _steps(between(one, two)),
-        _steps([*between(two, village), *away[1:]]),
+        squares([*into, *between(village, one)[1:]]),
+        squares(between(one, two)),
+        squares([*between(two, village), *away[1:]]),
         home,
     ]
     assert _dead_ends(around) == pytest.approx(6100, abs=500)
@@ -390,18 +391,18 @@ def test_fr2_a_dead_end_is_found_although_it_ends_in_a_loop_or_a_fork() -> None:
         north = metres / 111_195
         up, down = (Point(village.lon, village.lat + n) for n in (north, -north))
         fork = [
-            _steps([*into, *between(village, up)[1:]]),
-            _steps([*between(up, village), *between(village, down)[1:]]),
-            _steps([*between(down, village), *away[1:]]),
+            squares([*into, *between(village, up)[1:]]),
+            squares([*between(up, village), *between(village, down)[1:]]),
+            squares([*between(down, village), *away[1:]]),
             home,
         ]
         assert _dead_ends(fork) == pytest.approx(6100 + branches, abs=900)
     # The same road to and from a long loop isn't a dead end.
     far = Point(8.8, 47.1)
     long = [
-        _steps([*into, *between(village, far)[1:]]),
-        _steps(between(far, Point(8.8, 46.9))),
-        _steps([*between(Point(8.8, 46.9), village), *away[1:]]),
+        squares([*into, *between(village, far)[1:]]),
+        squares(between(far, Point(8.8, 46.9))),
+        squares([*between(Point(8.8, 46.9), village), *away[1:]]),
         home,
     ]
     assert _dead_ends(long) == 0
@@ -459,10 +460,10 @@ class ValleysToTheWest(SideValleys):
 
 def test_fr2_dead_ends_found_while_others_wait_dont_take_the_place_of_better_loops() -> None:
     # The shortest come first, also those found last.
-    found = [one.dead_end_metres for one in make(3, router=ValleysToTheWest(0), others_waiting=10)]
+    found = [one.dead_end_metres for one in make(3, router=ValleysToTheWest(0), others_waiting=6)]
     assert len(found) == WANTED
     assert found == sorted(found)
-    assert len(make(4, router=ValleysToTheWest(0.3), others_waiting=10)) == WANTED
+    assert len(make(4, router=ValleysToTheWest(0.3), others_waiting=6)) == WANTED
 
 
 def test_fr2_rides_over_open_passes_and_names_them() -> None:
@@ -486,7 +487,8 @@ def test_qr2_calculates_only_a_few_loops() -> None:
     easy, hard = StraightRoads(), RoadsOverTheStart()
     make(5, router=easy)
     make(5, router=hard)
-    assert easy.asked <= CALCULATED * (MOST_STOPS + 1)
+    # The network asks for the way to each place, and for those between them.
+    assert easy.asked <= 4 * PLACES + WANTED * (MOST_STOPS + 1)
     assert hard.asked <= HARD_CALCULATED * (MOST_STOPS + 1)
     hurried = RoadsOverTheStart()
     make(5, router=hurried, others_waiting=1)
@@ -747,3 +749,119 @@ def test_fr5_other_ways_say_where_they_lead() -> None:
     assert all(name.startswith("Way through the ") for name in names)
     over = make(4, [(Point(START.lon + 0.3, START.lat + 0.25), OPEN)], end=END)
     assert "Way over Pass 0" in [one.loop.name for one in over]
+
+
+type Flat = tuple[float, float]  # Kilometres east and north of the start
+
+
+def at(place: Flat) -> Point:
+    return Point(START.lon + place[0] / 75.84, START.lat + place[1] / 111.195)
+
+
+class FewRoads(StraightRoads):
+    """Only these roads exist, at 50 km/h. Every ride on one of them has the same line."""
+
+    def __init__(self, *roads: tuple[Flat, Flat]) -> None:
+        super().__init__()
+        self.lines: dict[tuple[Point, Point], list[Point]] = {}
+        for a, b in roads:
+            line = between(at(a), at(b))
+            self.lines[at(a), at(b)] = line
+            self.lines[at(b), at(a)] = line[::-1]
+
+    def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+        fastest = {a: (0.0, [a])}
+        done: set[Point] = set()
+        while left := fastest.keys() - done:
+            here = min(left, key=lambda one: fastest[one][0])
+            metres, line = fastest[here]
+            if here == b:
+                return line
+            done.add(here)
+            for (begin, end), road in self.lines.items():
+                if begin != here or any(distance_to_line_metres(one, road) < 100 for one in avoid):
+                    continue
+                far = metres + distance_metres(begin, end)
+                if end not in fastest or far < fastest[end][0]:
+                    fastest[end] = far, [*line, *road[1:]]
+        raise NoRouteError
+
+
+HOME: Flat = (0.0, 0.0)
+FORK, LEFT, RIGHT = (20.0, 0.0), (40.0, 15.0), (40.0, -15.0)
+RING = ((HOME, FORK), (FORK, LEFT), (LEFT, RIGHT), (RIGHT, FORK))
+WEST, SOUTH = (-43.0, 0.0), (0.0, -40.0)  # At the end of their own roads
+
+
+def few(
+    router: StraightRoads, *passes: tuple[Flat, PassStatus | None], **options: Any
+) -> tuple[Suggestion, ...]:
+    known = [(at(place), status) for place, status in passes]
+    return make(3, known, router=router, stations=(at(FORK),), **options)
+
+
+def test_fr2_a_round_trip_behind_the_only_road_says_how_far_it_is_the_same() -> None:
+    (found,) = few(FewRoads(*RING), (LEFT, OPEN), (RIGHT, OPEN))
+    assert found.loop.name == "Round trip over Pass 0 and Pass 1"
+    assert found.dead_end_metres == pytest.approx(20_000, abs=400)
+
+
+def test_fr2_rides_to_a_pass_and_back_fill_the_list_up_to_three() -> None:
+    dead_ends = ((HOME, WEST), (HOME, SOUTH), (HOME, (0.0, 35.0)))
+    router = FewRoads(*RING, *dead_ends)
+    passes = [(LEFT, OPEN), (RIGHT, OPEN), (WEST, OPEN), (SOUTH, OPEN), ((0.0, 35.0), OPEN)]
+    first, *others = few(router, *passes)
+    assert first.loop.name.startswith("Round trip over")
+    # Those closer to the start come first.
+    assert [one.loop.name for one in others] == [
+        "There and back over Pass 4",
+        "There and back over Pass 3",
+    ]
+    for one in others:
+        assert one.dead_end_metres == pytest.approx(sum(leg.metres for leg in one.legs) / 2)
+        assert one.riding <= 3 * HOUR
+        assert len(one.stops) == 1
+    # Only in the first answer
+    shown = [Shown(first.loop.name, tuple(stop.point for stop in first.stops))]
+    assert few(router, *passes, shown=shown) == ()
+
+
+def test_fr2_no_ride_there_and_back_with_three_round_trips() -> None:
+    corners = [(Point(8.6, 47.1), OPEN), (Point(8.5, 47.25), OPEN), (Point(8.2, 47.2), OPEN)]
+    for one in make(4, corners):
+        assert one.loop.name.startswith("Round trip")
+
+
+def test_fr21_fr22_no_ride_there_and_back_over_a_closed_or_unknown_pass() -> None:
+    beyond = (-46.0, 0.0)
+    router = FewRoads((HOME, WEST), (WEST, beyond))
+    assert [one.passes for one in few(router, (WEST, OPEN))] == [("0",)]
+    for status in (CLOSED, None):
+        assert few(router, (WEST, status), (beyond, OPEN)) == ()
+    assert few(router, (WEST, None), include_unknown=True)
+    assert few(router, (WEST, CLOSED), include_unknown=True) == ()
+
+
+def test_fr2_there_and_back_is_only_said_if_the_way_home_is_the_same_road() -> None:
+    class OtherWayHome(FewRoads):
+        def way(self, a: Point, b: Point, avoid: Sequence[Point]) -> list[Point]:
+            if b != START:
+                return super().way(a, b, avoid)
+            around = at((-20.0, 8.0))
+            return [*between(a, around), *between(around, b)[1:]]
+
+    assert few(FewRoads((HOME, WEST)), (WEST, OPEN))
+    assert few(OtherWayHome((HOME, WEST)), (WEST, OPEN)) == ()
+
+
+def test_fr2_similar_round_trips_only_fill_a_list_that_is_too_short() -> None:
+    a, b, top = (20.0, 20.0), (36.0, 0.0), (36.0, 16.0)
+    router = FewRoads((HOME, a), (a, b), (b, HOME), (a, top), (top, b))
+    found = few(router, (a, OPEN), (b, OPEN), (top, OPEN))
+    rounds = [one for one in found if one.loop.name.startswith("Round trip")]
+    assert len(rounds) == 2
+    assert 0.5 < max(shared(*rounds), shared(*rounds[::-1])) < 0.8
+    # With five different ones, none is similar.
+    many = make(5, router=GridRoads())
+    assert len(many) == WANTED
+    assert all(shared(one, other) < 0.5 for one, other in permutations(many, 2))

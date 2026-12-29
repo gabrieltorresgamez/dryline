@@ -15,6 +15,7 @@ from dryline.core.judging import (
     assess,
     best_departure,
     daylight,
+    heights_along,
     judge,
     spots,
     unknown_heights,
@@ -330,6 +331,12 @@ def test_fr22_high_roads_away_from_the_known_passes_are_unknown() -> None:
     (one,) = unknown_heights(places, [first])
     assert distance_metres(one.point, second) < 2500
     assert unknown_heights(places, [first, second]) == ()
+    # The quick check finds the same ones.
+    quick = heights_along(line, two_mountains)
+    for sample, exact in zip(unknown_heights(quick, []), both, strict=True):
+        assert distance_metres(sample.point, exact.point) < 1000
+    assert len(unknown_heights(quick, [first])) == 1
+    assert unknown_heights(quick, [first, second]) == ()
     assert unknown_heights(spots([Leg(45_000.0, 3600.0, line)], lambda _: 1300.0), []) == ()
     assert unknown_heights(spots([Leg(45_000.0, 3600.0, line)], lambda _: None), []) == ()
 

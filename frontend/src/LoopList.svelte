@@ -12,7 +12,7 @@
   import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
-  import { duration, isLink, kilometres, longDate, shortName } from "./format";
+  import { duration, isLink, kilometres, longDate, shortName, wordFor } from "./format";
   import Sources from "./Sources.svelte";
   import { isBetter, isTrouble } from "./trip";
   import Tag from "./Tag.svelte";
@@ -145,7 +145,7 @@
 
   const MOST = 3; // Warnings on a card. The ride itself names all of them.
   const cards = $derived(found.loops.map((loop) => ({ loop, ...onCard(loop, MOST) })));
-  const what = $derived(isOneWay ? "ride" : "loop");
+  const what = $derived(wordFor(isOneWay, found.loops));
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
 
   /** One line, in the place of the one that is there during a search. */

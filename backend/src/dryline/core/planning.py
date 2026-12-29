@@ -8,6 +8,7 @@ from datetime import date, timedelta
 from dryline.core.closures import Closure, on_the_way
 from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, distance_metres, passes_on
 from dryline.core.routing import Leg, NoRouteError, Point, Router
+from dryline.core.squares import out_metres, squares
 
 DEFAULT_BREAK = timedelta(minutes=15)
 RIDING_PER_BREAK = timedelta(minutes=90)
@@ -53,7 +54,7 @@ class Suggestion:
     stops: tuple[Waypoint, ...]  # In order, without the start and the end.
     possible_closures: tuple[Closure, ...] = ()  # The rider has to check them.
     closed_road: Closure | None = None  # Only on the rider's own rides.
-    dead_end_metres: float = 0.0  # Into places and back out on the same road, one way (FR2)
+    dead_end_metres: float = 0.0  # On the same road out and back, one way (FR2, FR14)
 
 
 @dataclass(frozen=True, slots=True)
@@ -116,7 +117,11 @@ def suggest(
         is_known = all(statuses[name].state == "open" for name in candidate.passes)
         usable: list[Suggestion] = []
         blocked: list[ClosedLoop] = []
+        is_far = False
         for there, around, back, stops in _ways_there_and_back(ride.start, candidate, router):
+            if there.seconds + back.seconds > sum(leg.seconds for leg in around):
+                is_far = True  # Most of the ride wouldn't be the loop.
+                continue
             crossed = _with_passes_on((there, back), candidate.passes, passes)
             legs = (there, *around, back)
             # At once, because a closed road can start on the way there and end on the loop.
@@ -126,14 +131,19 @@ def suggest(
                 continue
             riding = timedelta(seconds=sum(leg.seconds for leg in legs))
             breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
-            usable.append(Suggestion(loop, crossed, legs, riding, breaks, stops, possible))
+            same_road = out_metres([squares(leg.line) for leg in legs])
+            usable.append(
+                Suggestion(
+                    loop, crossed, legs, riding, breaks, stops, possible, dead_end_metres=same_road
+                )
+            )
             is_short = riding <= ride.max_riding and riding + breaks <= ride.window
             is_open = all(statuses[name].state == "open" for name in crossed)
             is_far_too_long = is_too_long or riding > ride.max_riding * FAR_TOO_LONG
             if is_far_too_long or (is_short and (is_open or not is_known)):
                 break  # Another way to the same loop wouldn't help.
         if not usable and not blocked:
-            unreachable += 1
+            unreachable += not is_far
             continue
         if not usable:
             closed.append(blocked[0])

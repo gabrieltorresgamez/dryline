@@ -34,6 +34,7 @@ from dryline.core.weather import Forecasts
 FORECAST_REACH = timedelta(days=5)  # The model ends at most 120 hours from now.
 HOUR = timedelta(hours=1)
 USUAL_ROADS = Roads()
+SAME_ROAD_PENALTY = 2.0  # Full sun counts 1, so it makes up for up to 70% of the ride.
 STOPS_KM = 8  # Generated loops choose from one fuel station in each square of this size.
 
 
@@ -84,14 +85,26 @@ def is_closed(ride: Suggestion, known: Mapping[str, KnownStatus]) -> bool:
     return ride.closed_road is not None or any(known[one].state == "closed" for one in ride.passes)
 
 
+def _penalty(ride: Suggestion) -> float:
+    """From 0 to 2, for the share of the ride that is out and back on the same road (FR14)."""
+    share = 2 * ride.dead_end_metres / max(1.0, sum(leg.metres for leg in ride.legs))
+    return round(SAME_ROAD_PENALTY * min(1.0, share) ** 2, 2)
+
+
 def rank_of(ride: Suggestion, weather: Assessment, limits: Limits) -> tuple[float, ...]:
-    """Lower is better (FR14). Missing data never counts as good weather, whatever comes first."""
-    # The sun only decides between rides that are equal in everything else (FR15, FR18).
-    sun = 0.0 - advantage(weather)  # Without a -0
+    """Lower is better (FR14). Missing data never counts as good weather, whatever comes first.
+
+    The last value is for the app, which puts it in place of the one before once the forecast is
+    old, because its sun doesn't count then.
+    """
+    penalty = _penalty(ride)
+    # The sun and the same road only decide between rides that are equal in everything else
+    # (FR15, FR18, FR51).
+    last = round(penalty - advantage(weather), 2), penalty
     if not limits.is_riding_first or weather.outlook == "over":  # Then, the driest is the best.
-        return *weather.rank, sun
+        return *weather.rank, *last
     outlook, gaps, *others = weather.rank
-    return outlook, gaps, -round(riding_quality(ride), 1), *others, sun
+    return outlook, gaps, round(penalty - riding_quality(ride), 1), *others, *last
 
 
 class Generator(Protocol):

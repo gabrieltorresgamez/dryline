@@ -32,8 +32,8 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | ID | Priority | Requirement |
 |---|---|---|
 | FR1 | Must | The user can enter a start location, date, time window, maximum riding time, and planned breaks. Without breaks entered, the app uses a default and shows it. |
-| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. It suggests at least 5 clearly different ones where the roads allow it, and more on request. At least one uses 85–100% of the maximum riding time if possible, and others can be shorter, down to about half. Each ride, including breaks, fits the time window. |
-| FR3 | Must | The system suggests curated loops, including the ride there and back, if they fit the time window. |
+| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. It suggests at least 5 clearly different ones where the roads allow it, and more on request. At least one uses 85–100% of the maximum riding time if possible, and others can be shorter, down to about half. If there are fewer than 3 round trips, it adds rides to a pass and back on the same road, and says so. If there are fewer than 5 clearly different round trips, it adds ones that share up to 80% of their road with another. Each ride, including breaks, fits the time window. |
+| FR3 | Must | The system suggests curated loops, including the ride there and back, if they fit the time window. The ride there and back is at most half of the riding time. |
 | FR4 | Must | The user can add, move, and remove waypoints. |
 | FR5 | Should | The user can plan a route from A to B. |
 | FR6 | Should | The user can set preferences for curviness, motorways, tolls, and unpaved roads. |
@@ -60,7 +60,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 |---|---|---|
 | FR12 | Must | The system estimates an arrival window for each point, which widens with riding time and planned breaks. |
 | FR13 | Must | The system forecasts rain, temperature, and wind across each arrival window, adjusted for elevation. |
-| FR14 | Must | The system ranks routes by weather and riding quality, and gives the reason for each suggestion, e.g. "dry until 16:00, 11 °C at the top". Rides added on request (FR2) are ranked among themselves and come after those already shown. |
+| FR14 | Must | The system ranks routes by weather and riding quality, and gives the reason for each suggestion, e.g. "dry until 16:00, 11 °C at the top". The more of a ride uses the same road out and back, the lower it ranks among rides with equally good weather. Rides added on request (FR2) are ranked among themselves and come after those already shown. |
 | FR15 | Must | By default, a route meets the limits only if no rain (0 mm/h) is forecast at any point during its arrival window. Rain amounts are compared as rounded to 0.1 mm/h, and the rain probability is always shown beside them. If no route meets the user's limits, the system says so and shows the driest ones, clearly marked as over the limit. |
 | FR16 | Must | The system suggests the best departure time within the time window. |
 | FR17 | Should | The user can raise the rain limit, set other weather limits, and weigh weather against riding quality. |
@@ -68,7 +68,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR19 | Should | The map shows current rain radar with its timestamp. |
 | FR20 | Should | At a stop during a trip, the user can update the forecast from their current position, and gets a drier alternative or shortcut if needed. |
 | FR43 | Should | The system warns if part of the ride is after sunset, or if roads may still be wet from recent rain or snow. |
-| FR51 | Should | Between routes with equally good weather, the system prefers the sunnier one. It shows where a route is sunny, cloudy, or in the shadow of mountains, without trees and buildings. Sunshine never outweighs rain, missing data, or warnings. |
+| FR51 | Should | Between routes with equally good weather, the system prefers the sunnier one, weighed against how much road is ridden twice (FR14). It shows where a route is sunny, cloudy, or in the shadow of mountains, without trees and buildings. Sunshine never outweighs rain, missing data, or warnings. |
 | FR53 | Could | In the full view (FR52), the user can turn on mountain shadows on the map. While the user points at a place on a ride, the map shows the shadows at the estimated arrival there, otherwise those of the current time. It always says which time it shows, that trees and buildings aren't included, and where the shadows are unknown. |
 | FR54 | Could | While the user points at a place on a ride, the rain map shows the forecast for the hour of the estimated arrival there, otherwise the current radar. It always says which time it shows, and whether the rain is measured or forecast. |
 | FR56 | Should | Above the suggested rides, the app shows for each of the next 5 days how good the best of these rides would be, by the weather along the whole ride. The user can switch the day. Beyond the forecast, it says when to check again. |

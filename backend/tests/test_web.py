@@ -76,6 +76,9 @@ RIDE: dict[str, object] = {
 }
 
 
+NEAR = {"start": {"lon": 8.79, "lat": 47.01}}  # Of the test loop
+
+
 def content(*, draft: bool = False, status: PassStatus | None = None) -> Content:
     corners = [Waypoint(str(i), Point(8.8 + i / 10, 47.0 + i % 2 / 10)) for i in range(3)]
     loop = Loop("test", "Test loop", "For tests.", draft, ("klausen",), tuple(corners))
@@ -318,7 +321,7 @@ def test_fr2_generated_loops_have_their_own_answer(tmp_path: Path) -> None:
         assert 0.45 * 6 * 3600 <= loop["riding_seconds"] <= 6 * 3600
         assert "Nobody has checked" in loop["description"]
         assert loop["line"][0] == loop["line"][-1] == [8.5402, 47.3782]
-        assert len(loop["forecast"]["rank"]) == 5
+        assert len(loop["forecast"]["rank"]) == 6
     assert [loop["forecast"]["rank"] for loop in answer["loops"]] == sorted(
         loop["forecast"]["rank"] for loop in answer["loops"]
     )
@@ -644,7 +647,8 @@ def test_fr51_qr18_each_loop_says_if_it_is_sunny(
     forecast = ask(app, date=TOMORROW).json()["loops"][0]["forecast"]
     assert forecast["parts"][0]["sun"] == look
     assert (forecast["is_sunny"], forecast["shadow_from"]) == (look == "sunny", None)
-    assert forecast["rank"][-1] == (-1 if look == "sunny" else 0)
+    before, penalty = forecast["rank"][-2:]  # Here, all roads are the same one.
+    assert before - penalty == (-1 if look == "sunny" else 0)
 
 
 def test_qr9_qr18_without_a_forecast_loops_still_appear_but_not_as_dry(tmp_path: Path) -> None:
@@ -1331,7 +1335,7 @@ def test_fr56_qr2_a_search_rates_the_days_without_new_routes(tmp_path: Path, pat
         current: tuple[Closure, ...] = ()
 
     app = an_app(tmp_path, Counting, hour=DRY, closures=Feed(), stations=GRID)
-    asked = RIDE | {"date": TOMORROW}
+    asked = RIDE | NEAR | {"date": TOMORROW}
     with TestClient(app) as client:
         plain = post(client, path, asked).json()
         assert not plain["best_days"]
@@ -1374,7 +1378,7 @@ def test_qr9_qr2_a_hanging_weather_service_delays_a_search_only_once(
             return {}
 
     app = with_weather(tmp_path, Hanging(), router=HourRouter, stations=GRID)
-    asked = RIDE | {"date": TOMORROW, "days": days_from(3)}
+    asked = RIDE | NEAR | {"date": TOMORROW, "days": days_from(3)}
     answer = post(app, path, asked).json()
     assert answer["loops"]
     assert [one["outlook"] for one in answer["best_days"]] == ["unknown"] * 3
@@ -1520,7 +1524,7 @@ def test_fr8_fr9_fr10_places_and_fuel_plan_in_answers(tmp_path: Path) -> None:
         (suggested,) = post(
             client,
             "/api/suggestions",
-            RIDE | {"fuel": {"full_km": 200, "remaining_km": 150}},
+            RIDE | NEAR | {"fuel": {"full_km": 200, "remaining_km": 150}},
         ).json()["loops"]
         assert suggested["fuel"] is not None
         assert suggested["places"]
