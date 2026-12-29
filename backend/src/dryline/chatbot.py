@@ -26,7 +26,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, model_validator
 from starlette.types import ASGIApp
 
 from dryline.core.bans import Ban
@@ -212,6 +212,13 @@ def _plain(name: str) -> str:
     return words.removesuffix("pass").strip() or words
 
 
+def _without_passes(ride: Any) -> Any:
+    """Otherwise they would be ignored without a word."""
+    if isinstance(ride, dict) and "passes" in ride:
+        raise ValueError("Give passes beside ride, not inside it.")
+    return ride
+
+
 def _chosen(wanted: Sequence[str], passes: Mapping[str, str]) -> list[str]:
     """The ids of these passes. Asks back instead of guessing or leaving one out (FR62)."""
     # An id has "ue" for "ü", as many people write it.
@@ -221,7 +228,10 @@ def _chosen(wanted: Sequence[str], passes: Mapping[str, str]) -> list[str]:
         text = _plain(one)
         same = [name for name, its in plain.items() if text in its]
         same = same or [
-            name for name, its in plain.items() if text and any(text in one for one in its)
+            name
+            for name, its in plain.items()
+            # Only whole words: "Bernard" isn't San Bernardino.
+            if text and any(f" {text} " in f" {one} " for one in its)
         ]
         if len(same) == 1:
             found += same
@@ -229,12 +239,10 @@ def _chosen(wanted: Sequence[str], passes: Mapping[str, str]) -> list[str]:
             names = ", ".join(sorted(passes[name] for name in same)[:MOST_NAMED])
             problems.append(f"{one!r} can mean several passes, such as {names}.")
         else:
-            near = get_close_matches(
-                text, {_plain(full): 0 for full in passes.values()}, MOST_NAMED
-            )
-            names = ", ".join(
-                full for its in near for full in passes.values() if _plain(full) == its
-            )
+            near = [full for full in passes.values() if text and text in _plain(full)]
+            alike = get_close_matches(text, [_plain(full) for full in passes.values()], MOST_NAMED)
+            near += [full for its in alike for full in passes.values() if _plain(full) == its]
+            names = ", ".join(list(dict.fromkeys(near))[:MOST_NAMED])
             problems.append(
                 f"Dryline doesn't know a pass called {one!r}."
                 + (f" The closest names are {names}." if names else "")
@@ -455,7 +463,7 @@ def _notes(found: SuggestionAnswer) -> list[str]:
             f"No ride goes over {names}, although the rider wants that. "
             "See not_usable for the status, the source, and the date."
         )
-        if any(one.status == "closed" for one in found.not_usable):
+        if any(one.status == "closed" and not one.ban for one in found.not_usable):
             notes.append("With include_closed, Dryline plans ahead over closed passes.")
     if found.needed:
         breaks = found.needed.break_seconds
@@ -463,7 +471,11 @@ def _notes(found: SuggestionAnswer) -> list[str]:
             f"{'The other chosen passes' if found.not_usable else 'The chosen passes'} don't all "
             f"fit. Together, they need {duration(found.needed.riding_seconds)} of riding"
             f"{f' and {duration(breaks)} of breaks' if breaks else ''}. "
-            "Each ride names the missing ones."
+            + (
+                "Each ride names the missing ones."
+                if found.loops
+                else "Leave earlier, or ride longer."
+            )
         )
     if found.unknown:
         names = ", ".join(dict.fromkeys(name for one in found.unknown for name in one.passes))
@@ -554,7 +566,7 @@ class Chatbot:
 
     async def suggest_rides(
         self,
-        ride: SuggestionRequest,
+        ride: Annotated[SuggestionRequest, BeforeValidator(_without_passes)],
         passes: Annotated[list[Name], Field(max_length=MOST_CHOSEN)] | None = None,
     ) -> dict[str, Any]:
         """Suggest motorcycle rides from a start, the best weather first. Takes up to 30 seconds.
@@ -570,7 +582,8 @@ class Chatbot:
         good the best of the rides found would be on each. To see the rides of another day, ask
         again with it as `date`. `fuel` is the range of the motorcycle.
 
-        `passes` are the names of mountain passes that round trips must include, only without `end`.
+        `passes`, beside `ride`, are the names of mountain passes that round trips must include.
+        They only work without `end`.
         Give them in any order, and don't put them in order yourself: Dryline finds different ways.
         `missing_passes` of a ride are those that it leaves out, and `also_on_the_way` are others.
         """
