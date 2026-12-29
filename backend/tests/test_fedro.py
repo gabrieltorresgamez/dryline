@@ -120,7 +120,7 @@ def _record(
     mgmt_type: str = "roadClosed",
     version_time: str = "2026-12-26T07:50:00Z",
     validity_status: str = "active",
-    overall_start: str = "2026-12-26T06:00:00Z",
+    overall_start: str | None = "2026-12-26T06:00:00Z",
     overall_end: str | None = "2026-12-26T18:00:00Z",
     periods: list[tuple[str | None, str | None]] | None = None,
     ext_status: str | None = None,
@@ -279,11 +279,43 @@ def test_fr21_chain_works_in_both_directions_and_same_code_is_one_point() -> Non
     adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t: xml)
     adapter.refresh()
 
+    assert [c.is_winter for c in adapter.current] == [True, True, False, False]  # FR21
     lines = [c.line for c in adapter.current]
     assert (P101, P102, P103, P104) in lines
     assert (P104, P103, P102, P101) in lines
     assert (P102,) in lines
     assert (P201,) in lines
+
+
+def test_fr21_only_a_closure_at_the_same_place_and_time_is_the_same_winter_closure() -> None:
+    winter = "closedPermanentlyForTheWinter"
+    first, second = "2026-11-01T00:00:00Z", "2026-12-20T00:00:00Z"
+    for starts, expected in (
+        ((first, first), [True]),
+        ((first, second), [True, False]),  # For example a landslide on the same road
+        ((None, None), [True, False]),  # Nobody knows whether they are the same.
+    ):
+        xml = _soap_envelope(
+            _sit(
+                "A",
+                _record(
+                    location_xml=_alertc_linear(101, 104),
+                    mgmt_type=winter,
+                    overall_start=starts[0],
+                    overall_end=None,
+                ),
+            )
+            + _sit(
+                "B",
+                _record(
+                    location_xml=_alertc_linear(101, 104), overall_start=starts[1], overall_end=None
+                ),
+            )
+        )
+        adapter = _make_adapter(feed_fn=lambda _u, _h, _b, _t, xml=xml: xml)
+        adapter.refresh()
+        found = sorted((one.is_winter for one in adapter.current), reverse=True)
+        assert found == expected, starts
 
 
 def test_fr21_disconnected_codes_become_two_single_point_closures_not_a_line() -> None:

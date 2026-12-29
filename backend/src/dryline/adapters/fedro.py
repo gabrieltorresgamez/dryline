@@ -174,6 +174,7 @@ class _ParsedRecord:
     periods: tuple[tuple[datetime, datetime | None], ...]
     updated: datetime
     is_part_time: bool
+    is_winter: bool
     disruption: DisruptionKind | None = None  # None: closed
 
 
@@ -476,6 +477,9 @@ def _extract_locations(group: ET.Element) -> tuple[_ParsedLoc, ...]:
     return tuple(found)
 
 
+NO_START = datetime.min.replace(tzinfo=UTC)  # It has started, but nobody says when.
+
+
 def _parse_validity(
     validity: ET.Element,
 ) -> tuple[tuple[tuple[datetime, datetime | None], ...], bool] | None:
@@ -487,7 +491,7 @@ def _parse_validity(
         spec = ET.Element("validityTimeSpecification")
     overall_start = _parse_iso(_text(_child(spec, "overallStartTime")))
     if overall_start is None and status == "active":
-        overall_start = datetime.min.replace(tzinfo=UTC)  # It has started, but nobody says when.
+        overall_start = NO_START
     overall_end = _parse_iso(_text(_child(spec, "overallEndTime")))
 
     periods: list[tuple[datetime, datetime | None]] = []
@@ -546,6 +550,7 @@ def _parse_record(record: ET.Element) -> _ParsedRecord | None:
         periods=periods,
         updated=updated,
         is_part_time=is_part_time,
+        is_winter=kinds[1] == "closedPermanentlyForTheWinter",
         disruption=None if is_closed else disruption,
     )
 
@@ -773,14 +778,25 @@ class FedroClosures:
                 lines, missing = self._resolve_location_locked(loc)
                 unknown_codes += missing
                 for line, (start, end) in product(lines, periods):
-                    where = (line, start, end, rec.updated, rec.is_part_time)
+                    where = (line, start, end, rec.updated, rec.is_part_time, rec.is_winter)
                     if rec.disruption:
                         disruptions.append(Disruption(*where, rec.disruption))
                     else:
                         closures.append(Closure(*where))
 
         self._records = kept
-        self._current = tuple(dict.fromkeys(closures))
+        # Most winter closures are also there as a usual one, at the same place and time.
+        winter = {
+            (one.line, one.starts, one.ends)
+            for one in closures
+            if one.is_winter and one.starts != NO_START
+        }
+        self._current = tuple(
+            dict.fromkeys(
+                replace(one, is_winter=one.is_winter or (one.line, one.starts, one.ends) in winter)
+                for one in closures
+            )
+        )
         self._disruptions = tuple(dict.fromkeys(disruptions))
         # Without the table, most closures have no place, so nothing was really checked.
         self._checked = self._last_success_utc if self._table else None

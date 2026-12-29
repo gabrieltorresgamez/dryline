@@ -145,7 +145,7 @@ def test_fr21_qr18_the_feed_closes_a_pass_but_never_opens_one() -> None:
 
 def test_fr23_disruptions_on_the_ride_in_order_and_each_only_once() -> None:
     def works(*line: Point, kind: DisruptionKind = "works") -> Disruption:
-        return Disruption(line, NOON - H, None, NOON, False, kind)
+        return Disruption(line, NOON - H, None, NOON, kind=kind)
 
     along = (VALLEY, TOP, OTHER_VALLEY)
     beside = Point(TOP.lon, TOP.lat + 0.003)  # About 330 m away

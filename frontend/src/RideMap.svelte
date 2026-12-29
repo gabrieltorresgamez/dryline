@@ -11,10 +11,10 @@
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
-  import type { Loop, Position, RainPicture, Start, Waypoint } from "./api";
+  import type { Loop, PassStatus, Position, RainPicture, Start, Waypoint } from "./api";
   import { OUTLINE, ROUTE } from "./cardmap";
   import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
-  import { kilometres } from "./format";
+  import { isLink, kilometres, longDate } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
   import { hours, KINDS } from "./Stops.svelte";
@@ -26,6 +26,7 @@
     loops,
     selected,
     pointed = null,
+    closed = [],
     rain = null,
     shadows = null,
     hasPlaces = true,
@@ -43,6 +44,8 @@
     selected: Loop | null;
     /** The one whose card the rider points at in the list. */
     pointed?: Loop | null;
+    /** The passes that are closed, wherever they are. */
+    closed?: PassStatus[];
     rain?: RainPicture | null;
     shadows?: Shadows | null;
     /** Whether fuel stations and rest stops are shown. */
@@ -151,11 +154,13 @@
         // After a tap here or beside the map, a phone also says that a mouse left. The rider still
         // wants to read then.
         let isHovering = false;
-        created.on("mousemove", ({ lngLat, point }) => {
+        created.on("mousemove", ({ lngLat, point, originalEvent }) => {
           isHovering = true;
           const place: Position = [lngLat.lng, lngLat.lat];
           const chosen = chosenAt(place, point);
-          offer(otherAt(place, point, chosen), place);
+          // A click on a sign opens the sign.
+          const isSign = (originalEvent.target as Element).closest(".closed");
+          offer(isSign ? undefined : otherAt(place, point, chosen), place);
           look(chosen);
         });
         created.on("mouseout", () => {
@@ -527,6 +532,97 @@
     return () => pins.forEach((pin) => pin.remove());
   });
 
+  /** A sign keeps the focus when the next answer has the same passes. */
+  const closedNow = $derived(JSON.stringify(closed));
+  const NAMES_FROM = 9; // Below this zoom, there is only space for the signs.
+
+  /** With what the rider has to know about it. The list beside the map says it for those nearby. */
+  function about({ name, date, source }: PassStatus): HTMLElement {
+    const text = document.createElement("div");
+    const title = document.createElement("strong");
+    title.textContent = `${name} is closed`;
+    text.append(title, `, as of ${longDate(date!)}. `);
+    if (isLink(source)) {
+      const link = document.createElement("a");
+      link.href = source!;
+      link.textContent = "Source";
+      link.setAttribute("aria-label", `Source for ${name}`);
+      text.append(link);
+    }
+    return text;
+  }
+
+  let held = ""; // The pass with the keyboard focus, while its sign is replaced.
+
+  /** All signs can have the keyboard focus, also those outside of what the map shows. */
+  function reveal(at: Position) {
+    const { x, y } = map!.project(at);
+    const { clientWidth: width, clientHeight: height } = container;
+    const edge = 24; // Half a sign
+    if (x >= edge && x <= width - edge && y >= covered + edge && y <= height - edge) return;
+    isMoved = true;
+    map!.jumpTo({ center: at });
+  }
+
+  $effect(() => {
+    if (!map || !MarkerClass || !PopupClass) return;
+    const target = map;
+    const Sign = MarkerClass;
+    let open: Popup | undefined;
+    let opened = "";
+    const signs = (JSON.parse(closedNow) as PassStatus[]).map((pass) => {
+      const at: Position = [pass.lon!, pass.lat!];
+      const element = document.createElement("button");
+      element.type = "button";
+      element.className = "closed";
+      element.setAttribute("aria-label", `${pass.name} closed, as of ${longDate(pass.date!)}`);
+      const name = document.createElement("span");
+      name.textContent = `${pass.name} closed`;
+      element.append(icon.cloneNode(true), name);
+      element.addEventListener("click", (event) => {
+        event.stopPropagation();
+        // The rider can want the place beside the pass. With the keyboard, there is only the pass.
+        const { left, top } = container.getBoundingClientRect();
+        const tapped = target.unproject([event.clientX - left, event.clientY - top]);
+        if (onpick(event.detail ? [tapped.lng, tapped.lat] : at)) return;
+        const wasOpen = open?.isOpen() && opened === pass.name;
+        open?.remove();
+        if (wasOpen) return;
+        opened = pass.name;
+        const text = about(pass);
+        text.addEventListener("keydown", ({ key }) => {
+          if (key !== "Escape") return;
+          open?.remove();
+          element.focus();
+        });
+        open = new PopupClass!({ closeButton: false, offset: 16 })
+          .setLngLat(at)
+          .setDOMContent(text)
+          .addTo(target);
+      });
+      element.addEventListener("focus", () => {
+        if (element.matches(":focus-visible")) reveal(at);
+      });
+      const added = new Sign({ element }).setLngLat(at).addTo(target);
+      if (held === pass.name) untrack(() => element.focus());
+      return { name: pass.name, element, added };
+    });
+    if (held && !signs.some(({ name }) => name === held)) target.getCanvas().focus();
+    held = "";
+    const zoomed = () => container.classList.toggle("near", target.getZoom() >= NAMES_FROM);
+    zoomed();
+    target.on("zoom", zoomed);
+    return () => {
+      target.off("zoom", zoomed);
+      const focused = document.activeElement;
+      const isInside = open?.getElement()?.contains(focused);
+      held = isInside ? opened : (signs.find(({ element }) => element === focused)?.name ?? "");
+      open?.remove();
+      signs.forEach(({ added }) => added.remove());
+    };
+  });
+  let icon = $state<SVGElement>()!;
+
   let here: Marker | undefined;
   const isLooking = $derived(share !== null && !!way);
   $effect(() => {
@@ -576,6 +672,12 @@
     role="region"
     aria-label={selected ? `Map of ${selected.name}` : "Map of Switzerland"}
   ></div>
+  <p class="legend" hidden={!map || !closed.length}>
+    <svg viewBox="0 0 24 24" aria-hidden="true" bind:this={icon}>
+      <path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8Z" /><path class="bar" d="M7 12h10" />
+    </svg>
+    Closed pass. Others can be closed too.
+  </p>
   {#if missing}
     <p role="status">The map can't be loaded completely. You can still plan a ride.</p>
   {/if}
@@ -590,6 +692,8 @@
 
   .map {
     position: relative;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
     background: var(--canvas-soft);
   }
 
@@ -604,6 +708,69 @@
     border-radius: var(--radius);
     background: var(--canvas);
     font: var(--text-meta);
+  }
+
+  /* On the map, it would cover signs, and the credits would cover it. */
+  .legend {
+    position: static;
+    display: flex;
+    gap: var(--space-2);
+    align-items: center;
+    justify-content: center;
+    max-width: none;
+    padding: 0.25rem var(--space-8); /* The handle of the panel can be on the left. */
+    border-width: 1px 0 0;
+    border-radius: 0;
+    font: var(--text-label);
+  }
+
+  .legend[hidden] {
+    display: none;
+  }
+
+  .map :global(:is(.legend, .closed) svg) {
+    flex: none;
+    width: 1.25rem;
+    height: 1.25rem;
+    fill: var(--danger-line);
+  }
+
+  .map :global(:is(.legend, .closed) .bar) {
+    stroke: var(--danger);
+    stroke-width: 3;
+  }
+
+  .map :global(.closed) {
+    display: grid;
+    place-items: center;
+    width: var(--control-height);
+    height: var(--control-height);
+    padding: 0;
+    border: 0;
+    background: none;
+    cursor: pointer;
+  }
+
+  /* The start, the waypoints, and what the rider reads stay above the signs. */
+  .map :global(.maplibregl-marker:not(.closed)),
+  .map :global(.maplibregl-popup) {
+    z-index: 1;
+  }
+
+  .map :global(.closed span) {
+    display: none;
+    position: absolute;
+    top: 2.1rem;
+    padding: 0 0.375rem;
+    border-radius: var(--radius-sm);
+    background: var(--danger);
+    color: var(--ink);
+    font: var(--text-label);
+    white-space: nowrap;
+  }
+
+  .map :global(.near .closed span) {
+    display: block;
   }
 
   /* 48 px to touch, with a smaller circle inside. In the colours of the base map, like the route. */

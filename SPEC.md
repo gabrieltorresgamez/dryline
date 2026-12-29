@@ -32,7 +32,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | ID | Priority | Requirement |
 |---|---|---|
 | FR1 | Must | The user can enter a start location, date, time window, maximum riding time, and planned breaks. Without breaks entered, the app uses a default and shows it. |
-| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. It suggests at least 5 clearly different ones where the roads allow it, and more on request. At least one uses 85–100% of the maximum riding time if possible, and others can be shorter, down to about half. If there are fewer than 3 round trips, it adds rides to a pass and back on the same road, and says so. If there are fewer than 5 clearly different round trips, it adds ones that share up to 80% of their road with another. Each ride, including breaks, fits the time window. |
+| FR2 | Must | The system generates round trips by choosing suitable passes and curvy roads, and avoids motorways. It suggests at least 5 clearly different ones where the roads allow it, and more on request. At least one uses 85–100% of the maximum riding time if possible, and others can be shorter, down to about half. If there are fewer than 3 round trips, it adds rides to a pass and back on the same road, and says so. If there are fewer than 5 clearly different round trips, it adds ones that share up to 80% of their road with another. A round trip doesn't look like several rides joined together, unless there would otherwise be fewer than 3 rides, or it has the most passes. Each ride, including breaks, fits the time window. |
 | FR3 | Must | The system suggests curated loops, including the ride there and back, if they fit the time window. The ride there and back is at most half of the riding time. |
 | FR4 | Must | The user can add, move, and remove waypoints. |
 | FR5 | Should | The user can plan a route from A to B. |
@@ -82,7 +82,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 
 | ID | Priority | Requirement |
 |---|---|---|
-| FR21 | Must | The system avoids known closures and shows the source and age of each status. |
+| FR21 | Must | The system avoids known closures and shows the source and age of each status. The map marks closed passes. To plan ahead, the user can include closed passes. Each ride over one then says that it is closed now, also when it is shared or exported. |
 | FR22 | Must | Routes over passes with an unknown or expired status are left out by default. The user can include them after a clear warning. |
 | FR23 | Should | The system shows roadworks and major disruptions. |
 

@@ -63,6 +63,8 @@ export interface Ride {
   fuel: FuelRange | null;
   /** Also loops over passes without a current status. */
   includeUnknown?: boolean;
+  /** Also rides over closed and unknown passes, to plan ahead (FR21). */
+  includeClosed?: boolean;
 }
 
 /** The worst known values of one part of the ride. null is missing, never zero. */
@@ -154,7 +156,7 @@ export interface Loop {
   possible_closures: Closure[];
   /** Roadworks and the like on the ride, in riding order. The road is open. */
   disruptions: Disruption[];
-  /** Only if the rider's own stops leave no way around it. */
+  /** Only on the rider's own rides, and on those planned ahead. */
   closed_road: Closure | null;
   /** Without the start and the end. */
   waypoints: { name: string; lon: number; lat: number }[];
@@ -207,6 +209,8 @@ export interface Suggestions {
   avoids_unknown: boolean;
   /** How many loops exist at all. */
   available: number;
+  /** Everywhere, for the map. Missing in rides that were saved before it existed. */
+  passes_closed?: PassStatus[];
   /** When the traffic feed last answered. null: never, or it is off. */
   closures_checked: string | null;
   /** The best of these loops on each day that was asked for. null: not known (FR56). */
@@ -293,6 +297,7 @@ const details = (ride: Ride) => ({
   max_riding_minutes: ride.maxRidingMinutes,
   break_minutes: ride.breakMinutes,
   include_unknown: ride.includeUnknown ?? false,
+  include_closed: ride.includeClosed ?? false,
   roads: ride.roads,
   limits: ride.limits,
   fuel: ride.fuel,
@@ -334,8 +339,9 @@ export async function* makeLoops(
   days: string[] = [],
   inParts = false,
 ): AsyncGenerator<Suggestions> {
-  const others = shown.map(({ name, waypoints }) => ({
+  const others = shown.map(({ name, waypoints, isGenerated }) => ({
     name,
+    is_picked: !isGenerated,
     stops: waypoints.map(({ lon, lat }) => ({ lon: +lon.toFixed(6), lat: +lat.toFixed(6) })),
   }));
   let isComplete = false;
@@ -350,6 +356,10 @@ export async function* makeLoops(
   if (!isComplete) throw new Error("The other loops are missing.");
 }
 
+/** Nobody can ride it now (FR21). */
+export const isClosed = (loop: Loop) =>
+  !!loop.closed_road || loop.passes.some(({ status }) => status === "closed");
+
 /** Both in one list, the best weather first (FR14). Further ones come after those already shown. */
 export function together(
   picked: Suggestions,
@@ -360,6 +370,7 @@ export function together(
   if (!picked.loops.length && ride.end) return made;
   const ranked = (loops: Loop[]) =>
     loops.toSorted((a, b) => {
+      if (isClosed(a) !== isClosed(b)) return isClosed(a) ? 1 : -1;
       const i = a.forecast.rank.findIndex((value, i) => value !== b.forecast.rank[i]);
       return i < 0 ? 0 : a.forecast.rank[i]! - b.forecast.rank[i]!;
     });
@@ -372,6 +383,7 @@ export function together(
       : ranked([...picked.loops, ...made.loops]),
     avoids_unknown: made.avoids_unknown,
     available: picked.available + made.available,
+    passes_closed: made.passes_closed,
     closures_checked: checked.includes(null) ? null : checked.sort()[0]!,
   };
 }
@@ -387,6 +399,7 @@ export async function rideOver(
     roads: Roads;
     limits?: Limits;
     fuel?: FuelRange | null;
+    includeClosed?: boolean;
   },
   name: string,
 ): Promise<Suggestions> {
@@ -399,6 +412,7 @@ export async function rideOver(
     roads: ride.roads,
     limits: ride.limits ?? DEFAULT_LIMITS,
     fuel: ride.fuel ?? null,
+    include_closed: ride.includeClosed ?? false,
   });
   // The name stays in the browser, because it can come from a private file.
   return { ...found, loops: found.loops.map((loop) => ({ ...loop, name })) };
@@ -426,6 +440,7 @@ const several = (rides: Position[][], ride: Ride) => ({
   break_minutes: ride.breakMinutes,
   roads: ride.roads,
   limits: ride.limits,
+  include_closed: ride.includeClosed ?? false,
 });
 
 /** The best of these rides on each day. Days that have too little time left are left out. */
@@ -498,6 +513,7 @@ const privately = ({ stops, privatePlaces, ride }: Private) => ({
   leave: ride.leave,
   back: ride.back,
   roads: ride.roads,
+  include_closed: ride.includeClosed ?? false,
 });
 
 export async function meetingPoints(whole: Private): Promise<MeetingPoint[]> {

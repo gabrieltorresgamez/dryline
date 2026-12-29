@@ -237,13 +237,14 @@ def warnings(loop: LoopAnswer) -> list[Notice]:
         names = "; ".join(
             f"{one.name}, as of {long_date(one.date)}" if one.date else one.name for one in closed
         )
-        warn("Closed", f"{names}. Your stops leave no way around it.")
+        until = "they open" if len(closed) > 1 else "it opens"
+        warn("Closed", f"{names}. You can't ride there until {until}.")
     if loop.closed_road:
         warn(
             "Closed road",
             f"Around {kilometres(loop.closed_road.metres)} from the start, reported by the "
             f"Federal Roads Office. Last change: {long_date(loop.closed_road.updated)}. "
-            "Your stops leave no way around it.",
+            "You can't ride there until it opens.",
         )
     unknown = [one.name for one in loop.passes if one.status == "unknown"]
     if unknown:

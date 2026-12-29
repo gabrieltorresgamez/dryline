@@ -5,6 +5,7 @@
     type DayOutlook,
     findLoops,
     legalNotice,
+    isClosed,
     type Loop,
     loopDays,
     loopsOn,
@@ -407,7 +408,10 @@
   }
 
   /** Keeps the ride on the screen on this device, also its forecast and warnings. */
-  function keepRide(plan: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
+  function keepRide(planned: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
+    // One without closed passes avoids those that close later.
+    const includeClosed = planned?.ride.includeClosed && isClosed(loop);
+    const plan = planned && { ...planned, ride: { ...planned.ride, includeClosed } };
     const hash = plan ? null : rideLink;
     const now = keep(rides, {
       id: plan ? rideId(plan.own, plan.ride) : hash!,
@@ -704,8 +708,11 @@
     void closeLoop("loops-title");
   }
 
-  async function find(asked: Ride, wantsSurprise = false) {
-    const from = view;
+  async function find(
+    asked: Ride,
+    wantsSurprise = false,
+    pressed = wantsSurprise ? "surprise" : "find",
+  ) {
     const days = nextDays(asked.date, asked.back);
     const worked = await show(
       () => findLoops(asked, ratedOf(asked, days)),
@@ -733,7 +740,6 @@
     );
     if (!worked) isWelcome = false; // An answer that came too late leaves it open.
     // The button lost the focus while it was disabled.
-    const pressed = from !== "form" ? "show-unknown" : wantsSurprise ? "surprise" : "find";
     await focus(worked ? "loops-title" : pressed);
   }
 
@@ -924,7 +930,8 @@
     await focus(next);
   }
 
-  async function update(asked: Ride) {
+  async function update(changed: Ride) {
+    const asked = { ...changed, includeClosed: ride?.includeClosed }; // The form doesn't know it.
     const current = { ...own!, end: asked.end };
     const worked = await show(
       () => calculate(current, asked),
@@ -1103,9 +1110,13 @@
     await show(
       () => {
         const read = (shared = fromLink(location.hash));
-        const { date, time, breakMinutes, stops, name, roads } = read;
+        const { date, time, breakMinutes, stops, name, roads, includeClosed } = read;
         const fuel = fuelOf(entries.bike);
-        return rideOver(stops, { date, leave: time, breakMinutes, roads, fuel }, name);
+        return rideOver(
+          stops,
+          { date, leave: time, breakMinutes, roads, fuel, includeClosed },
+          name,
+        );
       },
       () => {},
     );
@@ -1579,12 +1590,20 @@
               {making}
               isOneWay={ride.end !== null}
               isRest={leaveTrip !== null}
+              start={ride.start.position}
               hasMaps={!isSide.current}
               onunknown={() => {
                 const next = { ...ride!, includeUnknown: true };
                 if (leaveTrip) void makeMore((ride = next));
-                else void find(next);
+                else void find(next, false, "show-unknown");
               }}
+              includesClosed={!!ride.includeClosed}
+              onclosed={(isIn) =>
+                void find(
+                  { ...ride!, includeClosed: isIn },
+                  false,
+                  isIn ? "plan-closed" : "leave-closed",
+                )}
               onfurther={() => {
                 noSurprise = "";
                 return makeMore(ride!, true);
@@ -1799,6 +1818,7 @@
             loops={isSurprise ? (isOpen && selected ? [selected] : []) : (found?.loops ?? [])}
             {selected}
             {pointed}
+            closed={found?.passes_closed}
             {rain}
             {shadows}
             {hasPlaces}

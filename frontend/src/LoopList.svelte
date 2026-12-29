@@ -9,7 +9,8 @@
 </script>
 
 <script lang="ts">
-  import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
+  import { isClosed, MOST_SHOWN, type Loop, type Position, type Suggestions } from "./api";
+  import ClosedNear from "./ClosedNear.svelte";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
   import { duration, isLink, kilometres, longDate, shortName, wordFor } from "./format";
@@ -30,8 +31,11 @@
     making,
     isOneWay,
     isRest = false,
+    start,
     hasMaps,
     onunknown,
+    includesClosed,
+    onclosed,
     onfurther,
     selected,
     onopen,
@@ -46,9 +50,13 @@
     isOneWay: boolean;
     /** The first one that Dryline didn't make is the rest of a ride that has begun. */
     isRest?: boolean;
+    start: Position;
     /** On each card, where no map is beside the list. */
     hasMaps: boolean;
     onunknown: () => void;
+    includesClosed: boolean;
+    /** Also rides over closed passes, or without them again (FR21). */
+    onclosed: (isIn: boolean) => void;
     onfurther: () => Promise<void>;
     /** The one on the map. */
     selected: Loop | null;
@@ -196,6 +204,8 @@
 <section aria-labelledby="loops-title">
   <h2 id="loops-title" tabindex="-1">
     {#if isRest}The rest of your ride
+    {:else if includesClosed && found.loops.some(isClosed)}
+      {found.loops.length} {what}{found.loops.length > 1 ? "s" : ""}, also over closed passes
     {:else if found.loops.length === 1}One {what} fits your day
     {:else if found.loops.length}{found.loops.length} {what}s fit your day
     {:else if making.isBusy}Looking for {what}s…
@@ -209,6 +219,22 @@
     <span class={{ hidden: order }}>{said}</span>
     {order}
   </p>
+  {#if includesClosed}
+    <Warning title="Closed passes included">
+      You can't ride those with a red “Closed” label now.
+      {#snippet action()}
+        <button
+          id="leave-closed"
+          type="button"
+          class="control"
+          disabled={busy}
+          onclick={() => onclosed(false)}
+        >
+          Leave closed passes out
+        </button>
+      {/snippet}
+    </Warning>
+  {/if}
   {#if making.problem && making.added === undefined && !isPart}
     {@render trouble()}
   {/if}
@@ -339,6 +365,14 @@
       {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
     </button>
   {/if}
+  {#if !includesClosed}
+    <ClosedNear
+      passes={found.passes_closed ?? []}
+      {start}
+      {busy}
+      onplan={isRest ? null : () => onclosed(true)}
+    />
+  {/if}
   {#if found.unknown.length || found.avoids_unknown}
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
@@ -349,14 +383,10 @@
         Dryline avoids some passes and high roads near you, because nobody has checked lately
         whether they are open.
       {/if}
-      The roads can be closed, or have snow and ice.
+      The roads can be closed, or have snow and ice. Passes that are known to be closed stay out.
       {#snippet action()}
         <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
-          {busy
-            ? `Looking for ${what}s…`
-            : found.unknown.length
-              ? "Show them anyway"
-              : "Use them anyway"}
+          {busy ? `Looking for ${what}s…` : "Include unknown passes"}
         </button>
       {/snippet}
     </Warning>
