@@ -320,7 +320,8 @@ class Planner:
         if roads not in shown.tracks:
             shown.tracks[roads] = self._tracks(shown.content, router)
         ride, allowed, avoided = _ahead(ride, passes, known, closures)
-        found = suggest(ride, shown.tracks[roads], passes, allowed, avoided, router)
+        tracks = shown.tracks[roads]
+        found = suggest(ride, tracks, passes, allowed, avoided, router, motorways=roads.motorways)
         found = _with_closed_roads(found, ride, closures)
         places = tuple(spots(one.legs, self._height) for one in found.fitting)
         return Found(found, places, passes, known, checked)
@@ -507,14 +508,16 @@ class Planner:
             ),
             default=now + FORECAST_REACH,
         )
-        assessed = []
-        for one, its in zip(fitting, found.places, strict=True):
-            best = best_departure(
-                its, leave, back, one.riding, one.breaks, forecasts, now, end, limits
-            )
-            if self._horizon:
-                best = with_sun(best, forecasts, self._horizon)
-            assessed.append((one, replace(best, wet=wet_road(best.weather, forecasts))))
+        bests = [
+            best_departure(its, leave, back, one.riding, one.breaks, forecasts, now, end, limits)
+            for one, its in zip(fitting, found.places, strict=True)
+        ]
+        if self._horizon:
+            bests = with_sun(bests, forecasts, self._horizon)
+        assessed = [
+            (one, replace(best, wet=wet_road(best.weather, forecasts)))
+            for one, best in zip(fitting, bests, strict=True)
+        ]
         # Equal weather keeps their order: the longest or the best first. Closed rides come last.
         assessed.sort(
             key=lambda pair: (
