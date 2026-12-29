@@ -2074,3 +2074,51 @@ def test_qr2_a_thinner_line_is_never_more_than_a_metre_off() -> None:
         assert max(distance_to_line_metres(Point(*point), kept) for point in one) <= 1.01
     for short in ([], line[:1], line[:2]):
         assert _thin(short) == short
+
+
+OPEN_NOW = PassStatus("open", "https://x.ch", date(2027, 7, 1), date(2027, 7, 20))
+
+
+def test_fr62_the_answer_says_what_is_missing_and_what_else_is_on_the_way(tmp_path: Path) -> None:
+    base = content()
+    others = {
+        "furka": Pass("furka", "Furka", Point(8.7, 47.2), OPEN_NOW),
+        "sattel": Pass("sattel", "Sattel", Point(8.62, 47.29), OPEN_NOW),
+        "far": Pass("far", "Far", Point(9.9, 46.5), OPEN_NOW),
+        "shut": Pass("shut", "Shut", Point(8.4, 47.1), SHUT),
+    }
+    store = replace(base, passes=base.passes | others)
+    with TestClient(an_app(tmp_path, HourRouter, store)) as client:
+        until_ready(client)
+
+        def search(*passes: str, **more: object) -> dict[str, Any]:
+            asked = RIDE | {"passes": passes} | more
+            answer = client.post("/api/generated", json=asked)
+            assert answer.status_code == 200, answer.text
+            found: dict[str, Any] = answer.json()
+            return found
+
+        near = search("furka", "sattel")
+        assert (near["needed"], near["not_usable"]) == (None, [])
+        assert near["loops"][0]["missing"] == []
+        only = search("furka", "shut")
+        assert [one["name"] for one in only["not_usable"]] == ["Shut"]
+        assert only["not_usable"][0]["source"] == "https://x.ch"
+        assert all(one["missing"] == ["Shut"] for one in only["loops"])
+        assert "Sattel" in {name for one in only["loops"] for name in one["also"]}
+        assert not any("Furka" in one["also"] for one in only["loops"])
+        # Only one of the two directions of each ride is left.
+        ids = [one["id"].removesuffix("-back") for one in near["loops"]]
+        assert len({*ids}) == len(ids)
+        short = search("furka", "far", max_riding_minutes=120)
+        assert short["needed"]["riding_seconds"] > 7200
+        assert all(one["missing"] == ["Far"] for one in short["loops"])
+        # Without chosen passes, nothing is said about them.
+        usual = client.post("/api/generated", json=RIDE).json()
+        assert all((one["missing"], one["also"]) == ([], []) for one in usual["loops"])
+        for wrong in (
+            {"passes": ["furka"], "end": {"lon": 9.1, "lat": 47.2}},
+            {"passes": ["nowhere"]},
+            {"passes": ["furka"] * 13},
+        ):
+            assert client.post("/api/generated", json=RIDE | wrong).status_code == 422
