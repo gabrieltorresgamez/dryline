@@ -20,12 +20,14 @@ from mcp.server.mcpserver.exceptions import ToolError
 from starlette.responses import JSONResponse
 from starlette.types import Receive, Scope, Send
 from test_web import (
+    OPEN_NOW,
     RIDE,
     SHUT,
     TOMORROW,
     WHEN,
     FakeContent,
     FakeRouter,
+    HourRouter,
     a_planner,
     an_app,
     banned,
@@ -38,13 +40,14 @@ from dryline.chatbot import (
     Chatbot,
     LinkRequest,
     TotalLimit,
+    _chosen,
     _days,
     _next_five_minutes,
     _ride,
     to_link,
 )
 from dryline.core.closures import Closure, Disruption
-from dryline.core.content import PassStatus
+from dryline.core.content import Pass, PassStatus
 from dryline.core.planning import Ride
 from dryline.core.routing import Leg, Point
 from dryline.core.weather import Hour
@@ -635,3 +638,95 @@ def test_fr56_the_days_come_with_the_rides(tmp_path: Path) -> None:
         answer = call(client, "suggest_rides", {"ride": {**ride, "days": [str(yesterday)]}})
     assert answer["days"] == []
     assert any("the day is over" in note for note in answer["notes"])
+
+
+def test_fr62_fr40_the_chatbot_gets_the_ways_of_the_app(tmp_path: Path) -> None:
+    base = content()
+    others = {
+        "furka": Pass("furka", "Furka", Point(8.7, 47.2), OPEN_NOW),
+        "sattel": Pass("sattel", "Sattel", Point(8.62, 47.29), OPEN_NOW),
+        "far": Pass("far", "Far", Point(9.9, 46.5), OPEN_NOW),
+        "shut": Pass("shut", "Shut", Point(8.4, 47.1), SHUT),
+    }
+    store = replace(base, passes=base.passes | others)
+    short = RIDE | {"max_riding_minutes": 120}
+    with a_chatbot(tmp_path, router=HourRouter, content=store) as client:
+        for ride, names, ids in (
+            (RIDE, ["Sattel", "FURKApass"], ["furka", "sattel"]),
+            (RIDE, ["Furka", "Shut"], ["shut", "furka"]),
+            (short, ["Far", "Furka"], ["furka", "far"]),
+        ):
+            answer = call(client, "suggest_rides", {"ride": ride, "passes": names})
+            app = client.post("/api/generated", json=ride | {"passes": ids}).json()
+            assert app["loops"]
+            assert [
+                (one["name"], one.get("missing_passes", []), one.get("also_on_the_way", []))
+                for one in answer["rides"]
+            ] == [(one["name"], one["missing"], one["also"]) for one in app["loops"]]
+            assert [[stop["lon"] for stop in one["stops"][1:-1]] for one in answer["rides"]] == [
+                [stop["lon"] for stop in one["waypoints"]] for one in app["loops"]
+            ]
+            for told, loop in zip(answer["rides"], app["loops"], strict=True):
+                its = warnings(LoopAnswer.model_validate(loop))
+                assert told["warnings"] == [one._asdict() for one in its]
+            notes = " ".join(answer["notes"])
+            assert ("don't all fit. Together, they need" in notes) == bool(app["needed"])
+            if "Shut" in names:
+                assert answer["not_usable"] == [
+                    {
+                        "name": "Shut",
+                        "status": "closed",
+                        "as_of": SHUT.date.isoformat(),
+                        "source": "https://x.ch",
+                    }
+                ]
+                assert "No ride goes over Shut" in notes
+                assert "With include_closed" in notes
+            else:
+                assert answer["not_usable"] == []
+        usual = call(client, "suggest_rides", {"ride": RIDE})
+        assert "not_usable" not in usual
+        assert not any(
+            "missing_passes" in one or "also_on_the_way" in one for one in usual["rides"]
+        )
+
+
+def test_fr62_fr39_a_name_is_never_guessed_or_left_out(tmp_path: Path) -> None:
+    known = {
+        "ricken": "Ricken",
+        "oberricken": "Oberricken",
+        "oberer-hauenstein": "Oberer Hauenstein",
+        "unterer-hauenstein": "Unterer Hauenstein",
+        "bruenig": "Br\u00fcnig",
+        "schwaegalp": "Schw\u00e4galp",
+    }
+    assert _chosen(["Rickenpass", "ricken", "Brunig Pass", "Bruenig"], known) == [
+        "ricken",
+        "bruenig",
+    ]
+    assert _chosen(["Unterer"], known) == ["unterer-hauenstein"]
+    with pytest.raises(ToolError) as several:
+        _chosen(["Ricken", "Hauenstein", "Brinig"], known)
+    assert "'Hauenstein' can mean several passes, such as Oberer Hauenstein, Unterer" in str(
+        several.value
+    )
+    assert "a pass called 'Brinig'. The closest names are Br\u00fcnig." in str(several.value)
+    for nothing in ("Stelvio", "\U0001f3cd"):
+        with pytest.raises(ToolError, match="doesn't know a pass called"):
+            _chosen([nothing], known)
+
+
+def test_fr62_qr25_qr11_the_passes_are_checked_and_not_logged(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    with a_chatbot(tmp_path) as client:
+        set_up_logs()
+        fails(client, "suggest_rides", {"ride": RIDE, "passes": ["Klausen"] * 13})
+        fails(client, "suggest_rides", {"ride": RIDE, "passes": ["  "]})
+        end = {"lon": 9.1, "lat": 47.2}
+        text = fails(client, "suggest_rides", {"ride": RIDE | {"end": end}, "passes": ["Klausen"]})
+        assert "only be chosen for round trips" in text
+        assert "Secretpass" in fails(
+            client, "suggest_rides", {"ride": RIDE, "passes": ["Secretpass"]}
+        )
+    assert "Secret" not in "".join(capfd.readouterr())
