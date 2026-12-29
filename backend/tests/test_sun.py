@@ -44,7 +44,7 @@ def ride(
     hours = {start + i * H: hour for i in range(6)} if hour else {}
     forecasts = {cell_of(ZURICH): Forecast(400.0, start, start, hours)}
     weather = judge(places, start, 4 * H, 0 * H, forecasts)
-    return with_sun(assess(weather, start, start), forecasts, horizon).weather
+    return with_sun([assess(weather, start, start)], forecasts, horizon)[0].weather
 
 
 def test_fr51_the_sun_stands_where_it_should() -> None:
@@ -71,6 +71,20 @@ def test_fr51_a_mountain_hides_the_sun_only_where_it_stands_higher() -> None:
     assert len(asked) == 9
 
 
+def test_qr2_all_rides_need_one_look_at_the_mountains() -> None:
+    asked: list[int] = []
+
+    def in_the_east(places: Sequence[tuple[Point, float]]) -> list[tuple[float, float]]:
+        asked.append(len(places))
+        return [(90.0 if direction < 120 else 0.0, -90.0) for _, direction in places]
+
+    rides = [assess(ride(start=NINE - i * H), NINE, NINE) for i in range(3)]
+    together = with_sun(rides, {}, in_the_east)
+    assert len(asked) == 1
+    assert together == [with_sun([one], {}, in_the_east)[0] for one in rides]
+    assert len({one.weather for one in together}) == 3
+
+
 def test_fr12_a_window_that_ends_on_the_hour_needs_no_later_forecast() -> None:
     spot = Spot(ZURICH, cell_of(ZURICH), 400.0, 1.0, 0.0)
     # From 13:30 to exactly 15:00, and the forecast ends there.
@@ -79,7 +93,7 @@ def test_fr12_a_window_that_ends_on_the_hour_needs_no_later_forecast() -> None:
     }
     weather = judge([spot], NINE, 4.5 * H, 0.75 * H, forecasts)
     assert weather[0].latest == NINE + 6 * H
-    found = with_sun(assess(weather, NINE, NINE), forecasts, flat)
+    (found,) = with_sun([assess(weather, NINE, NINE)], forecasts, flat)
     assert (found.outlook, look_of(found.weather[0].sun)) == ("dry", "sunny")
 
 

@@ -507,14 +507,16 @@ class Planner:
             ),
             default=now + FORECAST_REACH,
         )
-        assessed = []
-        for one, its in zip(fitting, found.places, strict=True):
-            best = best_departure(
-                its, leave, back, one.riding, one.breaks, forecasts, now, end, limits
-            )
-            if self._horizon:
-                best = with_sun(best, forecasts, self._horizon)
-            assessed.append((one, replace(best, wet=wet_road(best.weather, forecasts))))
+        bests = [
+            best_departure(its, leave, back, one.riding, one.breaks, forecasts, now, end, limits)
+            for one, its in zip(fitting, found.places, strict=True)
+        ]
+        if self._horizon:
+            bests = with_sun(bests, forecasts, self._horizon)
+        assessed = [
+            (one, replace(best, wet=wet_road(best.weather, forecasts)))
+            for one, best in zip(fitting, bests, strict=True)
+        ]
         # Equal weather keeps their order: the longest or the best first. Closed rides come last.
         assessed.sort(
             key=lambda pair: (
