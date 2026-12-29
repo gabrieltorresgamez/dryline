@@ -1239,7 +1239,6 @@
               "when": "on Sundays and public holidays, 09:00 to 16:00",
               "source": "https://example.org/",
               "date": "2027-07-01",
-              "days": ["2027-07-03"],
               "arrival": "2027-07-03T09:20:00Z",
               "next_day": null
             }
@@ -1256,7 +1255,6 @@
               "when": "on Saturdays and Sundays",
               "source": "https://example.org/",
               "date": "2027-07-01",
-              "days": ["2027-07-03"],
               "arrival": "2027-07-03T11:00:00Z",
               "next_day": null
             }
