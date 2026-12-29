@@ -62,11 +62,17 @@ def sun_at(point: Point, time: datetime) -> tuple[float, float]:
     return (math.degrees(direction) + 180) % 360, math.degrees(height)
 
 
-def with_sun(found: Assessment, forecasts: Mapping[Cell, Forecast], horizon: Horizon) -> Assessment:
-    """Looks at the start, the middle, and the end of each arrival window (FR12)."""
+def with_sun(
+    found: Sequence[Assessment], forecasts: Mapping[Cell, Forecast], horizon: Horizon
+) -> list[Assessment]:
+    """Looks at the start, the middle, and the end of each arrival window (FR12).
+
+    All rides at once, because each call of `horizon` waits for the other threads many times.
+    """
     times = [
         (one, time)
-        for one in found.weather
+        for ride in found
+        for one in ride.weather
         for time in (one.earliest, one.earliest + (one.latest - one.earliest) / 2, one.latest)
     ]
     suns = [sun_at(one.spot.point, time) for one, time in times]
@@ -94,10 +100,11 @@ def with_sun(found: Assessment, forecasts: Mapping[Cell, Forecast], horizon: Hor
             within = max(one.earliest, time - timedelta.resolution).astimezone(UTC)
             start = within.replace(minute=0, second=0, microsecond=0)
             seen.append(Sun(hours.get(start, NOTHING).sunshine, 0.0, 0.0))
-    weather = tuple(
-        replace(one, sun=mean(seen[3 * i : 3 * i + 3])) for i, one in enumerate(found.weather)
-    )
-    return replace(found, weather=weather)
+    suns_of = (mean(seen[i : i + 3]) for i in range(0, len(seen), 3))
+    return [
+        replace(ride, weather=tuple(replace(one, sun=next(suns_of)) for one in ride.weather))
+        for ride in found
+    ]
 
 
 def mean(suns: Sequence[Sun | None]) -> Sun | None:
