@@ -421,7 +421,8 @@ test("qr6 what is on its way has a place, and nothing moves when it arrives", as
     const found = (await response.json()) as { loops: { forecast: object }[] };
     const dry = { outlook: "dry", has_gaps: false, wet: null, parts: [] };
     for (const { forecast } of found.loops) Object.assign(forecast, dry);
-    await route.fulfill({ response, json: found });
+    // The rarer case, with one more line on the screen.
+    await route.fulfill({ response, json: { ...found, is_partial: true } });
   };
   const top = async (one: Locator) => (await one.boundingBox())!.y;
 
@@ -439,6 +440,7 @@ test("qr6 what is on its way has a place, and nothing moves when it arrives", as
   makeRides();
   const title = page.locator("#loop-title");
   await expect(title).toBeFocused();
+  await expect(page.getByText("Some loops couldn't be loaded")).toBeVisible();
   expect([await top(back), await top(title)], "the ride isn't in its place").toEqual(places);
   expect(await shifted(page), "something moves when the surprise arrives").toBe(before);
 
