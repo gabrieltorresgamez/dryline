@@ -22,7 +22,7 @@ from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
 from starlette.routing import Route
-from starlette.types import Scope
+from starlette.types import Receive, Scope, Send
 
 from dryline.adapters.radar import CORNERS as RADAR_CORNERS
 from dryline.adapters.radar import (
@@ -847,6 +847,23 @@ def in_utc(day: date, clock: time) -> datetime:
     return datetime.combine(day, clock, SWITZERLAND).astimezone(UTC)
 
 
+class Parts(StreamingResponse):
+    """Lasts as long as the search, also if the rider leaves after the first part. Otherwise the
+    address could start another one, and take all places (QR14).
+    """
+
+    def __init__(self, parts: AsyncIterator[str], searching: asyncio.Task[Any]) -> None:
+        headers = {"X-Accel-Buffering": "no"}  # nginx would keep the first part.
+        super().__init__(parts, media_type="application/x-ndjson", headers=headers)
+        self._searching = searching
+
+    async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
+        try:
+            await super().__call__(scope, receive, send)
+        finally:
+            await asyncio.wait({self._searching})
+
+
 def create_app(
     web_dir: Path,
     load_planner: Callable[[], Planner],
@@ -1302,12 +1319,15 @@ def create_app(
         searching = asyncio.create_task(search())
         either: set[asyncio.Future[Any]] = {searching, first}
         await asyncio.wait(either, return_when=asyncio.FIRST_COMPLETED)
-        if first.done() and not searching.done():
+        # If the others failed, the first ones are still worth showing (QR9).
+        if first.done() and (not searching.done() or searching.exception()):
             if await connection.is_disconnected():  # Saves the forecast calls.
+                await asyncio.wait({searching})  # See `Parts`.
                 return Response(status_code=499)
             some = first.result()
             answer = await asyncio.to_thread(ranked, planner, some, leave, back, now, request)
-            if not searching.done():  # Otherwise all of them can be sorted together.
+            # Otherwise all of them can be sorted together.
+            if not searching.done() or searching.exception():
                 answer.has_more = True
                 sent = len(some.suggestions.fitting)
 
@@ -1321,11 +1341,7 @@ def create_app(
                     except Exception:  # The page notices that the second part is missing (QR9).
                         log.exception("the other rides of a search can't be shown")
 
-                return StreamingResponse(
-                    parts(),
-                    media_type="application/x-ndjson",
-                    headers={"X-Accel-Buffering": "no"},  # nginx would keep the first part.
-                )
+                return Parts(parts(), searching)
         found = await searching
         if not found or await connection.is_disconnected():
             return Response(status_code=499)

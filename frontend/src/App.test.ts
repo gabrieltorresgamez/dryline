@@ -854,16 +854,24 @@ test("FR2, FR14: the first loops come early, and the others below them", async (
 });
 
 test.each(["end", "fail"] as const)(
-  "QR9: the first loops stay if the others don't arrive (%s)",
+  "QR9, FR56: the first loops stay if the others don't arrive (%s)",
   async (how) => {
+    vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+    const best_days = [onDay(DAYS[0]!)];
+    answers["/api/suggestions"] = () => Response.json({ ...FOUND, best_days });
     const parts = inParts();
-    await findLoops();
+    render(App);
+    await chooseZurich();
+    await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
+    await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
     parts.send({ loops: [MADE], has_more: true });
     await screen.findByText(/so far/);
     parts[how]();
     const problem = await screen.findByRole("alert");
     expect(text(problem)).toContain("Dryline couldn't make more loops for your start and times.");
     expect(titles()).toHaveLength(2);
+    // Nobody has compared the days of the first ones, so "No ride" would be wrong.
+    expect(cells().slice(0, 2)).toEqual(["Sat 3 Dry", "Sun 4 Unknown"]);
     // Below them, so that they keep their place
     const last = cards().at(-1)!;
     expect(last.compareDocumentPosition(problem) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -3031,6 +3039,23 @@ test("FR20, QR21: at a stop, the rest of the ride gets a new forecast and a drie
 
   await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
   await screen.findByRole("heading", { name: "Klausen" }); // Where the rider was before.
+});
+
+test("FR20, QR9: the first loops still count if the search fails when it is repeated", async () => {
+  answerOwnRides();
+  const parts = inParts();
+  parts.send({ loops: [MADE], has_more: true });
+  const early = answers["/api/generated"]!;
+  answers["/api/generated"] = (body, url) =>
+    JSON.parse(body).end ? Response.json(NONE) : early(body, url);
+  await startTrip(HERE);
+  await screen.findByRole("heading", { name: "The rest of your ride" });
+  answers["/api/generated"] = () => Response.json({}, { status: 500 });
+  await fireEvent.click(screen.getByRole("button", { name: "Whole ride" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "All 2 loops" }));
+  await screen.findByText(/couldn't make more loops for your start/);
+  expect(sent("/api/generated").filter(({ end }) => !end)).toHaveLength(2);
+  expect(screen.getByRole("button", { name: "Show 5 more" })).toBeTruthy();
 });
 
 test("FR20: a ride without trouble stays as it is", async () => {

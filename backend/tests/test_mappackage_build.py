@@ -9,6 +9,7 @@ import os
 import shutil
 import threading
 import zipfile
+from collections.abc import Callable
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -385,9 +386,15 @@ def test_fr8_places_that_only_a_motorway_reaches_are_marked(tmp_path: Path) -> N
     assert [place.get("motorway", False) for place in places] == [True, True, False, False]
 
 
-def send_early(number: int) -> None:
-    """Runs in a helper process."""
-    processes._early.send((number, "rides"))
+def early_and_all(*_: object, first: Callable[[Any], None], **__: object) -> str:
+    first("early")
+    first("early")  # The second time, nobody waits.
+    return "all"
+
+
+def make_early() -> None:
+    """Runs in a helper process. The small map has no round trips."""
+    processes._generator = early_and_all  # type: ignore[assignment]
 
 
 def test_fr2_helper_processes_can_send_rides_before_the_search_is_over(
@@ -395,15 +402,25 @@ def test_fr2_helper_processes_can_send_rides_before_the_search_is_over(
 ) -> None:
     generator = ProcessGenerator(built_package, 1)
 
-    def arrives(number: int) -> bool:
-        came = threading.Event()
-        generator._first[number] = lambda _: came.set()
-        generator._pool.submit(send_early, number).result()
-        generator._pool.submit(send_early, number).result()  # The second time, nobody waits.
-        return came.wait(10)
+    def check_early() -> None:
+        generator._pool.submit(make_early).result()
+        came: list[Any] = []
+        arrived = threading.Event()
+
+        def first(some: object) -> None:
+            came.append(some)
+            arrived.set()
+
+        # The search ends right after the first rides here, so they can come too late.
+        for _ in range(50):
+            every: Any = generator(first=first)
+            assert every == "all"
+            if arrived.wait(0.05):
+                break
+        assert came == ["early"]
 
     try:
-        assert arrives(100)
+        check_early()
         for helper in multiprocessing.active_children():
             helper.kill()
         a, b = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
@@ -413,7 +430,7 @@ def test_fr2_helper_processes_can_send_rides_before_the_search_is_over(
         assert generator(ride, {}, {}, (), (), Roads(), **options).fitting
         assert not early  # Not on the way to another place
         assert not generator._first
-        assert arrives(101)
+        check_early()
     finally:
         generator.close()
 

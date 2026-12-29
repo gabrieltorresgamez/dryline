@@ -816,9 +816,13 @@
       }
     } catch (error) {
       if (current.signal.aborted) return;
-      making = { isBusy: false, count: making.count, added, problem: message(error) };
+      // Those that came before the problem, also in a search that was stopped and repeated.
+      const count = suggestions?.loops.filter((loop) => loop.isGenerated).length ?? 0;
+      making = { isBusy: false, count, added, problem: message(error) };
       if (!isFurther && !leaveTrip) all = suggestions?.loops ?? [];
-      rate();
+      if (count && !isFurther)
+        rate(null); // Nobody has compared their days.
+      else rate();
     }
   }
 
