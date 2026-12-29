@@ -1862,6 +1862,7 @@
 
   /* As wide as there is room, and never cut. */
   .more > :global(.control) {
+    min-width: var(--control-height);
     flex: 1 0 auto;
   }
 

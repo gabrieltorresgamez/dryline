@@ -33,6 +33,14 @@
     background-image: linear-gradient(var(--danger-line) 0 0);
   }
 
+  /* The colours of the system remove the backgrounds. */
+  @media (forced-colors: active) {
+    .warning {
+      padding-left: var(--space-4);
+      border-left: 4px solid;
+    }
+  }
+
   /* The orange of the ring is too weak on yellow. */
   .warning :global(:focus-visible) {
     outline-color: var(--ink);
