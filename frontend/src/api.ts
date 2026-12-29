@@ -334,8 +334,9 @@ export async function* makeLoops(
   days: string[] = [],
   inParts = false,
 ): AsyncGenerator<Suggestions> {
-  const others = shown.map(({ name, waypoints }) => ({
+  const others = shown.map(({ name, waypoints, isGenerated }) => ({
     name,
+    is_picked: !isGenerated,
     stops: waypoints.map(({ lon, lat }) => ({ lon: +lon.toFixed(6), lat: +lat.toFixed(6) })),
   }));
   let isComplete = false;

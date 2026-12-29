@@ -33,6 +33,7 @@ from dryline.core.routing import Leg, NoRouteError, Point, Router
 from dryline.core.squares import (
     STEP_METRES,
     Cell,
+    is_joined,
     out_metres,
     same,
     same_from,
@@ -47,7 +48,9 @@ SHORTEST = 0.45  # Of the maximum, for round trips
 WANTED = 5  # Different round trips in one answer
 MOST_SAME = 0.49
 MOST_SAME_IF_SHORT = 0.8  # With fewer than WANTED, a similar ride is better than none.
-LEAST_RIDES = 3  # Below, rides to a pass and back on the same road fill the list.
+# Below, round trips that look like several rides joined together fill the list, and then rides to
+# a pass and back on the same road.
+LEAST_RIDES = 3
 # Without the road out of the valley. The gate of milestone 5 allows 0.25, and this measure is a
 # little rough.
 MOST_REPEATED = 0.23
@@ -130,6 +133,7 @@ class Shown:
 
     name: str
     stops: tuple[Point, ...]
+    is_picked: bool = False  # By hand, so it doesn't come from a search before
 
 
 @dataclass(frozen=True, slots=True)
@@ -245,6 +249,20 @@ class _Learned:
 
 
 @dataclass(frozen=True, slots=True)
+class _Ridden:
+    """A round trip from the network on its real roads."""
+
+    guess: _Guess
+    parts: Sequence[list[Leg]]
+    legs: Sequence[Leg]
+    steps: list[list[Cell]]
+    cells: frozenset[Cell]
+    repeated: float
+    riding: timedelta
+    is_joined: bool
+
+
+@dataclass(frozen=True, slots=True)
 class _Found:
     suggestion: Suggestion
     cells: frozenset[Cell]
@@ -355,6 +373,10 @@ def generate(
     direct: list[_Found] = []
     # With a dead end. Without the squares around, because there can be many.
     spare: list[tuple[list[list[Cell]], _Found]] = []
+    # Those that look like several rides joined together
+    joined_trips: list[RoundTrip] = []
+    joined: list[tuple[list[list[Cell]], _Found]] = []
+    has_joined = False
     if end and (way := roads.along((0, end))):
         guess = _Guess((0, end), 0, ROUNDEST)
         if one := ready(guess, [way], "direct"):
@@ -372,6 +394,7 @@ def generate(
     taken: list[_Road] = []
     pieces = Pieces()
     pieced: list[Pieced] = []  # The same roads as in the network
+    is_first = all(one.is_picked for one in shown)
     needs_full = not end and len(shown) < WANTED  # Later answers don't need one any more.
     trips = []
     if not end:
@@ -397,14 +420,17 @@ def generate(
         if legs_shown := _legs_of([ride.start, *loop.stops, ride.end or ride.start], router):
             steps_shown = [squares(leg.line) for leg in legs_shown]
             steps_left -= sum(map(len, steps_shown))
+            has_joined |= not end and is_joined([cell for its in steps_shown for cell in its])
             take(_road(steps_shown, is_round=not end), legs_shown)
 
-    def fill() -> list[tuple[_Road, _Found]]:
+    def fill(
+        spare: list[tuple[list[list[Cell]], _Found]], wanted: int
+    ) -> list[tuple[_Road, _Found]]:
         """As many as are missing, those with the shortest dead ends first."""
         chosen: list[tuple[_Road, _Found]] = []
         others = list(taken)
         for cells, other in sorted(spare, key=lambda one: one[1].suggestion.dead_end_metres):
-            if len(found) + len(chosen) >= enough:
+            if len(found) + len(chosen) >= wanted:
                 break
             road = _road(cells)
             if _is_different(road, others):
@@ -414,7 +440,29 @@ def generate(
 
     names = count()
 
-    def add_trips(trips: list[RoundTrip], wanted: int, most_same: float) -> list[RoundTrip]:
+    def ridden(trip: RoundTrip) -> _Ridden | None:
+        """The finished ride, which can differ a little. Nothing if it isn't good enough."""
+        guess = _Guess(trip.order, 0, ROUNDEST)
+        parts = [roads.along(way) for way in guess.ways]
+        if not all(parts):
+            return None
+        whole = [roads.whole(way) for way in guess.ways]
+        legs, steps = [leg for leg, _ in whole], [its for _, its in whole]
+        cells, repeated = _learn(learned, guess, legs, steps)
+        riding = timedelta(seconds=sum(leg.seconds for leg in legs))
+        out = 2 * out_metres(steps) / STEP_METRES / sum(map(len, steps))
+        if (
+            not SHORTEST * most <= riding <= most
+            or out > MOST_SHARED_OUT
+            or repeated - out > MOST_REPEATED * (1 - out)
+        ):
+            return None
+        joined = trip.is_joined or is_joined([cell for its in steps for cell in its])
+        return _Ridden(guess, parts, legs, steps, cells, repeated, riding, joined)
+
+    def add_trips(
+        trips: list[RoundTrip], wanted: int, most_same: float, *, may_join: bool = False
+    ) -> list[RoundTrip]:
         """Those that weren't added, but only because they are like others."""
         nonlocal needs_full
         similar = []
@@ -429,42 +477,35 @@ def generate(
                 AIMS,
                 LEAST_OF_MAXIMUM if needs_full else None,
             )
-            if needs_full and all(one.use < LEAST_OF_MAXIMUM for one in chosen):
+            if needs_full and not may_join and all(one.use < LEAST_OF_MAXIMUM for one in chosen):
                 chosen = chosen[: wanted - len(found) - 1]  # The guesses may find a longer one.
             if not chosen:
                 break
             trips = [one for one in trips if one not in chosen]
             for trip in chosen:
-                guess = _Guess(trip.order, 0, ROUNDEST)
-                parts = [roads.along(way) for way in guess.ways]
-                if not all(parts):
+                its = ridden(trip)
+                if not its:
                     continue
-                whole = [roads.whole(way) for way in guess.ways]
-                legs, steps = [leg for leg, _ in whole], [its for _, its in whole]
-                cells, repeated = _learn(learned, guess, legs, steps)
-                riding = timedelta(seconds=sum(leg.seconds for leg in legs))
-                out = 2 * out_metres(steps) / STEP_METRES / sum(map(len, steps))
-                if (
-                    not SHORTEST * most <= riding <= most
-                    or out > MOST_SHARED_OUT
-                    or repeated - out > MOST_REPEATED * (1 - out)
-                ):
+                if its.is_joined and not may_join:
+                    joined_trips.append(trip)
                     continue
-                road = _road(steps)
+                road = _road(its.steps)
                 if not _is_different(road, taken, most_same):
                     similar.append(trip)
                     continue
-                one = ready(guess, parts, f"network-{len(shown)}-{next(names)}")
+                one = ready(its.guess, its.parts, f"network-{len(shown)}-{next(names)}")
                 if not one:
                     continue
-                metres = _dead_ends([squares(leg.line) for its in parts for leg in its])
-                one = replace(one, dead_end_metres=_out_and_back(steps, metres, repeated))
+                metres = _dead_ends([squares(leg.line) for part in its.parts for leg in part])
+                back = _out_and_back(its.steps, metres, its.repeated)
+                one = replace(one, dead_end_metres=back)
                 if metres:
-                    spare.append((steps, _Found(one, cells, 0.0)))
+                    ends = joined if its.is_joined else spare
+                    ends.append((its.steps, _Found(one, its.cells, 0.0)))
                     continue
-                found.append(_Found(one, cells, riding_quality(one)))
-                take(road, legs)
-                needs_full = needs_full and riding < LEAST_OF_MAXIMUM * most
+                found.append(_Found(one, its.cells, riding_quality(one)))
+                take(road, its.legs)
+                needs_full = needs_full and its.riding < LEAST_OF_MAXIMUM * most
         return similar + trips
 
     used = {one.name for one in shown}
@@ -477,6 +518,24 @@ def generate(
             used.add(made[-1].loop.name)
         return Suggestions(tuple(made), (), (), (), avoids_unknown(most_hours * REACH_PACE))
 
+    if not has_joined:
+        # One of them may stay if no other ride has as many passes. If only one that shares its road
+        # out has as many, the joined one is still better.
+        def rank(one: RoundTrip) -> tuple[float, ...]:
+            return -one.passes, 1 if one.is_joined else 2 * (one.out > 0), -one.quality
+
+        for trip in sorted(trips, key=rank):
+            if not trip.passes:
+                break
+            if its := ridden(trip):
+                if its.is_joined and not trip.is_joined:
+                    continue  # Its place among those with as many passes was wrong.
+                if its.is_joined:
+                    add_trips([trip], 1, MOST_SAME, may_join=True)
+                if found or not its.is_joined:
+                    break
+    joined_trips += [one for one in trips if one.is_joined]
+    trips = [one for one in trips if not one.is_joined]
     trips = add_trips(trips, enough, MOST_SAME)
     if first and not end and 0 < len(found) < enough:
         first(answer([one.suggestion for one in found]))
@@ -486,7 +545,7 @@ def generate(
             break
         # Later answers often fail at first because the loops are like those shown.
         has_any = bool(found or spare)
-        if not end and not has_any and number == NO_EASY_ONE and (is_hurried or not shown):
+        if not end and not has_any and number == NO_EASY_ONE and (is_hurried or is_first):
             if is_hurried:
                 break
             is_hard = True
@@ -500,7 +559,7 @@ def generate(
         ):
             break
         if spare and (roads.asked >= FILLING * most_routes or number >= FILLING * most_calculated):
-            filling = fill()
+            filling = fill(spare, enough)
             if is_filling and len(found) + len(filling) >= enough:
                 break
             if not is_filling and len(found) + len(filling) < enough:
@@ -542,6 +601,9 @@ def generate(
             if not end:
                 metres = _dead_ends([squares(leg.line) for its in parts for leg in its])
                 one = replace(one, dead_end_metres=_out_and_back(steps, metres, repeated))
+                if is_joined([cell for its in steps for cell in its]):
+                    joined.append((steps, _Found(one, cells, 0.0)))
+                    continue
                 if metres:
                     spare.append((steps, _Found(one, cells, 0.0)))
                     if is_filling:
@@ -551,14 +613,22 @@ def generate(
             needs_full = needs_full and not is_full
             if not end:
                 take(road, legs)
-    for road, other in fill():
+    for road, other in fill(spare, enough):
         found.append(other)
         take(road, other.suggestion.legs)
     needs_full = False
     if not end:
         trips = add_trips(trips, enough, MOST_SAME)
-    if not end and not shown and len(found) < WANTED:
-        add_trips(trips, WANTED, MOST_SAME_IF_SHORT)
+        if is_first:
+            add_trips(trips, WANTED - len(shown), MOST_SAME_IF_SHORT)
+        least = LEAST_RIDES - len(shown)
+        rest = add_trips(joined_trips, least, MOST_SAME, may_join=True)
+        if is_first:
+            add_trips(rest, least, MOST_SAME_IF_SHORT, may_join=True)
+        for road, other in fill(spare + joined, least):
+            found.append(other)
+            take(road, other.suggestion.legs)
+    if not end and is_first and len(found) < least:
         for most_same in (MOST_SAME, MOST_SAME_IF_SHORT):
             passes_near = (
                 i
@@ -568,7 +638,7 @@ def generate(
                 and (not is_hurried or roads.asked < most_routes or (0, i) in roads.usual)
             )
             for goal, there in _best_passes(roads, passes_near, flat, most):
-                if len(found) >= LEAST_RIDES:
+                if len(found) >= least:
                     break
                 back = roads.along((goal, 0))
                 road = _Road(roads.whole((0, goal))[1], wide(roads.whole((0, goal))[1]))
