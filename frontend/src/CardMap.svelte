@@ -7,15 +7,27 @@
   import type { Position } from "./api";
   import { cardMap, OUTLINE, ROUTE } from "./cardmap";
 
-  let { line }: { line: Position[] } = $props();
+  let {
+    line,
+    others = [],
+    here = null,
+    height = 140,
+  }: {
+    line: Position[];
+    /** Behind it, in grey. */
+    others?: Position[][];
+    /** Where the rider is. Then the end is marked instead of the start. */
+    here?: Position | null;
+    height?: number;
+  } = $props();
 
-  const HEIGHT = 140;
+  const OTHER = "#605d52"; // As on the large map
   const NEAR = "300px"; // About one card before it comes into sight
   let width = $state(0);
   let isNear = $state(false);
   let missing = $state(""); // The address that failed
   let there = $state(""); // The one that has loaded
-  const map = $derived(width ? cardMap(line, width, HEIGHT) : null);
+  const map = $derived(width ? cardMap(line, width, height, others, here) : null);
 
   /** Only the areas that the rider gets to see are asked for. */
   function watch(node: HTMLElement) {
@@ -36,7 +48,8 @@
 <span
   class="map"
   role="img"
-  aria-label="Small map of the whole ride"
+  aria-label={here ? "Small map of the way on" : "Small map of the whole ride"}
+  style:height="{height}px"
   bind:clientWidth={width}
   {@attach watch}
 >
@@ -54,10 +67,19 @@
         />
       {/key}
     {/if}
-    <svg viewBox="0 0 {width} {HEIGHT}" aria-hidden="true">
+    <svg viewBox="0 0 {width} {height}" aria-hidden="true">
+      {#each map.others as points, i (i)}
+        <polyline {points} class="other" stroke={OTHER} stroke-width="3" />
+      {/each}
       <polyline points={map.points} stroke={OUTLINE} stroke-width="6" />
       <polyline points={map.points} stroke={ROUTE} stroke-width="3" />
-      <circle cx={map.start[0]} cy={map.start[1]} r="6" fill={OUTLINE} stroke="#fff" />
+      {#if map.here}
+        <circle cx={map.end[0]} cy={map.end[1]} r="5" fill="#fff" stroke={OUTLINE} />
+        <circle cx={map.here[0]} cy={map.here[1]} r="10" fill="#fff" stroke={OUTLINE} />
+        <circle cx={map.here[0]} cy={map.here[1]} r="4" fill={OUTLINE} stroke={OUTLINE} />
+      {:else}
+        <circle cx={map.start[0]} cy={map.start[1]} r="6" fill={OUTLINE} stroke="#fff" />
+      {/if}
     </svg>
   {/if}
 </span>
@@ -66,7 +88,6 @@
   .map {
     position: relative;
     display: block;
-    height: 140px;
     overflow: hidden;
     background: #f3f1ec; /* As the map */
   }
@@ -98,6 +119,10 @@
 
   :global([data-theme$="dark"]) .there {
     opacity: 0.45;
+  }
+
+  :global([data-theme$="dark"]) .other {
+    stroke: #b5ae9f;
   }
 
   polyline {

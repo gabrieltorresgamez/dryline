@@ -12,8 +12,7 @@
     passes: PassStatus[];
     start: Position;
     busy: boolean;
-    /** Not for the rest of a ride that has begun. */
-    onplan: (() => void) | null;
+    onplan: () => void;
   } = $props();
 
   const REACH_KM = 40;
@@ -42,11 +41,9 @@
           </li>
         {/each}
       </ul>
-      {#if onplan}
-        <button id="plan-closed" type="button" class="control" disabled={busy} onclick={onplan}>
-          Plan with closed passes
-        </button>
-      {/if}
+      <button id="plan-closed" type="button" class="control" disabled={busy} onclick={onplan}>
+        Plan with closed passes
+      </button>
     {/snippet}
   </Warning>
 {/if}

@@ -3,6 +3,7 @@ import { readFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { expect, type Locator, type Page, type Route, test } from "@playwright/test";
 import type { AxeResults } from "axe-core";
+import { toLink } from "../src/link";
 
 const AXE = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
 const THEMES = ["light", "dark", "hc-light", "hc-dark"];
@@ -612,5 +613,180 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   expect(await shifted(page), "something moves when a sign opens").toBe(before);
   await page.keyboard.press("Escape");
   await expect(sign).toBeFocused();
+  expect(wrong).toEqual([]);
+});
+
+const NOW = "2027-07-03T12:00:00+02:00";
+const at = (time: string) => `2027-07-03T${time}:00+02:00`;
+/** Made up, so that the test doesn't depend on the weather, the season, or the time of the day. */
+function rideWith(id: string, departure: string, back: string, storm = false) {
+  const part = {
+    ...{ rain: 0, least_rain: 0, rain_probability: 5, temperature: 14, warmest: 18, gusts: 15 },
+    ...{ wind: 8, wind_from: 250, sun: "sunny", ice: false, strong_gusts: false },
+    ...{ thunderstorm: false, is_complete: true },
+  };
+  const wet = { ...part, rain: 4.2, least_rain: 1, rain_probability: 70, thunderstorm: true };
+  const pass = { name: "Klausen", status: "open", source: "https://example.org/pass" };
+  return {
+    ...{ id, name: "Direct way", description: "", draft: false, metres: 120_000 },
+    ...{
+      riding_seconds: id === "direct" ? 7200 : 10_800,
+      break_seconds: 1800,
+      unknown_heights: [],
+      possible_closures: [],
+    },
+    ...{ disruptions: [], closed_road: null, waypoints: [], fuel: null },
+    passes: [{ ...pass, date: "2027-07-01", expires: "2027-07-31", lon: 8.85, lat: 46.87 }],
+    places: [
+      {
+        ...{ kind: "fuel", name: "Shell", lon: 8.64, lat: 46.88, metres: 20_000 },
+        ...{ opening_hours: "24/7", is_open: true },
+      },
+    ],
+    line: [
+      [8.65, 47.02],
+      [8.85, 46.87],
+      [8.54, 47.38],
+    ],
+    forecast: {
+      ...{ departure, back, outlook: storm ? "over" : "dry", over: storm ? ["rain"] : [] },
+      ...{ is_old: false, has_gaps: false, is_beyond: false, fetched: at("11:30") },
+      ...{ top_height: 1948, top_temperature: 14, wet: null, sunset: null, sunrise: null },
+      rank: [storm ? 2 : 0, 0, storm ? 1 : 0, 0, 0, 0],
+      parts: [
+        { ...(storm ? wet : part), from_metres: 0, to_metres: 60_000 },
+        { ...part, from_metres: 60_000, to_metres: 120_000 },
+      ].map((one) => ({ ...one, earliest: at("12:45"), latest: at("13:15") })),
+    },
+  };
+}
+const answerWith = (...loops: object[]) => ({
+  ...{ loops, shortest: null, closed: [], unknown: [], avoids_unknown: false, available: 1 },
+  closures_checked: at("11:55"),
+});
+
+test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page, context }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await context.grantPermissions(["geolocation"]);
+  await context.setGeolocation({ longitude: 8.65, latitude: 47.02 });
+  await page.clock.setFixedTime(NOW);
+  let release = () => {};
+  let isFailing = false;
+  let isStormy = true;
+  const isOpened = { is: false };
+  await page.route("**/api/{rides,generated,days}", async (route) => {
+    const url = route.request().url();
+    if (url.endsWith("/days")) return route.fulfill({ json: [] });
+    if (!isOpened.is)
+      // A shared ride, before the stop
+      return route.fulfill({ json: answerWith(rideWith("own", at("10:00"), at("16:00"))) });
+    if (url.endsWith("/rides") && !(route.request().postDataJSON() as { back: unknown }).back)
+      await new Promise<void>((resolve) => (release = resolve));
+    if (isFailing) return route.abort();
+    const isWay = url.endsWith("/generated");
+    const back = isWay ? "14:10" : "15:30";
+    const json = answerWith(
+      rideWith(isWay ? "direct" : "own", at("12:00"), at(back), isStormy && !isWay),
+    );
+    await route.fulfill({ json });
+  });
+
+  const ride = {
+    ...{ start: { name: "Zürich main station", position: [8.5402, 47.3782] }, end: null },
+    ...{ date: "2027-07-03", leave: "10:00", back: "17:00", maxRidingMinutes: 360 },
+    ...{ breakMinutes: null, fuel: null, limits: { rain: 0, temperature: 5, gusts: 60 } },
+    roads: { curviness: "most", motorways: false, tolls: true, unpaved: false },
+  };
+  const own = {
+    ...{ name: "Klausen", publicName: "Klausen", end: null, privatePlaces: [], notes: [] },
+    waypoints: [{ name: "Klausen", position: [8.85, 46.87], isPublic: true }],
+  };
+  const saved = {
+    ...{ id: "one", name: "Klausen", isFavourite: true, loaded: at("08:40"), hash: null },
+    found: answerWith(rideWith("own", at("10:00"), at("16:00"))),
+    plan: { own, ride },
+  };
+  await page.addInitScript(
+    (saved) => localStorage.setItem("dryline-rides", JSON.stringify([saved])),
+    saved,
+  );
+  await page.goto("/");
+  isOpened.is = true;
+  const title = page.locator("#trip-title");
+  const named = (name: string | RegExp) => page.getByRole("button", { name });
+  await page.locator("#saved-title").press("Enter");
+  await press(page, named(/^Klausen 120 km/), title);
+  await expect(title).toHaveText("Check the weather before you go on");
+  await checkAccessibility(page, "stop before the check");
+
+  const head = page.locator("[aria-labelledby=trip-title] > .head");
+  /** Presses it, and looks at the screen while it waits and when the answer is there. */
+  const check = async (button: Locator) => {
+    await button.focus();
+    const before = await shifted(page);
+    await page.keyboard.press("Enter");
+    await expect(head.locator("p")).toHaveText("Checking…");
+    await expect(button).toBeFocused();
+    await page.waitForTimeout(700); // Later, the browser blames the page.
+    const place = await head.evaluate((one) => one.clientHeight);
+    expect(await shifted(page), "something moves while it checks").toBe(before);
+    release();
+    await expect(title).toBeFocused();
+    await expect(title).toBeInViewport({ ratio: 1 });
+    expect(await head.evaluate((one) => one.clientHeight)).toBe(place);
+    expect(await shifted(page), "something moves when the answer arrives").toBe(before);
+    await expect(head).toBeInViewport({ ratio: 1 });
+  };
+  await check(page.locator("div.bar .primary"));
+  await expect(title).toHaveText("Thunderstorm on the Klausen around 12:45");
+  const [first, second] = [0, 1].map((i) => page.getByRole("radio").nth(i));
+  await expect(first!).toBeChecked();
+  await checkAccessibility(page, "stop with a storm ahead");
+  const bar = page.locator("div.bar");
+  const height = (await bar.boundingBox())!.height;
+  await first!.focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(second!).toBeChecked();
+  await expect(named("Go on as planned")).toBeVisible();
+  expect((await bar.boundingBox())!.height, "the bar changes its height").toBe(height);
+  await page.keyboard.press("ArrowUp");
+  await press(page, named("Take the shorter way"), named("Save GPX file"));
+  await checkAccessibility(page, "stop with the way for the navigation");
+
+  isFailing = true;
+  await check(named("Check again"));
+  await expect(title).toHaveText(/^No connection/);
+  await checkAccessibility(page, "stop without a network");
+  isFailing = isStormy = false;
+  await check(page.locator("div.bar .primary"));
+  await expect(title).toHaveText("Dry all the way home");
+  await checkAccessibility(page, "stop with a dry way home");
+  isOpened.is = false;
+  await press(page, named("Whole ride"), page.locator("#own-title"));
+
+  // The same from a link, whose error was out of sight before (#231).
+  const link = toLink(
+    {
+      ...{ name: "Sunday ride", meeting: "Zürich main station", end: null, date: "2027-07-03" },
+      ...{ time: "10:00", breakMinutes: null, isFromLoop: true },
+      roads: { curviness: "most", motorways: false, tolls: true, unpaved: false },
+      stops: [
+        [8.54, 47.378],
+        [8.85, 46.87],
+        [8.54, 47.378],
+      ],
+    },
+    new URL("/", page.url()).href,
+  );
+  await page.goto(link);
+  const update = named("On the way? Check from here");
+  await expect(update).toBeEnabled();
+  isOpened.is = isFailing = true;
+  await press(page, update, title);
+  await check(page.locator("div.bar .primary"));
+  await expect(title).toHaveText(/^No connection/);
+  isOpened.is = false;
+  await press(page, named("Whole ride"), page.locator("#shared-title"));
   expect(wrong).toEqual([]);
 });
