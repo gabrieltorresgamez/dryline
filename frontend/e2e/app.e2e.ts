@@ -579,7 +579,7 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
       ...closed[0],
       name: "Banpass",
       status: "unknown",
-      ban: { ...ban, days: [date], next_day: free },
+      ban: { ...ban, next_day: free },
     };
     const passes_closed = date === free ? closed : [...closed, banned];
     const avoids_unknown = !isAhead && !include_unknown;

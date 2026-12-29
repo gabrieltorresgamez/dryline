@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
 
+from dryline.core.bans import Ban
 from dryline.core.closures import (
     Closure,
     as_if_open,
@@ -82,7 +83,8 @@ def own_ride(
         closed = [name for name in crossed if known[name].state == "closed"]
         closed += [one.name for one in banned]
         closed += [name for name in found.avoided if name in crossed]
-        place = _first_closed(ride.planned, closed, passes, relevant)
+        bans = {name: passes[name].ban for name in closed if known[name].state != "closed"}
+        place = _first_closed(ride.planned, closed, passes, relevant, bans)
         found = replace(found, closed_on_plan=place)
     return found, known
 
@@ -137,10 +139,13 @@ def _first_closed(
     closed: Sequence[str],
     passes: Mapping[str, Pass],
     closures: Sequence[Closure],
+    bans: Mapping[str, Ban | None],
 ) -> ClosedPlace | None:
     places = [
         ClosedPlace(
-            passes[name].name, metres_along(line, [passes[name].point], MAX_PASS_DISTANCE_METRES)
+            passes[name].name,
+            metres_along(line, [passes[name].point], MAX_PASS_DISTANCE_METRES),
+            bans.get(name),
         )
         for name in closed
     ]
