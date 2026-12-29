@@ -149,10 +149,10 @@
 
   /* Only when it opens. It closes at once. */
   #settings:popover-open {
-    transform-origin: top;
+    transform-origin: top right; /* Where its button is */
     transition:
-      opacity 160ms cubic-bezier(0.23, 1, 0.32, 1),
-      scale 160ms cubic-bezier(0.23, 1, 0.32, 1);
+      opacity 160ms var(--ease-out),
+      scale 160ms var(--ease-out);
 
     @starting-style {
       opacity: 0;

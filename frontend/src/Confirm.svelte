@@ -91,8 +91,8 @@
   dialog[open],
   dialog[open]::backdrop {
     transition:
-      opacity 200ms cubic-bezier(0.23, 1, 0.32, 1),
-      scale 200ms cubic-bezier(0.23, 1, 0.32, 1);
+      opacity 200ms var(--ease-out),
+      scale 200ms var(--ease-out);
 
     @starting-style {
       opacity: 0;

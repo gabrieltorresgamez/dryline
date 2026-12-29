@@ -122,6 +122,17 @@
     cursor: pointer;
   }
 
+  /* Shows that the tap was noticed, as on the other buttons (QR21). */
+  @media (prefers-reduced-motion: no-preference) {
+    .days button {
+      transition: scale 140ms var(--ease-out);
+    }
+
+    .days button:active:enabled {
+      scale: 0.97;
+    }
+  }
+
   .days button[aria-pressed="true"] {
     z-index: 1; /* Its neighbours overlap it, and have a background under the pointer. */
     border-color: var(--ink);
