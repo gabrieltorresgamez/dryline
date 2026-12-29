@@ -763,33 +763,35 @@
         found: bestOf(rated, isFurther ? week.found : left.best_days, ...more),
       };
     };
-    try {
-      const made = await makeLoops(
-        asked,
-        asked.end ? [] : (isFurther ? all : kept()).slice(0, MOST_SHOWN),
-        current.signal,
-        rated,
-      );
-      if (current.signal.aborted) return;
-      rate(made.best_days);
+    const add = (made: Suggestions, isLater: boolean) => {
+      const isBusy = !!made.has_more;
+      if (!isBusy) rate(made.best_days);
       const more = made.loops.length;
-      making = { isBusy: false, count: count + more, added: isFurther ? more : added, problem: "" };
+      making = {
+        isBusy,
+        count: making.count + more,
+        added: isFurther ? more : added,
+        problem: "",
+      };
       if (!suggestions) return;
       const now = Date.now();
+      const isLast = isFurther || isLater;
       // The last ones that were added stay marked if there are no others.
-      const before = kept().map((loop) => (more ? { ...loop, isNew: false } : loop));
-      const fresh = made.loops.map((loop) => ({ ...loop, isNew: isFurther }));
+      const before = (isLater ? suggestions.loops : kept()).map((loop) =>
+        more ? { ...loop, isNew: false } : loop,
+      );
+      const fresh = made.loops.map((loop) => ({ ...loop, isNew: isLast }));
       // The direct way can be what is left of the ride anyway.
       const isNew = (loop: Loop) =>
         loop.id !== "direct" || !before.some((one) => Math.abs(one.metres - loop.metres) < 200);
       // A further search doesn't always meet the same unknown roads.
-      made.avoids_unknown ||= isFurther && suggestions.avoids_unknown;
+      made.avoids_unknown ||= isLast && suggestions.avoids_unknown;
       const others = { ...made, loops: leaveTrip ? fresh.filter(isNew) : fresh };
       suggestions = together(
         aged({ ...suggestions, loops: before }, now),
         aged(others, now),
         asked,
-        isFurther,
+        isLast,
       );
       if (!leaveTrip) all = isFurther ? [...all, ...fresh] : suggestions.loops;
       if (view !== "loops") return;
@@ -797,11 +799,30 @@
       const same = found.loops.find((loop) => loop.id === selected?.id);
       selected = same ?? found.loops[0] ?? null;
       if (!same && isOpen) void closeLoop("loops-title"); // Not another one in its place.
+    };
+    try {
+      const parts = makeLoops(
+        asked,
+        asked.end ? [] : (isFurther ? all : kept()).slice(0, MOST_SHOWN),
+        current.signal,
+        rated,
+        !isFurther && !asked.end && !surprises, // A surprise is one of all loops.
+      );
+      let isLater = false; // The first ones are in the list already.
+      for await (const made of parts) {
+        if (current.signal.aborted) return;
+        add(made, isLater);
+        isLater = true;
+      }
     } catch (error) {
       if (current.signal.aborted) return;
+      // Those that came before the problem, also in a search that was stopped and repeated.
+      const count = suggestions?.loops.filter((loop) => loop.isGenerated).length ?? 0;
       making = { isBusy: false, count, added, problem: message(error) };
       if (!isFurther && !leaveTrip) all = suggestions?.loops ?? [];
-      rate();
+      if (count && !isFurther)
+        rate(null); // Nobody has compared their days.
+      else rate();
     }
   }
 

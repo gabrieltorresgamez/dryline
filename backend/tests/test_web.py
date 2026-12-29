@@ -369,6 +369,7 @@ def test_qr3_too_many_waiting_searches_are_refused_and_abandoned_ones_skipped(
             *,
             others_waiting: int = 0,
             shown: tuple[Shown, ...] = (),
+            first: Callable[[Found], None] | None = None,
         ) -> Found:
             starts.append(others_waiting > 0)
             begun.release()
@@ -455,6 +456,7 @@ def test_fr2_a_busy_server_does_not_say_that_there_are_no_loops(
             *,
             others_waiting: int = 0,
             shown: tuple[Shown, ...] = (),
+            first: Callable[[Found], None] | None = None,
         ) -> Found:
             release.wait(10)
             found = self.find(ride, leave)

@@ -1,5 +1,5 @@
 import random
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise, permutations
 from typing import Any, ClassVar
@@ -125,6 +125,7 @@ def search(
     end: Point | None = None,
     shown: Sequence[Shown] = (),
     stations: Sequence[Point] = STATIONS,
+    first: Callable[[Suggestions], None] | None = None,
 ) -> Suggestions:
     pause = None if breaks is None else breaks * HOUR
     ride = Ride(START, DAY, window * HOUR, hours * HOUR, pause, include_unknown, end)
@@ -139,6 +140,7 @@ def search(
         height,
         others_waiting=others_waiting,
         shown=shown,
+        first=first,
     )
 
 
@@ -874,3 +876,20 @@ def test_fr2_similar_round_trips_only_fill_a_list_that_is_too_short() -> None:
     many = make(5, router=GridRoads())
     assert len(many) == WANTED
     assert all(shared(one, other) < 0.5 for one, other in permutations(many, 2))
+
+
+def test_fr2_the_first_rides_come_early_and_stay_the_first_ones() -> None:
+    passes = [(LEFT, OPEN), (RIGHT, OPEN), (WEST, OPEN), (SOUTH, OPEN)]
+    roads = (*RING, (HOME, WEST), (HOME, SOUTH))
+    early: list[Suggestions] = []
+    found = few(FewRoads(*roads), *passes, first=early.append)
+    ((one,),) = [some.fitting for some in early]
+    assert len(found) == 3
+    assert found[0] == one  # Also with the same name
+    assert found == few(FewRoads(*roads), *passes)  # It changes nothing else.
+
+    never: list[Suggestions] = []
+    assert len(search(7, first=never.append).fitting) == WANTED  # All of them are ready at once.
+    assert search(4, end=END, first=never.append).fitting
+    assert few(FewRoads((HOME, WEST)), (WEST, OPEN), first=never.append)  # No round trip at all
+    assert not never
