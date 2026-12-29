@@ -854,6 +854,15 @@ def test_fr2_there_and_back_is_only_said_if_the_way_home_is_the_same_road() -> N
     assert few(OtherWayHome((HOME, WEST)), (WEST, OPEN)) == ()
 
 
+def test_fr2_a_ride_there_and_back_has_the_name_of_its_pass_also_with_another_stop() -> None:
+    names = ("", "Furka", "")
+    stops = tuple(Waypoint(name, at((10.0 * i, 0.0))) for i, name in enumerate(names))
+    leg = StraightRoads().leg(between(START, at(WEST)))
+    for some in (stops[1:], stops[:2]):
+        ride = Suggestion(Loop("back-1", "", "", False, (), some), (), (leg,), HOUR, 0 * HOUR, some)
+        assert _named(ride, {}, [Waypoint("", START)], 0).loop.name == "There and back over Furka"
+
+
 def test_fr2_similar_round_trips_only_fill_a_list_that_is_too_short() -> None:
     a, b, top = (20.0, 20.0), (36.0, 0.0), (36.0, 16.0)
     router = FewRoads((HOME, a), (a, b), (b, HOME), (a, top), (top, b))

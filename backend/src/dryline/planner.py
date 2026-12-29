@@ -28,6 +28,7 @@ from dryline.core.own import OwnRide, check_total, follow, own_ride
 from dryline.core.places import Place, Station, Town, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
+from dryline.core.squares import out_metres, squares
 from dryline.core.sun import Horizon, advantage, with_sun
 from dryline.core.weather import Forecasts
 
@@ -346,6 +347,7 @@ class Planner:
         closures = self._closures.current
         router = _Remembering(self._router(roads), ways)
         spots_of = cache(lambda legs: spots(legs, self._height))
+        same_road = cache(lambda legs: out_metres([squares(leg.line) for leg in legs]))
         found = []
         for rides in days:
             for ride in rides:
@@ -362,7 +364,10 @@ class Planner:
                 # A ride that ends later than the day also has the closures of that time.
                 if not known or one.riding + one.breaks <= ride.back - ride.leave:
                     known = its
-                ones.append(replace(one, loop=replace(one.loop, id=str(i))))
+                # With a single way, the way out and the way home would be the same one (FR14).
+                out = same_road(one.legs) if len(one.legs) > 1 else 0.0
+                loop = replace(one.loop, id=str(i))
+                ones.append(replace(one, loop=loop, dead_end_metres=out))
             places = tuple(spots_of(one.legs) for one in ones)
             found.append(
                 Found(Suggestions(tuple(ones), (), (), ()), places, passes, known, checked)
