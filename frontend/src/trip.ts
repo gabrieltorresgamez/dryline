@@ -129,7 +129,7 @@ function closedOnPlan(way: Loop): string | undefined {
   const place = way.closed_on_plan;
   if (!place || isClosed(way)) return undefined; // Then its own warnings say it.
   return place.name
-    ? `The ${place.name} is closed`
+    ? `The ${place.name} is closed${place.ban ? ` to motorcycles ${place.ban.when}` : ""}`
     : `A road is closed ${inKilometres(place.metres)}`;
 }
 

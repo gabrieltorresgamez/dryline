@@ -418,6 +418,17 @@ test("FR56, QR18: without an answer the days are unknown, and the list stays as 
   expect(screen.getAllByRole("button", { name: /Details/ })).toHaveLength(2);
 });
 
+test("FR61, FR56: a tap on another day also shows the passes with a ban on that day", async () => {
+  await findOnSaturday();
+  expect(screen.queryByText(/^Closed on this day/)).toBeNull();
+  const passes_closed = [{ ...BANNED, ban: BAN }];
+  const loops = [{ ...MADE, id: "1" }];
+  answers["/api/day"] = () => Response.json({ ...FOUND, loops, passes_closed });
+  await fireEvent.click(bar().getByRole("button", { name: /Sun 4/ }));
+  const box = (await screen.findByText(/^Closed on this day/)).closest(".warning")!;
+  expect(text(box)).toContain("Weissenstein: on Sundays");
+});
+
 test("FR56: the days of the first loops stay if no others can be made", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: NOON });
   const best_days = [onDay(DAYS[0]!), onDay(DAYS[1]!, { checked: "2027-07-03T06:00Z" })];
@@ -1304,7 +1315,7 @@ test("FR61: a pass with a ban on that day is named above the loops, with the nex
   const answer = (body: string, loops: Loop[]) => {
     const day: string = JSON.parse(body).date;
     searched.push(day);
-    const ban = { ...BAN, days: [day], next_day: "2030-01-07" };
+    const ban = { ...BAN, next_day: "2030-01-07" };
     // One that is closed anyway wouldn't be there on the other day either.
     const all = [
       { ...BANNED, ban },
@@ -1336,7 +1347,7 @@ test("FR61: a pass with a ban on that day is named above the loops, with the nex
 });
 
 test("FR61, FR21: a ride says which ban it goes around, and the file says what is banned", async () => {
-  const ban = { ...BAN, days: [] };
+  const ban = BAN;
   answers["/api/suggestions"] = () => Response.json({ ...FOUND, loops: [] });
   const avoided = [{ ...BANNED, ban }];
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [{ ...MADE, avoided }] });
@@ -3681,6 +3692,16 @@ test("FR20, QR18, FR21: a closed pass on the planned way comes first, and the wa
   expect(screen.queryByText(/Dry all the way home|Stay on your ride/)).toBeNull();
   await press("Take the way around");
   expect(await screen.findByRole("button", { name: "Save GPX file" })).toBeTruthy();
+});
+
+test("FR20, FR61: a ban on the planned way says when, since when, and who says so", async () => {
+  answerOnTheWay({ ...AROUND, closed_on_plan: { ...AROUND.closed_on_plan!, ban: BAN } });
+  await openTrip();
+  await check();
+  expect(tripTitle()).toBe(`The Klausen is closed to motorcycles ${BAN.when}`);
+  const source = screen.getByRole("link", { name: "source for the ban" });
+  expect(source.getAttribute("href")).toBe(BAN.source);
+  expect(text(source.parentElement!)).toContain("As of 29 December 2026");
 });
 
 test("FR20, QR18: a closed road says how far it is, unless the way itself is closed", async () => {
