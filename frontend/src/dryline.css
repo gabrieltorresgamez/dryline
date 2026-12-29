@@ -125,7 +125,7 @@ label {
   height: var(--control-height);
   padding: 0 var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--canvas);
   color: var(--ink);
   font: var(--text-meta);
@@ -159,7 +159,7 @@ button.control:active:enabled {
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--canvas-soft);
   box-shadow: inset 0 0 0 1px var(--hairline);
 }
@@ -189,7 +189,7 @@ button.control:active:enabled {
 /* Quieter than the button that starts the search. */
 .segments input:checked + span {
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   background: var(--canvas);
   font-weight: 600;
 }
@@ -197,7 +197,7 @@ button.control:active:enabled {
 .segments input:focus-visible + span {
   outline: 2px solid var(--accent);
   outline-offset: -4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
 }
 
 /* A switch, such as a layer of the map. */
@@ -286,7 +286,7 @@ button.plus[aria-expanded="true"]::before {
 /* Fields that most riders set once. The summary says what is in them. */
 .fold {
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
 }
 
 .fold > summary {
@@ -298,6 +298,12 @@ button.plus[aria-expanded="true"]::before {
   font: var(--text-meta-small);
   font-weight: 500;
   cursor: pointer;
+}
+
+/* Inside, because its lower corners are square while it is open. */
+.fold > summary:focus-visible {
+  outline-offset: -4px;
+  border-radius: var(--radius);
 }
 
 /* Safari would add its own arrow. */
@@ -377,6 +383,6 @@ button.plus[aria-expanded="true"]::before {
 .problem {
   padding: var(--space-3);
   border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius);
   font: var(--text-meta);
 }

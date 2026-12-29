@@ -113,7 +113,7 @@
 
   .warnings {
     display: grid;
-    gap: var(--space-4);
+    gap: var(--space-3);
   }
 
   .content {

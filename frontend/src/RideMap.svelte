@@ -598,7 +598,7 @@
     max-width: 24rem;
     padding: var(--space-3);
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--canvas);
     font: var(--text-meta);
   }
@@ -625,10 +625,34 @@
     pointer-events: none;
   }
 
+  /* Like the switches beside it. */
+  .map :global(.maplibregl-ctrl-group) {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--canvas);
+    box-shadow: none;
+  }
+
   /* Gloves need larger controls than MapLibre's 29 px. */
   .map :global(.maplibregl-ctrl-group button) {
     width: var(--control-height);
     height: var(--control-height);
+  }
+
+  .map :global(.maplibregl-ctrl-group button:first-child) {
+    border-radius: var(--radius) var(--radius) 0 0;
+  }
+
+  .map :global(.maplibregl-ctrl-group button:last-child) {
+    border-top: 1px solid var(--hairline);
+    border-radius: 0 0 var(--radius) var(--radius);
+  }
+
+  /* Instead of MapLibre's blue one. Inside, because the switches are close. */
+  .map :global(.maplibregl-ctrl-group button:focus-visible) {
+    outline: 2px solid var(--accent);
+    outline-offset: -4px;
+    box-shadow: none;
   }
 
   .map :global(.maplibregl-ctrl-attrib) {
@@ -637,8 +661,24 @@
   }
 
   .map :global(.maplibregl-popup-content) {
+    border-radius: var(--radius);
     color: #201515;
     font: var(--text-meta-small);
+  }
+
+  /* At the edge of the map, the tip is at a corner. It needs a straight edge, so the box moves. */
+  .map
+    :global(
+      :is([class*="anchor-top-left"], [class*="anchor-bottom-left"]) .maplibregl-popup-content
+    ) {
+    margin-left: calc(-1 * var(--radius));
+  }
+
+  .map
+    :global(
+      :is([class*="anchor-top-right"], [class*="anchor-bottom-right"]) .maplibregl-popup-content
+    ) {
+    margin-right: calc(-1 * var(--radius));
   }
 
   .map :global(.maplibregl-ctrl-attrib a) {
@@ -647,7 +687,6 @@
   }
 
   :global([data-theme$="dark"]) .map {
-    & :global(.maplibregl-ctrl-group),
     & :global(.maplibregl-ctrl.maplibregl-ctrl-attrib),
     & :global(.maplibregl-popup-content) {
       background: var(--canvas);

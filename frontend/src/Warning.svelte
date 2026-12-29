@@ -21,13 +21,15 @@
     display: flex;
     gap: var(--space-3);
     padding: var(--space-3) var(--space-4);
-    border-left: 4px solid var(--caution-line);
-    background: var(--caution);
+    padding-left: calc(var(--space-4) + 4px);
+    border-radius: var(--radius);
+    /* A border would bend around the corners. */
+    background: linear-gradient(var(--caution-line) 0 0) no-repeat 0 / 4px 100% var(--caution);
   }
 
   .danger {
-    border-color: var(--danger-line);
-    background: var(--danger);
+    background-color: var(--danger);
+    background-image: linear-gradient(var(--danger-line) 0 0);
   }
 
   /* The orange of the ring is too weak on yellow. */

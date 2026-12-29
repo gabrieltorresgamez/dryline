@@ -57,7 +57,7 @@
     justify-items: center;
     gap: 0.25rem;
     padding: 0.25rem;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--canvas-soft);
     font: var(--text-meta-small);
     font-weight: 600;
