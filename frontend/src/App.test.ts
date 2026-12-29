@@ -1109,6 +1109,18 @@ test("FR2: a made loop says how far it goes there and back on the same road", as
   expect(screen.getAllByText("6 km there and back on the same road.")).toHaveLength(1);
 });
 
+test("FR2: a ride to a pass and back says so, and isn't called a loop", async () => {
+  const back = { ...MADE, id: "back-4", name: "There and back over Ricken", dead_end_metres: 45e3 };
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [back] });
+  await findLoops();
+  const card = await screen.findByRole("button", { name: new RegExp(back.name) });
+  expect(text(card)).toContain("45 km there and back on the same road.");
+  expect(screen.getByRole("heading", { name: "2 rides fit your day" })).toBeTruthy();
+  await fireEvent.click(card);
+  await screen.findByRole("heading", { name: back.name });
+  expect(screen.getByRole("button", { name: "All 2 rides" })).toBeTruthy();
+});
+
 test("FR2: made loops arrive in the list while the rider changes another one", async () => {
   let arrive = () => {};
   answers["/api/generated"] = () =>
@@ -2580,9 +2592,9 @@ test("QR18: an old forecast within the limits is no longer within them", () => {
   const old = { ...LOOP, forecast: { ...FORECAST, outlook: "within" as const } };
   const found = aged({ ...FOUND, loops: [old] }, Date.parse(FORECAST.fetched!) + 4 * 3600_000);
   expect(found.loops[0]!.forecast).toMatchObject({ outlook: "unknown", rank: [1, 0, 0, 0] });
-  const sunny = { ...LOOP, forecast: { ...FORECAST, rank: [0, 0, 0, 0, -0.9] } };
+  const sunny = { ...LOOP, forecast: { ...FORECAST, rank: [0, 0, 0, 0, -0.4, 0.5] } };
   const later = aged({ ...FOUND, loops: [sunny] }, Date.parse(FORECAST.fetched!) + 4 * 3600_000);
-  expect(later.loops[0]!.forecast.rank).toEqual([1, 0, 0, 0, 0]);
+  expect(later.loops[0]!.forecast.rank).toEqual([1, 0, 0, 0, 0.5, 0.5]);
 });
 
 test("QR18: without rain, only gaps make the rain unknown, not another limit", async () => {
