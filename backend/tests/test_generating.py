@@ -1,3 +1,4 @@
+import math
 import random
 from collections.abc import Callable, Sequence
 from dataclasses import replace
@@ -7,6 +8,7 @@ from typing import Any, ClassVar
 
 import pytest
 
+from dryline.core import generating
 from dryline.core.closures import Closure, on_the_way, statuses
 from dryline.core.content import (
     Loop,
@@ -37,6 +39,7 @@ from dryline.core.generating import (
     most_riding,
 )
 from dryline.core.judging import Height
+from dryline.core.network import RoundTrip, round_trips
 from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions
 from dryline.core.routing import Leg, NoRouteError, Point, TooLongError
@@ -891,34 +894,120 @@ def test_fr2_similar_round_trips_only_fill_a_list_that_is_too_short() -> None:
     assert all(shared(one, other) < 0.5 for one, other in permutations(many, 2))
 
 
-# Two rings that only have the start in common, with a pass on each corner
-EAST_RING = ((HOME, (14.0, 7.0)), ((14.0, 7.0), (14.0, -7.0)), ((14.0, -7.0), HOME))
-WEST_RING = ((HOME, (-14.0, 7.0)), ((-14.0, 7.0), (-14.0, -7.0)), ((-14.0, -7.0), HOME))
+def ring_of(*corners: Flat) -> tuple[tuple[Flat, Flat], ...]:
+    return tuple(pairwise((HOME, *corners, HOME)))
+
+
+# Rings that only have the start in common. Each one alone is too short for this day.
+SMALL = [((14.0, 7.0), (14.0, -7.0)), ((-14.0, 7.0), (-14.0, -7.0))]
+SMALL += [((7.0, 14.0), (-7.0, 14.0)), ((7.0, -14.0), (-7.0, -14.0))]
+EAST_RING, WEST_RING = ring_of(*SMALL[0]), ring_of(*SMALL[1])
+
+
+def polar(far: float, degrees: float) -> Flat:
+    return far * math.cos(math.radians(degrees)), far * math.sin(math.radians(degrees))
+
+
+# And six that are long enough, but too long to be joined with another
+BIG = [(polar(40, middle - 9), polar(40, middle + 9)) for middle in (50, 75, 105, 130, -55, -125)]
 
 
 def is_eight(found: Suggestion) -> bool:
     return is_joined([cell for leg in found.legs for cell in squares(leg.line)])
 
 
-def test_fr2_a_joined_ride_only_fills_a_short_list_and_comes_before_there_and_back() -> None:
-    # Each ring alone is too short for this day.
+def test_fr2_a_joined_ride_only_fills_a_short_list_and_comes_before_there_and_back(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    corners = [(corner, OPEN) for ring in SMALL[:2] for corner in ring]
     router = FewRoads(*EAST_RING, *WEST_RING, (HOME, SOUTH))
-    corners = [(corner, OPEN) for corner in ((14.0, 7.0), (14.0, -7.0), (-14.0, 7.0))]
-    eight, back = few(router, *corners, ((-14.0, -7.0), OPEN), (SOUTH, OPEN))
+    eight, back = few(router, *corners, (SOUTH, OPEN))
     assert is_eight(eight)
     assert back.loop.name.startswith("There and back")
+    # The guesses find one too, if the network has none. This ring has a narrow place.
+    monkeypatch.setattr(generating, "round_trips", lambda *_: [])
+    half: list[Flat] = [(15.0, 6.0), (25.0, 0.5), (40.0, 10.0)]
+    router = FewRoads(*ring_of(*half, *((x, -y) for x, y in reversed(half))))
+    found = make(3, [(at((40.0, y)), OPEN) for y in (10.0, -10.0)], router=router, stations=())
+    assert [is_eight(one) for one in found] == [True]
 
 
-def test_fr2_only_the_joined_ride_with_the_most_passes_stays_in_a_full_list() -> None:
-    passes = [(Point(8.5 + 0.1 * x, 47.1 + 0.08 * y), OPEN) for x in range(3) for y in range(4)]
-    for seen in ([], [Shown("Another", (Point(8.0, 47.2), Point(8.1, 47.4)))]):
-        found = make(5, passes, shown=seen)
-        assert len(found) == WANTED
-        eights = [one for one in found if is_eight(one)]
-        assert len(eights) <= 1
-        others = [len(one.passes) for one in found if one not in eights]
-        assert all(len(one.passes) >= max(others) for one in eights)
-    assert not any(map(is_eight, make(5, router=GridRoads())))  # Without passes, there is none.
+def test_fr2_joined_rides_fill_a_list_up_to_three() -> None:
+    router = FewRoads(*(road for corners in SMALL for road in ring_of(*corners)))
+    places = [at(corner) for corners in SMALL for corner in corners]
+    found = make(3, router=router, stations=places)
+    assert [is_eight(one) for one in found] == [True] * 3
+    assert max(shared(one, other) for one, other in permutations(found, 2)) > 0.5
+    # Not beside three others
+    three = [road for corners in BIG[:3] for road in ring_of(*corners)]
+    small = [road for corners in SMALL[:2] for road in ring_of(*corners)]
+    near = [at(corner) for corners in (*SMALL[:2], *BIG[:3]) for corner in corners]
+    others = make(3, router=FewRoads(*small, *three), stations=near)
+    assert [is_eight(one) for one in others] == [False] * 3
+    # A search before gave as many as there are.
+    assert make(3, router=router, stations=places, shown=others_shown(found)) == ()
+
+
+def beside_big_rings(
+    *rings: tuple[tuple[Flat, Flat], ...], passes: Sequence[Flat] = (), **options: Any
+) -> list[Suggestion]:
+    """Two small rings with a pass on each, and enough others without one."""
+    roads = [road for corners in BIG for road in ring_of(*corners)]
+    router = FewRoads(*EAST_RING, *WEST_RING, *roads, *(road for ring in rings for road in ring))
+    others = [SMALL[0][1], SMALL[1][1], *(place for ring in BIG for place in ring)]
+    known = [(at(place), OPEN) for place in (SMALL[0][0], SMALL[1][0], *passes)]
+    found = list(make(3, known, router=router, stations=[at(one) for one in others], **options))
+    assert len(found) == WANTED
+    return found
+
+
+def test_fr2_in_a_full_list_only_the_joined_ride_with_the_most_passes_stays() -> None:
+    found = beside_big_rings()
+    assert [is_eight(one) for one in found] == [True] + [False] * 4
+    assert [len(one.passes) for one in found] == [2, 0, 0, 0, 0]
+    assert not any(map(is_eight, make(5, router=GridRoads())))
+    # There is only one of them, also over several answers.
+    north, south = (ring_of(*corners) for corners in SMALL[2:])
+    passes = (*SMALL[2], *SMALL[3])
+    eight, *_ = beside_big_rings(north, south, passes=passes)
+    assert is_eight(eight)
+    more = beside_big_rings(north, south, passes=passes, shown=others_shown([eight]))
+    assert not any(map(is_eight, more))
+
+
+def test_fr2_a_joined_ride_without_passes_comes_after_the_others() -> None:
+    fork = (0.0, -14.0)
+    behind = [
+        tuple((x, y - 14) for x, y in (polar(34, middle - 8), polar(34, middle + 8)))
+        for middle in (-25, -58, -90, -122, -155)
+    ]
+    roads = [road for corners in behind for road in pairwise((fork, *corners, fork))]
+    router = FewRoads(*EAST_RING, *WEST_RING, (HOME, fork), *roads)
+    places = [at(corner) for corners in (*SMALL[:2], *behind) for corner in corners]
+    found = make(3, router=router, stations=places)
+    assert [is_eight(one) for one in found] == [False, False, True]
+
+
+def test_fr2_no_joined_ride_if_another_has_as_many_passes_unless_it_shares_its_road_out() -> None:
+    corners = (-9.0, -45.0), (9.0, -45.0)
+    found = beside_big_rings(ring_of(*corners), passes=corners)
+    assert not any(map(is_eight, found))
+    assert max(len(one.passes) for one in found) == 2
+    fork = (0.0, -14.0)
+    behind = ((HOME, fork), *pairwise((fork, *corners, fork)))
+    assert is_eight(beside_big_rings(behind, passes=corners)[0])
+
+
+def test_fr2_a_ride_that_only_looks_joined_once_it_is_finished_counts_as_joined(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    real = round_trips
+
+    def planned(*args: Any) -> list[RoundTrip]:
+        return [replace(one, is_joined=False) for one in real(*args)]
+
+    monkeypatch.setattr(generating, "round_trips", planned)
+    assert not any(map(is_eight, beside_big_rings()))
 
 
 def test_fr2_the_first_rides_come_early_and_stay_the_first_ones() -> None:

@@ -18,7 +18,7 @@ LEAST_SHARED = 0.1  # Of the ride, there and back. Most rides start and end on t
 NECK = round(2_000 / CELL_METRES)
 LEAST_PART = 0.2  # with at least this much of the ride on both sides of that place.
 EVERY = 3  # Steps between those that are compared
-TOWN = 15  # Like GAP and DRIFT, but also for the one-way roads of a town
+TOWN = 20  # Like GAP and DRIFT, but also for the one-way roads of a town
 
 type Cell = tuple[int, int]
 
