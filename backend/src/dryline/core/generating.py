@@ -133,6 +133,7 @@ class Shown:
 
     name: str
     stops: tuple[Point, ...]
+    is_picked: bool = False  # By hand, so it doesn't come from a search before
 
 
 @dataclass(frozen=True, slots=True)
@@ -393,6 +394,7 @@ def generate(
     taken: list[_Road] = []
     pieces = Pieces()
     pieced: list[Pieced] = []  # The same roads as in the network
+    is_first = all(one.is_picked for one in shown)
     needs_full = not end and len(shown) < WANTED  # Later answers don't need one any more.
     trips = []
     if not end:
@@ -538,7 +540,7 @@ def generate(
             break
         # Later answers often fail at first because the loops are like those shown.
         has_any = bool(found or spare)
-        if not end and not has_any and number == NO_EASY_ONE and (is_hurried or not shown):
+        if not end and not has_any and number == NO_EASY_ONE and (is_hurried or is_first):
             if is_hurried:
                 break
             is_hard = True
@@ -612,15 +614,15 @@ def generate(
     needs_full = False
     if not end:
         trips = add_trips(trips, enough, MOST_SAME)
-    if not end and not shown and len(found) < WANTED:
-        add_trips(trips, WANTED, MOST_SAME_IF_SHORT)
     if not end:
+        if is_first:
+            add_trips(trips, WANTED - len(shown), MOST_SAME_IF_SHORT)
         least = LEAST_RIDES - len(shown)
         add_trips(joined_trips, least, MOST_SAME, may_join=True)
         for road, other in fill(spare + joined, least):
             found.append(other)
             take(road, other.suggestion.legs)
-    if not end and not shown and len(found) < LEAST_RIDES:
+    if not end and is_first and len(found) < least:
         for most_same in (MOST_SAME, MOST_SAME_IF_SHORT):
             passes_near = (
                 i
@@ -630,7 +632,7 @@ def generate(
                 and (not is_hurried or roads.asked < most_routes or (0, i) in roads.usual)
             )
             for goal, there in _best_passes(roads, passes_near, flat, most):
-                if len(found) >= LEAST_RIDES:
+                if len(found) >= least:
                     break
                 back = roads.along((goal, 0))
                 road = _Road(roads.whole((0, goal))[1], wide(roads.whole((0, goal))[1]))
