@@ -296,7 +296,7 @@
     if (isMapOnTop) return 30;
     if (isPassport) return 20;
     if (view === "form") return isWelcome ? 0 : 2;
-    if (view === "shared") return 1;
+    if (view === "shared") return 5; // The form lists it, too.
     // The rest of a ride is asked for on any of the screens after the list.
     const rest = leaveTrip ? 10 : 0;
     if (view === "own") return rest + (showsEditor ? 6 : 5);
