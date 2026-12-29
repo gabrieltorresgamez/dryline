@@ -9,7 +9,8 @@
 </script>
 
 <script lang="ts">
-  import { MOST_SHOWN, type Loop, type Suggestions } from "./api";
+  import { MOST_SHOWN, type Loop, type Position, type Suggestions } from "./api";
+  import ClosedNear from "./ClosedNear.svelte";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
   import { duration, isLink, kilometres, longDate, shortName, wordFor } from "./format";
@@ -30,6 +31,7 @@
     making,
     isOneWay,
     isRest = false,
+    start,
     hasMaps,
     onunknown,
     onfurther,
@@ -46,6 +48,7 @@
     isOneWay: boolean;
     /** The first one that Dryline didn't make is the rest of a ride that has begun. */
     isRest?: boolean;
+    start: Position;
     /** On each card, where no map is beside the list. */
     hasMaps: boolean;
     onunknown: () => void;
@@ -339,6 +342,7 @@
       {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
     </button>
   {/if}
+  <ClosedNear passes={found.passes_closed ?? []} {start} />
   {#if found.unknown.length || found.avoids_unknown}
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
@@ -349,14 +353,10 @@
         Dryline avoids some passes and high roads near you, because nobody has checked lately
         whether they are open.
       {/if}
-      The roads can be closed, or have snow and ice.
+      The roads can be closed, or have snow and ice. Passes that are known to be closed always stay out.
       {#snippet action()}
         <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
-          {busy
-            ? `Looking for ${what}s…`
-            : found.unknown.length
-              ? "Show them anyway"
-              : "Use them anyway"}
+          {busy ? `Looking for ${what}s…` : "Include unknown passes"}
         </button>
       {/snippet}
     </Warning>

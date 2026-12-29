@@ -1,4 +1,4 @@
-import { render } from "@testing-library/svelte";
+import { fireEvent, render, screen } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Loop } from "./api";
@@ -22,6 +22,7 @@ const painted: Record<string, unknown> = {};
 const below: Record<string, string> = {};
 const signs: Record<string, unknown> = {};
 const filters: Record<string, unknown> = {};
+let zoom = 8;
 /** How far the rider has turned the map, in radians. */
 let turned = 0;
 /** Until the lines are ready to be drawn. */
@@ -71,6 +72,8 @@ vi.mock("maplibre-gl", () => {
       };
     }
     addControl() {}
+    getZoom = () => zoom;
+    off() {}
     addLayer({ id, source }: { id: string; source: string }) {
       layers[id] = this.sources[source];
     }
@@ -115,23 +118,42 @@ vi.mock("maplibre-gl", () => {
   }
   class Other {}
   class Popup {
-    setLngLat = () => this;
+    setLngLat = ([lon]: [number]) => {
+      this.at = lon;
+      return this;
+    };
     addTo = () => this;
-    remove = () => (offered.text = "");
+    content?: HTMLElement;
+    isOpen = () => !!this.content?.isConnected;
+    getLngLat = () => ({ lng: this.at });
+    at = 0;
+    setDOMContent = (content: HTMLElement) => {
+      this.content = content;
+      document.body.append(content);
+      return this;
+    };
+    remove = () => {
+      offered.text = "";
+      this.content?.remove();
+    };
     setText = (text: string) => {
       offered.text = text;
       return this;
     };
   }
   class Marker {
+    constructor(private options?: { element?: HTMLElement }) {}
     setLngLat(place: unknown) {
       placed.push(place);
       return this;
     }
     addTo() {
+      const { element } = this.options ?? {};
+      if (element) document.querySelector(".canvas")!.append(element);
       return this;
     }
     remove() {
+      this.options?.element?.remove();
       placed.push(null);
     }
   }
@@ -177,6 +199,55 @@ test("FR8: the map shows fuel stations and rest stops only if they are wanted", 
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
   await rerender({ onlyFill: true }); // In the simple view (FR52)
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
+});
+
+const FURKA = {
+  name: "Furka",
+  status: "closed" as const,
+  source: "https://www.ur.ch/",
+  date: "2026-12-26",
+  expires: null,
+  lon: 8.415,
+  lat: 46.5726,
+};
+
+test("FR21, QR6: a sign for each closed pass says since when and who says so", async () => {
+  const picked = vi.fn(() => false);
+  zoom = 8;
+  const { rerender } = render(RideMap, {
+    ...{ start: null, loops: [RIDE], selected: RIDE, onpick: picked },
+    closed: [FURKA, { ...FURKA, name: "Susten", lon: 8.4466, source: "A tourist office" }],
+  });
+  const sign = await screen.findByRole("button", {
+    name: "Furka closed, as of 26 December 2026",
+  });
+  expect(screen.getByText(/Closed pass\. Others can be closed too\./)).toBeTruthy();
+  expect(sign.parentElement!.classList).not.toContain("near"); // Then it also shows the names.
+  sign.focus();
+  await fireEvent.click(sign);
+  expect(picked).toHaveBeenLastCalledWith([8.415, 46.5726]);
+  const source = screen.getByRole("link", { name: "Source for Furka" });
+  expect(source.getAttribute("href")).toBe("https://www.ur.ch/");
+  expect(source.parentElement!.textContent).toMatch(/^Furka is closed, as of 26 December 2026\./);
+
+  await rerender({
+    closed: [FURKA, { ...FURKA, name: "Susten", lon: 8.4466, source: "A tourist office" }],
+  });
+  expect(sign.isConnected).toBe(true); // The next answer has the same ones.
+  source.focus();
+  await fireEvent.keyDown(source, { key: "Escape" });
+  expect(document.activeElement).toBe(sign);
+  expect(screen.queryByRole("link", { name: /Furka/ })).toBeNull();
+
+  await fireEvent.click(screen.getByRole("button", { name: /^Susten/ }));
+  expect(screen.queryByRole("link", { name: /Source/ })).toBeNull();
+  picked.mockReturnValue(true); // The rider sets the start there.
+  await fireEvent.click(sign);
+  expect(screen.queryByRole("link", { name: /Source/ })).toBeNull();
+
+  await rerender({ closed: [] });
+  expect(screen.queryByRole("button", { name: /closed/ })).toBeNull();
+  expect(screen.getByText(/Closed pass\./).hidden).toBe(true);
 });
 
 test("QR6: the map is at the next ride after 0.3 s, however far the rider has zoomed in", async () => {

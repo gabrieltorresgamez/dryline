@@ -122,6 +122,7 @@ const MADE: Loop = {
     { name: "Ricken", lon: 9.0, lat: 47.25 },
   ],
 };
+const INCLUDE = "Include unknown passes";
 const NONE: Suggestions = { ...FOUND, loops: [], available: 0 };
 const PLACES = {
   results: [
@@ -439,7 +440,7 @@ test("FR56, FR22: a tap on the shown day doesn't stop a new search", async () =>
   );
   let answer!: (response: Response) => void;
   answers["/api/suggestions"] = () => new Promise((resolve) => (answer = resolve));
-  await fireEvent.click(screen.getByRole("button", { name: "Show them anyway" }));
+  await fireEvent.click(screen.getByRole("button", { name: INCLUDE }));
   await fireEvent.click(bar().getByRole("button", { name: /Sat 3/ }));
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [] });
   answer(Response.json({ ...FOUND, loops: [{ ...LOOP, name: "Susten" }] }));
@@ -744,7 +745,7 @@ test("QR9: a ride that is replaced while it is open leads back to the list", asy
     return new Promise((done) => (arrive = () => done(Response.json({ ...NONE, available: 1 }))));
   };
   await startTrip(HERE);
-  await fireEvent.click(await screen.findByRole("button", { name: "Use them anyway" }));
+  await fireEvent.click(await screen.findByRole("button", { name: INCLUDE }));
   expect(inList().filter((name) => name === "…")).toHaveLength(3); // From A to B
   await fireEvent.click(await screen.findByRole("button", { name: /Direct way/ }));
   await screen.findByRole("heading", { name: "Direct way" });
@@ -945,7 +946,7 @@ test("FR2, FR22: a search for more keeps the warning, and another search can rep
       : fetch(url, options),
   );
   await fireEvent.click(screen.getByRole("button", { name: "Show 5 more" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Use them anyway" }));
+  await fireEvent.click(screen.getByRole("button", { name: INCLUDE }));
   await screen.findByRole("heading", { name: "Looking for loops…" });
   await new Promise((done) => setTimeout(done, 50));
   expect(document.activeElement?.id).toBe("loops-title");
@@ -1094,14 +1095,14 @@ test("FR22: the notice about unknown passes comes after the list, with and witho
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
   await findLoops();
   const more = await screen.findByRole("button", { name: "Show 5 more" });
-  expect(isAfter(screen.getByRole("button", { name: "Show them anyway" }), more)).toBe(true);
+  expect(isAfter(screen.getByRole("button", { name: INCLUDE }), more)).toBe(true);
 
   answers["/api/generated"] = () => Response.json(NONE);
   await fireEvent.click(screen.getByRole("button", { name: "Change" }));
   await fireEvent.click(await screen.findByRole("button", { name: "Find loops" }));
   await screen.findByRole("heading", { name: "No loop is known to be open" });
   expect(inList()).toEqual([]);
-  expect(screen.getByRole("button", { name: "Show them anyway" })).toBeTruthy();
+  expect(screen.getByRole("button", { name: INCLUDE })).toBeTruthy();
 });
 
 test("QR6, C3: on a phone, each card has a map that loads when it is close", async () => {
@@ -1262,10 +1263,37 @@ test("FR22: made loops avoid passes with an unknown status, unless the rider wan
   await findLoops();
   expect(await screen.findByText(/avoids some passes and high roads near you/)).toBeTruthy();
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
-  await fireEvent.click(screen.getByRole("button", { name: "Use them anyway" }));
+  await fireEvent.click(screen.getByRole("button", { name: INCLUDE }));
   await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
   expect(sent("/api/generated")[1].include_unknown).toBe(true);
   await vi.waitFor(() => expect(screen.queryByText(/avoids some passes/)).toBeNull());
+});
+
+test("FR21, FR22: closed passes nearby are named, and nothing says that they can be included", async () => {
+  const pass = { status: "closed" as const, date: "2026-12-26", expires: null };
+  const passes_closed = [
+    { ...pass, name: "Far away", source: "https://x.ch/far", lon: 9.2, lat: 47.38 }, // 50 km
+    { ...pass, name: "Pragel", source: "A radio station", lon: 8.87, lat: 47.2 },
+    { ...pass, name: "Klausen", source: "https://x.ch/klausen", lon: 8.6, lat: 47.2 },
+  ];
+  const answer = { ...FOUND, passes_closed, avoids_unknown: true };
+  answers["/api/suggestions"] = () => Response.json({ ...NONE, passes_closed });
+  answers["/api/generated"] = () => Response.json({ ...answer, loops: [MADE] });
+  await findLoops();
+  await screen.findByText(/Dryline made/);
+  const box = screen.getByText(/^Closed near you/).closest(".warning")!;
+  expect(box.classList).toContain("danger");
+  expect([...box.querySelectorAll("li")].map((one) => text(one))).toEqual([
+    "Klausen, as of 26 December 2026",
+    "Pragel, as of 26 December 2026",
+  ]);
+  const source = screen.getByRole("link", { name: "Klausen, source" });
+  expect(source.getAttribute("href")).toBe("https://x.ch/klausen");
+  // Below the rides, so that they keep their place
+  expect(isAfter(box, cards().at(-1)!)).toBe(true);
+  expect(screen.getByText(/known to be closed always stay out/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: INCLUDE })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /anyway/ })).toBeNull();
 });
 
 test("FR22: without any loop, unknown passes are named as the reason", async () => {
@@ -2014,7 +2042,7 @@ test("FR22: loops over unknown passes appear only after a clear warning", async 
   await findLoops();
   expect(await screen.findByRole("heading", { name: "No loop is known to be open" })).toBeTruthy();
   expect(text(screen.getByText("Pass status unknown.").closest("p")!)).toContain("Albis, Klausen");
-  await fireEvent.click(screen.getByRole("button", { name: "Show them anyway" }));
+  await fireEvent.click(screen.getByRole("button", { name: INCLUDE }));
   expect(await screen.findByRole("heading", { name: "One loop fits your day" })).toBeTruthy();
   expect(asked.map((one) => one.include_unknown)).toEqual([false, true]);
 });
@@ -2524,7 +2552,7 @@ test("FR4: a late list doesn't close the editor, and an unchecked waypoint isn't
       ? new Promise((done) => (arrive = () => done(Response.json(FOUND))))
       : Response.json({ ...FOUND, unknown: [{ name: "B", passes: ["B"] }] });
   await findLoops();
-  await fireEvent.click(await screen.findByRole("button", { name: "Show them anyway" }));
+  await fireEvent.click(await screen.findByRole("button", { name: INCLUDE }));
   await openLoop();
   await fireEvent.click(screen.getByRole("button", { name: "Edit waypoints" }));
   arrive();
@@ -3352,7 +3380,7 @@ test("FR20, FR22: unknown passes replace the ways before, and equal length isn't
     return Response.json({ ...FOUND, loops: [direct, other], avoids_unknown: !isAnyway });
   };
   await startTrip(HERE);
-  await fireEvent.click(await screen.findByRole("button", { name: "Use them anyway" }));
+  await fireEvent.click(await screen.findByRole("button", { name: INCLUDE }));
   await screen.findByRole("button", { name: /Direct way.* 60 km/ });
   expect(screen.queryByRole("button", { name: /Direct way.* 90 km/ })).toBeNull();
   expect(screen.getAllByRole("button", { name: /Way over Ricken/ })).toHaveLength(1);
