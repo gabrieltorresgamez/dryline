@@ -16,6 +16,7 @@ from dryline.core.closures import Closure
 from dryline.core.content import KnownStatus, Pass, Waypoint
 from dryline.core.generating import (
     HOUR,
+    MOST_SHOWN_STEPS,
     REACH_PACE,
     Shown,
     _dead_ends,
@@ -104,13 +105,15 @@ def ways_over(
     best = _quickest(reached, hours)
     most_hours = most / HOUR
     learned = _Learned(flat)
-    taken = [
-        _road([squares(leg.line) for leg in legs])
-        for one in shown
-        if (legs := _legs_of([ride.start, *one.stops, ride.start], router))
-    ]
-    before = len(taken)
-    numbers = count(len(shown))
+    taken = []
+    steps_left = MOST_SHOWN_STEPS
+    for one in shown:
+        if steps_left <= 0:
+            break  # A new ride can then be like one of the others.
+        if legs := _legs_of([ride.start, *one.stops, ride.start], router):
+            taken.append(_road(steps := [squares(leg.line) for leg in legs]))
+            steps_left -= sum(map(len, steps))
+    numbers = count()
 
     def ridden(order: _Order, name: str) -> Suggestion | None:
         guess = _Guess(order, 0, 0.0)
@@ -157,37 +160,37 @@ def ways_over(
         orders = sorted(way for ways in best[size].values() for way in ways)
         if not orders:
             continue
-        quickest = orders[0]
-        if size == len(reached) and quickest[0] * HOUR > most:
-            both = [ridden(order, "") for order in (quickest[1], quickest[1][::-1])]
-            needed = min(
-                (Needed(one.riding, one.breaks) for one in both if one),
-                key=lambda one: one.riding,
-                default=None,
-            )
         fitting = _once(order for time, order in orders if time <= ROUGHLY * most_hours)[:TRIED]
-        if not fitting:
-            continue
         more = MOST_MORE_ROUTES // (others_waiting + 1) if size == len(reached) else 0
         fitting += _varied(roads, hours, flat, fitting[:VARIED], first_other, most_hours, more)
+        is_like_shown = False
         # The quickest one first, and then those that use few roads twice.
         fitting[1:] = sorted(fitting[1:], key=rate)
         for most_same in MOST_SAME:
             for order in [*fitting]:
                 road = _road([cells_of(way) for way in pairwise(order)])
                 if not _is_different(road, taken, most_same):
+                    is_like_shown |= most_same == MOST_SAME[-1]
                     continue
                 if len(found) == WANTED:
                     has_others = True
                     break
                 fitting.remove(order)
-                name = f"passes-{next(numbers)}"
+                name = f"passes-{len(shown)}-{next(numbers)}"
                 both = [ridden(order, name), ridden(order[::-1], f"{name}-back")]
                 if its := tuple(one for one in both if one and one.riding <= most):
                     taken.append(road)
                     found.append(its)
-        if found or before:
+        if found or is_like_shown:
             break
+        if size == len(reached) and not shown:
+            quickest = orders[0][1]
+            both = [ridden(order, "") for order in (quickest, quickest[::-1])]
+            needed = min(
+                (Needed(one.riding, one.breaks) for one in both if one and one.riding > most),
+                key=lambda one: one.riding,
+                default=None,
+            )
     return Suggestions(
         tuple(_named([one for its in found for one in its], passes, chosen, towns, shown)),
         (),
@@ -197,6 +200,7 @@ def ways_over(
         tuple(name for name in chosen if name in unusable),
         needed,
         has_others,
+        tuple(wanted[i - 1] for i in range(1, first_other) if i not in reached),
     )
 
 

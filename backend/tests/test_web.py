@@ -2122,3 +2122,29 @@ def test_fr62_the_answer_says_what_is_missing_and_what_else_is_on_the_way(tmp_pa
             {"passes": ["furka"] * 13},
         ):
             assert client.post("/api/generated", json=RIDE | wrong).status_code == 422
+
+
+def test_fr62_fr56_the_days_are_only_for_the_directions_in_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rated: list[list[tuple[Point, ...]]] = []
+    usual = Planner.own_on_days
+
+    def spy(self: Planner, days: Any, *more: Any) -> Any:
+        rated.append([ride.stops for ride in days[0]])
+        return usual(self, days, *more)
+
+    monkeypatch.setattr(Planner, "own_on_days", spy)
+    base = content()
+    others = {
+        "furka": Pass("furka", "Furka", Point(8.7, 47.2), OPEN_NOW),
+        "sattel": Pass("sattel", "Sattel", Point(8.62, 47.29), OPEN_NOW),
+    }
+    store = replace(base, passes=base.passes | others)
+    with TestClient(an_app(tmp_path, HourRouter, store)) as client:
+        until_ready(client)
+        asked = RIDE | {"passes": ["furka", "sattel"], "days": days_from(3)}
+        answer = client.post("/api/generated", json=asked).json()
+    assert answer["best_days"]
+    listed = [[(stop["lon"], stop["lat"]) for stop in one["waypoints"]] for one in answer["loops"]]
+    assert sorted([(p.lon, p.lat) for p in stops[1:-1]] for stops in rated[0]) == sorted(listed)

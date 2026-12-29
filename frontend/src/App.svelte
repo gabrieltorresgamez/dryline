@@ -365,7 +365,7 @@
     end = place;
     if (place) kind = "oneWay";
     else if (kind === "oneWay") kind = "round";
-    if (!place) aim = "start"; // The other field is gone.
+    if (!place) aim = kind === "passes" && start ? "passes" : "start"; // The other field is gone.
   }
   /** What became of the loops that Dryline makes for this ride. */
   let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
@@ -858,6 +858,7 @@
           closures_checked,
           closures_old,
           passes_closed, // Bans depend on the day (FR61).
+          searched: day === left.date ? undefined : left.date,
         };
       },
     );
@@ -1581,6 +1582,7 @@
               {making}
               isOneWay={ride.end !== null}
               chosen={ride.passes?.length ?? 0}
+              day={ride.date}
               start={ride.start.position}
               hasMaps={!isSide.current}
               includesUnknown={!!ride.includeUnknown}

@@ -153,6 +153,8 @@
   ]);
 
   let said = $state("");
+  /** Which passes it was about. A tap on the map can change them too. */
+  let saidOf = $state.raw<string[]>([]);
 
   async function findPasses(text: string): Promise<Start[]> {
     if (chosen.length >= MOST_CHOSEN) return [];
@@ -163,12 +165,13 @@
   function add({ name }: Start) {
     chosen = [...chosen, byName.find((one) => one.name === name)!.id];
     said = `${name} added.`;
+    saidOf = chosen;
   }
 
   function remove(id: string) {
     const place = chosen.indexOf(id);
     said = `${namesOf([id])[0]} removed.`;
-    chosen = chosen.filter((one) => one !== id);
+    chosen = saidOf = chosen.filter((one) => one !== id);
     const next = chosen[Math.min(place, chosen.length - 1)];
     void focus(next ? `chosen-${next}` : "passes"); // The button is gone.
   }
@@ -267,7 +270,10 @@
           find={findPasses}
           onchoose={add}
         />
-        <p class="hidden" role="status">{said} {chosen.length} of up to {MOST_CHOSEN} chosen.</p>
+        <p class="hidden" role="status">
+          {chosen === saidOf ? said : ""}
+          {chosen.length} of up to {MOST_CHOSEN} chosen.
+        </p>
         {#if chosen.length}
           <ul class="chosen" aria-label="Chosen passes">
             {#each chosen.map((id) => ({ id, name: namesOf([id])[0] })) as { id, name } (id)}

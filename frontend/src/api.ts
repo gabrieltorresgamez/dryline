@@ -1,3 +1,5 @@
+import { namesOf } from "./passport";
+
 export type Position = [lon: number, lat: number];
 
 export interface Start {
@@ -237,6 +239,10 @@ export interface Suggestions {
   not_usable?: PassStatus[];
   /** What a ride over all others needs, if that doesn't fit. */
   needed?: { riding_seconds: number; break_seconds: number } | null;
+  /** The names of chosen passes without a way from the start. */
+  unreachable?: string[];
+  /** Set by the page itself: the day of the search, if the rides are shown for another one. */
+  searched?: string;
   /** Another search can find more ways over the chosen passes. */
   has_others?: boolean;
   /** How many loops exist at all. */
@@ -517,6 +523,17 @@ const ofSearch = (loops: Loop[], ride: Ride) => ({
 export const loopDays = (loops: Loop[], ride: Ride, days: string[]): Promise<DayOutlook[]> =>
   post("/api/days", { ...ofSearch(loops, ride), days });
 
+/** A closure or a ban can lead it around a chosen pass on another day (FR62). */
+function overPasses(loop: Loop, ride: Ride): Pick<Loop, "missing" | "also"> {
+  if (!ride.passes) return {};
+  const chosen = namesOf(ride.passes);
+  const its = loop.passes.map(({ name }) => name);
+  return {
+    missing: chosen.filter((name) => !its.includes(name)),
+    also: its.filter((name) => !chosen.includes(name)),
+  };
+}
+
 /** The same loops on another day, the best first. Without those that don't fit it. */
 export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
   const { date, fuel } = ride;
@@ -525,11 +542,10 @@ export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
   const same = found.loops.map((loop) => {
     const before = loops[Number(loop.id)]!;
     const { id, name, description, draft, dead_end_metres, waypoints, isGenerated } = before;
-    const { missing, also } = before;
     return {
       ...loop,
       ...{ id, name, description, draft, dead_end_metres, waypoints, isGenerated },
-      ...{ missing, also },
+      ...overPasses(loop, ride),
     };
   });
   return { ...found, loops: same };

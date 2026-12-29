@@ -39,6 +39,7 @@
     making,
     isOneWay,
     chosen,
+    day,
     start,
     hasMaps,
     includesUnknown,
@@ -61,6 +62,8 @@
     isOneWay: boolean;
     /** How many passes the rider chose for these rides (FR62). 0: any passes. */
     chosen: number;
+    /** Of these rides. */
+    day: string;
     start: Position;
     /** On each card, where no map is beside the list. */
     hasMaps: boolean;
@@ -129,7 +132,7 @@
     }
     if (problem) return "";
     if (found.loops.length) return `Dryline found no more ${what}s.`;
-    if (found.needed) return ""; // The warning says why.
+    if (found.needed || found.unreachable?.length) return ""; // The warning says why.
     if (found.avoids_unknown)
       return "Dryline found no good round trip on roads that are known to be open.";
     return `Dryline found no good round trip for your start and times. Try other times, or ${chosen ? "other passes" : "another start"}.`;
@@ -164,9 +167,16 @@
   }
 
   const unusable = $derived(found.not_usable ?? []);
+  /** Their own warning already has the button. On another day, it has another one. */
+  const asksUnknown = $derived(
+    !found.searched && unusable.some(({ status, ban }) => status === "unknown" && !ban),
+  );
+  const asksClosed = $derived(
+    !found.searched && unusable.some(({ status }) => status === "closed"),
+  );
   /** Those of the rider have their own warning. */
   const otherClosed = $derived(
-    closed.filter(({ name }) => !unusable.some((one) => one.name === name)),
+    closed.filter(({ name }) => found.searched || !unusable.some((one) => one.name === name)),
   );
 
   const what = $derived(wordFor(isOneWay, found.loops));
@@ -240,14 +250,21 @@
   <ChosenLeftOut
     passes={unusable}
     {busy}
+    searched={found.searched}
+    {day}
     {includesClosed}
     onclosed={() => onclosed(true)}
     onunknown={() => onunknown(true)}
     {onday}
   />
+  {#if found.unreachable?.length}
+    <Warning title="No way to your passes">
+      Dryline found no open road from your start to {found.unreachable.join(", ")}.
+    </Warning>
+  {/if}
   {#if found.needed}
     <Warning title="Your passes don't all fit">
-      {unusable.length ? "The others together" : "Together, they"} need {duration(
+      {unusable.length || found.unreachable?.length ? "The others together" : "Together, they"} need {duration(
         found.needed.riding_seconds,
       )} of riding{found.needed.break_seconds
         ? ` and ${duration(found.needed.break_seconds)} of breaks`
@@ -414,10 +431,10 @@
       {making.isBusy ? "Looking for more loops…" : chosen ? "Show more" : "Show 5 more"}
     </button>
   {/if}
-  {#if !includesClosed && !unusable.some(({ status }) => status === "closed")}
+  {#if !includesClosed && !asksClosed}
     <ClosedNear passes={closed} {start} {busy} onplan={() => onclosed(true)} />
   {/if}
-  {#if !includesUnknown && !unusable.some(({ status }) => status === "unknown") && (found.unknown.length || found.avoids_unknown)}
+  {#if !includesUnknown && !asksUnknown && (found.unknown.length || found.avoids_unknown)}
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
         {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out, because
