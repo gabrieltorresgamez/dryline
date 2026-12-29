@@ -543,14 +543,14 @@ def generate(
         trips = add_trips(trips, enough, MOST_SAME)
     if not end and not shown and len(found) < WANTED:
         add_trips(trips, WANTED, MOST_SAME_IF_SHORT)
-        passes_near = [
-            i
-            for i in near
-            # While others wait, only on ways that are known already.
-            if i < first_other
-            and (not is_hurried or roads.asked < most_routes or (0, i) in roads.usual)
-        ]
         for most_same in (MOST_SAME, MOST_SAME_IF_SHORT):
+            passes_near = (
+                i
+                for i in near
+                # While others wait, only on ways that are known already once it asked enough.
+                if i < first_other
+                and (not is_hurried or roads.asked < most_routes or (0, i) in roads.usual)
+            )
             for goal, there in _best_passes(roads, passes_near, flat, most):
                 if len(found) >= LEAST_RIDES:
                     break
@@ -563,7 +563,7 @@ def generate(
                 ):
                     continue
                 one = ready(_Guess((0, goal, 0), 1, 0.0), [there, back], f"back-{goal}")
-                if one and one.riding <= most:
+                if one and SHORTEST * most <= one.riding <= most:
                     metres = sum(leg.metres for leg in one.legs) / 2
                     found.append(_Found(replace(one, dead_end_metres=metres), frozenset(), 0.0))
                     take(road, there)
@@ -791,7 +791,7 @@ def _links(
 
 
 def _best_passes(
-    roads: _Roads, near: Sequence[int], flat: Sequence[_Flat], most: timedelta
+    roads: _Roads, near: Iterable[int], flat: Sequence[_Flat], most: timedelta
 ) -> list[tuple[int, list[Leg]]]:
     """Passes for a ride there and back on the same road, with the way there. A good one close by
     comes first, because filling the time would lead far away.
@@ -1078,7 +1078,7 @@ def _named(
     if found.loop.id == "direct":
         name = DIRECT
     elif found.loop.id.startswith("back-"):
-        goal = _name([found.stops[len(found.stops) // 2].name], (), "There and back")
+        goal = _name([stop.name for stop in found.stops if stop.name], (), "There and back")
         name = _unused(_names("There and back", names, through, goal), used)
     elif not end:
         name = _unused(_names("Round trip", names, through, _name(names, stops)), used)

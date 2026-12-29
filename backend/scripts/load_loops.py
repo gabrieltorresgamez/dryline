@@ -217,10 +217,12 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
                 raise SystemExit(f"{town}, {hours} h: a dead end that the app doesn't mention")
             if len(loops) > WANTED or (len(loops) == WANTED and min(ends) >= 1000):
                 raise SystemExit(f"{town}, {hours} h: dead ends should only fill the list")
-            pairs = combinations(zip(loops, outs, strict=True), 2)
+            # A ride there and back is compared as a whole.
+            left_out = [0.0 if is_back else out for out, is_back in zip(outs, backs, strict=True)]
+            pairs = combinations(zip(loops, left_out, strict=True), 2)
             same = max(
                 (
-                    (shared(one["line"], other["line"]) - out) / max(0.1, 1 - out)  # type: ignore[arg-type]
+                    (shared(one["line"], other["line"]) - out) / (1 - out)  # type: ignore[arg-type]
                     for pair in pairs
                     for (one, out), (other, _) in (pair, pair[::-1])
                 ),
