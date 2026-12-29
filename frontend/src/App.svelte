@@ -26,7 +26,7 @@
   import { nextDaylight, tomorrow } from "./daylight";
   import { agedDays, bestOf, nextDays } from "./days";
   import Export from "./Export.svelte";
-  import { dayName, duration, minutesLater, swissDate } from "./format";
+  import { dayName, duration, minutesLater, swissDate, wordFor } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
@@ -1499,7 +1499,7 @@
                     <path d="M19 12H5m6-6-6 6 6 6" />
                   </svg>
                   {found.loops.length > 1
-                    ? `All ${found.loops.length} ${ride.end ? "rides" : "loops"}`
+                    ? `All ${found.loops.length} ${wordFor(!!ride.end, found.loops)}s`
                     : "Back to the list"}
                 </button>
               {/if}
@@ -1594,7 +1594,7 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M19 12H5m6-6-6 6 6 6" />
                   </svg>
-                  {suggestions ? `All ${ride.end ? "rides" : "loops"}` : "Find loops"}
+                  {suggestions ? `All ${wordFor(!!ride.end, suggestions.loops)}s` : "Find loops"}
                 </button>
                 {#if leaveTrip}
                   <button type="button" class="control" onclick={leaveTrip}>Whole ride</button>

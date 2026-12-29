@@ -50,13 +50,13 @@ export function isOld(
   return is_old || (!!known && now - Date.parse(known) > OLD_AFTER);
 }
 
-/** The page can stay open for hours. Gives back the same object as long as nothing got old. */
 /**
- * Behind the good ones, like on the server.
- * The sun of an old forecast doesn't count either. It comes last and is below 0.
+ * Behind the good ones, like on the server. The sun of an old forecast doesn't count either: the
+ * last value is the one before without it.
  */
-export const agedRank = (rank: number[]) => rank.with(0, 1).with(-1, Math.max(rank.at(-1)!, 0));
+export const agedRank = (rank: number[]) => rank.with(0, 1).with(-2, rank.at(-1)!);
 
+/** The page can stay open for hours. Gives back the same object as long as nothing got old. */
 export function aged(before: Suggestions, now: number): Suggestions {
   const found = withoutExpired(before, swissDate(now));
   const { closures_checked: checked } = found;

@@ -2,12 +2,13 @@ from collections.abc import Sequence
 from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise
+from typing import Any
 
 import pytest
 
 from dryline.core.closures import Closure, statuses
 from dryline.core.content import Loop, Pass, PassStatus, Waypoint
-from dryline.core.judging import Limits, Spot, Weather, assess
+from dryline.core.judging import DEFAULT_LIMITS, Limits, Spot, Weather, assess
 from dryline.core.planning import (
     Ride,
     Suggestion,
@@ -18,6 +19,7 @@ from dryline.core.planning import (
     track,
 )
 from dryline.core.routing import Leg, NoRouteError, Point, Router
+from dryline.core.weather import Sun
 from dryline.planner import rank_of
 
 DAY = date(2027, 7, 3)
@@ -241,6 +243,47 @@ def test_fr22_a_way_over_known_passes_is_preferred_to_an_unknown_one() -> None:
     asked = replace(ride(40, 40), include_unknown=False)
     (found,) = plan(asked, TRACKS, passes, ROUTER).fitting
     assert found.passes == ("pass",)
+
+
+def test_fr3_a_loop_is_left_out_if_most_of_the_ride_is_the_way_there_and_back() -> None:
+    def found(hours_away: float) -> Suggestions:
+        start = Point(8.0 - hours_away / 10, 47.0)
+        asked = Ride(start, DAY, 60 * HOUR, 60 * HOUR, 0 * HOUR, include_unknown=True)
+        return plan(asked, TRACKS, a_pass(), ROUTER)
+
+    assert found(6).fitting  # The loop takes 12 hours.
+    assert found(6.1) == Suggestions((), (), (), ())  # Not "too long" either.
+
+
+def test_fr3_fr14_a_loop_says_how_far_the_way_there_and_back_is_the_same() -> None:
+    (found,) = plan(ride(20, 20), TRACKS, a_pass(), ROUTER).fitting
+    # 7.6 km there, and nearly 100 km around. The router says 1 km for each way, but draws more.
+    assert found.dead_end_metres == pytest.approx(7600, abs=300)
+    start = Point(8.0, 47.003)  # Too close to say anything
+    near = Ride(start, DAY, 20 * HOUR, 20 * HOUR, include_unknown=True)
+    assert plan(near, TRACKS, a_pass(), ROUTER).fitting[0].dead_end_metres == 0
+
+
+def test_fr14_fr51_the_same_road_counts_less_than_the_weather_and_is_weighed_against_sun() -> None:
+    now = datetime(2027, 7, 3, 9, tzinfo=UTC)
+    spot = Spot(Point(8.0, 47.0), (0, 0), 400.0, 0.0, 0.0)
+    dry = Weather(spot, now, now, 0.0, 0.0, 15.0, 10.0, False, now, now, True)
+
+    def ride(share: float, limits: Limits = DEFAULT_LIMITS, **weather: Any) -> tuple[float, ...]:
+        legs = (Leg(100_000.0, 7200.0, (Point(8.0, 47.0), Point(8.1, 47.0))),)
+        found = Suggestion(Loop("x", "X", "", False, (), ()), (), legs, 2 * HOUR, 0 * HOUR, ())
+        found = replace(found, dead_end_metres=share * 50_000)
+        return rank_of(found, assess((replace(dry, **weather),), now, now, limits), limits)
+
+    for limits in (Limits(rain=1), Limits(rain=1, is_riding_first=True)):
+        assert ride(0, limits) < ride(0.2, limits) < ride(0.5, limits) < ride(1, limits)
+    # Without the sun: 20%: 0.08, 50%: 0.5, 70%: 0.98, all of it: 2
+    assert [ride(share)[-1] for share in (0.2, 0.5, 0.7, 1, 1.2)] == [0.08, 0.5, 0.98, 2, 2]
+    # The sun makes up for some of the same road, but not for much more.
+    assert ride(0.6, sun=Sun(1.0, 0.0, 0.0)) < ride(0) < ride(0.8, sun=Sun(1.0, 0.0, 0.0))
+    # All of it on the same road is still better than rain, a danger, or missing data.
+    for worse in ({"rain": 0.1}, {"temperature": 1.0}, {"gusts": 70.0}, {"is_complete": False}):
+        assert ride(1) < ride(0, sun=Sun(1.0, 0.0, 0.0), **worse)
 
 
 def test_fr17_riding_first_puts_more_passes_before_less_rain_but_never_before_the_limit() -> None:
