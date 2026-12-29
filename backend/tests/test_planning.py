@@ -255,6 +255,28 @@ def test_fr3_a_loop_is_left_out_if_most_of_the_ride_is_the_way_there_and_back() 
     assert found(6.1) == Suggestions((), (), (), ())  # Not "too long" either.
 
 
+@pytest.mark.parametrize(
+    ("hours_away", "tried"),
+    [
+        (6.1, 3),  # Joining it elsewhere could still help
+        (9.1, 1),
+    ],
+)
+def test_qr2_a_loop_that_is_much_too_far_needs_few_routes(hours_away: float, tried: int) -> None:
+    starts: list[Point] = []
+    start = Point(8.0 - hours_away / 10, 47.0)
+
+    class Router(StraightRouter):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if stops[0] == start:
+                starts.append(stops[1])
+            return super().route(stops)
+
+    asked = Ride(start, DAY, 90 * HOUR, 90 * HOUR, 0 * HOUR, include_unknown=True)
+    assert plan(asked, TRACKS, a_pass(), Router()) == Suggestions((), (), (), ())
+    assert len(starts) == tried
+
+
 def test_fr3_fr14_a_loop_says_how_far_the_way_there_and_back_is_the_same() -> None:
     (found,) = plan(ride(20, 20), TRACKS, a_pass(), ROUTER).fitting
     # 7.6 km there, and nearly 100 km around. The router says 1 km for each way, but draws more.

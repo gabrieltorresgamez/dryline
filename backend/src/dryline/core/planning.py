@@ -14,6 +14,7 @@ DEFAULT_BREAK = timedelta(minutes=15)
 RIDING_PER_BREAK = timedelta(minutes=90)
 ENTRIES_TRIED = 3
 FAR_TOO_LONG = 1.15  # Of the maximum. Joining the loop elsewhere never saved that much.
+FAR_TOO_FAR = 1.5  # Times the loop. Joining it elsewhere saved at most 28% of the way (24 towns).
 FASTEST = 25.0  # Metres per second in a straight line. No way to a loop is quicker.
 
 
@@ -120,15 +121,18 @@ def suggest(
             closed.append(ClosedLoop(loop, closed_of(candidate.passes), road))
             continue
         nearest = min(distance_metres(ride.start, one.point) for one in loop.waypoints)
-        shortest = sum(leg.seconds for leg in candidate.legs) + 2 * nearest / FASTEST
+        loop_seconds = sum(leg.seconds for leg in candidate.legs)
+        shortest = loop_seconds + 2 * nearest / FASTEST
         is_too_long = timedelta(seconds=shortest) > ride.max_riding
         is_known = all(statuses[name].state == "open" for name in candidate.passes)
         usable: list[Suggestion] = []
         blocked: list[ClosedLoop] = []
         is_far = False
         for there, around, back, stops in _ways_there_and_back(ride.start, candidate, router):
-            if there.seconds + back.seconds > sum(leg.seconds for leg in around):
+            if there.seconds + back.seconds > loop_seconds:
                 is_far = True  # Most of the ride wouldn't be the loop.
+                if there.seconds + back.seconds > loop_seconds * FAR_TOO_FAR:
+                    break
                 continue
             crossed = _with_passes_on((there, back), candidate.passes, passes)
             legs = (there, *around, back)
