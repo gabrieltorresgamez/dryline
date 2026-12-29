@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import {
     ApiError,
+    isClosed,
     type Loop,
     type MeetingPoint,
     meetingPoints,
@@ -86,6 +87,7 @@
           breakMinutes: ride.breakMinutes,
           isFromLoop,
           roads: ride.roads,
+          includeClosed: ride.includeClosed && isClosed(ready.loop),
           stops: ready.stops,
         },
         location.origin + location.pathname,
@@ -169,7 +171,13 @@
       }
       const found = await rideOver(
         seen.stops,
-        { date: ride.date, leave: time, breakMinutes: ride.breakMinutes, roads: ride.roads },
+        {
+          date: ride.date,
+          leave: time,
+          breakMinutes: ride.breakMinutes,
+          roads: ride.roads,
+          includeClosed: ride.includeClosed,
+        },
         "",
       );
       if (current === run) ready = { loop: found.loops[0]!, stops: seen.stops };

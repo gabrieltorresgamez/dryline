@@ -25,6 +25,8 @@ test("FR27: a link brings back the whole ride, and all of it is after the #", ()
   const roads: Roads = { curviness: "some", motorways: true, tolls: false, unpaved: true };
   const oneWay = { ...RIDE, end: "Bern", breakMinutes: 0, isFromLoop: false, roads };
   expect(fromLink(hash(oneWay))).toEqual(oneWay);
+  const ahead = { ...RIDE, includeClosed: true }; // FR21
+  expect(fromLink(hash(ahead))).toEqual(ahead);
   const url = new URL(toLink(RIDE, PAGE));
   expect([url.pathname, url.search]).toEqual(["/", ""]);
 });
@@ -64,6 +66,7 @@ test("QR14: nothing in a link is trusted", () => {
     { time: "25:00" },
     { breakMinutes: -5 },
     { isFromLoop: 1 },
+    { includeClosed: 1 },
     { stops: [[8.75, 47.13]] },
     { stops: Array(53).fill([8.75, 47.13]) },
     {

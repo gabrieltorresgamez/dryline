@@ -61,6 +61,22 @@ def test_qr19_without_a_way_around_the_closure_is_named() -> None:
     assert (known["top"].state, found.closed_road) == ("closed", CLOSED)
 
 
+def test_fr21_a_ride_planned_ahead_stays_on_a_closed_pass_but_not_on_a_closed_road() -> None:
+    ahead = replace(RIDE, include_closed=True)
+    winter = replace(CLOSED, is_winter=True)
+    for closures in ([], [winter]):
+        found, known = own_ride(ahead, a_pass("closed"), closures, Roads())
+        assert TOP in found.legs[0].line
+        assert (known["top"].state, found.closed_road) == ("closed", (*closures, None)[0])
+    # The feed alone closes the pass for the winter.
+    found, known = own_ride(ahead, a_pass(None), [winter], Roads())
+    assert (TOP in found.legs[0].line, known["top"].state) == (True, "closed")
+    # Another closure, or one in winter without a pass
+    for passes, closure in ((a_pass("closed"), CLOSED), ({}, winter)):
+        found, _ = own_ride(ahead, passes, [closure], Roads())
+        assert NORTH in found.legs[0].line
+
+
 def test_fr21_only_closures_during_the_ride_count() -> None:
     later = Closure(CLOSED.line, NOON + timedelta(hours=9), None, NOON)
     found, _ = own_ride(RIDE, {}, [later], Roads())

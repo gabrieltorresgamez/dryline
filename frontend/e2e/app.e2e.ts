@@ -544,9 +544,12 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await page.route("**/api/{suggestions,generated}", async (route) => {
     const response = await route.fetch();
     const answers = (await response.text()).trim().split("\n");
-    const told = answers.map((one) =>
-      JSON.stringify({ ...JSON.parse(one), passes_closed: closed, avoids_unknown: true }),
-    );
+    const isAhead = route.request().postDataJSON().include_closed;
+    const told = answers.map((one) => {
+      const answer = JSON.parse(one);
+      if (isAhead && answer.loops[0]) answer.loops[0].passes = [{ ...closed[0], expires: null }];
+      return JSON.stringify({ ...answer, passes_closed: closed, avoids_unknown: true });
+    });
     await route.fulfill({ response, body: told.join("\n") });
   });
   await search(page);
@@ -554,6 +557,18 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await expect(box.getByRole("link")).toHaveCount(1);
   await expect(box).toContainText("Nearpass, as of");
   await expect(page.getByRole("button", { name: "Include unknown passes" })).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+
+  const title = page.locator("#loops-title");
+  await press(page, page.locator("#plan-closed"), title);
+  await expect(page.getByText("Closed passes included")).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await expect(title).toHaveText(/also over closed passes/);
+  await expect(page.getByText("Closed: Nearpass").first()).toBeVisible();
+  await expect(box).toHaveCount(0);
+  await checkAccessibility(page, "list with closed passes");
+  await press(page, page.locator("#leave-closed"), title);
+  await expect(box).toBeVisible();
   await expect(page.locator(".holder")).toHaveCount(0);
 
   expect(wrong).toEqual([]);
