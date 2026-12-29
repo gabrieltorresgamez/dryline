@@ -7,7 +7,7 @@ Running instances of Dryline load these files by themselves. A change is only pu
 
 `closure_metres` is only for passes whose place in the road closures of the Federal Roads Office (FEDRO) is more than 700 m from the point here. A closure within this distance closes the pass, so no other through road should be that close.
 
-A status needs a source that you read yourself:
+A status needs a source that you read yourself, on a site that doesn't require consent for reuse:
 
 ```toml
 [status]
