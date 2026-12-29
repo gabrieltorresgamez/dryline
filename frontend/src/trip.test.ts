@@ -42,6 +42,6 @@ test("FR20: on a road that is ridden twice, the time tells which one it is", () 
 
 test("FR20: less danger is better on the way, but more sun alone isn't", () => {
   const ranked = (...rank: number[]) => ({ forecast: { rank } }) as Loop;
-  expect(isBetter(ranked(0, 0, 1, 0, -0.4), ranked(0, 0, 1, 0, -0.3))).toBe(false);
-  expect(isBetter(ranked(0, 0, 0, 0, 0), ranked(0, 0, 1, 0, -0.9))).toBe(true);
+  expect(isBetter(ranked(0, 0, 1, 0, -0.4, 0), ranked(0, 0, 1, 0, 0.7, 1))).toBe(false);
+  expect(isBetter(ranked(0, 0, 0, 0, 2, 2), ranked(0, 0, 1, 0, -0.9, 0))).toBe(true);
 });

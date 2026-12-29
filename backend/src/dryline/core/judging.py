@@ -4,9 +4,10 @@ import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, timedelta
-from typing import Literal
+from typing import Literal, NamedTuple, Protocol
 
 from dryline.core.content import distance_metres
+from dryline.core.near import METRES_PER_DEGREE
 from dryline.core.routing import Leg, Point
 from dryline.core.weather import Cell, Forecast, Hour, Sun, Wind, cell_of, strongest
 
@@ -133,7 +134,38 @@ def may_be_high(line: Sequence[Point], height: Height) -> bool:
     return False
 
 
-def unknown_heights(places: Sequence[Spot], passes: Sequence[Point]) -> tuple[Spot, ...]:
+class HighPoint(Protocol):
+    @property
+    def point(self) -> Point: ...
+    @property
+    def height(self) -> float | None: ...
+
+
+class _Sample(NamedTuple):
+    point: Point
+    height: float | None
+
+
+def heights_along(line: Sequence[Point], height: Height) -> list[_Sample]:
+    """Enough for `unknown_heights`, and ten times as fast as `spots`, but not at exactly the same
+    places. So a finished ride is checked with `spots`, like the warnings that the rider sees.
+    """
+    found: list[_Sample] = []
+    moved = math.inf
+    last = line[0]
+    east = math.cos(math.radians(last.lat))
+    for point in line:
+        moved += math.hypot((point.lon - last.lon) * east, point.lat - last.lat) * METRES_PER_DEGREE
+        last = point
+        if moved >= HEIGHT_STEP_METRES:
+            moved = 0.0
+            found.append(_Sample(point, height(point)))
+    return [*found, _Sample(last, found[-1].height)]
+
+
+def unknown_heights[Place: HighPoint](
+    places: Sequence[Place], passes: Sequence[Point]
+) -> tuple[Place, ...]:
     """High places of the ride that aren't one of these passes, so nobody knows if they are open.
 
     The ends of the ride don't count.

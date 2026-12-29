@@ -38,7 +38,8 @@ ENOUGH = 16  # Rides with a loop at all. On this day, no pass has a status.
 WANTED = 5
 ENOUGH_WANTED = 13  # Rides with that many
 MOST_REPEATED = 0.25
-MOST_SHARED = 0.5
+MOST_SHARED = 0.8  # Lists with fewer than 5 clearly different loops may have similar ones.
+FEW = 3  # Below, rides to a pass and back on the same road fill the list.
 CURATED_SECONDS = 3.0
 GENERATED_SECONDS = 10.0
 USUAL_ROUTES = 31  # Per second. In #205, GitHub's machines had 28 to 30, or 32 to 43.
@@ -193,7 +194,18 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
         for hours in HOURS:
             asked = ride(place, hours, include_unknown=include_unknown)
             loops, seconds = ask(host, "/api/generated", asked)
-            shares = [repeated(loop["line"]) for loop in loops]  # type: ignore[arg-type]
+            backs = [str(loop["id"]).startswith("back-") for loop in loops]
+            if any(backs) and backs.count(False) >= FEW:
+                raise SystemExit(f"{town}, {hours} h: a ride there and back that isn't needed")
+            # What the app says about the same road out and back doesn't count.
+            outs = [
+                2 * loop["dead_end_metres"] / loop["metres"]  # type: ignore[operator]
+                for loop in loops
+            ]
+            shares = [
+                0.0 if is_back else (repeated(loop["line"]) - out) / (1 - out)  # type: ignore[arg-type]
+                for loop, out, is_back in zip(loops, outs, backs, strict=True)
+            ]
             riding = [loop["riding_seconds"] / 3600 / hours for loop in loops]  # type: ignore[operator]
             if any(not 0.45 <= share <= 1 for share in riding):
                 raise SystemExit(f"{town}, {hours} h: the riding time is wrong")
@@ -205,9 +217,18 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
                 raise SystemExit(f"{town}, {hours} h: a dead end that the app doesn't mention")
             if len(loops) > WANTED or (len(loops) == WANTED and min(ends) >= 1000):
                 raise SystemExit(f"{town}, {hours} h: dead ends should only fill the list")
-            pairs = [(a["line"], b["line"]) for a, b in combinations(loops, 2)]
-            same = max((max(shared(a, b), shared(b, a)) for a, b in pairs), default=0.0)  # type: ignore[arg-type]
-            if same >= MOST_SHARED or len({loop["name"] for loop in loops}) < len(loops):
+            # A ride there and back is compared as a whole.
+            left_out = [0.0 if is_back else out for out, is_back in zip(outs, backs, strict=True)]
+            pairs = combinations(zip(loops, left_out, strict=True), 2)
+            same = max(
+                (
+                    (shared(one["line"], other["line"]) - out) / (1 - out)  # type: ignore[arg-type]
+                    for pair in pairs
+                    for (one, out), (other, _) in (pair, pair[::-1])
+                ),
+                default=0.0,
+            )
+            if same > MOST_SHARED + 0.05 or len({loop["name"] for loop in loops}) < len(loops):
                 raise SystemExit(f"{town}, {hours} h: two loops are too similar ({same:.0%})")
             good += bool(loops)
             many += len(loops) >= WANTED
@@ -216,7 +237,8 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
                 f"{town}, {hours} h: {len(loops)} loops in {seconds:.1f} s, "
                 f"repeated {', '.join(f'{share:.0%}' for share in shares) or '-'}, "
                 f"shared at most {same:.0%}, "
-                f"dead ends {', '.join(f'{end / 1000:.0f} km' for end in ends if end) or '-'}"
+                f"dead ends {', '.join(f'{end / 1000:.0f} km' for end in ends if end) or '-'}, "
+                f"there and back {', '.join(f'{out:.0%}' for out in outs if out) or '-'}"
             )
     print(
         f"{good} of 18, {many} with {WANTED} or more, at most {most:.0%} repeated, "

@@ -2,7 +2,11 @@ import { expect, test } from "vitest";
 import type { DayOutlook } from "./api";
 import { agedDays, bestOf, forecastFrom, lookOf, nextDays, noOutlook } from "./days";
 
-const DRY: DayOutlook = { ...noOutlook("2027-07-03"), outlook: "dry" };
+const DRY: DayOutlook = {
+  ...noOutlook("2027-07-03"),
+  outlook: "dry",
+  rank: [0, 0, 0, 0, 0, 0],
+};
 const word = (day: Partial<DayOutlook>) => lookOf({ ...DRY, ...day }).word;
 
 test("FR56: one word for the best ride of a day, and a danger comes first", () => {
@@ -44,8 +48,8 @@ test("FR56, QR18: a day with an old forecast is unknown, but its danger stays", 
 
 test("FR56, QR18: the better ride of two answers counts, and a missing answer is never good", () => {
   const days = ["2027-07-03", "2027-07-04"];
-  const good = { ...DRY, rank: [0, 0, 0, 0, -0.5] };
-  const wet: DayOutlook = { ...DRY, outlook: "over", over: ["rain"], rank: [2, 1, 0, 0, 0] };
+  const good = { ...DRY, rank: [0, 0, 0, 0, -0.5, 0] };
+  const wet: DayOutlook = { ...DRY, outlook: "over", over: ["rain"], rank: [2, 1, 0, 0, 0, 0] };
   expect(bestOf(days, [wet], [good])).toEqual([good]);
   expect(bestOf(days, [good], [wet])).toEqual([good]);
   expect(bestOf(days, [{ ...good, is_closed: true }], [wet])).toEqual([wet]);
@@ -54,7 +58,7 @@ test("FR56, QR18: the better ride of two answers counts, and a missing answer is
 
   const checked = new Date().toISOString();
   const old = { ...good, checked: new Date(Date.now() - 4 * 36e5).toISOString() };
-  const fresh = { ...DRY, checked, rank: [0, 3, 0, 0, 0] };
+  const fresh = { ...DRY, checked, rank: [0, 3, 0, 0, 0, 0] };
   expect(bestOf(days, [old], [fresh])).toEqual([fresh]);
   expect(bestOf(days, [old], [{ ...wet, checked }])[0]!.outlook).toBe("unknown");
 });
