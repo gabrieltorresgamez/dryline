@@ -1502,7 +1502,9 @@
               <div class="surprise">
                 {@render backButton()}
                 <!-- It can need a second row. -->
-                <button type="button" class="control later" disabled>Another one</button>
+                <button type="button" class="control later" disabled aria-hidden="true">
+                  Another one
+                </button>
               </div>
               <h2 id="loops-title" tabindex="-1">
                 <span class="hidden">Looking for your ride…</span>
