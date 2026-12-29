@@ -1,5 +1,6 @@
 import random
 from collections.abc import Callable, Sequence
+from dataclasses import replace
 from datetime import UTC, date, datetime, timedelta
 from itertools import pairwise, permutations
 from typing import Any, ClassVar
@@ -795,6 +796,10 @@ RING = ((HOME, FORK), (FORK, LEFT), (LEFT, RIGHT), (RIGHT, FORK))
 WEST, SOUTH = (-43.0, 0.0), (0.0, -40.0)  # At the end of their own roads
 
 
+def others_shown(found: Sequence[Suggestion]) -> list[Shown]:
+    return [Shown(one.loop.name, tuple(stop.point for stop in one.stops)) for one in found]
+
+
 def few(
     router: StraightRoads, *passes: tuple[Flat, PassStatus | None], **options: Any
 ) -> tuple[Suggestion, ...]:
@@ -823,9 +828,12 @@ def test_fr2_rides_to_a_pass_and_back_fill_the_list_up_to_three() -> None:
         assert one.dead_end_metres == pytest.approx(sum(leg.metres for leg in one.legs) / 2)
         assert one.riding <= 3 * HOUR
         assert len(one.stops) == 1
+    # A loop picked by hand counts, and the rides differ from it (#218).
+    picked = [replace(one, is_picked=True) for one in others_shown([first])]
+    names = [one.loop.name for one in few(router, *passes, shown=picked)]
+    assert names == ["There and back over Pass 4", "There and back over Pass 3"]
     # Only in the first answer
-    shown = [Shown(first.loop.name, tuple(stop.point for stop in first.stops))]
-    assert few(router, *passes, shown=shown) == ()
+    assert few(router, *passes, shown=others_shown([first])) == ()
 
 
 def test_fr2_no_ride_there_and_back_with_three_round_trips() -> None:
@@ -872,6 +880,11 @@ def test_fr2_similar_round_trips_only_fill_a_list_that_is_too_short() -> None:
     rounds = [one for one in found if one.loop.name.startswith("Round trip")]
     assert len(rounds) == 2
     assert 0.5 < max(shared(*rounds), shared(*rounds[::-1])) < 0.8
+    # Also beside a loop picked by hand, but not after a search before (#218)
+    for is_picked in (True, False):
+        beside = Shown("Elsewhere", (at((-20.0, -10.0)),), is_picked)
+        more = few(router, (a, OPEN), (b, OPEN), (top, OPEN), shown=[beside])
+        assert len([one for one in more if one.loop.name.startswith("Round trip")]) == 1 + is_picked
     # With five different ones, none is similar.
     many = make(5, router=GridRoads())
     assert len(many) == WANTED
