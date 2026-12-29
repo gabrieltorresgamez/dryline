@@ -90,6 +90,7 @@
   /* Large text gets fewer days in a row. */
   .days {
     display: grid;
+    isolation: isolate; /* Keeps the order of its days inside. */
     grid-template-columns: repeat(auto-fit, minmax(min(3.5rem, 100%), 1fr));
   }
 

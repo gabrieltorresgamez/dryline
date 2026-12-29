@@ -625,6 +625,16 @@
     pointer-events: none;
   }
 
+  /* Inside, because the map fills its place. */
+  .map :global(.maplibregl-canvas:focus-visible) {
+    outline-offset: -4px;
+    border-radius: 0;
+  }
+
+  .map :global(.maplibregl-ctrl-attrib a:focus-visible) {
+    outline-offset: -2px;
+  }
+
   /* Like the switches beside it. */
   .map :global(.maplibregl-ctrl-group) {
     border: 1px solid var(--border);
