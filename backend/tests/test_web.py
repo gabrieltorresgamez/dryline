@@ -536,6 +536,23 @@ def test_a_loop_over_a_closed_pass_is_left_out_and_named(tmp_path: Path) -> None
     assert (answer["loops"], answer["closed"]) == ([], [{**left_out, "road_updated": None}])
 
 
+def test_fr21_the_map_gets_the_closed_passes_but_none_that_only_fedro_closes(
+    tmp_path: Path,
+) -> None:
+    class Feed(NoClosures):
+        checked = NOW
+        current = (Closure((Point(8.9, 47.0),), NOW - timedelta(days=9), None, NOW),)
+
+    source = {"status": "closed", "source": "https://x.ch", "date": "2027-01-01", "expires": None}
+    marked = [{"name": "Klausen", **source, **KLAUSEN_PLACE}]
+    closed = PassStatus("closed", "https://x.ch", date(2027, 1, 1))
+    for status, expected in ((closed, marked), (None, [])):
+        app = an_app(tmp_path, FakeRouter, content(status=status), closures=Feed())
+        answer = ask(app).json()
+        assert answer["closed"][0]["passes"][0]["status"] == "closed"
+        assert answer["passes_closed"] == expected
+
+
 def test_the_shortest_loop_is_named_when_none_fits(tmp_path: Path) -> None:
     answer = ask(an_app(tmp_path, FakeRouter), max_riding_minutes=4).json()
     assert answer["loops"] == []

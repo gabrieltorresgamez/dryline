@@ -1579,6 +1579,7 @@
               {making}
               isOneWay={ride.end !== null}
               isRest={leaveTrip !== null}
+              start={ride.start.position}
               hasMaps={!isSide.current}
               onunknown={() => {
                 const next = { ...ride!, includeUnknown: true };
@@ -1799,6 +1800,7 @@
             loops={isSurprise ? (isOpen && selected ? [selected] : []) : (found?.loops ?? [])}
             {selected}
             {pointed}
+            closed={found?.passes_closed}
             {rain}
             {shadows}
             {hasPlaces}

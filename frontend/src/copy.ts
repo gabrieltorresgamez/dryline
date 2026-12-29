@@ -127,6 +127,18 @@ const forecast = shape<Forecast>({
   shadow_from: maybe(orNull(instant)),
   rank: list(number),
 });
+const passes = distinct(
+  shape<PassStatus>({
+    name: text,
+    status: oneOf("open", "closed", "unknown"),
+    source: orNull(text),
+    date: orNull(instant),
+    expires: orNull(instant),
+    lon: maybe(lon),
+    lat: maybe(lat),
+  }),
+  ({ name }: PassStatus) => name,
+);
 const loop = shape<Loop>({
   id: text,
   name: text,
@@ -136,18 +148,7 @@ const loop = shape<Loop>({
   riding_seconds: number,
   break_seconds: number,
   dead_end_metres: maybe(number),
-  passes: distinct(
-    shape<PassStatus>({
-      name: text,
-      status: oneOf("open", "closed", "unknown"),
-      source: orNull(text),
-      date: orNull(instant),
-      expires: orNull(instant),
-      lon: maybe(lon),
-      lat: maybe(lat),
-    }),
-    ({ name }: PassStatus) => name,
-  ),
+  passes,
   unknown_heights: list(shape<Loop["unknown_heights"][number]>({ metres: number, height: number })),
   possible_closures: list(shape<Closure>(closure)),
   disruptions: list(shape<Disruption>({ ...closure, kind: oneOf("works", "jam", "hazard") })),
@@ -234,6 +235,7 @@ const saved = shape<Saved>({
     available: number,
     closures_checked: orNull(instant),
     best_days: anything,
+    passes_closed: maybe(passes),
     closures_old: maybe(flag),
     is_partial: anything,
     has_more: maybe(flag),

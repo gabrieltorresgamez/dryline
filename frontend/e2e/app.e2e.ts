@@ -139,7 +139,7 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   await expect(page.locator(".progress")).toHaveText(/^(Others see|Choose where)/);
   expect(await shifted(page), "something moves while the panel loads").toBe(closed);
   await checkAccessibility(page, "sharing");
-  await press(page, named("Close"), page.locator("#share"));
+  await press(page, named(/^Close$/), page.locator("#share"));
   await press(page, page.locator("#share"), title("sharing"));
   const nearest = page.getByRole("radio", { name: /from your start/ }).first();
   await nearest.focus();
@@ -522,5 +522,49 @@ test("fr2 the first rides come early, and nothing moves when the others arrive",
   expect([await places(), await shifted(page)], "the first rides move").toEqual(before);
   await expect(cards.nth(count - 1)).toBeFocused();
   await checkAccessibility(page, "list with rides from later");
+  expect(wrong).toEqual([]);
+});
+
+test("fr21 the closed passes are on the map and below the rides", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  // Made up, because the real ones open again.
+  const closed = [
+    { name: "Nearpass", lon: 8.7, lat: 47.2 },
+    { name: "Farpass", lon: 8.67, lat: 46.66 },
+  ].map((pass) => ({
+    ...pass,
+    status: "closed",
+    source: "https://example.org/pass",
+    date: "2026-12-20",
+  }));
+  await page.route("**/api/{suggestions,generated}", async (route) => {
+    const response = await route.fetch();
+    const answers = (await response.text()).trim().split("\n");
+    const told = answers.map((one) =>
+      JSON.stringify({ ...JSON.parse(one), passes_closed: closed, avoids_unknown: true }),
+    );
+    await route.fulfill({ response, body: told.join("\n") });
+  });
+  await search(page);
+  const box = page.locator(".warning", { hasText: "Closed near you" });
+  await expect(box.getByRole("link")).toHaveCount(1);
+  await expect(box).toContainText("Nearpass, as of");
+  await expect(page.getByRole("button", { name: "Include unknown passes" })).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+
+  expect(wrong).toEqual([]);
+  // Some browsers have no map without a screen.
+  if (!(await page.evaluate(() => !!document.createElement("canvas").getContext("webgl2")))) return;
+  if (page.viewportSize()!.width < 640)
+    await press(page, page.locator("#show-map"), page.locator("#close-map"));
+  await expect(page.getByText("Others can be closed too.")).toBeVisible();
+  const sign = page.getByRole("button", { name: /^Farpass closed, as of/ });
+  const before = await shifted(page);
+  await press(page, sign, page.getByRole("link", { name: "Source for Farpass" }));
+  await checkAccessibility(page, "a closed pass on the map");
+  expect(await shifted(page), "something moves when a sign opens").toBe(before);
+  await page.keyboard.press("Escape");
+  await expect(sign).toBeFocused();
   expect(wrong).toEqual([]);
 });

@@ -207,6 +207,8 @@ export interface Suggestions {
   avoids_unknown: boolean;
   /** How many loops exist at all. */
   available: number;
+  /** Everywhere, for the map. Missing in rides that were saved before it existed. */
+  passes_closed?: PassStatus[];
   /** When the traffic feed last answered. null: never, or it is off. */
   closures_checked: string | null;
   /** The best of these loops on each day that was asked for. null: not known (FR56). */
@@ -373,6 +375,7 @@ export function together(
       : ranked([...picked.loops, ...made.loops]),
     avoids_unknown: made.avoids_unknown,
     available: picked.available + made.available,
+    passes_closed: made.passes_closed,
     closures_checked: checked.includes(null) ? null : checked.sort()[0]!,
   };
 }

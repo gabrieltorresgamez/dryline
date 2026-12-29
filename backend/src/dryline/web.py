@@ -34,6 +34,7 @@ from dryline.adapters.radar import (
 from dryline.adapters.rain import HOUR, NO_FORECAST, RainSource
 from dryline.content import ContentError
 from dryline.core.closures import (
+    FEDRO,
     Closure,
     DisruptionKind,
     disruptions_on,
@@ -532,6 +533,9 @@ class SuggestionAnswer(BaseModel):
     avoids_unknown: bool  # There could be other loops with passes without a current status.
     available: int
     closures_checked: datetime | None  # None: never, or the traffic feed is off
+    # In all of Switzerland, for the map. Without those that only FEDRO closes, because its terms
+    # don't allow to pass on its data.
+    passes_closed: list[PassAnswer]
     # Of the best of these loops, without days that none fits. None: not known, or not asked for.
     best_days: list[DayAnswer] | None = None
     has_more: bool = False  # The other loops come in the next line.
@@ -808,6 +812,11 @@ def _suggestion_answer(
         avoids_unknown=found.avoids_unknown,
         available=len(found.fitting) + len(found.too_long) + len(found.closed) + len(found.unknown),
         closures_checked=ranked.closures_checked,
+        passes_closed=[
+            _pass_answer(name, ranked)
+            for name, one in ranked.statuses.items()
+            if one.state == "closed" and one.source != FEDRO
+        ],
     )
 
 
