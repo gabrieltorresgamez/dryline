@@ -42,7 +42,7 @@ MOST_SHARED = 0.8  # Lists with fewer than 5 clearly different loops may have si
 FEW = 3  # Below, rides to a pass and back on the same road fill the list.
 CURATED_SECONDS = 3.0
 GENERATED_SECONDS = 10.0
-USUAL_ROUTES = 31  # Per second. In #205, GitHub's machines had 28 to 30, or 32 to 43.
+USUAL_ROUTES = 35  # Per second. With 28 to 33, GitHub's machines can be too slow for the same app.
 LEAST_ROUTES = 20  # No machine was that slow, so it is the app.
 
 
