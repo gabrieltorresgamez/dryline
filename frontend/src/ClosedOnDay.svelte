@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { PassStatus, Position } from "./api";
   import { nearest } from "./ClosedNear.svelte";
-  import { isLink, longDate } from "./format";
+  import { dayName, isLink, longDate } from "./format";
   import Warning from "./Warning.svelte";
 
   let {
@@ -29,12 +29,6 @@
       .sort()
       .at(0),
   );
-  const dayOf = (date: string) =>
-    new Date(`${date}T12:00`).toLocaleDateString("en-GB", {
-      weekday: "long",
-      day: "numeric",
-      month: "long",
-    });
 </script>
 
 {#if near.length}
@@ -59,7 +53,7 @@
           disabled={busy}
           onclick={() => onday(next)}
         >
-          Show {dayOf(next)} instead
+          Show {dayName(next)} instead
         </button>
       {/if}
     {/snippet}

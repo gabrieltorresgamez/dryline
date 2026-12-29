@@ -1313,7 +1313,7 @@ test("FR61: a pass with a ban on that day is named above the loops, with the nex
   expect(isAfter(cards()[0]!, box)).toBe(true);
   // Closed passes can be planned, but not those with a ban.
   expect(screen.queryByText(/^Closed near you/)).toBeNull();
-  await fireEvent.click(screen.getByRole("button", { name: "Show Monday 7 January instead" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Show Mon 7 Jan instead" }));
   await vi.waitFor(() => expect(searched.slice(2)).toEqual(["2030-01-07", "2030-01-07"]));
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("loops-title"));
   expect(screen.queryByText(/^Closed on this day/)).toBeNull();
