@@ -233,7 +233,7 @@
     padding: 0;
     overflow: hidden;
     border: 1px solid var(--hairline);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--surface-raised);
     box-shadow: var(--elevation-2);
     list-style: none;

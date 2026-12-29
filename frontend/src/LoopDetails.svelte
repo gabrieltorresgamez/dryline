@@ -52,6 +52,11 @@
 <Stops {loop} {isSimple} />
 
 <style>
+  .warnings {
+    display: grid;
+    gap: var(--space-3);
+  }
+
   .warnings:not(:has(*)) {
     display: none;
   }

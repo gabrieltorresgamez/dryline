@@ -83,7 +83,7 @@
   .far {
     min-height: 7rem;
     border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: var(--canvas-soft);
   }
 
@@ -103,7 +103,7 @@
     margin: -1px;
     padding: var(--space-2) 0;
     border: 2px solid transparent;
-    border-radius: var(--radius-sm);
+    border-radius: var(--radius);
     background: none;
     color: var(--ink);
     font: var(--text-meta-small);
@@ -112,8 +112,13 @@
   }
 
   .days button[aria-pressed="true"] {
+    z-index: 1; /* Its neighbours overlap it, and have a background under the pointer. */
     border-color: var(--ink);
     background: var(--canvas);
+  }
+
+  .days button:focus-visible {
+    z-index: 2;
   }
 
   [aria-pressed="true"] .date {

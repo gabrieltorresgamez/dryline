@@ -195,6 +195,7 @@ Use the tokens and font of [TORRES.](https://github.com/gabrieltorresgamez/TORRE
 - **Map:** swisstopo's light base map, without railways, the red signs of stations, and borders between cantons. In the dark themes, the browser gives it dark colours, and on both the route is `accent` with a dark coffee outline (#201515), because orange alone is too close to the road colours. Other routes are grey.
 - **Warnings:** never by colour alone. Use an icon, a word such as "Closed" or "Ice possible", and a coloured background with a line on the left, so that they don't look like something to tap. There are two levels: `danger` (red, a filled octagon) for what can end or endanger the ride, and `caution` (yellow, a triangle) for all others. Their colours are in `dryline.css`, and the level of each warning in `warnings.ts`. Nothing else uses them. Orange stays reserved for the route and the one main action.
 - **Weather and radar:** a blue scale made from `chart-blue`, with numbers beside it. On the dark map, more rain is lighter, or heavy rain would look dry. This is the one exception to the single accent colour.
+- **Corners:** every box has `--radius` (12 px), also controls, unlike TORRES. Only small labels inside a card or a line of text, and the focus ring of plain text, have `--radius-sm`. Circles stay round.
 - **Touch targets:** at least 48 × 48 px (QR21), so controls are 3rem high instead of 2.75rem.
 - **Dialogs:** only for warnings that must be confirmed (QR19).
 - **Voice:** plain and short. The app says "you", not "I".

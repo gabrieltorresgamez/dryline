@@ -1929,7 +1929,7 @@
     height: 4rem;
     border: 1px solid var(--border);
     border-left: 0;
-    border-radius: 0 var(--radius-sm) var(--radius-sm) 0;
+    border-radius: 0 var(--radius) var(--radius) 0;
     background: var(--canvas);
     color: var(--ink);
   }
