@@ -7,6 +7,7 @@ import json
 import queue
 import tarfile
 import tempfile
+import weakref
 from collections.abc import Sequence
 from itertools import pairwise
 from pathlib import Path
@@ -84,6 +85,9 @@ class ValhallaRouter:
             config_path.write_text(json.dumps(config), encoding="utf-8")
             for _ in range(at_once):
                 self._actors.put(valhalla.Actor(config_path))
+        # Also when Python ends. Threads can still hold this router then, and the engine would
+        # report its parts as leaked (#245).
+        weakref.finalize(self._actors, self._actors.queue.clear)
 
     def preferring(self, roads: Roads) -> ValhallaRouter:
         """Shares the engine, so that the limits of memory and concurrency stay."""
