@@ -18,6 +18,7 @@
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
   import { hours, KINDS } from "./Stops.svelte";
+  import { type Pass, PASSES } from "./passport";
   import { MAP_STYLE } from "./swisstopo";
 
   let {
@@ -34,7 +35,9 @@
     onlyFill = false,
     share = $bindable(null),
     waypoints = [],
+    chosen = null,
     covered = 48,
+    onchoose,
     onpick,
     onselect,
     onmove,
@@ -59,6 +62,10 @@
     share?: number | null;
     /** Numbered, and the rider can drag them. */
     waypoints?: Waypoint[];
+    /** The ids of the chosen passes, while the rider chooses some (FR62). Otherwise none show. */
+    chosen?: string[] | null;
+    /** Adds the pass, or removes it. The field beside the map does the same. */
+    onchoose?: (id: string) => void;
     /** The height of the buttons at its top, in px. */
     covered?: number;
     /** Gives back whether the place was needed. If not, the tap can show what is there. */
@@ -143,15 +150,16 @@
           }),
         );
         created.on("click", ({ lngLat, point }) => {
+          if (tapPasses(point)) return;
           if (onpick([lngLat.lng, lngLat.lat])) return;
           const place: Position = [lngLat.lng, lngLat.lat];
-          const chosen = chosenAt(place, point);
-          const other = otherAt(place, point, chosen);
+          const own = chosenAt(place, point);
+          const other = otherAt(place, point, own);
           if (!tell(point) && other) {
             offer(undefined);
             return onselect!(other);
           }
-          look(chosen);
+          look(own);
           isHovering = false;
         });
         // After a tap here or beside the map, a phone also says that a mouse left. The rider still
@@ -160,11 +168,12 @@
         created.on("mousemove", ({ lngLat, point, originalEvent }) => {
           isHovering = true;
           const place: Position = [lngLat.lng, lngLat.lat];
-          const chosen = chosenAt(place, point);
+          if (chosen) return namePasses(point);
+          const own = chosenAt(place, point);
           // A click on a sign opens the sign.
           const isSign = (originalEvent.target as Element).closest(".closed");
-          offer(isSign ? undefined : otherAt(place, point, chosen), place);
-          look(chosen);
+          offer(isSign ? undefined : otherAt(place, point, own), place);
+          look(own);
         });
         created.on("mouseout", () => {
           offer(undefined);
@@ -254,6 +263,148 @@
         "symbol-sort-key": ["get", "order"], // Where they don't all fit, the most important stay.
       },
     });
+    addPasses(target);
+  }
+
+  /** At the top, so that no name of a place covers them. */
+  function addPasses(target: Map) {
+    target.addSource("passes", {
+      type: "geojson",
+      data: { type: "FeatureCollection", features: [] },
+    });
+    const isIn = ["get", "isIn"] as unknown as boolean;
+    target.addLayer({
+      id: "passes",
+      source: "passes",
+      type: "circle",
+      paint: { "circle-radius": ["case", isIn, 8, 5], "circle-stroke-width": 2 },
+    });
+    if (!target.getStyle().glyphs) return;
+    target.addLayer({
+      id: "pass-names",
+      source: "passes",
+      type: "symbol",
+      layout: {
+        // Below this zoom, there is only space for those that the rider chose.
+        "text-field": [
+          "step",
+          ["zoom"],
+          ["case", isIn, ["get", "name"], ""],
+          NAMES_FROM,
+          ["get", "name"],
+        ],
+        "text-font": ["Frutiger Neue Condensed Bold"], // Of swisstopo, as in its style
+        "text-size": 14,
+        "text-variable-anchor": ["top", "bottom", "left", "right"],
+        "text-radial-offset": 0.8,
+        "symbol-sort-key": ["case", isIn, 0, 1],
+      },
+      paint: { "text-halo-width": 2 },
+    });
+  }
+
+  const passes = (its: string[] | null) => ({
+    type: "FeatureCollection" as const,
+    features: (its ? PASSES : []).map(({ id, name, lon, lat }) => ({
+      type: "Feature" as const,
+      properties: { name, isIn: its!.includes(id) },
+      geometry: { type: "Point" as const, coordinates: [lon, lat] },
+    })),
+  });
+
+  $effect(() => {
+    if (map && ready) map.getSource<GeoJSONSource>("passes")!.setData(passes(chosen));
+  });
+  $effect(() => {
+    if (!map || !ready) return;
+    const [ink, paper] = isDark ? [PLATE, OUTLINE] : [OUTLINE, PLATE];
+    map.setPaintProperty("passes", "circle-color", ["case", ["get", "isIn"], ink, paper]);
+    map.setPaintProperty("passes", "circle-stroke-color", ink);
+    if (!map.getStyle().glyphs) return;
+    map.setPaintProperty("pass-names", "text-color", ink);
+    map.setPaintProperty("pass-names", "text-halo-color", paper);
+  });
+
+  /** Those within reach, the nearest first. */
+  function passesAt({ x, y }: Point): Pass[] {
+    if (!map || !chosen) return [];
+    const reach = matchMedia("(pointer: coarse)").matches ? REACH : 10;
+    return PASSES.map((pass) => {
+      const at = map!.project([pass.lon, pass.lat]);
+      return { pass, away: Math.hypot(at.x - x, at.y - y) };
+    })
+      .filter(({ away }) => away <= reach)
+      .sort((a, b) => a.away - b.away)
+      .map(({ pass }) => pass);
+  }
+
+  /** Below the mouse. A finger sees the name once it has chosen the pass. */
+  function namePasses(point: Point) {
+    const its = passesAt(point);
+    map!.getCanvas().style.cursor = its.length ? "pointer" : "";
+    if (!its.length || question?.isOpen() || !PopupClass) {
+      hint?.remove();
+      hint = undefined;
+      return;
+    }
+    hint ??= new PopupClass({ closeButton: false, closeOnClick: false, offset: 12 });
+    hint
+      .setLngLat([its[0]!.lon, its[0]!.lat])
+      .setText(its.map(({ name }) => name).join(", "))
+      .addTo(map!);
+  }
+
+  /** Asks which of several passes the rider means. */
+  let question: Popup | undefined;
+  $effect(() => {
+    if (chosen) return;
+    question?.remove();
+    hint?.remove();
+    hint = undefined;
+  });
+
+  /** Gives back whether the tap was for passes. */
+  function tapPasses(point: Point): boolean {
+    const its = passesAt(point);
+    if (!its.length) return !!question?.isOpen(); // The tap only closes it.
+    hint?.remove();
+    hint = undefined;
+    if (its.length === 1) onchoose!(its[0]!.id);
+    else ask(its);
+    return true;
+  }
+
+  function ask(its: Pass[]) {
+    const box = document.createElement("div");
+    box.className = "question";
+    box.setAttribute("role", "group");
+    box.setAttribute("aria-label", "Which passes?");
+    // The tap can be anywhere, and what doesn't fit scrolls.
+    box.style.maxHeight = `${Math.max(120, container.clientHeight / 2 - 40)}px`;
+    for (const { id, name } of its) {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "control";
+      button.lang = "de";
+      button.textContent = name;
+      const show = () => button.setAttribute("aria-pressed", String(chosen!.includes(id)));
+      show();
+      button.addEventListener("click", () => {
+        onchoose!(id);
+        show();
+      });
+      box.append(button);
+    }
+    box.addEventListener("keydown", ({ key }) => {
+      if (key !== "Escape") return;
+      question?.remove();
+      map!.getCanvas().focus();
+    });
+    question?.remove();
+    question = new PopupClass!({ closeButton: false, offset: 14 })
+      .setLngLat([its[0]!.lon, its[0]!.lat])
+      .setDOMContent(box)
+      .addTo(map!);
   }
 
   /** The letter that road signs use, on a plate. Where to fill up is the other way round. */
@@ -868,6 +1019,14 @@
       :is([class*="anchor-top-right"], [class*="anchor-bottom-right"]) .maplibregl-popup-content
     ) {
     margin-right: calc(-1 * var(--radius));
+  }
+
+  .map :global(.question) {
+    display: grid;
+    gap: var(--space-2);
+    min-width: 9rem;
+    padding: 0.25rem; /* For the ring of the focus */
+    overflow-y: auto;
   }
 
   .map :global(.maplibregl-ctrl-attrib a) {

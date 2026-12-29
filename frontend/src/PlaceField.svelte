@@ -21,6 +21,10 @@
     onchoose,
     canLocate = false,
     canTap = true,
+    find = searchPlaces,
+    placeholder = "Place or address",
+    none = "No place found. Check the spelling, or choose it on the map.",
+    what = "place",
   }: {
     id: string;
     label: string;
@@ -30,6 +34,12 @@
     canLocate?: boolean;
     /** Whether a tap on the map fills this field now. */
     canTap?: boolean;
+    find?: (text: string, signal: AbortSignal) => Promise<Start[]>;
+    placeholder?: string;
+    /** If nothing was found. */
+    none?: string;
+    /** What the rider chooses here. */
+    what?: string;
   } = $props();
 
   const map = getContext<MapAccess>("map");
@@ -74,10 +84,10 @@
   async function search() {
     const current = (searching = new AbortController());
     try {
-      const found = await searchPlaces(text, current.signal);
+      const found = await find(text, current.signal);
       if (current.signal.aborted) return;
       places = found;
-      if (!found.length) problem = "No place found. Check the spelling, or choose it on the map.";
+      if (!found.length) problem = none;
       await tick();
       // With a keyboard on the screen, the places would be behind it.
       const height = visualViewport?.height ?? innerHeight;
@@ -139,7 +149,7 @@
       type="text"
       role="combobox"
       autocomplete="off"
-      placeholder="Place or address"
+      {placeholder}
       aria-expanded={places.length > 0}
       aria-controls="{id}-places"
       aria-autocomplete="list"
@@ -162,7 +172,7 @@
       <button
         type="button"
         class="control"
-        aria-label="Map: choose the place there"
+        aria-label="Map: choose the {what} there"
         onclick={({ currentTarget }) => {
           currentTarget.focus(); // Safari doesn't, and the fields around it have to know.
           map.open();
@@ -172,7 +182,13 @@
       </button>
     {/if}
   </div>
-  <ul id="{id}-places" role="listbox" aria-label="Places" hidden={!places.length} bind:this={list}>
+  <ul
+    id="{id}-places"
+    role="listbox"
+    aria-label="{what[0]!.toUpperCase()}{what.slice(1)}{what.endsWith('s') ? '' : 's'}"
+    hidden={!places.length}
+    bind:this={list}
+  >
     {#each places as found, i (i)}
       <!-- The keyboard works in the input, which owns this list. -->
       <!-- svelte-ignore a11y_click_events_have_key_events -->

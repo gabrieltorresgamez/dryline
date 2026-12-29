@@ -10,6 +10,7 @@ const LEVELS = {
   "Closed when you get there": "danger",
   "Closed on this day": "danger",
   "Closed near you": "danger",
+  "Closed passes left out": "danger",
   "Closed passes included": "danger",
   "Closed road": "danger",
   "Thunderstorm possible": "danger",
@@ -20,6 +21,8 @@ const LEVELS = {
   // Many passes have no current status. If most rides were red, riders would stop noticing it.
   "Pass status unknown": "caution",
   "Unknown passes included": "caution",
+  "Unknown passes left out": "caution",
+  "Your passes don't all fit": "caution",
   "Possible closure on the way": "caution",
   "High road with unknown status": "caution",
   "Wet roads possible": "caution",
