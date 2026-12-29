@@ -437,6 +437,10 @@ class Planner:
             )
         return found
 
+    def banned(self, start: Point, leave: datetime, back: datetime) -> frozenset[str]:
+        """What a search from there avoids because of a ban (FR61)."""
+        return banned_passes(self._shown.content.passes, start, leave, back + MAX_SPREAD)
+
     def pass_statuses(
         self, day: date, start: datetime, end: datetime
     ) -> tuple[list[tuple[Pass, KnownStatus]], datetime | None]:

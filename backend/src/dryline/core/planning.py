@@ -5,6 +5,7 @@ from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 
+from dryline.core.bans import Ban
 from dryline.core.closures import FASTEST, Closure, on_the_way
 from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, distance_metres, passes_on
 from dryline.core.routing import Leg, NoRouteError, Point, Router
@@ -46,6 +47,7 @@ class Track:
 class ClosedPlace:
     name: str | None  # Of the pass. None: another road
     metres: float
+    ban: Ban | None = None  # It is only closed at certain times (FR61).
 
 
 @dataclass(frozen=True, slots=True)
