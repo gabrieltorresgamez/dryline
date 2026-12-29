@@ -480,20 +480,27 @@ def test_fr21_fr40_qr19_a_link_stays_on_a_closed_pass_only_if_asked_and_confirme
         AroundIt.detours = 0
         over = link(ahead, "Incomplete forecast", "Closed")
         assert AroundIt.detours == 0  # Also on the way to the meeting point
-        assert call(client, "find_meeting_points", {"ride": {**WHOLE, "include_closed": True}})
+        asked = {"ride": {**WHOLE, "include_closed": True}}
+        assert call(client, "find_meeting_points", asked)["meeting_points"][0]["name"] == "Shell"
+    # Only a ride over something closed needs the mark.
+    is_open = PassStatus("open", "https://x.ch", date(2027, 7, 1), date(2027, 7, 20))
+    with a_chatbot(tmp_path, router=AroundIt, content=content(status=is_open)) as client:
+        unmarked = link(ahead, "Incomplete forecast")
     shared = []
-    for answer in (around, over):
+    for answer in (around, over, unmarked):
         text = answer["link"].split(".")[-2]
         shared.append(json.loads(urlsafe_b64decode(text + "=" * (-len(text) % 4))))
-    assert (len(shared[0]), shared[1][9:]) == (9, [True])
+    assert [one[9:] for one in shared] == [[], [True], []]
 
 
-def a_loop(name: str, *rank: float, status: str = "open") -> dict[str, Any]:
+def a_loop(
+    name: str, *rank: float, status: str = "open", closed_road: dict[str, Any] | None = None
+) -> dict[str, Any]:
     base: dict[str, Any] = SHARED["cases"][0]["loop"]
     klausen = {"name": "Klausen", "source": None, "date": None, "expires": None, "lon": 8.9}
     return base | {
         "name": name,
-        "closed_road": None,
+        "closed_road": closed_road,
         "passes": [klausen | {"lat": 47.0, "status": status}],
         "forecast": base["forecast"] | {"rank": list(rank)},
     }
@@ -514,7 +521,9 @@ def an_answer(
 
 
 def test_fr40_closed_rides_come_after_all_others_before_the_list_is_cut() -> None:
-    closed = [a_loop(f"Closed {i}", 0, i, status="closed") for i in range(5)]
+    closed = [a_loop(f"Closed {i}", 0, i, status="closed") for i in range(4)]
+    road = {"metres": 1000, "updated": "2027-07-01T07:00:00Z", "is_part_time": False}
+    closed.append(a_loop("Closed road", 0, 0, closed_road=road))
     answers = {
         "/api/suggestions": an_answer(closed),
         "/api/generated": an_answer([a_loop("Wet", 2, 5)]),
@@ -526,7 +535,7 @@ def test_fr40_closed_rides_come_after_all_others_before_the_list_is_cut() -> Non
     chatbot = Chatbot(app, lambda: None, PAGE, "", 100)
     found = asyncio.run(chatbot.suggest_rides(SuggestionRequest.model_validate(RIDE)))
     names = [one["name"] for one in found["rides"]]
-    assert names == ["Wet", "Closed 0", "Closed 1", "Closed 2", "Closed 3"]
+    assert names == ["Wet", "Closed 0", "Closed road", "Closed 1", "Closed 2"]
     assert "days" not in found
 
 
@@ -554,7 +563,7 @@ def test_fr56_fr40_the_better_ride_of_both_searches_counts_for_each_day() -> Non
     ]
     assert days[2]["warnings"] == ["Closed", "Ice possible"]
     assert days[0]["forecast_still_newest_at"] == "Saturday 3 July, 09:00"  # QR7
-    assert days[1]["forecast_still_newest_at"] is None
+    assert days[1]["forecast_still_newest_at"] is days[1]["best_departure"] is None
     assert len(notes) == 1
     assert "No rating for 6 July 2027" in notes[0]
     assert _days(asked[:1], parts[:1])[0][0]["weather"] == "Over the limits: rain, cold"
@@ -572,6 +581,11 @@ def test_fr56_the_chatbot_says_if_days_could_not_be_rated() -> None:
     )
     days, notes = _days(asked, [failed, rated])
     assert (len(days), "Some rides couldn't be rated" in notes[0]) == (1, True)
+    # Nobody knows whether one of the rides that weren't rated fits on the second day.
+    later = date(2027, 7, 4)
+    assert (
+        "4 July 2027: some rides couldn't be rated" in _days([*asked, later], [failed, rated])[1][1]
+    )
     assert "no ride was found" in _days(asked, [empty])[1][0]
     assert _days([], [failed]) == ([], [])
 
@@ -584,3 +598,8 @@ def test_fr56_the_days_come_with_the_rides(tmp_path: Path) -> None:
     assert [one["date"] for one in answer["days"]] == days_from(2)
     assert answer["days"][0]["weather"] == "Dry"
     assert answer["days"][0]["warnings"][0] == "Pass or high road with unknown status"
+    yesterday = date.today() - timedelta(days=2)
+    with a_chatbot(tmp_path, hour=dry) as client:
+        answer = call(client, "suggest_rides", {"ride": {**ride, "days": [str(yesterday)]}})
+    assert answer["days"] == []
+    assert any("the day is over" in note for note in answer["notes"])

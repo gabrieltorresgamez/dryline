@@ -202,7 +202,6 @@ def _is_closed(loop: LoopAnswer) -> bool:
 
 
 OUTLOOKS = {"dry": "Dry", "within": "Within the limits", "unknown": "Unknown, so it may rain"}
-# The titles that a ride has for the same dangers
 DAY_WARNINGS: dict[DayWarning, str] = {
     "storm": "Thunderstorm possible",
     "ice": "Ice possible",
@@ -225,7 +224,8 @@ def _days(
         return [], ["The days can't be compared, because no ride was found."]
     rated = [day for one in parts for day in one.best_days or []]
     found, notes = [], []
-    if any(one.best_days is None for one in parts):
+    is_unrated = any(one.best_days is None for one in parts)
+    if is_unrated:
         notes.append(
             "Some rides couldn't be rated on the other days. A day can be better than shown here."
             if rated
@@ -239,10 +239,13 @@ def _days(
             continue
         best = min(of_day, key=lambda one: (one.is_closed, one.rank))
         found.append(_day(best))
-    if rated and missing:
-        notes.append(
-            f"No rating for {', '.join(missing)}: the day is over, or none of these rides fits."
+    if missing and (rated or not is_unrated):
+        why = (
+            "some rides couldn't be rated"
+            if is_unrated
+            else "the day is over, or none of these rides fits"
         )
+        notes.append(f"No rating for {', '.join(missing)}: {why}.")
     return found, notes
 
 
@@ -581,8 +584,7 @@ class Chatbot:
     async def find_meeting_points(self, ride: GroupRequest) -> dict[str, Any]:
         """Find the fuel stations nearest to the start of a ride, where a group can meet.
 
-        One close to the start hints at where the rider lives, so say so. Set `include_closed` as
-        for the ride itself.
+        One close to the start hints at where the rider lives, so say so.
         """
         self._count()
         async with self._alone():
@@ -614,7 +616,8 @@ class Chatbot:
         forecast, and can save the ride as GPX. If the ride has warnings, there is no link at first:
         tell the rider all of them, and only after a yes, call this again with their titles in
         `confirmed_warnings`. `end` is a public place, needed if the ride doesn't come back.
-        Set `include_closed` if the ride was planned with it. Otherwise the link
+        The warnings are only about the ride from the meeting point on, so check the whole ride with
+        check_ride first. Set `include_closed` if the ride was planned with it. Otherwise the link
         leads around closed passes.
         """
         self._count()
