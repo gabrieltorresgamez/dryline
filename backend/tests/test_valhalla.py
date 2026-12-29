@@ -5,6 +5,8 @@ from __future__ import annotations
 import itertools
 import json
 import math
+import subprocess
+import sys
 import tarfile
 import tempfile
 import threading
@@ -463,3 +465,26 @@ def test_fr6_a_place_on_an_unpaved_road_can_be_reached(choices: ValhallaRouter) 
 def test_fr6_an_unpaved_road_is_used_if_there_is_no_other(choices: ValhallaRouter) -> None:
     (leg,) = choices.route([WEST, EAST], [Point(8.56, 47.28), Point(8.56, 47.385)])
     assert min(leg.line, key=lambda point: abs(point.lon - 8.56)).lat == pytest.approx(47.38)
+
+
+def test_the_engine_reports_no_leaks_if_a_thread_still_holds_it_at_the_end(
+    tiles_path: Path,
+) -> None:
+    code = """
+import sys, threading, time
+from pathlib import Path
+from dryline.adapters.valhalla import ValhallaRouter
+
+def hold():
+    router = ValhallaRouter(Path(sys.argv[1]))
+    ready.set()
+    time.sleep(60)
+
+ready = threading.Event()
+threading.Thread(target=hold, daemon=True).start()
+assert ready.wait(30)
+"""
+    ended = subprocess.run(
+        [sys.executable, "-c", code, tiles_path], capture_output=True, text=True, timeout=60
+    )
+    assert (ended.returncode, ended.stderr) == (0, "")

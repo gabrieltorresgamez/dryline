@@ -45,5 +45,9 @@ export default defineConfig({
   server: { proxy: { "/api": "http://127.0.0.1:8000" } },
   build: { rolldownOptions: { input: ["index.html", "privacy.html"] } },
   // As the app counts days. On a machine in UTC, it is still yesterday after midnight.
-  test: { environment: "jsdom", env: { TZ: "Europe/Zurich" } },
+  test: {
+    environment: "jsdom",
+    env: { TZ: "Europe/Zurich" },
+    setupFiles: "src/setup-tests.ts",
+  },
 });

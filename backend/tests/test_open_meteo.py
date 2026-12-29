@@ -1027,6 +1027,23 @@ def test_qr9_c11_one_failed_status_changes_nothing() -> None:
     assert service.calls == 2
 
 
+@pytest.mark.parametrize(
+    ("status", "words"),
+    [
+        ({"last_run_initialisation_time": int(at(-3).timestamp())}, "the newest run is too old"),
+        ({"last_run_initialisation_time": int(at(20).timestamp())}, "invalid response"),
+        ({"last_run_initialisation_time": None}, "invalid response"),
+    ],
+)
+def test_qr9_the_log_tells_an_old_run_from_a_wrong_answer(
+    status: Any, words: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    _, service, adapter = _service()
+    service.status = status
+    adapter.refresh_status()
+    assert [one.getMessage() for one in caplog.records] == [f"Open-Meteo status failed: {words}"]
+
+
 def test_qr11_a_failing_status_is_logged_once_and_without_the_address(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
