@@ -806,7 +806,85 @@ test("FR2, QR2: loops made for the ride join the others later, the best weather 
   expect(loops.map((loop) => loop.getAttribute("aria-current"))).toEqual(["false", "true"]);
   expect(text(loops[0]!)).toContain("Round trip over Ricken");
   const curated = { name: LOOP.name, stops: LOOP.waypoints.map(({ lon, lat }) => ({ lon, lat })) };
-  expect(sent("/api/generated")).toEqual([{ ...sent("/api/suggestions")[0], shown: [curated] }]);
+  expect(sent("/api/generated")).toEqual([
+    { ...sent("/api/suggestions")[0], shown: [curated], in_parts: true },
+  ]);
+});
+
+/** An answer whose lines arrive when the test wants. */
+function inParts() {
+  let to!: ReadableStreamDefaultController<Uint8Array>;
+  const body = new ReadableStream<Uint8Array>({ start: (controller) => void (to = controller) });
+  answers["/api/generated"] = () => new Response(body);
+  return {
+    send: (part: object) =>
+      to.enqueue(new TextEncoder().encode(JSON.stringify({ ...FOUND, ...part }) + "\n")),
+    end: () => to.close(),
+    fail: () => to.error(new TypeError("network error")),
+  };
+}
+const LATER: Loop = { ...MADE, id: "back-1", name: "Loop from later" };
+const cards = () => [...document.querySelectorAll("[id^=open-]")];
+const titles = () => cards().map((card) => text(card.querySelector(".heading-sm")!));
+
+test("FR2, FR14: the first loops come early, and the others below them", async () => {
+  const parts = inParts();
+  await findLoops();
+  await screen.findByText("Looking for more loops…");
+  parts.send({ loops: [MADE], has_more: true });
+  await screen.findByText("1 so far. Looking for more loops…");
+  const before = titles();
+  expect(before).toHaveLength(2);
+  expect(document.querySelectorAll(".holder")).toHaveLength(4);
+  expect(screen.queryByRole("button", { name: "Show 5 more" })).toBeNull();
+  const chosen = () => cards().map((card) => card.getAttribute("aria-current"));
+  const selected = chosen();
+
+  // It has the best weather, but doesn't move the others.
+  parts.send({ loops: [{ ...LATER, forecast: { ...FORECAST, rank: [-9, 0, 0, 0] } }] });
+  parts.end();
+  await screen.findByText(/The last one came later, marked “New”\./);
+  expect(titles().slice(0, 2)).toEqual(before);
+  expect(titles()[2]).toContain("Loop from later");
+  expect(chosen().slice(0, 2)).toEqual(selected);
+  expect(screen.getByText(/Newest last\./)).toBeTruthy();
+  expect(screen.getAllByText("New")).toHaveLength(1);
+  expect(document.querySelector(".holder")).toBeNull();
+  expect(screen.getByRole("button", { name: "Show 5 more" })).toBeTruthy();
+});
+
+test.each(["end", "fail"] as const)(
+  "QR9: the first loops stay if the others don't arrive (%s)",
+  async (how) => {
+    const parts = inParts();
+    await findLoops();
+    parts.send({ loops: [MADE], has_more: true });
+    await screen.findByText(/so far/);
+    parts[how]();
+    const problem = await screen.findByRole("alert");
+    expect(text(problem)).toContain("Dryline couldn't make more loops for your start and times.");
+    expect(titles()).toHaveLength(2);
+    // Below them, so that they keep their place
+    const last = cards().at(-1)!;
+    expect(last.compareDocumentPosition(problem) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Show 5 more" })).toBeTruthy();
+  },
+);
+
+test("FR2: a new search halfway stops the one before", async () => {
+  const parts = inParts();
+  await findLoops();
+  parts.send({ loops: [MADE], has_more: true });
+  await screen.findByText(/so far/);
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [] });
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+  await screen.findByText("Dryline found no more loops.");
+  parts.send({ loops: [LATER] });
+  parts.end();
+  await new Promise((done) => setTimeout(done, 50));
+  expect(screen.queryByText(/Loop from later/)).toBeNull();
+  expect(titles()).toHaveLength(1);
 });
 
 test("FR2: the rider can ask for more loops until there are no more", async () => {
@@ -1562,6 +1640,7 @@ test("QR18: a forecast that gets old while the page is open is no longer dry", a
   withForecast({ fetched: new Date().toISOString() });
   await findLoops();
   expect(await screen.findByText(/^Dry[ ,]/)).toBeTruthy();
+  await screen.findByText("Dryline found no more loops."); // Afterwards, nothing arrives.
   const later = Date.now() + 3 * 60 * 60 * 1000 + 60_000;
   const clock = vi.spyOn(Date, "now").mockReturnValue(later);
   await fireEvent(document, new Event("visibilitychange"));

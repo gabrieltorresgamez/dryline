@@ -99,6 +99,7 @@
         ? "There is something better than riding on as planned now. The best comes first."
         : "Dryline found nothing better than riding on as planned now.";
     }
+    if (isBusy && count) return `${count} so far. Looking for more ${what}s…`;
     if (isBusy)
       return found.loops.length ? `Looking for more ${what}s…` : "This takes a few seconds.";
     if (isOneWay && !found.loops.length) return "";
@@ -106,7 +107,9 @@
       const here = found.loops.filter((loop) => loop.isGenerated).length;
       if (!here) return ""; // They don't fit this day.
       const which = found.loops.length > here ? `${here} of them` : here > 1 ? "them" : "it";
-      return `Dryline made ${which} for your start and times.`;
+      const last = found.loops.filter((loop) => loop.isNew).length;
+      const end = last ? ` The last ${last > 1 ? last : "one"} came later, marked “New”.` : "";
+      return `Dryline made ${which} for your start and times.${end}`;
     }
     if (problem) return "";
     if (found.loops.length) return `Dryline found no more ${what}s.`;
@@ -161,7 +164,13 @@
     return [isOver && limits, outlooks.length > 1 && first].filter(Boolean).join(" ");
   });
 
-  const holders = $derived(making.isBusy ? (isOneWay ? 3 : 5) : 0);
+  /** In parts, the first loops are there while it looks for the others. */
+  const isPart = $derived(making.added === undefined && making.count > 0);
+  const holders = $derived.by(() => {
+    if (!making.isBusy) return 0;
+    if (isOneWay) return 3;
+    return isPart ? Math.max(1, 5 - making.count) : 5;
+  });
   /** Each card appears a little after the one above it, but not those that were there before. */
   function appear(_: Element, place: number) {
     const wait = prefersReducedMotion.current ? 0 : place * 45;
@@ -179,8 +188,8 @@
 
 {#snippet trouble()}
   <p class="problem" role="alert">
-    Dryline couldn't make {making.added === undefined ? "" : "more "}{what}s for your start and
-    times. {making.problem}
+    Dryline couldn't make {making.added === undefined && !isPart ? "" : "more "}{what}s for your
+    start and times. {making.problem}
   </p>
 {/snippet}
 
@@ -200,7 +209,7 @@
     <span class={{ hidden: order }}>{said}</span>
     {order}
   </p>
-  {#if making.problem && making.added === undefined}
+  {#if making.problem && making.added === undefined && !isPart}
     {@render trouble()}
   {/if}
   {#if isOneWay}
@@ -320,7 +329,8 @@
       <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
     </p>
   {/if}
-  {#if making.problem && making.added !== undefined}
+  <!-- Below the loops, so that they keep their place. -->
+  {#if making.problem && (making.added !== undefined || isPart)}
     {@render trouble()}
   {/if}
   <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>

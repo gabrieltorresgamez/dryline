@@ -8,8 +8,12 @@ import multiprocessing
 import os
 import signal
 import threading
+from collections.abc import Callable
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
+from itertools import count
+from multiprocessing.connection import Connection
+from multiprocessing.synchronize import Lock
 from pathlib import Path
 from typing import Any
 
@@ -22,7 +26,10 @@ from dryline.planner import HereGenerator
 
 log = logging.getLogger(__name__)
 
-_generator: HereGenerator  # In each helper process
+# In each helper process
+_generator: HereGenerator
+_early: Connection  # Rides that are ready before the others, with the number of their search
+_sending: Lock
 
 
 def become_helper() -> None:
@@ -38,19 +45,24 @@ def become_helper() -> None:
     threading.Thread(target=wait, daemon=True).start()
 
 
-def _start(package: Path) -> None:
+def _start(package: Path, early: Connection, sending: Lock) -> None:
     become_helper()
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # The app stops its helpers itself.
     heights = HeightReader.from_package(package)
     router = ValhallaRouter(package / "tiles.tar", at_once=1)
-    global _generator
+    global _generator, _early, _sending
+    _early, _sending = early, sending
     _generator = HereGenerator(
         router, lambda point: heights.height(point.lon, point.lat), read_towns(package)
     )
 
 
-def _generate(*asked: Any, **options: Any) -> Suggestions:
-    return _generator(*asked, **options)
+def _generate(number: int | None, *asked: Any, **options: Any) -> Suggestions:
+    def send(some: Suggestions) -> None:
+        with _sending:
+            _early.send((number, some))
+
+    return _generator(*asked, **options, first=None if number is None else send)
 
 
 class ProcessGenerator:
@@ -58,18 +70,53 @@ class ProcessGenerator:
         self._package = package
         self._at_once = at_once
         self._lock = threading.Lock()
+        self._numbers = count()
+        self._first: dict[int, Callable[[Suggestions], None]] = {}  # Of the searches that run
         self._pool = self._started()
 
     def _started(self) -> ProcessPoolExecutor:
         # Not forked, because this process already has threads.
-        pool = ProcessPoolExecutor(
-            self._at_once, multiprocessing.get_context("spawn"), _start, (self._package,)
-        )
+        context = multiprocessing.get_context("spawn")
+        reader, self._writer = context.Pipe(duplex=False)
+        started = self._package, self._writer, context.Lock()
+        pool = ProcessPoolExecutor(self._at_once, context, _start, started)
+        threading.Thread(target=self._listen, args=(reader,), name="early", daemon=True).start()
         for _ in range(self._at_once):
             pool.submit(int)  # Starts a process now, not at the first search.
         return pool
 
-    def __call__(self, *asked: Any, **options: Any) -> Suggestions:
+    def _listen(self, reader: Connection) -> None:
+        """Until its helpers are gone."""
+        with reader:
+            while True:
+                try:
+                    message = reader.recv()
+                except Exception:  # A helper was stopped in the middle of a message.
+                    return
+                if message is None:
+                    return
+                number, some = message
+                # Only once, also if new helpers have to start the search again.
+                if first := self._first.pop(number, None):
+                    try:
+                        first(some)
+                    except Exception:
+                        log.exception("the first rides of a search can't be shown")
+
+    def __call__(
+        self, *asked: Any, first: Callable[[Suggestions], None] | None = None, **options: Any
+    ) -> Suggestions:
+        number = None
+        if first:
+            number = next(self._numbers)
+            self._first[number] = first
+        try:
+            return self._made(number, *asked, **options)
+        finally:
+            if number is not None:
+                self._first.pop(number, None)
+
+    def _made(self, *asked: Any, **options: Any) -> Suggestions:
         pool = self._pool
         try:
             return pool.submit(_generate, *asked, **options).result()
@@ -77,8 +124,10 @@ class ProcessGenerator:
             with self._lock:
                 if self._pool is pool:
                     log.warning("a helper process stopped, starting new ones")
+                    self._writer.send(None)
                     self._pool = self._started()
             return self._pool.submit(_generate, *asked, **options).result()
 
     def close(self) -> None:
         self._pool.shutdown(cancel_futures=True)
+        self._writer.send(None)

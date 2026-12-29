@@ -8,16 +8,17 @@ from base64 import b64encode
 from collections.abc import AsyncIterator, Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import asynccontextmanager, nullcontext, suppress
+from dataclasses import replace
 from datetime import UTC, date, datetime, time, timedelta
 from functools import partial
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Literal
+from typing import TYPE_CHECKING, Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse, RedirectResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import AfterValidator, AwareDatetime, BaseModel, Field, model_validator
 from starlette.routing import Route
@@ -217,6 +218,8 @@ class GeneratedRequest(SuggestionRequest):
     """With the loops that the rider sees already, so that the answer has others (FR2)."""
 
     shown: Annotated[list[ShownRequest], Field(max_length=MOST_SHOWN)] = []
+    # The first loops as soon as they are ready, and the others in a second line of JSON.
+    in_parts: bool = False
 
 
 class OwnRideRequest(BaseModel):
@@ -530,6 +533,7 @@ class SuggestionAnswer(BaseModel):
     closures_checked: datetime | None  # None: never, or the traffic feed is off
     # Of the best of these loops, without days that none fits. None: not known, or not asked for.
     best_days: list[DayAnswer] | None = None
+    has_more: bool = False  # The other loops come in the next line.
 
 
 def _worst[Value: (float, bool)](values: Iterable[Value | None]) -> Value | None:
@@ -1116,14 +1120,20 @@ def create_app(
         back: datetime,
         now: datetime,
         request: SuggestionRequest,
-    ) -> Response:
-        """Not in the pool: a slow weather service must not hold up the routes (QR9)."""
+        sent: int = 0,
+    ) -> SuggestionAnswer:
+        """Not in the pool: a slow weather service must not hold up the routes (QR9).
+
+        Without the first rides if they were sent already, but the days are for all of them.
+        """
+        left = replace(found.suggestions, fitting=found.suggestions.fitting[sent:])
+        rest = replace(found, suggestions=left, places=found.places[sent:])
         answer, days = await asyncio.gather(
-            asyncio.to_thread(ranked, planner, found, leave, back, now, request),
+            asyncio.to_thread(ranked, planner, rest, leave, back, now, request),
             days_of_search(planner, request, found),
         )
         answer.best_days = days
-        return as_response(answer)
+        return answer
 
     def points(request: SeveralRequest) -> list[tuple[Point, ...]]:
         return [tuple(Point(stop.lon, stop.lat) for stop in stops) for stops in request.rides]
@@ -1240,7 +1250,7 @@ def create_app(
             partial(planner.find, ride, leave, request.roads.roads),
             "No road leads from your start to a loop. Choose a place closer to a road.",
         )
-        return await with_days(planner, found, leave, back, now, request)
+        return as_response(await with_days(planner, found, leave, back, now, request))
 
     @app.post("/api/generated", response_model=SuggestionAnswer)
     async def generated(request: GeneratedRequest, connection: Request) -> Response:
@@ -1256,29 +1266,70 @@ def create_app(
         if waiting >= MOST_WAITING:
             raise HTTPException(503, MANY_SEARCHING)
         waiting += 1
-        try:
-            async with generating:
-                if await connection.is_disconnected():  # The rider has gone on while waiting.
-                    return Response(status_code=499)
-                others = max(0, waiting - GENERATED_AT_ONCE)
-                found = await in_pool(
-                    partial(
-                        planner.generate,
-                        ride,
-                        leave,
-                        request.roads.roads,
-                        others_waiting=others,
-                        shown=shown,
+        loop = asyncio.get_running_loop()
+        first: asyncio.Future[Found] = loop.create_future()
+
+        def arrived(some: Found) -> None:
+            loop.call_soon_threadsafe(first.set_result, some)
+
+        async def search() -> Found | None:
+            """Nothing if the rider has gone on while waiting."""
+            nonlocal waiting
+            try:
+                async with generating:
+                    if await connection.is_disconnected():
+                        return None
+                    others = max(0, waiting - GENERATED_AT_ONCE)
+                    found = await in_pool(
+                        partial(
+                            planner.generate,
+                            ride,
+                            leave,
+                            request.roads.roads,
+                            others_waiting=others,
+                            shown=shown,
+                            first=arrived if request.in_parts else None,
+                        )
                     )
+            finally:
+                waiting -= 1
+            made = found.suggestions
+            if others and not ride.end and not made.fitting and (shown or not made.avoids_unknown):
+                raise HTTPException(503, MANY_SEARCHING)  # With more time, there can be loops.
+            return found
+
+        # On its own, so that it still counts until its end if the rider leaves before that.
+        searching = asyncio.create_task(search())
+        either: set[asyncio.Future[Any]] = {searching, first}
+        await asyncio.wait(either, return_when=asyncio.FIRST_COMPLETED)
+        if first.done() and not searching.done():
+            if await connection.is_disconnected():  # Saves the forecast calls.
+                return Response(status_code=499)
+            some = first.result()
+            answer = await asyncio.to_thread(ranked, planner, some, leave, back, now, request)
+            if not searching.done():  # Otherwise all of them can be sorted together.
+                answer.has_more = True
+                sent = len(some.suggestions.fitting)
+
+                async def parts() -> AsyncIterator[str]:
+                    yield answer.model_dump_json() + "\n"
+                    await asyncio.wait({searching})  # Doesn't stop it if the rider leaves.
+                    try:
+                        if found := searching.result():
+                            rest = await with_days(planner, found, leave, back, now, request, sent)
+                            yield rest.model_dump_json() + "\n"
+                    except Exception:  # The page notices that the second part is missing (QR9).
+                        log.exception("the other rides of a search can't be shown")
+
+                return StreamingResponse(
+                    parts(),
+                    media_type="application/x-ndjson",
+                    headers={"X-Accel-Buffering": "no"},  # nginx would keep the first part.
                 )
-        finally:
-            waiting -= 1
-        made = found.suggestions
-        if others and not ride.end and not made.fitting and (shown or not made.avoids_unknown):
-            raise HTTPException(503, MANY_SEARCHING)  # With more time, there can be loops.
-        if await connection.is_disconnected():  # Saves the forecast calls.
+        found = await searching
+        if not found or await connection.is_disconnected():
             return Response(status_code=499)
-        return await with_days(planner, found, leave, back, now, request)
+        return as_response(await with_days(planner, found, leave, back, now, request))
 
     @app.get("/api/host")
     async def host() -> HostAnswer:

@@ -60,7 +60,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 |---|---|---|
 | FR12 | Must | The system estimates an arrival window for each point, which widens with riding time and planned breaks. |
 | FR13 | Must | The system forecasts rain, temperature, and wind across each arrival window, adjusted for elevation. |
-| FR14 | Must | The system ranks routes by weather and riding quality, and gives the reason for each suggestion, e.g. "dry until 16:00, 11 °C at the top". The more of a ride uses the same road out and back, the lower it ranks among rides with equally good weather. Rides added on request (FR2) are ranked among themselves and come after those already shown. |
+| FR14 | Must | The system ranks routes by weather and riding quality, and gives the reason for each suggestion, e.g. "dry until 16:00, 11 °C at the top". The more of a ride uses the same road out and back, the lower it ranks among rides with equally good weather. Rides that are found later, or added on request (FR2), are ranked among themselves and come after those already shown. |
 | FR15 | Must | By default, a route meets the limits only if no rain (0 mm/h) is forecast at any point during its arrival window. Rain amounts are compared as rounded to 0.1 mm/h, and the rain probability is always shown beside them. If no route meets the user's limits, the system says so and shows the driest ones, clearly marked as over the limit. |
 | FR16 | Must | The system suggests the best departure time within the time window. |
 | FR17 | Should | The user can raise the rain limit, set other weather limits, and weigh weather against riding quality. |
