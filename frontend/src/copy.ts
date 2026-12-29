@@ -139,6 +139,19 @@ const passes = distinct(
   }),
   ({ name }: PassStatus) => name,
 );
+/** The map needs all of it for its signs. */
+const shut = distinct(
+  shape<PassStatus>({
+    name: text,
+    status: oneOf("closed"),
+    source: orNull(text),
+    date: instant,
+    expires: orNull(instant),
+    lon,
+    lat,
+  }),
+  ({ name }: PassStatus) => name,
+);
 const loop = shape<Loop>({
   id: text,
   name: text,
@@ -235,7 +248,7 @@ const saved = shape<Saved>({
     available: number,
     closures_checked: orNull(instant),
     best_days: anything,
-    passes_closed: maybe(passes),
+    passes_closed: maybe(shut),
     closures_old: maybe(flag),
     is_partial: anything,
     has_more: maybe(flag),
