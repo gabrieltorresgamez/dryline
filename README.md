@@ -12,7 +12,7 @@ It starts with a simple view. **More options** adds your own weather limits, rid
 
 It works on phones and computers, in light, dark, and high contrast. Beside the map, you can drag the edge of the panel to resize it, or hide it to see more of the map.
 
-**This is a beta.** The predicted arrival times haven't been compared with recorded rides yet, and many passes have no current status. Dryline then calls them "unknown", never "open".
+**This is a beta.** The predicted arrival times haven't been compared with recorded rides yet, and many passes have no current status. Dryline then calls them "unknown", never "open". The pass status is best effort: a closure can be missing, so check the official road information before you ride.
 
 It is a planning aid: road signs and actual conditions always come first.
 

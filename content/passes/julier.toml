@@ -1,3 +1,9 @@
 name = "Julier"
 lon = 9.7280
 lat = 46.4722
+
+[status]
+state = "open"
+source = "https://strassen.gr.ch/"
+date = 2026-12-29
+expires = 2027-01-05
