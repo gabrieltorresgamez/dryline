@@ -9,21 +9,23 @@
 </script>
 
 <script lang="ts">
-  import {
-    isClosed,
-    MOST_SHOWN,
-    type Loop,
-    type PassStatus,
-    type Position,
-    type Suggestions,
-  } from "./api";
+  import { isClosed, type Loop, type PassStatus, type Position, type Suggestions } from "./api";
   import ClosedNear from "./ClosedNear.svelte";
   import ClosedOnDay from "./ClosedOnDay.svelte";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
   import ChosenLeftOut from "./ChosenLeftOut.svelte";
   import Dangers from "./Dangers.svelte";
-  import { duration, isLink, kilometres, longDate, reasons, shortName, wordFor } from "./format";
+  import {
+    dayName,
+    duration,
+    isLink,
+    kilometres,
+    longDate,
+    reasons,
+    shortName,
+    wordFor,
+  } from "./format";
   import OverPasses from "./OverPasses.svelte";
   import Sources from "./Sources.svelte";
   import Tag from "./Tag.svelte";
@@ -46,6 +48,7 @@
     onunknown,
     includesClosed,
     onclosed,
+    isFull,
     onfurther,
     closed,
     onday,
@@ -73,6 +76,8 @@
     includesClosed: boolean;
     /** Also rides over closed passes, or without them again (FR21). */
     onclosed: (isIn: boolean) => void;
+    /** No more can be added. */
+    isFull: boolean;
     onfurther: () => Promise<void>;
     /** Those that are closed at the time of these loops. */
     closed: PassStatus[];
@@ -147,6 +152,8 @@
       ? `${added} more loops are at the end of the list, marked “New”. The best of them comes first.`
       : "One more loop is at the end of the list, marked “New”.";
   });
+  /** Which chosen passes fit can be different on another day, so only a new search can add rides. */
+  const isElsewhen = $derived(chosen > 0 && !!found.searched);
   const canAdd = $derived(
     !isOneWay &&
       making.count > 0 &&
@@ -154,7 +161,8 @@
       (making.added === undefined
         ? !making.isBusy
         : making.isBusy || making.added > 0 || !!making.problem) &&
-      found.loops.length <= MOST_SHOWN,
+      !isFull &&
+      !isElsewhen,
   );
   let end = $state<HTMLElement>();
 
@@ -249,6 +257,8 @@
   </p>
   <ChosenLeftOut
     passes={unusable}
+    unreachable={found.unreachable ?? []}
+    isTooLong={!!found.needed}
     {busy}
     searched={found.searched}
     {day}
@@ -257,12 +267,12 @@
     onunknown={() => onunknown(true)}
     {onday}
   />
-  {#if found.unreachable?.length}
+  {#if !isElsewhen && found.unreachable?.length}
     <Warning title="No way to your passes">
       Dryline found no open road from your start to {found.unreachable.join(", ")}.
     </Warning>
   {/if}
-  {#if found.needed}
+  {#if !isElsewhen && found.needed}
     <Warning title="Your passes don't all fit">
       {unusable.length || found.unreachable?.length ? "The others together" : "Together, they"} need {duration(
         found.needed.riding_seconds,
@@ -429,6 +439,16 @@
   {#if canAdd}
     <button type="button" class="control" aria-disabled={making.isBusy || busy} onclick={addMore}>
       {making.isBusy ? "Looking for more loops…" : chosen ? "Show more" : "Show 5 more"}
+    </button>
+  {:else if isElsewhen && !unusable.length && !found.unreachable?.length && !found.needed}
+    <button
+      id="chosen-day"
+      type="button"
+      class="control"
+      disabled={busy}
+      onclick={() => onday(day, "chosen-day")}
+    >
+      Search again for {dayName(day)}
     </button>
   {/if}
   {#if !includesClosed && !asksClosed}

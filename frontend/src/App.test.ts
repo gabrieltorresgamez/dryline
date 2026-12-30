@@ -5496,6 +5496,36 @@ test("FR62, FR56, FR61: on another day, what the search left out isn't said abou
   });
 });
 
+test.each([
+  ["without Susten", { unreachable: ["Susten"] }],
+  ["when your passes didn't all fit", { needed: { riding_seconds: 3600, break_seconds: 0 } }],
+  ["", {}],
+])("FR62, FR56: on another day, only a new search can add rides: %s", async (reason, more) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  const best_days = DAYS.map((date) => ({ ...noOutlook(date), rank: [0] }));
+  answers["/api/generated"] = () =>
+    Response.json({ ...NONE, loops: [OVER], has_others: true, best_days, ...more });
+  answers["/api/day"] = () => Response.json({ ...NONE, loops: [{ ...OVER, id: "0" }] });
+  render(App);
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await search();
+  expect(await screen.findByRole("button", { name: "Show more" })).toBeTruthy();
+  await fireEvent.click(bar().getAllByRole("button")[1]!);
+  const again = await screen.findByRole("button", { name: "Search again for Sun 4 Jul" });
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByText("No way to your passes.")).toBeNull();
+  expect(screen.queryByText("Your passes don't all fit.")).toBeNull();
+  const box = again.closest(".warning");
+  if (reason) expect(text(box!)).toContain(`found for Sat 3 Jul, ${reason}. On Sun 4 Jul`);
+  else expect(box).toBeNull();
+  await fireEvent.click(again);
+  await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
+  expect(sent("/api/generated")[1]).toMatchObject({ date: DAYS[1], shown: [] });
+});
+
 test("FR62: chosen passes that no road reaches are named", async () => {
   const needed = { riding_seconds: 3600, break_seconds: 0 };
   answers["/api/generated"] = () => Response.json({ ...NONE, unreachable: ["Susten"], needed });

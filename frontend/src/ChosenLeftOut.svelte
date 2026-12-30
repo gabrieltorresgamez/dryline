@@ -5,6 +5,8 @@
 
   let {
     passes,
+    unreachable,
+    isTooLong,
     busy,
     searched,
     day,
@@ -15,6 +17,10 @@
   }: {
     /** That the rider chose, but the search can't use (FR62). */
     passes: PassStatus[];
+    /** Names of others that no open road reaches */
+    unreachable: string[];
+    /** The others don't all fit the rider's time. */
+    isTooLong: boolean;
     busy: boolean;
     /** The day of the search, if the rides are shown for another one. */
     searched: string | undefined;
@@ -30,15 +36,16 @@
   const closed = $derived(passes.filter((pass) => !unknown.includes(pass)));
   /** With closed passes included, only a ban can keep one out. It ends on another day (FR61). */
   const canInclude = $derived(!includesClosed && closed.some(({ status }) => status === "closed"));
+  const without = $derived([...passes.map(({ name }) => name), ...unreachable].join(", "));
   const next = $derived(closed.flatMap(({ ban }) => ban?.next_day ?? []).sort()[0]);
 </script>
 
-{#if searched && passes.length}
+{#if searched && (without || isTooLong)}
   <!-- They can be open on this day, or closed. Only a search knows. -->
   <Warning title="Some of your passes left out">
-    These rides were found for {dayName(searched)}, without {passes
-      .map(({ name }) => name)
-      .join(", ")}. On {dayName(day)}, that can be different.
+    These rides were found for {dayName(searched)}, {without
+      ? `without ${without}`
+      : "when your passes didn't all fit"}. On {dayName(day)}, that can be different.
     {#snippet action()}
       <button
         id="chosen-day"
