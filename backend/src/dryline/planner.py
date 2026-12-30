@@ -197,6 +197,10 @@ class HereGenerator:
         )
 
 
+# For the ways between these places, whose passes have these statuses now
+type Ahead = Callable[[dict[str, Pass], dict[str, KnownStatus], tuple[Point, ...]], None]
+
+
 def preferring(router: Engine, roads: Roads) -> Router:
     return router if roads == USUAL_ROADS else router.preferring(roads)
 
@@ -306,6 +310,7 @@ class Planner:
         horizon: Horizon | None = None,  # None: whether the sun shines stays unknown.
         grid: bytes = b"",
         towns: Sequence[Town] = (),
+        calculate_ahead: Ahead | None = None,
     ) -> None:
         self.router = router
         self.grid = grid  # Of heights, as the browser gets it (FR53)
@@ -325,7 +330,14 @@ class Planner:
         self._generator = generator or HereGenerator(router, height)
         self._content = content
         self._show_drafts = show_drafts
+        self._calculate_ahead = calculate_ahead
         self._shown = self._calculate()
+        self._look_ahead()
+
+    def _look_ahead(self) -> None:
+        if self._calculate_ahead:
+            passes = self._shown.content.passes
+            self._calculate_ahead(passes, statuses(passes, (), date.today()), self._road_places)
 
     def names_near(self, points: Sequence[Point]) -> list[str]:
         """So that riders can tell their waypoints apart (FR4)."""
@@ -363,6 +375,7 @@ class Planner:
             changed = self._content.current is not self._shown.content
             if changed:
                 self._shown = self._calculate()
+                self._look_ahead()
         return changed
 
     def find(self, ride: Ride, leave: datetime, roads: Roads = USUAL_ROADS) -> Found:

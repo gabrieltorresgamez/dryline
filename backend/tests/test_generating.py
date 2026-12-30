@@ -42,7 +42,7 @@ from dryline.core.judging import Height
 from dryline.core.network import RoundTrip, round_trips
 from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions
-from dryline.core.routing import Leg, NoRouteError, Point, TooLongError
+from dryline.core.routing import Leg, NoRouteError, Point, Router, TooLongError
 from dryline.core.squares import is_joined, squares
 
 DAY = date(2027, 7, 3)
@@ -123,7 +123,7 @@ def search(
     breaks: float | None = 0,
     include_unknown: bool = False,
     closures: Sequence[Closure] = (),
-    router: StraightRoads | None = None,
+    router: Router | None = None,
     height: Height = lambda _: 400.0,
     others_waiting: int = 0,
     end: Point | None = None,

@@ -31,6 +31,9 @@ SERVER = """
         def __init__(self, *_):
             self.pool = ProcessPoolExecutor(1, get_context("spawn"), become_helper)
 
+        def calculate_ahead(self, *_):
+            pass
+
         def __call__(self, ride, *_, **__):
             self.pool.submit(logging.warning, "no idea about %s", ride).result()
             return self.pool.submit(int, f"no idea about {ride}").result()

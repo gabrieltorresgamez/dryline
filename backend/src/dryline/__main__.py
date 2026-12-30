@@ -61,7 +61,7 @@ def main() -> None:
         )
         area = read_border(package)
         places = read_places(package, area)
-        generator = ProcessGenerator(package, GENERATED_AT_ONCE)
+        generator = ProcessGenerator(package, GENERATED_AT_ONCE, settings.data_dir / "ways")
         try:
             return Planner(
                 router,
@@ -79,6 +79,7 @@ def main() -> None:
                 ),
                 grid=heights.packed(),
                 towns=read_towns(package),
+                calculate_ahead=generator.calculate_ahead,
             )
         except Exception:
             generator.close()  # The next try starts new ones.
