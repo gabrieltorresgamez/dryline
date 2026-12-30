@@ -14,7 +14,7 @@
     stopsForOthers,
   } from "./api";
   import Confirm from "./Confirm.svelte";
-  import { duration, kilometres, minutesLater, swissDate } from "./format";
+  import { duration, kilometres, minutesLater, shortName, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { fileName, gpx, save } from "./gpx";
   import { MAX_LINK, toLink } from "./link";
@@ -51,7 +51,7 @@
   const isOneWay = own.end !== null;
 
   // svelte-ignore state_referenced_locally
-  let name = $state(own.publicName);
+  let name = $state(shortName(own.publicName));
   let proposed = $state.raw<MeetingPoint[]>([]);
   let searched = $state(false);
   let choice = $state("");
@@ -227,10 +227,10 @@
     <h3 id="sharing-title" class="heading-sm" tabindex="-1" bind:this={title}>Share this ride</h3>
     <button type="button" class="control" onclick={onclose}>Close</button>
   </div>
-  <p>Others see the ride from the meeting point on. Your own start is never shared.</p>
+  <p>Your own start is never shared.</p>
 
   <fieldset>
-    <legend>Where do you meet?</legend>
+    <legend>Where do you meet? Distances are from your start.</legend>
     <div class="stations">
       {#if !searched}
         <p class="hidden" role="status">Looking for fuel stations…</p>
@@ -242,7 +242,7 @@
         <label class="choice">
           <input type="radio" name="meeting" value={String(i)} bind:group={choice} />
           <span>
-            {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km from your start
+            {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km
           </span>
         </label>
       {/each}
