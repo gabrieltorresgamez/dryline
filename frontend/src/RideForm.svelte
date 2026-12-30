@@ -336,7 +336,7 @@
         <p class="meta-small">Also set: {others.join(", ")}.</p>
         <button type="button" class="control" onclick={reset}>Reset</button>
       {/if}
-      {#if entries.breaks === "auto"}
+      {#if isSimple && entries.breaks === "auto"}
         <p class="meta-small">Breaks: 15 min every 1.5 h</p>
       {/if}
       <button id="options" type="button" class="quiet" onclick={() => onview(!isSimple)}>
@@ -361,8 +361,8 @@
           aria-describedby="file-help"
           onchange={open}
         />
-        <label for="file" class="control">Open a GPX file</label>
-        <p id="file-help" class="meta-small help">It gets the way there and back.</p>
+        <label for="file" class="control">Or open a GPX file</label>
+        <p id="file-help" class="meta-small help">Dryline adds the way there and back.</p>
       </div>
     {/if}
     <!-- Always in sight, also while the fields above are scrolled. -->
