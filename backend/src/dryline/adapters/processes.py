@@ -19,6 +19,7 @@ from pathlib import Path
 from typing import Any
 
 from dryline.adapters.heights import HeightReader
+from dryline.adapters.two_at_once import TwoAtOnce
 from dryline.adapters.valhalla import ValhallaRouter
 from dryline.adapters.ways import WithKeptWays, calculate, file_for
 from dryline.core.ahead import starts, usual_pairs
@@ -34,7 +35,8 @@ log = logging.getLogger(__name__)
 
 # In each helper process
 _generator: HereGenerator
-_router: WithKeptWays
+_router: TwoAtOnce
+_kept: WithKeptWays
 _early: Connection  # Rides that are ready before the others, with the number of their search
 _sending: Lock
 
@@ -56,8 +58,9 @@ def _start(package: Path, ways: Path, early: Connection, sending: Lock) -> None:
     become_helper()
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # The app stops its helpers itself.
     heights = HeightReader.from_package(package)
-    global _generator, _router, _early, _sending
-    _router = WithKeptWays(ValhallaRouter(package / "tiles.tar", at_once=1), ways)
+    global _generator, _router, _kept, _early, _sending
+    _kept = WithKeptWays(ValhallaRouter(package / "tiles.tar", at_once=2), ways)
+    _router = TwoAtOnce(_kept)
     _early, _sending = early, sending
     _generator = HereGenerator(
         _router, lambda point: heights.height(point.lon, point.lat), read_towns(package)
@@ -69,8 +72,13 @@ def _generate(number: int | None, *asked: Any, **options: Any) -> Suggestions:
         with _sending:
             _early.send((number, some))
 
-    _router.look_again()
-    return _generator(*asked, **options, first=None if number is None else send)
+    _kept.look_again()
+    # While others wait, the processors are busy anyway (QR3).
+    _router.is_alone = not options.get("others_waiting")
+    try:
+        return _generator(*asked, **options, first=None if number is None else send)
+    finally:
+        _router.forget()
 
 
 def _calculate_ahead(

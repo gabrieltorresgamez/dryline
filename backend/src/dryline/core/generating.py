@@ -29,7 +29,7 @@ from dryline.core.network import (
 from dryline.core.own import check_length
 from dryline.core.places import Town
 from dryline.core.planning import Ride, Suggestion, Suggestions, default_breaks
-from dryline.core.routing import Leg, NoRouteError, Point, Router
+from dryline.core.routing import Expecting, Leg, NoRouteError, Point, Router
 from dryline.core.squares import (
     STEP_METRES,
     Cell,
@@ -59,6 +59,7 @@ DIRECT = "Direct way"
 DESCRIPTION = "Made by Dryline for your start and times. Nobody has checked these roads by hand."
 
 PLACES = 22  # Passes in the network, and as many fuel stations
+LOOKED_AHEAD = 3  # Of these places, while two routes are calculated at once
 PLACES_TRIED = 80  # Of each kind, because many can't be reached in winter.
 FEWEST_PLACES = 3  # With fewer, the guesses find more.
 FARTHEST = 0.6  # Of the longest time, from the start and between two places
@@ -430,6 +431,7 @@ def generate(
     def ridden(trip: RoundTrip) -> _Ridden | None:
         """The finished ride, which can differ a little. Nothing if it isn't good enough."""
         guess = _Guess(trip.order, 0, ROUNDEST)
+        roads.expect(guess.ways)
         parts = [roads.along(way) for way in guess.ways]
         if not all(parts):
             return None
@@ -559,6 +561,7 @@ def generate(
         best = learned.best(guesses.values(), most_hours * aims[turn])
         del guesses[best.key]
         tried.add(best.key)
+        roads.expect(best.ways)
         dead_end = next((way for way in best.ways if not roads.along(way)), None)
         if dead_end:
             learned.hours[dead_end] = math.inf
@@ -659,6 +662,15 @@ class _Roads:
     has_unknown_height: bool = False  # On any way so far
     asked: int = 0  # Routes, which take most of the time
 
+    def expect(self, ways: Iterable[Way]) -> None:
+        """They are asked for soon. This changes how long it takes, and nothing else (QR2)."""
+        new = [way for way in ways if way not in self.usual]
+        self._expect((self.places[a].point, self.places[b].point) for a, b in new)
+
+    def _expect(self, ways: Iterable[tuple[Point, Point]]) -> None:
+        if isinstance(self.router, Expecting):
+            self.router.expect(ways)
+
     def along(self, way: Way) -> list[Leg]:
         """The way in as few parts as needed. Empty if there is none."""
         if way not in self.known:
@@ -729,14 +741,16 @@ class _Roads:
         stop = _index_along(line, (before + longest / 2) * STEP_METRES)
         stop = min(stop, len(line) - 2)
         found = []
-        for part in (line[: stop + 1], line[stop:]):
+        parts = line[: stop + 1], line[stop:]
+        self._expect((part[0], part[-1]) for part in parts)
+        for part in parts:
             leg = self._route(part[0], part[-1])
             if not leg.seconds:
                 return []
             if not self.blocked([leg]):
                 found.append(leg)
-            elif more and (parts := self._unaided(part, leg.line, more - 1)):
-                found += parts
+            elif more and (smaller := self._unaided(part, leg.line, more - 1)):
+                found += smaller
             else:
                 return []
         return found
@@ -830,18 +844,33 @@ def _links(
     """The network: the nearest places that the start can reach, and the usual ways between them."""
 
     def reached(kind: Iterable[int], apart: float = 0.0) -> list[int]:
+        nearest = sorted(kind, key=lambda i: math.dist(flat[i], flat[0]))
         got: list[int] = []
+
+        def fits(i: int, others: Iterable[int]) -> bool:
+            height = roads.height and roads.height(roads.places[i].point) if apart else None
+            return (height or 0) <= HIGH_STATION and all(
+                math.dist(flat[i], flat[one]) >= apart for one in others
+            )
+
+        def next_ones(at: int) -> list[int]:
+            """If each of them can be reached. Only a few, because that isn't sure."""
+            found: list[int] = []
+            for i in nearest[at:]:
+                if len(found) == LOOKED_AHEAD or len(got) + len(found) == size:
+                    break
+                if fits(i, (*over, *got, *found)):
+                    found.append(i)
+            return found
+
         tried = 0
-        for i in sorted(kind, key=lambda i: math.dist(flat[i], flat[0])):
+        for at, i in enumerate(nearest):
             if len(got) == size or tried == PLACES_TRIED:
                 break
-            if apart:
-                height = roads.height and roads.height(roads.places[i].point)
-                if (height or 0) > HIGH_STATION or any(
-                    math.dist(flat[i], flat[one]) < apart for one in (*over, *got)
-                ):
-                    continue
+            if apart and not fits(i, (*over, *got)):
+                continue
             tried += 1
+            roads.expect((0, one) for one in next_ones(at))
             leg = roads.direct((0, i))
             if leg and leg.seconds < FARTHEST * most_hours * 3600:
                 got.append(i)
@@ -859,6 +888,7 @@ def _links(
             if k not in (a, b)
         ):
             ways.append((a, b))
+    roads.expect(ways)
     legs = {way: leg for way in ways if (leg := roads.direct(way))}
     # Where the way to a place ends on the road, because the place can be beside it.
     at = {i: wide(squares(legs[0, i].line[-1:])) for i in over}
