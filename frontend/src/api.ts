@@ -150,6 +150,8 @@ export interface Loop {
   /** Of a generated loop: into places and back out on the same road, one way. Missing in older saved rides. */
   dead_end_metres?: number;
   passes: PassStatus[];
+  /** With a ban, so the ride goes around them (FR61). Older saved rides don't have it. */
+  avoided?: PassStatus[];
   /** High roads that aren't one of the known passes, so nobody knows if they are open. */
   unknown_heights: { metres: number; height: number }[];
   /** Only nearby, at one place, or at certain hours, so they may not affect the ride. */
@@ -159,7 +161,7 @@ export interface Loop {
   /** Only on the rider's own rides, and on those planned ahead. */
   closed_road: Closure | null;
   /** The first closed place on the way as it was planned, if the app sent that (FR20). */
-  closed_on_plan?: { name: string | null; metres: number } | null;
+  closed_on_plan?: { name: string | null; metres: number; ban?: Ban | null } | null;
   /** Without the start and the end. */
   waypoints: { name: string; lon: number; lat: number }[];
   forecast: Forecast;
@@ -186,6 +188,22 @@ export interface Closure {
   is_part_time: boolean;
 }
 
+/**
+ * No motorcycles at certain times, and the ride or the search is about such a time (FR61). The pass
+ * can be closed for everyone too, which its status says.
+ */
+export interface Ban {
+  /** Such as "on Sundays and public holidays, 09:00 to 16:00". */
+  when: string;
+  source: string;
+  /** When somebody read it there. */
+  date: string;
+  /** Of the ride. null: the pass is avoided. */
+  arrival: string | null;
+  /** The first one after it without the ban. */
+  next_day: string | null;
+}
+
 export interface PassStatus {
   name: string;
   status: "open" | "closed" | "unknown";
@@ -197,6 +215,7 @@ export interface PassStatus {
   /** Rides saved by an older version don't have it. */
   lon?: number;
   lat?: number;
+  ban?: Ban | null;
 }
 
 export interface Suggestions {
@@ -362,9 +381,9 @@ export async function* makeLoops(
   if (!isComplete) throw new Error("The other loops are missing.");
 }
 
-/** Nobody can ride it now (FR21). */
+/** Nobody can ride it now (FR21), or not at that time (FR61). */
 export const isClosed = (loop: Loop) =>
-  !!loop.closed_road || loop.passes.some(({ status }) => status === "closed");
+  !!loop.closed_road || loop.passes.some(({ status, ban }) => status === "closed" || ban);
 
 /** Both in one list, the best weather first (FR14). Further ones come after those already shown. */
 export function together(

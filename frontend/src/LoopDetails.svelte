@@ -24,6 +24,7 @@
   } = $props();
 
   const dangers = $derived(warnings(loop));
+  const banned = $derived(loop.passes.filter((pass) => pass.ban));
   const known = $derived(loop.passes.filter((pass) => pass.status !== "unknown" && pass.source));
 </script>
 
@@ -46,6 +47,12 @@
       >
         source
       </a>{:else}reported by the Federal Roads Office{/if}.
+  </p>
+{/each}
+{#each [...banned, ...(loop.avoided ?? [])] as { name, ban } (name)}
+  <p class="meta-small">
+    {ban!.arrival ? name : `This ride goes around the ${name}`}: closed to motorcycles
+    {ban!.when}, as of {longDate(ban!.date)}, <a href={ban!.source}>source</a>.
   </p>
 {/each}
 <Disruptions {loop} {isSimple} />

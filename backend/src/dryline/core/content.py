@@ -7,6 +7,7 @@ from itertools import pairwise
 from math import asin, cos, inf, radians, sin, sqrt
 from typing import Literal
 
+from dryline.core.bans import Ban
 from dryline.core.routing import Point
 
 type PassState = Literal["open", "closed"]
@@ -37,6 +38,7 @@ class Pass:
     point: Point
     status: PassStatus | None = None
     closure_metres: float | None = None  # If a closure so far away also closes the pass
+    ban: Ban | None = None  # At certain times (FR61)
 
 
 @dataclass(frozen=True, slots=True)

@@ -3,9 +3,10 @@
 import math
 from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 
-from dryline.core.closures import Closure, on_the_way
+from dryline.core.bans import Ban
+from dryline.core.closures import FASTEST, Closure, on_the_way
 from dryline.core.content import KnownStatus, Loop, Pass, Waypoint, distance_metres, passes_on
 from dryline.core.routing import Leg, NoRouteError, Point, Router
 from dryline.core.squares import out_metres, squares
@@ -17,7 +18,6 @@ FAR_TOO_LONG = 1.15  # Of the maximum. Joining the loop elsewhere never saved th
 # Times the loop. From 391 places all over Switzerland, joining it elsewhere never made such a loop
 # fit. With motorways it can.
 FAR_TOO_FAR = 1.5
-FASTEST = 25.0  # Metres per second in a straight line. No way to a loop is quicker.
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +47,15 @@ class Track:
 class ClosedPlace:
     name: str | None  # Of the pass. None: another road
     metres: float
+    ban: Ban | None = None  # It is only closed at certain times (FR61).
+
+
+@dataclass(frozen=True, slots=True)
+class Banned:
+    """A pass that the ride crosses during its ban (FR61)."""
+
+    name: str  # Its id
+    arrival: datetime
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,6 +75,9 @@ class Suggestion:
     closed_road: Closure | None = None  # Only on the rider's own rides.
     dead_end_metres: float = 0.0  # On the same road out and back, one way (FR2, FR14)
     closed_on_plan: ClosedPlace | None = None  # On the way as the rider planned it (FR20)
+    # Passes with a ban at the estimated arrival (FR61). Only on the rider's own rides.
+    banned: tuple[Banned, ...] = ()
+    avoided: tuple[str, ...] = ()  # Passes with a ban that it goes around, in the same way
 
 
 @dataclass(frozen=True, slots=True)

@@ -545,15 +545,30 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
     source: "https://example.org/pass",
     date: "2026-12-20",
   }));
+  const ban = {
+    when: "on Sundays and public holidays, 09:00 to 16:00",
+    source: "https://example.org/ban",
+    date: "2026-12-20",
+    arrival: null,
+  };
+  let free = ""; // The day without the ban, once there was a search on another one
   await page.route("**/api/{suggestions,generated}", async (route) => {
     const response = await route.fetch();
     const answers = (await response.text()).trim().split("\n");
-    const { include_closed: isAhead, include_unknown } = route.request().postDataJSON();
+    const { include_closed: isAhead, include_unknown, date } = route.request().postDataJSON();
+    free ||= new Date(Date.parse(date) + 864e5).toISOString().slice(0, 10);
+    const banned = {
+      ...closed[0],
+      name: "Banpass",
+      status: "unknown",
+      ban: { ...ban, next_day: free },
+    };
+    const passes_closed = date === free ? closed : [...closed, banned];
     const avoids_unknown = !isAhead && !include_unknown;
     const told = answers.map((one) => {
       const answer = JSON.parse(one);
       if (isAhead && answer.loops[0]) answer.loops[0].passes = [{ ...closed[0], expires: null }];
-      return JSON.stringify({ ...answer, passes_closed: closed, avoids_unknown });
+      return JSON.stringify({ ...answer, passes_closed, avoids_unknown });
     });
     await route.fulfill({ response, body: told.join("\n") });
   });
@@ -581,6 +596,11 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await expect(included).toBeVisible();
   await expect(page.locator(".holder")).toHaveCount(0);
   await checkAccessibility(page, "list with unknown passes");
+  const today = page.locator(".warning", { hasText: "Closed on this day" });
+  await expect(today).toContainText("Banpass: on Sundays and public holidays, 09:00 to 16:00");
+  await press(page, page.locator("#other-day"), title); // FR61
+  await expect(today).toHaveCount(0);
+  await expect(page.locator(".holder")).toHaveCount(0);
   await page.getByRole("button", { name: "Change", exact: true }).click();
   await page.getByRole("button", { name: "Find loops" }).click(); // The choice stays (FR22).
   await expect(included).toBeVisible();

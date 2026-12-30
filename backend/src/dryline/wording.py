@@ -25,6 +25,7 @@ class Notice(NamedTuple):
 # The most urgent first, as in the app. The others come after them.
 URGENT = (
     "Closed",
+    "Closed when you get there",
     "Closed road",
     "Thunderstorm possible",
     "Ice possible",
@@ -239,6 +240,14 @@ def warnings(loop: LoopAnswer) -> list[Notice]:
         )
         until = "they open" if len(closed) > 1 else "it opens"
         warn("Closed", f"{names}. You can't ride there until {until}.")
+    banned = [
+        f"{one.name}: no motorcycles {one.ban.when}, as of {long_date(one.ban.date)}. "
+        f"You arrive around {clock(one.ban.arrival)}."
+        for one in loop.passes
+        if one.ban and one.ban.arrival
+    ]
+    if banned:
+        warn("Closed when you get there", " ".join(banned))
     if loop.closed_road:
         warn(
             "Closed road",

@@ -48,7 +48,13 @@ export function gpx(loop: Loop, way: string, isFromLoop: boolean): string {
     closed.push(
       `a road on the way, as of ${longDate(loop.closed_road.updated)} (Federal Roads Office)`,
     );
-  const warning = closed.length ? ` Closed when this file was saved: ${closed.join("; ")}.` : "";
+  const banned = loop.passes.flatMap(({ name, ban }) =>
+    ban ? `${name}, ${ban.when}, as of ${longDate(ban.date)} (${ban.source})` : [],
+  );
+  const warning = [
+    closed.length ? ` Closed when this file was saved: ${closed.join("; ")}.` : "",
+    banned.length ? ` Closed to motorcycles: ${banned.join("; ")}.` : "",
+  ].join("");
   const points = thin(loop.line).map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   return `<?xml version="1.0" encoding="UTF-8"?>
 <gpx version="1.1" creator="Dryline" xmlns="http://www.topografix.com/GPX/1/1" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd">

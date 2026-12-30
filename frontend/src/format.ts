@@ -1,3 +1,5 @@
+import type { PassStatus } from "./api";
+
 export function duration(seconds: number): string {
   const minutes = Math.round(seconds / 60);
   const hours = Math.floor(minutes / 60);
@@ -43,6 +45,19 @@ export function isoDate(day: Date): string {
 /** The date in Switzerland, also on a phone that is set to another time zone. */
 export const swissDate = (now = Date.now()): string =>
   new Date(now).toLocaleDateString("sv-SE", { timeZone: "Europe/Zurich" });
+
+/** Why a pass is closed, such as "closed, as of 1 July 2027". It can be both. */
+export const reasons = ({ status, date, source, ban }: PassStatus) => [
+  ...(status === "closed" ? [{ text: `closed, as of ${longDate(date!)}`, source }] : []),
+  ...(ban
+    ? [
+        {
+          text: `closed to motorcycles ${ban.when}, as of ${longDate(ban.date)}`,
+          source: ban.source,
+        },
+      ]
+    : []),
+];
 
 /** The source of a pass status is a page, or the name of the traffic feed. */
 export const isLink = (source: string | null) => /^https?:/.test(source ?? "");

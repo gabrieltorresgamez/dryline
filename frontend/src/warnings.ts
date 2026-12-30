@@ -7,6 +7,8 @@ export type Level = "danger" | "caution";
 /** Every warning in the app, the most urgent first (FR18). The chatbot has the same order. */
 const LEVELS = {
   Closed: "danger",
+  "Closed when you get there": "danger",
+  "Closed on this day": "danger",
   "Closed near you": "danger",
   "Closed passes included": "danger",
   "Closed road": "danger",
@@ -63,6 +65,8 @@ export function onCard(loop: Loop, most: number): { shown: Brief[]; more: number
   };
 }
 
+const banned = (loop: Loop) => loop.passes.filter(({ ban }) => ban).map(({ name }) => name);
+
 export function brief(loop: Loop): Brief[] {
   const passes = (status: string) =>
     loop.passes.filter((pass) => pass.status === status).map((pass) => pass.name);
@@ -73,6 +77,8 @@ export function brief(loop: Loop): Brief[] {
         ? `${unknown.length} unknown passes`
         : `Unknown pass: ${unknown[0]}`;
     if (title === "Closed") return `Closed: ${passes("closed").join(", ")}`;
+    if (title === "Closed when you get there")
+      return `Closed at that time: ${banned(loop).join(", ")}`;
     return title;
   };
   return warnings(loop).map(({ title }) => ({ title, name: name(title) }));
@@ -88,6 +94,7 @@ export function noted(loop: Loop): string[] {
   const numbered = (all: unknown[]) => all.map((_, i) => (i ? `number ${i + 1}` : ""));
   const several: Partial<Record<Title, string[]>> = {
     Closed: passes("closed"),
+    "Closed when you get there": banned(loop),
     "Pass status unknown": passes("unknown"),
     "Possible closure on the way": numbered(loop.possible_closures),
     "High road with unknown status": numbered(loop.unknown_heights),
@@ -169,6 +176,18 @@ export function warnings(loop: Loop): Warning[] {
     found.push({
       title: "Closed",
       text: `${closed.map((pass) => `${pass.name}, as of ${longDate(pass.date!)}`).join("; ")}. You can't ride there until ${closed.length > 1 ? "they open" : "it opens"}.`,
+    });
+  }
+  const atThatTime = loop.passes.filter((pass) => pass.ban?.arrival);
+  if (atThatTime.length) {
+    found.push({
+      title: "Closed when you get there",
+      text: atThatTime
+        .map(
+          ({ name, ban }) =>
+            `${name}: no motorcycles ${ban!.when}, as of ${longDate(ban!.date)}. You arrive around ${clock(ban!.arrival!)}.`,
+        )
+        .join(" "),
     });
   }
   if (loop.closed_road) {
