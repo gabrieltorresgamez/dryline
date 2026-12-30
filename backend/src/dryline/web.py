@@ -1246,8 +1246,8 @@ def create_app(
                 Point(first.lon, first.lat),
                 *(stop.point for stop in one.stops),
                 Point(last.lon, last.lat),
-            ): one.legs
-            for one in found.suggestions.fitting
+            ): (one.legs, places)
+            for one, places in zip(found.suggestions.fitting, found.places, strict=True)
         }
         try:
             return await best_days(planner, request, ways, request.days, ways)
@@ -1274,8 +1274,11 @@ def create_app(
             # The days are only for the directions that the rider sees (FR62).
             answer = await ranking
             kept = {one.id for one in answer.loops}
-            fitting = tuple(one for one in left.fitting if one.loop.id in kept)
-            seen = replace(found, suggestions=replace(left, fitting=fitting))
+            pairs = zip(left.fitting, rest.places, strict=True)
+            seen_ones = [(one, its) for one, its in pairs if one.loop.id in kept]
+            fitting = tuple(one for one, _ in seen_ones)
+            places = tuple(its for _, its in seen_ones)
+            seen = replace(found, suggestions=replace(left, fitting=fitting), places=places)
             days = await days_of_search(planner, request, seen)
         else:
             answer, days = await asyncio.gather(ranking, days_of_search(planner, request, found))

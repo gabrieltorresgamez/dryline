@@ -1,6 +1,6 @@
 """Rides that the rider makes: from changed waypoints, or from a GPX file (FR4, FR25)."""
 
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta
 from itertools import pairwise
@@ -64,13 +64,23 @@ class OwnRide:
     planned: tuple[Point, ...] = ()
 
 
+type Crossed = Callable[[tuple[Leg, ...]], tuple[str, ...]]
+
+
+def crossed_by(legs: Iterable[Leg], passes: Mapping[str, Pass]) -> tuple[str, ...]:
+    return passes_on(_line(legs), passes)
+
+
 def own_ride(
     ride: OwnRide,
     passes: Mapping[str, Pass],
     closures: Sequence[Closure],
     router: Router,
+    crossed: Crossed | None = None,
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
-    found, known = _own_ride(ride, passes, closures, router)
+    """`crossed` can remember what `crossed_by` found, for the same ride on several days."""
+    crossed_on = crossed or (lambda legs: crossed_by(legs, passes))
+    found, known = _own_ride(ride, passes, closures, router, crossed_on)
     if len(ride.planned) > 1:
         relevant = _relevant(ride, found.riding + found.breaks, closures)
         # About as quick as this one, which can be much longer to go around something.
@@ -78,11 +88,11 @@ def own_ride(
         seconds = found.riding.total_seconds() * _length(ride.planned) / metres
         planned = [(ride.planned, seconds)]
         first, last = ride.leave, _last_departure(ride, found)
-        crossed = passes_on(ride.planned, passes)
-        banned = _banned(crossed, planned, found.breaks, passes, first, last)
-        closed = [name for name in crossed if known[name].state == "closed"]
+        on_plan = passes_on(ride.planned, passes)
+        banned = _banned(on_plan, planned, found.breaks, passes, first, last)
+        closed = [name for name in on_plan if known[name].state == "closed"]
         closed += [one.name for one in banned]
-        closed += [name for name in found.avoided if name in crossed]
+        closed += [name for name in found.avoided if name in on_plan]
         bans = {name: passes[name].ban for name in closed if known[name].state != "closed"}
         place = _first_closed(ride.planned, closed, passes, relevant, bans)
         found = replace(found, closed_on_plan=place)
@@ -163,17 +173,20 @@ def _own_ride(
     passes: Mapping[str, Pass],
     closures: Sequence[Closure],
     router: Router,
+    crossed: Crossed,
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
     """Goes around closed roads and passes if it can. Otherwise the answer names them (FR21)."""
 
     def closed_on(found: tuple[Suggestion, dict[str, KnownStatus]]) -> tuple[Point, ...]:
         if ride.include_closed:
-            found = _described(ride, found[0].legs, *as_if_open(passes, closures, ride.day))
+            found = _described(
+                ride, found[0].legs, *as_if_open(passes, closures, ride.day), crossed
+            )
             found = replace(found[0], banned=()), found[1]
         return _closed_places(*found, passes)
 
     check_length(ride.stops)
-    first = found = _described(ride, router.route(ride.stops), passes, closures)
+    first = found = _described(ride, router.route(ride.stops), passes, closures, crossed)
     avoid: list[Point] = []
     banned: list[str] = []
     for _ in range(WAYS_AROUND):
@@ -183,7 +196,7 @@ def _own_ride(
         avoid += closed
         banned += [one.name for one in found[0].banned]
         try:
-            found = _described(ride, router.route(ride.stops, avoid), passes, closures)
+            found = _described(ride, router.route(ride.stops, avoid), passes, closures, crossed)
         except (NoRouteError, TooLongError):
             return first
     return first if closed_on(found) else (_around(found[0], banned), found[1])
@@ -199,17 +212,18 @@ def _described(
     legs: tuple[Leg, ...],
     passes: Mapping[str, Pass],
     closures: Sequence[Closure],
+    crossed: Crossed,
 ) -> tuple[Suggestion, dict[str, KnownStatus]]:
     riding = timedelta(seconds=sum(leg.seconds for leg in legs))
     breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
     relevant = _relevant(ride, riding + breaks, closures)
     line = _line(legs)
-    crossed = passes_on(line, passes)
+    names = crossed(legs)
     road, possible = on_the_way(line, relevant)
     between = tuple(Waypoint("", stop) for stop in ride.stops[1:-1])
-    loop = Loop("own", "Your ride", "", False, crossed, between)
+    loop = Loop("own", "Your ride", "", False, names, between)
     known = statuses(passes, relevant, ride.day)
-    found = Suggestion(loop, crossed, legs, riding, breaks, between, possible, road)
+    found = Suggestion(loop, names, legs, riding, breaks, between, possible, road)
     return with_banned(found, passes, ride.leave, _last_departure(ride, found)), known
 
 
@@ -228,7 +242,7 @@ def _closed_places(
     return ridden_places(_line(found.legs), closed, found.closed_road)
 
 
-def _line(legs: Sequence[Leg]) -> list[Point]:
+def _line(legs: Iterable[Leg]) -> list[Point]:
     return [point for leg in legs for point in leg.line]
 
 
