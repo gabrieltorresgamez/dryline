@@ -876,6 +876,34 @@ def _links(
     return found
 
 
+class _AnyRoad(_Roads):
+    """Every way can be ridden."""
+
+    __slots__ = ()
+
+    def blocked(self, legs: Sequence[Leg], *, is_finished: bool = False) -> tuple[Point, ...]:
+        return ()
+
+
+def flat_from(start: Point, places: Iterable[Waypoint]) -> list[_Flat]:
+    return [_flat(one.point, start) for one in places]
+
+
+def network(
+    router: Router,
+    places: Sequence[Waypoint],  # The start, the passes, and then others
+    first_other: int,
+    flat: Sequence[_Flat],
+    most_hours: float,
+    size: int,
+    height: Height,
+) -> list[Way]:
+    """The ways between the places that a search from this start would ask for."""
+    roads = _AnyRoad(router, places, {}, {}, (), height)
+    near = _near(flat, most_hours, 0)
+    return [way for way in _links(roads, near, first_other, flat, most_hours, size) if way[0]]
+
+
 def _best_passes(
     roads: _Roads, near: Iterable[int], flat: Sequence[_Flat], most: timedelta
 ) -> list[tuple[int, list[Leg]]]:
