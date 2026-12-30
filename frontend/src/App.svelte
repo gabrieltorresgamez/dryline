@@ -219,6 +219,9 @@
   let own = $state.raw<Own | null>(null);
   /** Otherwise the rider only looks at it, in the same order as any other ride. */
   let isEditing = $state(false);
+  /** The waypoint whose buttons are shown, and that stands out on the maps. */
+  let waypoint = $state.raw<Waypoint | null>(null);
+  const markedAt = $derived(own && waypoint ? own.waypoints.indexOf(waypoint) : -1);
   const showsEditor = $derived(view === "own" && isEditing && !isSimple);
   /** It was on this device, and is calculated again. */
   let isReopened = $state(false);
@@ -1046,7 +1049,9 @@
 
   function moveWaypoint(i: number, position: Position) {
     isPassport = false;
-    void change(own!.waypoints.with(i, { name: "", position, isPublic: false }));
+    const moved = { name: "", position, isPublic: false };
+    if (i === markedAt) waypoint = moved;
+    void change(own!.waypoints.with(i, moved));
   }
 
   function backToLoops() {
@@ -1681,6 +1686,8 @@
               </div>
               {#if showsEditor && !sharing}
                 <WaypointEditor
+                  bind:marked={waypoint}
+                  line={selected.line}
                   {own}
                   start={ride.start}
                   {problem}
@@ -1844,6 +1851,7 @@
               }
             }
             waypoints={view === "own" && own ? own.waypoints : []}
+            marked={markedAt}
             chosen={choosesPasses ? chosen : null}
             onchoose={choosePass}
             onpick={pick}

@@ -35,6 +35,7 @@
     onlyFill = false,
     share = $bindable(null),
     waypoints = [],
+    marked = -1,
     chosen = null,
     covered = 48,
     onchoose,
@@ -62,6 +63,8 @@
     share?: number | null;
     /** Numbered, and the rider can drag them. */
     waypoints?: Waypoint[];
+    /** The one that stands out. */
+    marked?: number;
     /** The ids of the chosen passes, while the rider chooses some (FR62). Otherwise none show. */
     chosen?: string[] | null;
     /** Adds the pass, or removes it. The field beside the map does the same. */
@@ -831,8 +834,11 @@
       });
       return numbered;
     });
+    numbered = markers.map((one) => one.getElement());
     return () => markers.forEach((one) => one.remove());
   });
+  let numbered = $state.raw<HTMLElement[]>([]);
+  $effect(() => numbered.forEach((one, i) => one.classList.toggle("marked", i === marked)));
 </script>
 
 <svelte:window ononline={limitZoom} onoffline={limitZoom} />
@@ -939,11 +945,27 @@
     place-items: center;
     width: var(--control-height);
     height: var(--control-height);
-    background: radial-gradient(circle, #fffefb 0.8rem, #201515 0.85rem 0.95rem, transparent 1rem);
+    background: radial-gradient(
+      circle,
+      #fffefb 0.62rem,
+      #201515 0.66rem 0.74rem,
+      transparent 0.78rem
+    );
     color: #201515;
     font: var(--text-label);
     font-weight: 600;
     cursor: grab;
+  }
+
+  .map :global(.waypoint.marked) {
+    z-index: 4;
+    background: radial-gradient(
+      circle,
+      #201515 0.76rem,
+      #fffefb 0.8rem 0.88rem,
+      transparent 0.92rem
+    );
+    color: #fffefb;
   }
 
   .map :global(.here) {

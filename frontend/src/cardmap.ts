@@ -20,8 +20,9 @@ export function cardMap(
   height: number,
   others: Position[][] = [],
   here: Position | null = null,
+  numbers: Position[] = [],
 ) {
-  const places = [line, ...others, here ? [here] : []].flat().map(project);
+  const places = [line, ...others, here ? [here] : [], numbers].flat().map(project);
   let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
   for (const [x, y] of places) {
     west = Math.min(west, x);
@@ -68,6 +69,7 @@ export function cardMap(
     start: pointAt(line[0]!),
     end: pointAt(line.at(-1)!),
     here: here && pointAt(here),
+    numbers: numbers.map(pointAt),
     points: draw(line),
     others: others.map(draw),
     url: `https://wms.geo.admin.ch/?${query}`,

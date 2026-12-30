@@ -12,6 +12,8 @@
     others = [],
     here = null,
     height = 140,
+    numbers = [],
+    marked = -1,
   }: {
     line: Position[];
     /** Behind it, in grey. */
@@ -19,6 +21,10 @@
     /** Where the rider is. Then the end is marked instead of the start. */
     here?: Position | null;
     height?: number;
+    /** Places with their number. */
+    numbers?: Position[];
+    /** Which of them stands out. */
+    marked?: number;
   } = $props();
 
   const OTHER = "#605d52"; // As on the large map
@@ -27,7 +33,12 @@
   let isNear = $state(false);
   let missing = $state(""); // The address that failed
   let there = $state(""); // The one that has loaded
-  const map = $derived(width ? cardMap(line, width, height, others, here) : null);
+  const map = $derived(width ? cardMap(line, width, height, others, here, numbers) : null);
+
+  /** The marked one is drawn last, so that no other one covers it. */
+  const order = $derived(
+    [...(map?.numbers.entries() ?? [])].sort(([a], [b]) => +(a === marked) - +(b === marked)),
+  );
 
   /** Only the areas that the rider gets to see are asked for. */
   function watch(node: HTMLElement) {
@@ -80,6 +91,16 @@
       {:else}
         <circle cx={map.start[0]} cy={map.start[1]} r="6" fill={OUTLINE} stroke="#fff" />
       {/if}
+      {#each order as [i, [x, y]] (i)}
+        <circle
+          cx={x}
+          cy={y}
+          r={i === marked ? 12 : 9}
+          fill={i === marked ? OUTLINE : "#fff"}
+          stroke={i === marked ? "#fff" : OUTLINE}
+        />
+        <text {x} y={y + 4} fill={i === marked ? "#fff" : OUTLINE}>{i + 1}</text>
+      {/each}
     </svg>
   {/if}
 </span>
@@ -123,6 +144,11 @@
 
   :global([data-theme$="dark"]) .other {
     stroke: #b5ae9f;
+  }
+
+  text {
+    font: 700 11px var(--font-sans);
+    text-anchor: middle;
   }
 
   polyline {

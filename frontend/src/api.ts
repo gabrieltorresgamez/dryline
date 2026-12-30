@@ -369,6 +369,12 @@ export async function findLoops(ride: Ride, days: string[] = []): Promise<Sugges
   }
 }
 
+/** The nearest city, town, or village to each place. Empty if none is known. */
+export async function townsNear(places: Position[]): Promise<string[]> {
+  const points = places.map(([lon, lat]) => ({ lon, lat }));
+  return (await post<{ names: string[] }>("/api/near", { points })).names;
+}
+
 /** The server takes no longer lists. */
 export const MOST_SHOWN = 40;
 

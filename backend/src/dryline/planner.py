@@ -36,7 +36,7 @@ from dryline.core.judging import (
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
 from dryline.core.own import OwnRide, check_total, follow, own_ride, with_banned
-from dryline.core.places import Place, Station, Town, spread
+from dryline.core.places import Place, Station, Town, nearest, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
 from dryline.core.squares import out_metres, squares
@@ -288,6 +288,7 @@ class Planner:
         generator: Generator | None = None,
         horizon: Horizon | None = None,  # None: whether the sun shines stays unknown.
         grid: bytes = b"",
+        towns: Sequence[Town] = (),
     ) -> None:
         self.router = router
         self.grid = grid  # Of heights, as the browser gets it (FR53)
@@ -297,6 +298,7 @@ class Planner:
         self._horizon = horizon
         self._closures = closures
         self._stations = stations
+        self._towns = towns
         self._places = (
             tuple(places)
             if places
@@ -307,6 +309,10 @@ class Planner:
         self._content = content
         self._show_drafts = show_drafts
         self._shown = self._calculate()
+
+    def names_near(self, points: Sequence[Point]) -> list[str]:
+        """So that riders can tell their waypoints apart (FR4)."""
+        return [nearest(self._towns, point) for point in points]
 
     def places_along(self, legs: Sequence[Leg], roads: Roads) -> tuple[RoutePlace, ...]:
         """Those that a ride on these roads can reach (FR8)."""
