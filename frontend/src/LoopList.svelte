@@ -9,20 +9,24 @@
 </script>
 
 <script lang="ts">
-  import {
-    isClosed,
-    MOST_SHOWN,
-    type Loop,
-    type PassStatus,
-    type Position,
-    type Suggestions,
-  } from "./api";
+  import { isClosed, type Loop, type PassStatus, type Position, type Suggestions } from "./api";
   import ClosedNear from "./ClosedNear.svelte";
   import ClosedOnDay from "./ClosedOnDay.svelte";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
+  import ChosenLeftOut from "./ChosenLeftOut.svelte";
   import Dangers from "./Dangers.svelte";
-  import { duration, isLink, kilometres, longDate, reasons, shortName, wordFor } from "./format";
+  import {
+    dayName,
+    duration,
+    isLink,
+    kilometres,
+    longDate,
+    reasons,
+    shortName,
+    wordFor,
+  } from "./format";
+  import OverPasses from "./OverPasses.svelte";
   import Sources from "./Sources.svelte";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
@@ -36,12 +40,15 @@
     busy,
     making,
     isOneWay,
+    chosen,
+    day,
     start,
     hasMaps,
     includesUnknown,
     onunknown,
     includesClosed,
     onclosed,
+    isFull,
     onfurther,
     closed,
     onday,
@@ -56,6 +63,10 @@
     making: Making;
     /** All of them are ways to another place, made by Dryline. */
     isOneWay: boolean;
+    /** How many passes the rider chose for these rides (FR62). 0: any passes. */
+    chosen: number;
+    /** Of these rides. */
+    day: string;
     start: Position;
     /** On each card, where no map is beside the list. */
     hasMaps: boolean;
@@ -65,11 +76,13 @@
     includesClosed: boolean;
     /** Also rides over closed passes, or without them again (FR21). */
     onclosed: (isIn: boolean) => void;
+    /** No more can be added. */
+    isFull: boolean;
     onfurther: () => Promise<void>;
     /** Those that are closed at the time of these loops. */
     closed: PassStatus[];
     /** The same search on another day (FR61). */
-    onday: (day: string) => void;
+    onday: (day: string, pressed?: string) => void;
     /** The one on the map. */
     selected: Loop | null;
     onopen: (loop: Loop) => void;
@@ -124,9 +137,10 @@
     }
     if (problem) return "";
     if (found.loops.length) return `Dryline found no more ${what}s.`;
+    if (found.needed || found.unreachable?.length) return ""; // The warning says why.
     if (found.avoids_unknown)
       return "Dryline found no good round trip on roads that are known to be open.";
-    return "Dryline found no good round trip for your start and times. Try other times, or another start.";
+    return `Dryline found no good round trip for your start and times. Try other times, or ${chosen ? "other passes" : "another start"}.`;
   });
 
   const added = $derived.by(() => {
@@ -138,13 +152,17 @@
       ? `${added} more loops are at the end of the list, marked “New”. The best of them comes first.`
       : "One more loop is at the end of the list, marked “New”.";
   });
+  /** Which chosen passes fit can be different on another day, so only a new search can add rides. */
+  const isElsewhen = $derived(chosen > 0 && !!found.searched);
   const canAdd = $derived(
     !isOneWay &&
       making.count > 0 &&
+      (!chosen || making.isBusy || !!making.problem || !!found.has_others) &&
       (making.added === undefined
         ? !making.isBusy
         : making.isBusy || making.added > 0 || !!making.problem) &&
-      found.loops.length <= MOST_SHOWN,
+      !isFull &&
+      !isElsewhen,
   );
   let end = $state<HTMLElement>();
 
@@ -155,6 +173,19 @@
     await tick();
     if (!canAdd) end?.focus({ preventScroll: true }); // The button is gone.
   }
+
+  const unusable = $derived(found.not_usable ?? []);
+  /** Their own warning already has the button. On another day, it has another one. */
+  const asksUnknown = $derived(
+    !found.searched && unusable.some(({ status, ban }) => status === "unknown" && !ban),
+  );
+  const asksClosed = $derived(
+    !found.searched && unusable.some(({ status }) => status === "closed"),
+  );
+  /** Those of the rider have their own warning. */
+  const otherClosed = $derived(
+    closed.filter(({ name }) => found.searched || !unusable.some((one) => one.name === name)),
+  );
 
   const what = $derived(wordFor(isOneWay, found.loops));
   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
@@ -176,7 +207,7 @@
   const isPart = $derived(making.added === undefined && making.count > 0);
   const holders = $derived.by(() => {
     if (!making.isBusy) return 0;
-    if (isOneWay) return 3;
+    if (isOneWay || chosen) return 3;
     return isPart ? Math.max(1, 5 - making.count) : 5;
   });
   /** Each card appears a little after the one above it, but not those that were there before. */
@@ -192,6 +223,12 @@
       found.loops.findIndex((loop) => loop.isNew),
     ),
   );
+
+  /** The others are only named once they are included, on the card of each loop. */
+  const shortened = (names: string[]) =>
+    names.length > 4
+      ? `${names.slice(0, 3).join(", ")}, and ${names.length - 3} more`
+      : names.join(", ");
 </script>
 
 {#snippet trouble()}
@@ -218,7 +255,36 @@
     <span class={{ hidden: order }}>{said}</span>
     {order}
   </p>
-  <ClosedOnDay passes={closed} {start} {busy} {includesClosed} {onday} />
+  <ChosenLeftOut
+    passes={unusable}
+    unreachable={found.unreachable ?? []}
+    isTooLong={!!found.needed}
+    {busy}
+    searched={found.searched}
+    {day}
+    {includesClosed}
+    onclosed={() => onclosed(true)}
+    onunknown={() => onunknown(true)}
+    {onday}
+  />
+  {#if !isElsewhen && found.unreachable?.length}
+    <Warning title="No way to your passes">
+      Dryline found no open road from your start to {found.unreachable.join(", ")}.
+    </Warning>
+  {/if}
+  {#if !isElsewhen && found.needed}
+    <Warning title="Your passes don't all fit">
+      {unusable.length || found.unreachable?.length ? "The others together" : "Together, they"} need {duration(
+        found.needed.riding_seconds,
+      )} of riding{found.needed.break_seconds
+        ? ` and ${duration(found.needed.break_seconds)} of breaks`
+        : ""}.
+      {found.loops.length
+        ? "Each ride here says which ones it leaves out."
+        : "Leave earlier, or ride longer."}
+    </Warning>
+  {/if}
+  <ClosedOnDay passes={otherClosed} {start} {busy} {includesClosed} {onday} />
   {#if includesClosed}
     <Warning title="Closed passes included">
       You can't ride those with a red “Closed” label now.
@@ -269,7 +335,7 @@
     {/if}
   {:else if found.is_partial}
     <p class="problem" role="alert">The loops picked by hand can't be shown right now.</p>
-  {:else if !found.available && !making.isBusy}
+  {:else if !chosen && !found.available && !making.isBusy}
     <p>Loops picked by hand can appear here too, but none has been published so far.</p>
   {:else if !found.loops.length && !making.isBusy && !found.unknown.length && found.shortest}
     <p>
@@ -340,6 +406,7 @@
                 <Tag {loop} />
               </span>
             {/if}
+            <OverPasses {loop} />
             {#if loop.dead_end_metres}
               <span class="meta-small">
                 {kilometres(loop.dead_end_metres)} there and back on the same road.
@@ -371,23 +438,32 @@
   <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
   {#if canAdd}
     <button type="button" class="control" aria-disabled={making.isBusy || busy} onclick={addMore}>
-      {making.isBusy ? "Looking for more loops…" : "Show 5 more"}
+      {making.isBusy ? "Looking for more loops…" : chosen ? "Show more" : "Show 5 more"}
+    </button>
+  {:else if isElsewhen && !unusable.length && !found.unreachable?.length && !found.needed}
+    <button
+      id="chosen-day"
+      type="button"
+      class="control"
+      disabled={busy}
+      onclick={() => onday(day, "chosen-day")}
+    >
+      Search again for {dayName(day)}
     </button>
   {/if}
-  {#if !includesClosed}
+  {#if !includesClosed && !asksClosed}
     <ClosedNear passes={closed} {start} {busy} onplan={() => onclosed(true)} />
   {/if}
-  {#if !includesUnknown && (found.unknown.length || found.avoids_unknown)}
+  {#if !includesUnknown && !asksUnknown && (found.unknown.length || found.avoids_unknown)}
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
         {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out, because
-        nobody has checked lately whether these passes are open:
-        {[...new Set(found.unknown.flatMap((loop) => loop.passes))].join(", ")}.
+        {found.unknown.length === 1 ? "its" : "their"} passes may be closed, or have snow and ice:
+        {shortened([...new Set(found.unknown.flatMap((loop) => loop.passes))])}.
       {:else}
-        Dryline avoids some passes and high roads near you, because nobody has checked lately
-        whether they are open.
+        Some passes and high roads near you are left out, because they may be closed, or have snow
+        and ice.
       {/if}
-      The roads can be closed, or have snow and ice. Passes that are known to be closed stay out.
       {#snippet action()}
         <button
           id="show-unknown"

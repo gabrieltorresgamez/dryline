@@ -153,6 +153,8 @@ If you turn on `MCP_CALLS_PER_HOUR`, your notice also has to say that the provid
 - **swisstopo** is free with fair use.
 - **FEDRO** allows no one to pass on its raw data, so don't publish it. It [allows 50 calls a minute](https://opentransportdata.swiss/en/limits-and-costs/), and more can cost money. It wants the whole list at most once a day, and in between only the changes of the last 5 minutes. One instance asks for changes every 3 minutes, never more than 5 times a minute, and fetches the whole list again after each restart. Several instances with the same token share these limits, and each one fetches the whole list. That is more than FEDRO wants, so ask them first whether each instance can have its own token. Keep the clock of your server synchronised: if it is more than a minute ahead, a new closure can be missed for up to a day.
 
-**Credits.** The app names its sources. Leave these credits in place.
+**Credits.** The app names its sources, all of them on its page `/sources`. Leave these credits in place.
+
+**The page "Sources and limits".** `/sources` is the same on every instance, and also says who is responsible for what. Read that part before you let others in. If you need to say more, link your own notice with `LEGAL_NOTICE_URL`.
 
 **Safety.** Dryline is a planning aid. Don't remove its warnings.

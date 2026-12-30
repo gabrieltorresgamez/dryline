@@ -170,7 +170,7 @@ test("fr58 stamps with the keyboard, and their link on another device", async ({
   const wrong = await prepare(page);
   await watchShifts(page);
   await page.goto("/");
-  const passport = page.getByRole("button", { name: "Your passes" });
+  const passport = page.getByRole("button", { name: "Your passport" });
   await press(page, passport, page.locator("#passport-title"));
   await checkAccessibility(page, "passes to ride");
 
@@ -263,6 +263,24 @@ async function search(page: Page, showsAll = false, button = "#find") {
   await page.fill("#back", "17:00");
   await page.click(button);
 }
+
+test("fr47 c3 the sources and limits open beside the search", async ({ page, context }) => {
+  const wrong = await prepare(page);
+  await search(page);
+  const title = page.locator("#loops-title");
+  await expect(title).not.toHaveText(/Looking/);
+  await expect(page.getByText(/^Dryline is a planning aid/)).toBeVisible();
+  const opened = context.waitForEvent("page");
+  await page.getByRole("link", { name: /^Sources and limits/ }).focus();
+  await page.keyboard.press("Enter");
+  const sources = await opened;
+  await sources.waitForLoadState();
+  await expect(sources.getByRole("heading", { level: 1 })).toHaveText("Sources and limits");
+  await expect(sources.getByRole("img", { name: /How data reaches you/ })).toBeVisible();
+  await checkAccessibility(sources, "sources");
+  await expect(title).toBeVisible();
+  expect(wrong).toEqual([]);
+});
 
 test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
   const wrong = await prepare(page);
@@ -815,5 +833,64 @@ test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page
   await expect(title).toHaveText(/^No connection/);
   isOpened.is = false;
   await press(page, named("Whole ride"), page.locator("#shared-title"));
+  expect(wrong).toEqual([]);
+});
+
+test("fr62 chosen passes with the keyboard and on the map, and the rides over them", async ({
+  page,
+}) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  await page.goto("/");
+  await press(page, page.getByRole("button", { name: "Plan a ride" }), page.locator("#start"));
+  await page.keyboard.type("Bahnhofplatz 1 Zürich");
+  await expect(page.locator("#start-0")).toBeVisible();
+  await page.keyboard.press("Enter");
+  await page.fill("#date", DAY);
+  await page.fill("#leave", "09:00");
+  await page.fill("#back", "17:00");
+  await press(page, page.locator("#options"), page.locator("#options"));
+  const kinds = page.getByRole("radio");
+  await kinds.first().focus();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "A to B" })).toBeChecked();
+  await page.keyboard.press("ArrowRight");
+  await expect(page.getByRole("radio", { name: "Passes" })).toBeChecked();
+
+  const field = page.locator("#passes");
+  const chip = (name: string) => page.getByRole("button", { name: `Remove ${name}` });
+  for (const name of ["Ricken", "Sattelegg", "Etzel"]) {
+    await field.focus();
+    await page.keyboard.type(name);
+    await expect(page.locator("#passes-0")).toHaveText(name);
+    if (name === "Etzel") await checkAccessibility(page, "form while looking for a pass");
+    await page.keyboard.press("Enter");
+    await expect(chip(name)).toBeVisible();
+    await expect(field).toBeFocused();
+  }
+  await checkAccessibility(page, "form with chosen passes");
+  await press(page, chip("Sattelegg"), chip("Etzel"));
+
+  if (page.viewportSize()!.width < 640) {
+    const open = page.getByRole("button", { name: "Map: choose the passes there" });
+    await press(page, open, page.locator("#close-map"));
+    await expect(page.locator(".top [role=status]")).toHaveText("2 chosen: Ricken, Etzel");
+    await checkAccessibility(page, "map with the passes");
+    await press(page, page.locator("#close-map"), open);
+  }
+
+  await press(page, page.locator("#find"), page.locator("#loops-title"));
+  const unknown = page.locator("#show-unknown");
+  await expect(page.locator(".holder")).toHaveCount(0);
+  if (await unknown.count()) {
+    await checkAccessibility(page, "list without the chosen passes");
+    await press(page, unknown, page.locator("#loops-title"));
+    await expect(page.locator(".holder")).toHaveCount(0);
+  }
+  const card = page.locator("[id^=open-passes]").first();
+  await expect(card).toContainText(/Ricken|Etzel/);
+  await checkAccessibility(page, "list over chosen passes");
+  await press(page, card, page.locator("#loop-title"));
+  await checkAccessibility(page, "ride over chosen passes");
   expect(wrong).toEqual([]);
 });

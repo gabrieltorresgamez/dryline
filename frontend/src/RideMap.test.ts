@@ -1,8 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/svelte";
+import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Loop } from "./api";
 import { mapTheme } from "./darkmap.svelte";
+import { type Pass, PASSES } from "./passport";
 import RideMap from "./RideMap.svelte";
 
 // jsdom has no WebGL, so this map only keeps what it is told.
@@ -26,6 +27,8 @@ const filters: Record<string, unknown> = {};
 let zoom = 8;
 /** How far the rider has turned the map, in radians. */
 let turned = 0;
+/** Below 1, the rider has zoomed out. */
+let scale = 1;
 /** Until the lines are ready to be drawn. */
 let drawing = Promise.resolve();
 vi.mock("maplibre-gl", () => {
@@ -36,7 +39,7 @@ vi.mock("maplibre-gl", () => {
       if (name === "load") setTimeout(call);
     }
     project([lon, lat]: [number, number]) {
-      const [x, y] = [lon * 1000, -lat * 1000];
+      const [x, y] = [lon * 1000 * scale, -lat * 1000 * scale];
       const [cos, sin] = [Math.cos(turned), Math.sin(turned)];
       return { x: x * cos - y * sin, y: x * sin + y * cos };
     }
@@ -572,3 +575,80 @@ test("QR21, FR24: a grey ride is also found on a map that the rider has turned",
     expect(offered.id, `turned by ${eighths * 45} degrees`).toBe("grey");
   }
 });
+
+/** The passes are 1000 px apart for each degree. */
+const tap = (lon: number, lat: number) =>
+  calls.click!({ lngLat: { lng: lon, lat }, point: { x: lon * 1000, y: -lat * 1000 } });
+const dots = () =>
+  (shown.passes?.features ?? []) as unknown as { properties: { name: string; isIn: boolean } }[];
+
+test("FR62: a tap on a pass chooses it, and only while the rider chooses passes", async () => {
+  const onchoose = vi.fn();
+  const picked = vi.fn(() => true);
+  const props = { start: null, loops: [], selected: null, onpick: picked, onchoose };
+  delete shown.passes;
+  const { rerender } = render(RideMap, props);
+  await vi.waitFor(() => expect(shown.passes?.features).toEqual([]));
+  tap(9.8377, 46.5824); // Albula
+  expect(onchoose).not.toHaveBeenCalled();
+  expect(picked).toHaveBeenCalledOnce();
+  await rerender({ chosen: ["albula"] });
+  expect(dots()).toHaveLength(PASSES.length);
+  expect(dots().filter((one) => one.properties.isIn)).toMatchObject([
+    { properties: { name: "Albula" } },
+  ]);
+  tap(9.84, 46.583);
+  expect(onchoose).toHaveBeenLastCalledWith("albula");
+  expect(picked).toHaveBeenCalledOnce();
+  tap(9.86, 46.583); // Beside it
+  expect(onchoose).toHaveBeenCalledOnce();
+  expect(picked).toHaveBeenCalledTimes(2);
+  calls.mousemove!({
+    lngLat: { lng: 9.8377, lat: 46.5824 },
+    point: { x: 9837.7, y: -46_582.4 },
+    originalEvent: { target: document.body },
+  });
+  expect(offered.text).toBe("Albula");
+});
+
+test("FR62: where several passes are close together, a box asks which ones", async () => {
+  // One after the other, as far apart as they can be for one tap in between.
+  const [a, b] = PASSES.flatMap((one, i) =>
+    PASSES.slice(i + 1).map((two) => [one, two] as const),
+  ).sort(([a, b], [c, d]) => gap(a, b) - gap(c, d))[0]!;
+  window.matchMedia = () => ({ matches: true }) as MediaQueryList; // A finger
+  let chosen: string[] = [];
+  delete shown.passes;
+  const picked = vi.fn(() => true);
+  const props = { start: null, loops: [], selected: null, onpick: picked };
+  const { rerender } = render(RideMap, { ...props, chosen });
+  const onchoose = (id: string) => {
+    chosen = [...chosen, id];
+    void rerender({ chosen });
+  };
+  await rerender({ onchoose });
+  await vi.waitFor(() => expect(dots()).toHaveLength(PASSES.length));
+  const middle = [(a.lon + b.lon) / 2, (a.lat + b.lat) / 2] as const;
+  turned = 0;
+  scale = 20 / gap(a, b) / 1000; // Both within reach
+  jumps.length = fits.length = 0;
+  calls.click!({
+    lngLat: { lng: middle[0], lat: middle[1] },
+    point: { x: middle[0] * 1000 * scale, y: -middle[1] * 1000 * scale },
+  });
+  const box = within(await screen.findByRole("group", { name: "Which passes?" }));
+  expect(chosen).toEqual([]);
+  for (const { id, name } of [a, b]) {
+    await fireEvent.click(box.getByRole("button", { name, pressed: false }));
+    expect(chosen).toContain(id);
+    expect(box.getByRole("button", { name, pressed: true })).toBeTruthy();
+  }
+  expect([...jumps, ...fits]).toEqual([]); // The map doesn't move.
+  tap(0, 0);
+  expect(picked).not.toHaveBeenCalled(); // That tap only closes the box.
+  await fireEvent.keyDown(box.getByRole("button", { name: a.name }), { key: "Escape" });
+  expect(screen.queryByRole("group", { name: "Which passes?" })).toBeNull();
+  expect(document.activeElement?.tagName).toBe("CANVAS");
+  scale = 1;
+});
+const gap = (a: Pass, b: Pass) => Math.hypot(a.lon - b.lon, a.lat - b.lat);
