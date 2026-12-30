@@ -242,6 +242,10 @@ def _parse_response(raw: bytes, cells: Sequence[Cell], fetched: datetime) -> dic
     return parsed
 
 
+class OldRunError(Exception):
+    """There should have been a newer run long ago."""
+
+
 def _parse_status(raw: bytes, now: datetime) -> tuple[datetime, datetime, datetime]:
     """When the newest run started, when it was available, and when it ends."""
     data = json.loads(raw)
@@ -250,7 +254,9 @@ def _parse_status(raw: bytes, now: datetime) -> tuple[datetime, datetime, dateti
     if any(type(value) is not int for value in values):
         raise InvalidResponseError
     start, available, end = (datetime.fromtimestamp(value, UTC) for value in values)
-    if not now - OLD_RUN <= start <= available <= now < end:
+    if start < now - OLD_RUN:
+        raise OldRunError
+    if not start <= available <= now < end:
         raise InvalidResponseError
     return start, available, end
 
@@ -321,6 +327,8 @@ class OpenMeteo:
                     newest = _Newest(max(available) + SETTLING, min(ends), now)
             except urllib.error.HTTPError as exc:
                 problem = f"HTTP {exc.code}"
+            except OldRunError:
+                problem = "the newest run is too old"
             except Exception as exc:
                 problem = error_kind(exc)
             with self._lock:

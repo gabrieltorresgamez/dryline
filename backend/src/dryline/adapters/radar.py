@@ -376,6 +376,7 @@ class RainRadar:
             now_mono = self._monotonic()
             if now_mono < self._paused_until:
                 return
+            step = "list"
             try:
                 found = self._find_latest_locked(self._now())
                 if found is None:
@@ -385,6 +386,7 @@ class RainRadar:
                 if asset_name == self._last_asset and self._current is not None:
                     self._record_success_locked()
                     return
+                step = "file"
                 raw_h5 = self._fetch(href, self._http_timeout, MAX_H5_BYTES)
                 measured, grid = _parse_h5(raw_h5, self._now())
                 png = render_png(grid)
@@ -393,9 +395,9 @@ class RainRadar:
                 self._record_success_locked()
             except urllib.error.HTTPError as exc:
                 retry_after = parse_retry_after(exc, self._now) if exc.code == 429 else None
-                self._record_failure_locked(f"HTTP {exc.code}", retry_after)
+                self._record_failure_locked(f"{step}, HTTP {exc.code}", retry_after)
             except Exception as exc:
-                self._record_failure_locked(error_kind(exc), None)
+                self._record_failure_locked(f"{step}, {error_kind(exc)}", None)
 
     def run(self, stop: threading.Event) -> None:
         """Refresh every 5 minutes until stop is set."""
