@@ -1640,7 +1640,9 @@ test("FR22, FR25: neither a file nor deleting everything changes the choice", as
   await press("Change");
   const points = LOOP.line.map(([lon, lat]) => `<rtept lat="${lat}" lon="${lon}"/>`);
   const file = new File([`<gpx><rte>${points.join("")}</rte></gpx>`], "a.gpx");
-  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), { target: { files: [file] } });
+  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), {
+    target: { files: [file] },
+  });
   await press("Change times");
   await press("Find rides instead");
   await press("Find rides");
@@ -2736,7 +2738,9 @@ test("FR25: a GPX file becomes a ride", async () => {
     ([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`,
   );
   const file = new File([`<gpx><trk><name>My day</name>${points.join("")}</trk></gpx>`], "a.gpx");
-  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), { target: { files: [file] } });
+  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), {
+    target: { files: [file] },
+  });
   expect(await screen.findByRole("heading", { name: "My day" })).toBeTruthy();
   expect(JSON.stringify(asked)).not.toContain("My day"); // The name stays in the browser.
   await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
@@ -2763,7 +2767,9 @@ test("FR5: after an opened round trip, a tap on the map sets the start again", a
   expect(target()).toBe("destination-help"); // The start is there already.
   const points = round.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   const file = new File([`<gpx><trk>${points.join("")}</trk></gpx>`], "a.gpx");
-  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), { target: { files: [file] } });
+  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), {
+    target: { files: [file] },
+  });
   await fireEvent.click(await screen.findByRole("button", { name: "Change times" }));
   await fireEvent.click(screen.getByRole("button", { name: "Find rides instead" }));
   expect(screen.getByRole<HTMLInputElement>("radio", { name: "Round trip" }).checked).toBe(true);
