@@ -359,7 +359,7 @@
           <div class={["none meta-small", { "placeholder pulse": !missing }]}>
             <p class={{ hidden: !missing }} role="status">
               {missing
-                ? "The elevation profile isn't available right now. The loop itself isn't affected."
+                ? "The elevation profile isn't available right now. The ride itself isn't affected."
                 : "Loading the elevation…"}
             </p>
           </div>

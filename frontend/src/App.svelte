@@ -27,7 +27,7 @@
   import { nextDaylight, tomorrow } from "./daylight";
   import { agedDays, bestOf, nextDays } from "./days";
   import Export from "./Export.svelte";
-  import { dayName, duration, minutesLater, swissDate, wordFor } from "./format";
+  import { dayName, duration, minutesLater, shortName, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
@@ -690,7 +690,7 @@
     surprises = null;
     // An empty list says itself why there is none.
     noSurprise = found!.loops.length
-      ? `${what} this time: no ${other}loop is sure to meet your weather limits without a danger. Here are all of them.`
+      ? `${what} this time: no ${other}ride is sure to meet your weather limits without a danger. Here are all of them.`
       : "";
     void closeLoop("loops-title");
   }
@@ -1242,6 +1242,12 @@
   }}
 />
 
+<!-- Screen readers get the full name. -->
+{#snippet short(name: string)}
+  {const its = $derived(shortName(name))}
+  {#if its !== name}<span class="hidden">{name.slice(0, -its.length - 1)}</span>{" "}{/if}{its}
+{/snippet}
+
 {#snippet charts(loop: Loop)}
   <div class="charts" bind:offsetHeight={chartHeight}>
     {#if isWide.current || !isSide.current}
@@ -1525,12 +1531,10 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M19 12H5m6-6-6 6 6 6" />
                   </svg>
-                  {found.loops.length > 1
-                    ? `All ${found.loops.length} ${wordFor(!!ride.end, found.loops)}s`
-                    : "Back to the list"}
+                  {found.loops.length > 1 ? `All ${found.loops.length} rides` : "Back to the list"}
                 </button>
               {/if}
-              <h2 id="loop-title" tabindex="-1">{selected.name}</h2>
+              <h2 id="loop-title" tabindex="-1">{@render short(selected.name)}</h2>
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
               </p>
@@ -1542,7 +1546,7 @@
               <!-- Above the ride, it would push its name down. -->
               {#if isSurprise && (making.problem || found.is_partial)}
                 <p role="status">
-                  Some loops couldn't be loaded, so there are fewer to choose from.
+                  Some rides couldn't be loaded, so there are fewer to choose from.
                 </p>
               {/if}
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
@@ -1632,13 +1636,15 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M19 12H5m6-6-6 6 6 6" />
                   </svg>
-                  {suggestions ? `All ${wordFor(!!ride.end, suggestions.loops)}s` : "Find loops"}
+                  {suggestions ? "All rides" : "Find rides"}
                 </button>
                 <button type="button" class="control" onclick={backToForm}>Change times</button>
               </div>
               <!-- Nothing above the waypoints may change its height, or they would move away from
                    the finger. So the name stays, and all that depends on the ride comes later. -->
-              <h2 id="own-title" tabindex="-1">{own.name.replace(/, changed$/, "")}</h2>
+              <h2 id="own-title" tabindex="-1">
+                {@render short(own.name.replace(/, changed$/, ""))}
+              </h2>
               <p class="meta-small">
                 {dayName(ride.date)}, {ride.leave} to {ride.back}, from {ride.start.name}{ride.end
                   ? ` to ${ride.end.name}`
@@ -1702,7 +1708,9 @@
             />
           {:else if view === "shared"}
             <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
-              <h2 id="shared-title" tabindex="-1">{shared?.name || "Shared ride"}</h2>
+              <h2 id="shared-title" tabindex="-1">
+                {@render short(shared?.name || "Shared ride")}
+              </h2>
               {#if shared}
                 <p>
                   <strong>Meet at {shared.meeting}</strong><br />
@@ -1793,12 +1801,16 @@
           <button id="close-map" type="button" class="control back" onclick={closeMap}>
             {#if tapping}Done{:else}
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
-              {isOpen || view !== "loops" ? "Back to the ride" : "Back to routes"}
+              {isOpen || view !== "loops" ? "Back to the ride" : "Back to the list"}
             {/if}
           </button>
           <div>
             {#if problem && problem !== LOST}<p role="alert">{problem}</p>{/if}
-            <p role="status">{problem && problem !== LOST ? "" : tapping || selected?.name}</p>
+            <p role="status">
+              {#if !problem || problem === LOST}
+                {#if tapping}{tapping}{:else if selected}{@render short(selected.name)}{/if}
+              {/if}
+            </p>
           </div>
         </div>
       {/if}

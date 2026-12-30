@@ -12,11 +12,7 @@ export function kilometres(metres: number): string {
   return `${Math.round(metres / 1000)} km`;
 }
 
-/** A way to another place isn't a loop, and neither is one to a pass and back (FR2). */
-export const wordFor = (isOneWay: boolean, loops: { id: string }[]) =>
-  isOneWay || loops.some(({ id }) => id.startsWith("back-")) ? "ride" : "loop";
-
-/** Without what every loop is called. The ride itself has its full name. */
+/** Without what nearly every ride is called. Screen readers get the full name. */
 export const shortName = (name: string) => name.replace(/^Round trip (over|through) /, "");
 
 export function dayName(date: string): string {

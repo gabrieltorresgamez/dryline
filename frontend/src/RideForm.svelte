@@ -372,10 +372,10 @@
       {/if}
       {#if own}
         <button id="find" class="primary">{busy ? "Calculating…" : "Update your ride"}</button>
-        <button type="button" class="control" onclick={onloops}>Find loops instead</button>
+        <button type="button" class="control" onclick={onloops}>Find rides instead</button>
       {:else}
         <button id="find" class="primary">
-          {busy ? "Working…" : goesThere ? "Find rides" : "Find loops"}
+          {busy ? "Working…" : "Find rides"}
         </button>
         {#if !goesThere && !goesOver}
           <button id="surprise" class="control">Surprise me</button>
