@@ -146,7 +146,8 @@ jobs:
           # ones aren't judged at all (#205).
           # A machine can also get slow for a moment, so only being too slow twice counts.
           speed=$(sed -nE 's/.*, 3 at a time: ([0-9]+) per second.*/\1/p' result.txt)
-          python3 backend/scripts/load_loops.py http://localhost:8000 --only riders --made-up-weather --seconds 30 --tolerance 1.5 --tries 2 --routes-per-second "$speed" | tee --append result.txt
+          # Half as many searches as in QR3, because with weather, 2 per second are too many for these machines (#259).
+          python3 backend/scripts/load_loops.py http://localhost:8000 --only riders --made-up-weather --per-second 1 --seconds 60 --tolerance 1.5 --tries 2 --routes-per-second "$speed" | tee --append result.txt
       - name: It stayed within 2 GB (QR26)
         if: ${{ !cancelled() }} # The memory matters most if it was too slow.
         run: bash .github/scripts/memory.sh result.txt
