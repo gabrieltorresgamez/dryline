@@ -1,6 +1,6 @@
 import type { Position } from "./api";
 
-// Plain colours, because MapLibre takes no others. The same on the light and on the dark map.
+// Plain colours, because MapLibre takes no others. The orange is the same in all themes.
 export const ROUTE = "#ff4f00";
 export const OUTLINE = "#201515";
 export const OTHER_DARK = "#b5ae9f"; // The rides that aren't chosen, on the dark map
