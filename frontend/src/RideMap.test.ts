@@ -20,6 +20,8 @@ const updates: string[] = [];
 /** How the map was told to move to a ride. */
 const fits: object[] = [];
 const jumps: object[] = [];
+/** The sides on which boxes touch their places. */
+const sides: unknown[] = [];
 const painted: Record<string, unknown> = {};
 const below: Record<string, string> = {};
 const signs: Record<string, unknown> = {};
@@ -131,6 +133,9 @@ vi.mock("maplibre-gl", () => {
   }
   class Other {}
   class Popup {
+    constructor({ anchor }: { anchor?: string }) {
+      sides.push(anchor);
+    }
     setLngLat = () => this;
     addTo = () => this;
     content?: HTMLElement;
@@ -258,6 +263,25 @@ test("FR21, QR6: a sign for each closed pass says since when and who says so", a
 
   await rerender({ closed: [] });
   expect(screen.queryByRole("button", { name: /closed/ })).toBeNull();
+});
+
+test("FR21, QR6: the box of a closed pass opens where there is room, and stays there", async () => {
+  // Without a side, MapLibre chooses again once the map comes to rest, and the box can jump.
+  vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(900);
+  vi.spyOn(Element.prototype, "clientHeight", "get").mockReturnValue(600);
+  sides.length = 0;
+  const at = { "top-left": [100, 100], bottom: [450, 500], "bottom-right": [800, 500] };
+  const closed = Object.entries(at).map(([name, [x, y]]) => ({
+    ...FURKA,
+    ...{ name, lon: x! / 1000, lat: -y! / 1000 },
+  }));
+  render(RideMap, { start: null, loops: [RIDE], selected: RIDE, onpick: () => false, closed });
+  for (const name of Object.keys(at))
+    await fireEvent.click(
+      await screen.findByRole("button", { name: new RegExp(`^${name} closed`) }),
+    );
+  vi.restoreAllMocks();
+  expect(sides).toEqual(Object.keys(at));
 });
 
 test("FR61: the sign of a pass with a ban says when, also if it is closed for everyone", async () => {
