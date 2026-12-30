@@ -198,10 +198,17 @@ CONTENT_POLICY = "; ".join(
     )
 )
 
+# What a faulty package could otherwise ask the rider for. The app only uses the location (QR12).
+UNUSED = (
+    "accelerometer camera display-capture gyroscope hid magnetometer microphone midi"
+    " payment serial usb"
+)
+PERMISSIONS = ", ".join(("geolocation=(self)", *(f"{feature}=()" for feature in UNUSED.split())))
+
 
 class AnswerHeaders:
-    """Which answers browsers may keep, whom the page may contact, and that no other site may show
-    the app inside its own."""
+    """Which answers browsers may keep, whom the page may contact, what it may ask the rider for,
+    and that no other site may show the app inside its own."""
 
     def __init__(self, app: ASGIApp) -> None:
         self._app = app
@@ -212,6 +219,7 @@ class AnswerHeaders:
                 headers = MutableHeaders(scope=message)
                 headers["X-Content-Type-Options"] = "nosniff"
                 headers["Content-Security-Policy"] = CONTENT_POLICY
+                headers["Permissions-Policy"] = PERMISSIONS
                 headers["Referrer-Policy"] = "no-referrer"
                 # The names of these files change with their content. Everything else is asked for
                 # again, or an old page could look for files that an update has removed.
