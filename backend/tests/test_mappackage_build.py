@@ -13,6 +13,7 @@ from collections.abc import Callable
 from dataclasses import replace
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
+from multiprocessing.process import BaseProcess
 from pathlib import Path
 from typing import Any
 
@@ -461,7 +462,7 @@ def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(
 
 
 def test_qr2_helper_processes_read_the_ways_that_another_one_calculated(
-    built_package: Path, tmp_path: Path
+    built_package: Path, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     a, b = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
     ride = Ride(a, date(2027, 7, 3), timedelta(hours=5), timedelta(hours=3), end=b)
@@ -477,6 +478,14 @@ def test_qr2_helper_processes_read_the_ways_that_another_one_calculated(
         (leg,) = ValhallaRouter(built_package / "tiles.tar").route((a, b))
         write(path, [((a, b), replace(leg, seconds=leg.seconds + 600))])
         assert minutes() == pytest.approx(usual + 10)
+        with monkeypatch.context() as patch:
+
+            def fails(_: object) -> None:
+                raise OSError("too many processes")
+
+            patch.setattr(BaseProcess, "start", fails)
+            generator.calculate_ahead({}, {}, ())  # The app does without (QR24).
+        assert not generator._ahead
         # The small map has no usual ways, so this one is dropped.
         generator.calculate_ahead({}, {}, ())
         assert generator._ahead
