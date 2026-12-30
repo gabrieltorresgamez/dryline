@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import { checksum } from "./link";
-import { byName, fromPassportLink, PASSES, search, toPassportLink } from "./passport";
+import { byName, fromPassportLink, PASSES, search, suggest, toPassportLink } from "./passport";
 
 const PAGE = "https://dryline.example/";
 const link = (...stamps: string[]) => toPassportLink(stamps, PAGE).slice(PAGE.length);
@@ -69,4 +69,9 @@ test("FR58: the search doesn't need accents, and the list is in order", () => {
   expect(names("nowhere")).toEqual([]);
   expect(names("")).toHaveLength(PASSES.length);
   expect(names("")[0]).toBe("Ächerli");
+});
+
+test("FR62: the pass with exactly this name comes first", () => {
+  expect(suggest(byName, "ricken").map(({ name }) => name)).toEqual(["Ricken", "Oberricken"]);
+  expect(suggest(byName, "a")).toHaveLength(6);
 });

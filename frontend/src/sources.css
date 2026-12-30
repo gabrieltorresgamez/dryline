@@ -1,0 +1,56 @@
+figure {
+  display: grid;
+  gap: var(--space-3);
+  margin: 0;
+}
+
+svg {
+  width: 100%;
+  max-width: 26rem;
+  font: 400 12px var(--font-sans);
+}
+
+rect {
+  fill: var(--canvas-soft);
+  stroke: var(--border);
+}
+
+/* As in the README: a light orange, which text can be read on in every theme. */
+.focal {
+  fill: color-mix(in srgb, var(--accent) 9%, var(--canvas));
+  stroke: var(--accent);
+  stroke-width: 1.5;
+}
+
+path {
+  stroke: var(--ink-muted);
+}
+
+polygon {
+  fill: var(--ink-muted);
+}
+
+text {
+  fill: var(--ink-muted);
+  text-anchor: middle;
+}
+
+.name {
+  fill: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+}
+
+.start {
+  text-anchor: start;
+}
+
+.end {
+  text-anchor: end;
+}
+
+figcaption,
+.credit {
+  color: var(--ink-muted);
+  font: var(--text-meta-small);
+}

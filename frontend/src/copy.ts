@@ -183,6 +183,8 @@ const loop = shape<Loop>({
   dead_end_metres: maybe(number),
   passes,
   avoided: maybe(passes),
+  missing: maybe(list(text)),
+  also: maybe(list(text)),
   unknown_heights: list(shape<Loop["unknown_heights"][number]>({ metres: number, height: number })),
   possible_closures: list(shape<Closure>(closure)),
   disruptions: list(shape<Disruption>({ ...closure, kind: oneOf("works", "jam", "hazard") })),
@@ -253,6 +255,7 @@ const plan = shape<NonNullable<Saved["plan"]>>({
     fuel: orNull(shape<FuelRange>({ full_km: number, remaining_km: number, reserve: number })),
     includeUnknown: maybe(flag),
     includeClosed: maybe(flag),
+    passes: anything, // Only for a search
   }),
 });
 const saved = shape<Saved>({
@@ -267,6 +270,11 @@ const saved = shape<Saved>({
     closed: anything,
     unknown: anything,
     avoids_unknown: anything,
+    not_usable: anything,
+    needed: anything,
+    has_others: anything,
+    unreachable: anything,
+    searched: anything,
     available: number,
     closures_checked: orNull(instant),
     best_days: anything,

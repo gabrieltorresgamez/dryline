@@ -39,8 +39,9 @@
   import { calculate, fromFile, type Own } from "./own";
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
-  import RideForm, { unusual } from "./RideForm.svelte";
-  import { fromPassportLink, isPassportLink } from "./passport";
+  import RideForm, { type Kind, unusual } from "./RideForm.svelte";
+  import { fromPassportLink, isPassportLink, MOST_CHOSEN, namesOf } from "./passport";
+  import OverPasses from "./OverPasses.svelte";
   import Passport from "./Passport.svelte";
   import Overlays from "./Overlays.svelte";
   import RideMap from "./RideMap.svelte";
@@ -86,8 +87,10 @@
   let view = $state<"form" | "loops" | "own" | "shared" | "trip">("form");
   let start = $state<Start | null>(null);
   let end = $state<Start | null>(null);
-  let isOneWay = $state(false);
-  let aim = $state<"start" | "end">("start");
+  let kind = $state<Kind>("round");
+  /** The ids of the passes for a round trip over them (FR62). */
+  let chosen = $state.raw<string[]>([]);
+  let aim = $state<"start" | "end" | "passes">("start");
   const { date: firstDate, ...firstTimes } = nextDaylight();
   let date = $state(firstDate);
   let entries = $state({ ...loadPreferences(), ...firstTimes });
@@ -322,7 +325,8 @@
 
   function showView(simple: boolean) {
     isSimple = simple;
-    aim = "start"; // The other field is gone.
+    // The other fields are gone, or there again.
+    aim = !simple && kind === "passes" && start ? "passes" : "start";
   }
 
   function setView(simple: boolean) {
@@ -359,8 +363,9 @@
 
   function setEnd(place: Start | null) {
     end = place;
-    isOneWay = place !== null;
-    if (!place) aim = "start"; // The other field is gone.
+    if (place) kind = "oneWay";
+    else if (kind === "oneWay") kind = "round";
+    if (!place) aim = kind === "passes" && start ? "passes" : "start"; // The other field is gone.
   }
   /** What became of the loops that Dryline makes for this ride. */
   let making = $state.raw<Making>({ isBusy: false, count: 0, problem: "" });
@@ -368,7 +373,7 @@
   let week = $state.raw<{ days: string[]; found: DayOutlook[] | null }>({ days: [], found: null });
   let dayProblem = $state("");
   /** Of this search, also those that don't fit on the day that is shown. */
-  let all: Loop[] = [];
+  let all = $state.raw<Loop[]>([]);
   /** What the search left out, and for which day. */
   let left: Pick<Suggestions, "closed" | "unknown" | "best_days"> & { date: string };
   let search = new AbortController();
@@ -411,7 +416,8 @@
   function keepRide(planned: Saved["plan"], loop: Loop, isFavourite: boolean): boolean {
     // One without closed passes avoids those that close later.
     const includeClosed = planned?.ride.includeClosed && isClosed(loop);
-    const plan = planned && { ...planned, ride: { ...planned.ride, includeClosed } };
+    const { passes: _, ...ride } = planned?.ride ?? {}; // Its way is fixed now.
+    const plan = planned && { ...planned, ride: { ...(ride as Ride), includeClosed } };
     const hash = plan ? null : rideLink;
     const now = keep(rides, {
       id: plan ? rideId(plan.own, plan.ride) : hash!,
@@ -726,9 +732,9 @@
   }
 
   /** Not only the rides that are there, because some passes were avoided on the other day (FR61). */
-  async function searchOn(day: string) {
+  async function searchOn(day: string, pressed = "other-day") {
     const asked = { ...ride!, date: day };
-    await find(asked, false, "other-day");
+    await find(asked, false, pressed);
     if (ride === asked) date = day;
   }
 
@@ -799,7 +805,8 @@
         asked.end ? [] : (isFurther ? all : kept()).slice(0, MOST_SHOWN),
         current.signal,
         rated,
-        !isFurther && !asked.end && !surprises, // A surprise is one of all loops.
+        // A surprise is one of all loops, and those over chosen passes come all at once.
+        !isFurther && !asked.end && !asked.passes && !surprises,
       );
       let isLater = false; // The first ones are in the list already.
       for await (const made of parts) {
@@ -851,6 +858,7 @@
           closures_checked,
           closures_old,
           passes_closed, // Bans depend on the day (FR61).
+          searched: day === left.date ? undefined : left.date,
         };
       },
     );
@@ -1148,9 +1156,22 @@
     if (!busy) {
       if (isWelcome) closeWelcome();
       if (aim === "end") end = place;
-      else start = place;
+      else if (!choosesPasses || !start || aim === "start") start = place;
     }
     return true;
+  }
+
+  /** The passes are on the map, and a tap adds or removes them (FR62). */
+  const choosesPasses = $derived(
+    view === "form" && kind === "passes" && !own && !isSimple && !isWelcome && !isPassport,
+  );
+
+  function choosePass(id: string) {
+    if (busy) return;
+    problem = "";
+    if (chosen.includes(id)) chosen = chosen.filter((one) => one !== id);
+    else if (chosen.length < MOST_CHOSEN) chosen = [...chosen, id];
+    else problem = `${MOST_CHOSEN} passes are the most. Remove one first.`;
   }
 
   /** Of the ride on the screen. The form can say something else by now. */
@@ -1164,6 +1185,10 @@
   /** What a tap on the map does while it covers the screen. */
   const tapping = $derived.by(() => {
     if (view === "form") {
+      if (choosesPasses && (aim !== "start" || !start)) {
+        if (chosen.length) return `${chosen.length} chosen: ${namesOf(chosen).join(", ")}`;
+        return start ? "Tap the passes that you want" : "Tap to pick the start, or passes";
+      }
       const [name, place] = aim === "end" ? ["destination", end] : ["start", start];
       return place ? `Your ${name}: ${place.name}` : `Tap to pick the ${name}`;
     }
@@ -1247,15 +1272,15 @@
         id="passport"
         type="button"
         class="control"
-        aria-label="Your passes"
-        title="Your passes"
+        aria-label="Your passport"
+        title="Your passport"
         aria-pressed={isPassport}
         onclick={() => (isPassport ? closePassport() : showPassport())}
       >
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <path d="M5 3h12a2 2 0 0 1 2 2v16H5ZM8 16l4-7 4 7Z" />
         </svg>
-        Passes
+        Passport
       </button>
       <Settings
         hasAny={rides.length > 0 || stamps.length > 0 || hasPreferences || panelWidth !== null}
@@ -1273,6 +1298,7 @@
         <p class="meta-small">
           <strong>{ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}</strong><br />
           {dayName(ride.date)}, {ride.leave} to {ride.back}
+          {#if ride.passes}<br />Over {namesOf(ride.passes).join(", ")}{/if}
           {#if isSimple && others.length}<br />Also set: {others.join(", ")}{/if}
         </p>
         <button type="button" class="control" onclick={backToForm}>Change</button>
@@ -1458,7 +1484,8 @@
             <RideForm
               bind:start
               bind:end
-              bind:isOneWay
+              bind:kind
+              bind:chosen
               bind:aim
               bind:date
               bind:entries
@@ -1507,6 +1534,7 @@
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
               </p>
+              <OverPasses loop={selected} />
               <div class="facts">
                 <LoopFacts loop={selected} isOneWay={ride.end !== null} />
                 <LoopWeather loop={selected} />
@@ -1553,6 +1581,8 @@
               {busy}
               {making}
               isOneWay={ride.end !== null}
+              chosen={ride.passes?.length ?? 0}
+              day={ride.date}
               start={ride.start.position}
               hasMaps={!isSide.current}
               includesUnknown={!!ride.includeUnknown}
@@ -1571,6 +1601,7 @@
                   false,
                   isIn ? "plan-closed" : "leave-closed",
                 )}
+              isFull={all.length > MOST_SHOWN}
               onfurther={() => {
                 noSurprise = "";
                 return makeMore(ride!, true);
@@ -1703,40 +1734,26 @@
             </section>
           {/if}
         </div>
-        <details class="about plus meta-small">
-          <summary>Planning aid only · Sources and privacy</summary>
+        <div class="about meta-small">
           <p>
             Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
             while riding.
           </p>
           <p>
-            <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from
-            <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a> models (<a
-              href="https://creativecommons.org/licenses/by/4.0/"
-            >
-              CC BY 4.0
-            </a>). A forecast can be wrong, and more so for later days. Rain on the map: source
-            MeteoSwiss.
-          </p>
-          <p>
-            Closed roads: Federal Roads Office (FEDRO) Traffic Data Platform (TDP). The list is
-            incomplete, and Dryline only knows the passes that it names. Check any others on your
-            way yourself.
-          </p>
-          <p>
-            Map, addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>.
-            Your browser loads them from there. Roads:
-            <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.
-            Loops picked by hand: Dryline contributors,
-            <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-          </p>
-          <p>
-            <a href="/api/source">Source code</a> (AGPL-3.0) · <a href="/privacy">Privacy</a>
+            <!-- In a new tab, so that a search or an open ride isn't lost. -->
+            <a href="/sources" target="_blank">
+              Sources and limits<span class="hidden">, opens in a new tab</span>
+            </a>
+            ·
+            <a href="/privacy" target="_blank">
+              Privacy<span class="hidden">, opens in a new tab</span>
+            </a>
+            · <a href="/api/source">Source code</a>
             {#await legalNotice() then url}
               {#if url}· <a href={url}>Legal notice</a>{/if}
             {/await}
           </p>
-        </details>
+        </div>
       </div>
       {#if !isSide.current && view !== "form" && view !== "trip" && selected && !isPassport}
         <div class="dock" bind:offsetHeight={dockHeight}>
@@ -1810,6 +1827,8 @@
               }
             }
             waypoints={view === "own" && own ? own.waypoints : []}
+            chosen={choosesPasses ? chosen : null}
+            onchoose={choosePass}
             onpick={pick}
             onselect={problem === LOST || sharing || listener
               ? undefined
@@ -2177,13 +2196,9 @@
   }
 
   .about {
-    padding-inline: var(--gutter);
+    padding: var(--space-3) var(--gutter) var(--space-2);
     border-top: 1px solid var(--hairline);
     color: var(--ink-muted);
-  }
-
-  .about p {
-    margin-bottom: var(--space-2);
   }
 
   /* Phones, and windows that are very small or zoomed in a lot: the page scrolls as a whole, and
@@ -2349,8 +2364,6 @@
 
     .about {
       flex: none;
-      max-height: 60%;
-      overflow: auto;
     }
 
     /* Always in sight, below everything about the ride. */

@@ -1183,6 +1183,34 @@ def test_c4_c9_the_notice_of_the_host_replaces_the_one_that_names_the_author(
         assert (answer.status_code, answer.headers["location"]) == (307, "https://x.ch/privacy")
 
 
+def test_c3_fr47_the_sources_and_limits_are_on_a_page_of_every_host(tmp_path: Path) -> None:
+    # The real page, whose text a host can't replace.
+    page = Path(__file__).parents[2] / "frontend" / "sources.html"
+    (tmp_path / "sources.html").write_bytes(page.read_bytes())
+    app = create_app(
+        tmp_path,
+        lambda: a_planner(FakeRouter(), FakeContent(content())),
+        privacy_url="https://x.ch/privacy",
+    )
+    for path in ("/sources", "/sources/", "/sources.html"):
+        text = " ".join(TestClient(app).get(path).text.split())
+        assert "Dryline is a planning aid" in text
+        for credit in (
+            "https://www.openstreetmap.org/copyright",
+            "https://www.swisstopo.admin.ch",
+            "https://open-meteo.com/",
+            "https://www.meteoswiss.admin.ch",
+            "https://creativecommons.org/licenses/by/4.0/",
+            "Rain on the map, and measured rain to check old forecasts: source MeteoSwiss",
+            "under AGPL-3.0",
+            FEDRO,
+            "Dryline contributors",
+            "https://creativecommons.org/licenses/by-sa/4.0/",
+        ):
+            assert credit in text
+        assert 'href="/privacy"' in text  # Leads to the notice of the host
+
+
 def test_c6_chat_apps_get_the_whole_address_of_the_preview_picture(tmp_path: Path) -> None:
     # The real page, so that a change there can't break this in silence.
     page = Path(__file__).parents[2] / "frontend" / "index.html"
@@ -2046,3 +2074,77 @@ def test_qr2_a_thinner_line_is_never_more_than_a_metre_off() -> None:
         assert max(distance_to_line_metres(Point(*point), kept) for point in one) <= 1.01
     for short in ([], line[:1], line[:2]):
         assert _thin(short) == short
+
+
+OPEN_NOW = PassStatus("open", "https://x.ch", date(2027, 7, 1), date(2027, 7, 20))
+
+
+def test_fr62_the_answer_says_what_is_missing_and_what_else_is_on_the_way(tmp_path: Path) -> None:
+    base = content()
+    others = {
+        "furka": Pass("furka", "Furka", Point(8.7, 47.2), OPEN_NOW),
+        "sattel": Pass("sattel", "Sattel", Point(8.62, 47.29), OPEN_NOW),
+        "far": Pass("far", "Far", Point(9.9, 46.5), OPEN_NOW),
+        "shut": Pass("shut", "Shut", Point(8.4, 47.1), SHUT),
+    }
+    store = replace(base, passes=base.passes | others)
+    with TestClient(an_app(tmp_path, HourRouter, store)) as client:
+        until_ready(client)
+
+        def search(*passes: str, **more: object) -> dict[str, Any]:
+            asked = RIDE | {"passes": passes} | more
+            answer = client.post("/api/generated", json=asked)
+            assert answer.status_code == 200, answer.text
+            found: dict[str, Any] = answer.json()
+            return found
+
+        near = search("furka", "sattel")
+        assert (near["needed"], near["not_usable"]) == (None, [])
+        assert near["loops"][0]["missing"] == []
+        only = search("furka", "shut")
+        assert [one["name"] for one in only["not_usable"]] == ["Shut"]
+        assert only["not_usable"][0]["source"] == "https://x.ch"
+        assert all(one["missing"] == ["Shut"] for one in only["loops"])
+        assert "Sattel" in {name for one in only["loops"] for name in one["also"]}
+        assert not any("Furka" in one["also"] for one in only["loops"])
+        # Only one of the two directions of each ride is left.
+        ids = [one["id"].removesuffix("-back") for one in near["loops"]]
+        assert len({*ids}) == len(ids)
+        short = search("furka", "far", max_riding_minutes=120)
+        assert short["needed"]["riding_seconds"] > 7200
+        assert all(one["missing"] == ["Far"] for one in short["loops"])
+        # Without chosen passes, nothing is said about them.
+        usual = client.post("/api/generated", json=RIDE).json()
+        assert all((one["missing"], one["also"]) == ([], []) for one in usual["loops"])
+        for wrong in (
+            {"passes": ["furka"], "end": {"lon": 9.1, "lat": 47.2}},
+            {"passes": ["nowhere"]},
+            {"passes": ["furka"] * 13},
+        ):
+            assert client.post("/api/generated", json=RIDE | wrong).status_code == 422
+
+
+def test_fr62_fr56_the_days_are_only_for_the_directions_in_the_list(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    rated: list[list[tuple[Point, ...]]] = []
+    usual = Planner.own_on_days
+
+    def spy(self: Planner, days: Any, *more: Any) -> Any:
+        rated.append([ride.stops for ride in days[0]])
+        return usual(self, days, *more)
+
+    monkeypatch.setattr(Planner, "own_on_days", spy)
+    base = content()
+    others = {
+        "furka": Pass("furka", "Furka", Point(8.7, 47.2), OPEN_NOW),
+        "sattel": Pass("sattel", "Sattel", Point(8.62, 47.29), OPEN_NOW),
+    }
+    store = replace(base, passes=base.passes | others)
+    with TestClient(an_app(tmp_path, HourRouter, store)) as client:
+        until_ready(client)
+        asked = RIDE | {"passes": ["furka", "sattel"], "days": days_from(3)}
+        answer = client.post("/api/generated", json=asked).json()
+    assert answer["best_days"]
+    listed = [[(stop["lon"], stop["lat"]) for stop in one["waypoints"]] for one in answer["loops"]]
+    assert sorted([(p.lon, p.lat) for p in stops[1:-1]] for stops in rated[0]) == sorted(listed)

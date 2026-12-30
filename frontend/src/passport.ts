@@ -20,6 +20,12 @@ export const PASSES = (list as [string, string, number, number][]).map(
 /** As a person reads it. */
 export const byName = PASSES.toSorted((a, b) => a.name.localeCompare(b.name, "de"));
 
+/** As many as the server takes for one ride (FR62). */
+export const MOST_CHOSEN = 12;
+
+export const namesOf = (ids: string[]) =>
+  ids.map((id) => PASSES.find((one) => one.id === id)!.name);
+
 const VERSION = "1";
 const MARK = "#passes=";
 const MOST = 200; // Characters. Far more than for all passes
@@ -39,6 +45,14 @@ const plain = (text: string) =>
 export function search(passes: Pass[], text: string): Pass[] {
   const wanted = plain(text);
   return passes.filter((one) => [one.name, one.id].some((name) => plain(name).includes(wanted)));
+}
+
+/** The first few, so that "Ricken" comes before "Oberricken". */
+export function suggest(passes: Pass[], text: string): Pass[] {
+  const isFirst = ({ name }: Pass) => plain(name).startsWith(plain(text));
+  return search(passes, text)
+    .toSorted((a, b) => Number(isFirst(b)) - Number(isFirst(a)))
+    .slice(0, 6);
 }
 
 /** All stamps are after the #, which browsers never send to the server. */
