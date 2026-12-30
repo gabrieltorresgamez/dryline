@@ -12,7 +12,7 @@
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
   import type { Loop, PassStatus, Position, RainPicture, Start, Waypoint } from "./api";
-  import { OUTLINE, ROUTE } from "./cardmap";
+  import { OTHER_DARK, OUTLINE, ROUTE } from "./cardmap";
   import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
   import { isLink, kilometres, reasons } from "./format";
   import { LAST_ZOOM } from "./offline";
@@ -79,7 +79,6 @@
   } = $props();
 
   const OTHER = "#605d52";
-  const OTHER_DARK = "#b5ae9f";
   const PLATE = "#fffefb";
   const SIGNS = ["fuel", "rest", "fill"];
   const OFFERED = ["offered-outline", "offered"];
