@@ -7,6 +7,7 @@ import logging
 import multiprocessing
 import os
 import signal
+import sys
 import threading
 from collections.abc import Callable, Mapping
 from concurrent.futures import ProcessPoolExecutor
@@ -58,6 +59,7 @@ def _start(package: Path, ways: Path, early: Connection, sending: Lock) -> None:
     heights = HeightReader.from_package(package)
     global _generator, _router, _early, _sending
     _router = WithKeptWays(ValhallaRouter(package / "tiles.tar", at_once=1), ways)
+    _router.look_again()
     _early, _sending = early, sending
     _generator = HereGenerator(
         _router, lambda point: heights.height(point.lon, point.lat), read_towns(package)
@@ -82,6 +84,7 @@ def _calculate_ahead(
 ) -> None:
     become_helper()
     signal.signal(signal.SIGINT, signal.SIG_IGN)
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit())  # So that half a file is deleted.
     os.nice(19)  # Riders come first (QR3).
     heights = HeightReader.from_package(package)
 
@@ -171,13 +174,18 @@ class ProcessGenerator:
         self._stop_ahead()
         asked = self._package, self._ways, passes, statuses, road_places
         context = multiprocessing.get_context("spawn")
-        self._ahead = context.Process(target=_calculate_ahead, args=asked, daemon=True)
-        self._ahead.start()
+        ahead = context.Process(target=_calculate_ahead, args=asked, daemon=True)
+        try:
+            ahead.start()
+            self._ahead = ahead
+        except OSError:  # The app does without (QR24).
+            log.exception("the usual ways can't be calculated")
 
     def _stop_ahead(self) -> None:
         if self._ahead:
             self._ahead.terminate()
             self._ahead.join()
+            self._ahead = None
 
     def close(self) -> None:
         self._stop_ahead()
