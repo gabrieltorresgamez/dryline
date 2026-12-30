@@ -4,6 +4,8 @@ First 36 searches one after the other: 6 towns, for 3, 5, and 7 hours, with and 
 passes. Then many riders at once.
 
 The day is beyond the forecast, so the weather isn't part of this, and neither are closed roads.
+With --made-up-weather, the many riders search for tomorrow, with the bar of the next 5 days. Only
+use it with an app that made_up_weather.py started, or it asks Open-Meteo a lot.
 
 python backend/scripts/load_loops.py http://localhost:8000 --seconds 60 --per-second 2
 
@@ -34,6 +36,7 @@ TOWNS = {
 }
 HOURS = (3, 5, 7)
 DAYS = [(date.today() + timedelta(days=30 + i)).isoformat() for i in range(5)]
+SOON = [(date.today() + timedelta(days=1 + i)).isoformat() for i in range(5)]
 DAY = DAYS[0]
 USERS = 100
 ENOUGH = 16  # Rides with a loop at all. On this day, no pass has a status.
@@ -46,6 +49,7 @@ CURATED_SECONDS = 3.0
 GENERATED_SECONDS = 10.0
 USUAL_ROUTES = 35  # Per second. With 28 to 33, GitHub's machines can be too slow for the same app.
 SLOW_MACHINE = 2.5  # Times the limit of curated loops there. They took up to 5.3 s with 32 (#242).
+LEAST_KNOWN = 0.9  # Of the rides. With less, the test would say little about the weather.
 LEAST_ROUTES = 20  # No machine was that slow, so it is the app.
 
 
@@ -251,7 +255,7 @@ def cases(host: str, *, include_unknown: bool) -> tuple[int, int, float]:
     return good, many, most
 
 
-def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
+def many(host: str, seconds: float, per_second: float, days: list[str]) -> tuple[float, float]:
     """The time within which 95% are ready, for curated and generated loops.
 
     New searches start on time, also while the ones before are still running.
@@ -260,12 +264,15 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
     towns = list(TOWNS.values())
     curated: list[float] = []
     generated: list[float] = []
+    outlooks: list[str] = []
 
     def search(asked: dict[str, object]) -> None:
         # Like the page, which asks for the generated ones once the curated ones are there.
-        first = ask(host, "/api/suggestions", asked)[1]
+        loops, first = ask(host, "/api/suggestions", asked)
         curated.append(first)
-        generated.append(first + ask(host, "/api/generated", asked)[1])
+        more, then = ask(host, "/api/generated", asked)
+        generated.append(first + then)
+        outlooks.extend(loop["forecast"]["outlook"] for loop in loops + more)  # type: ignore[index]
 
     count = round(seconds * per_second)
     begin = time.monotonic()
@@ -277,7 +284,7 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
             place = lon + chance.uniform(-0.03, 0.03), lat + chance.uniform(-0.03, 0.03)
             asked = ride(
                 place, chance.choice((3, 4, 5, 6, 7)), include_unknown=chance.random() < 0.5
-            ) | {"days": DAYS}  # For the bar with the best days (FR56)
+            ) | {"date": days[0], "days": days}  # For the bar with the best days (FR56)
             jobs.append(users.submit(search, asked))
         for job in jobs:
             job.result()
@@ -290,7 +297,12 @@ def many(host: str, seconds: float, per_second: float) -> tuple[float, float]:
             f"{times[len(times) // 2]:.1f} s, 95% within {results[-1]:.1f} s, "
             f"slowest {times[-1]:.1f} s"
         )
-    print(f"All ready after {time.monotonic() - begin:.0f} s")
+    known = 1 - outlooks.count("unknown") / max(1, len(outlooks))
+    print(
+        f"All ready after {time.monotonic() - begin:.0f} s, {known:.0%} of the rides with weather"
+    )
+    if days == SOON and known < LEAST_KNOWN:
+        raise SystemExit("too little weather for this test")
     return results[0], results[1]
 
 
@@ -335,6 +347,7 @@ def main() -> None:
     parser.add_argument("--tolerance", type=float, default=1, help="times the limits of QR2")
     parser.add_argument("--routes-per-second", type=float)
     parser.add_argument("--tries", type=int, default=1, help="until the riders aren't too slow")
+    parser.add_argument("--made-up-weather", action="store_true", help="for the many riders")
     parser.add_argument("--only", choices=("searches", "riders"))
     args = parser.parse_args()
     host = urlsplit(args.url).netloc
@@ -349,7 +362,9 @@ def main() -> None:
     if args.only != "searches":
         print(
             judge_again(
-                lambda: many(host, args.seconds, args.per_second),
+                lambda: many(
+                    host, args.seconds, args.per_second, SOON if args.made_up_weather else DAYS
+                ),
                 args.tries,
                 args.tolerance,
                 args.routes_per_second,
