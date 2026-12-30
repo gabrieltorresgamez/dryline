@@ -29,6 +29,7 @@ from dryline.core.routing import Point
 from dryline.logs import set_up_logs
 from dryline.mappackage.border import read_border
 from dryline.mappackage.places import read_towns
+from dryline.memory import give_back
 from dryline.planner import HereGenerator
 
 log = logging.getLogger(__name__)
@@ -41,8 +42,9 @@ _sending: Lock
 
 
 def become_helper() -> None:
-    """Private logs like in the app (QR11), and an end when a signal ends the app."""
+    """Logs and memory like in the app (QR11, QR26), and an end when a signal ends the app."""
     set_up_logs()
+    give_back()
     app = multiprocessing.parent_process()
 
     def wait() -> None:
