@@ -21,6 +21,7 @@ from fastapi.testclient import TestClient
 from httpx2 import Response
 from starlette.types import Message, Receive, Scope, Send
 
+from dryline import planner
 from dryline.adapters.radar import CORNERS, RADAR_STEPS, RadarImage
 from dryline.adapters.rain import NO_FORECAST, RainHour
 from dryline.content import ContentError
@@ -38,14 +39,14 @@ from dryline.core.content import (
 )
 from dryline.core.fuel import RoutePlace
 from dryline.core.generating import Shown
-from dryline.core.judging import Spot, Weather
+from dryline.core.judging import Spot, Weather, spots
 from dryline.core.places import Place, Station, Town
 from dryline.core.planning import Ride
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of, centre_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
-from dryline.planner import USUAL_ROADS, Found, Planner
+from dryline.planner import USUAL_ROADS, Found, Planner, Ways
 from dryline.web import (
     GENERATED_AT_ONCE,
     MOST_WAITING,
@@ -1643,6 +1644,33 @@ def test_fr56_only_rides_that_still_fit_count_for_today(
 
 
 @pytest.mark.parametrize("path", ["/api/suggestions", "/api/generated"])
+def test_fr56_qr2_the_days_use_what_the_search_knows_about_a_ride(
+    tmp_path: Path, path: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls = {"spots": 0, "crossed_by": 0}
+
+    def counted(name: str) -> None:
+        real = getattr(planner, name)
+
+        def work_out(*asked: object) -> object:
+            calls[name] += 1
+            return real(*asked)
+
+        monkeypatch.setattr(planner, name, work_out)
+
+    for name in calls:
+        counted(name)
+    asked = RIDE | NEAR | {"date": TOMORROW}
+    with TestClient(an_app(tmp_path, HourRouter, hour=DRY, stations=GRID)) as client:
+        assert post(client, path, asked).json()["loops"]
+        before = calls["spots"]
+        calls["spots"] = calls["crossed_by"] = 0
+        answer = post(client, path, asked | {"days": days_from(3)}).json()
+    assert len(answer["best_days"]) == 3
+    assert calls == {"spots": before, "crossed_by": len(answer["loops"])}
+
+
+@pytest.mark.parametrize("path", ["/api/suggestions", "/api/generated"])
 def test_fr56_qr2_a_search_rates_the_days_without_new_routes(tmp_path: Path, path: str) -> None:
     made = 0
     broken = False
@@ -2173,10 +2201,12 @@ def test_fr62_fr56_the_days_are_only_for_the_directions_in_the_list(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rated: list[list[tuple[Point, ...]]] = []
+    known: list[Ways] = []
     usual = Planner.own_on_days
 
     def spy(self: Planner, days: Any, *more: Any) -> Any:
         rated.append([ride.stops for ride in days[0]])
+        known.append(more[1])
         return usual(self, days, *more)
 
     monkeypatch.setattr(Planner, "own_on_days", spy)
@@ -2186,10 +2216,13 @@ def test_fr62_fr56_the_days_are_only_for_the_directions_in_the_list(
         "sattel": Pass("sattel", "Sattel", Point(8.62, 47.29), OPEN_NOW),
     }
     store = replace(base, passes=base.passes | others)
-    with TestClient(an_app(tmp_path, HourRouter, store)) as client:
+    with TestClient(an_app(tmp_path, HourRouter, store, stations=GRID)) as client:
         until_ready(client)
-        asked = RIDE | {"passes": ["furka", "sattel"], "days": days_from(3)}
+        asked = RIDE | {"passes": ["furka", "sattel", "klausen"], "days": days_from(3)}
         answer = client.post("/api/generated", json=asked).json()
     assert answer["best_days"]
     listed = [[(stop["lon"], stop["lat"]) for stop in one["waypoints"]] for one in answer["loops"]]
     assert sorted([(p.lon, p.lat) for p in stops[1:-1]] for stops in rated[0]) == sorted(listed)
+    assert len(known[0]) == len(listed) > 1
+    for legs, places in known[0].values():  # Each with its own places for the forecast
+        assert places == tuple(spots(legs, lambda _: 400.0))
