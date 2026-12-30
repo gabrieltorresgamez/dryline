@@ -370,7 +370,7 @@ test("fr4 the waypoints keep their place when the ride is calculated again", asy
   await change(named(/^Remove waypoint 1\b/));
   await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });
   await checkAccessibility(page, "waypoints after a change that no road allows");
-  await press(page, named("All loops"), page.locator("#loops-title"));
+  await press(page, named("All rides"), page.locator("#loops-title"));
   expect(wrong).toEqual([]);
 });
 
@@ -462,7 +462,7 @@ test("qr6 what is on its way has a place, and nothing moves when it arrives", as
   makeRides();
   const title = page.locator("#loop-title");
   await expect(title).toBeFocused();
-  await expect(page.getByText("Some loops couldn't be loaded")).toBeVisible();
+  await expect(page.getByText("Some rides couldn't be loaded")).toBeVisible();
   expect([await top(back), await top(title)], "the ride isn't in its place").toEqual(places);
   expect(await shifted(page), "something moves when the surprise arrives").toBe(before);
 
@@ -522,7 +522,7 @@ test("fr2 the first rides come early, and nothing moves when the others arrive",
     };
   });
   await search(page);
-  await expect(page.getByText("2 so far. Looking for more loops…")).toBeVisible();
+  await expect(page.getByText("2 so far. Looking for more rides…")).toBeVisible();
   const cards = page.locator("[id^=open-]");
   const count = await cards.count();
   await checkAccessibility(page, "list with the first rides");
@@ -549,7 +549,9 @@ test("fr2 the first rides come early, and nothing moves when the others arrive",
 
 type Box = { x: number; y: number; width: number; height: number };
 
-test("fr21 the closed passes are on the map and below the rides", async ({ page }) => {
+test("fr21 the closed passes are on the map, and rides over them can be planned", async ({
+  page,
+}) => {
   const wrong = await prepare(page);
   await watchShifts(page);
   // Made up, because the real ones open again.
@@ -591,9 +593,8 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
     await route.fulfill({ response, body: told.join("\n") });
   });
   await search(page);
-  const box = page.locator(".warning", { hasText: "Closed near you" });
-  await expect(box.getByRole("link")).toHaveCount(1);
-  await expect(box).toContainText("Nearpass, as of");
+  const plan = page.getByRole("button", { name: "Plan with closed passes" });
+  await expect(plan).toBeVisible();
   await expect(page.getByRole("button", { name: "Include unknown passes" })).toBeVisible();
   await expect(page.locator(".holder")).toHaveCount(0);
 
@@ -603,10 +604,10 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await expect(page.locator(".holder")).toHaveCount(0);
   await expect(title).toHaveText(/also over closed passes/);
   await expect(page.getByText("Closed: Nearpass").first()).toBeVisible();
-  await expect(box).toHaveCount(0);
+  await expect(plan).toHaveCount(0);
   await checkAccessibility(page, "list with closed passes");
   await press(page, page.locator("#leave-closed"), title);
-  await expect(box).toBeVisible();
+  await expect(plan).toBeVisible();
   await expect(page.locator(".holder")).toHaveCount(0);
 
   await press(page, page.locator("#show-unknown"), title);
@@ -620,7 +621,7 @@ test("fr21 the closed passes are on the map and below the rides", async ({ page 
   await expect(today).toHaveCount(0);
   await expect(page.locator(".holder")).toHaveCount(0);
   await page.getByRole("button", { name: "Change", exact: true }).click();
-  await page.getByRole("button", { name: "Find loops" }).click(); // The choice stays (FR22).
+  await page.getByRole("button", { name: "Find rides" }).click(); // The choice stays (FR22).
   await expect(included).toBeVisible();
   await expect(page.locator(".holder")).toHaveCount(0);
   await press(page, page.locator("#leave-unknown"), title);

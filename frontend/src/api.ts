@@ -400,7 +400,7 @@ export async function* makeLoops(
     isComplete = !found.has_more;
     yield { ...found, loops: found.loops.map((loop) => ({ ...loop, isGenerated: true })) };
   }
-  if (!isComplete) throw new Error("The other loops are missing.");
+  if (!isComplete) throw new Error("The other rides are missing.");
 }
 
 /** Nobody can ride it now (FR21), or not at that time (FR61). */

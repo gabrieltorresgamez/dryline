@@ -18,23 +18,15 @@
   import Warning from "./Warning.svelte";
 
   let {
-    passes,
-    start,
+    near,
     busy,
     onplan,
   }: {
-    passes: PassStatus[];
-    start: Position;
+    /** The nearest first */
+    near: PassStatus[];
     busy: boolean;
     onplan: () => void;
   } = $props();
-
-  const near = $derived(
-    nearest(
-      passes.filter((pass) => pass.status === "closed"),
-      start,
-    ),
-  );
 </script>
 
 {#if near.length}
