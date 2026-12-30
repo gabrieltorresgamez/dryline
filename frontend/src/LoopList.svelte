@@ -14,6 +14,7 @@
   import ClosedOnDay from "./ClosedOnDay.svelte";
   import ClosedRoads, { roadsTold } from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
+  import { ROUTE } from "./cardmap";
   import ChosenLeftOut from "./ChosenLeftOut.svelte";
   import Dangers from "./Dangers.svelte";
   import { dayName, duration, isLink, kilometres, longDate, reasons, shortName } from "./format";
@@ -335,6 +336,7 @@
           type="button"
           class={["choice", { mapped: hasMaps }]}
           aria-current={selected?.id === loop.id}
+          style:--route={ROUTE}
           onclick={(event) => open(loop, event)}
           onmousemove={() => (pointed = loop)}
           onmouseleave={() => leave(loop)}
@@ -565,7 +567,7 @@
 
   .choice[aria-current="true"] {
     border-color: var(--ink);
-    background: linear-gradient(var(--accent) 0 0) no-repeat 0 / 4px 100% var(--canvas-soft);
+    background: linear-gradient(var(--route) 0 0) no-repeat 0 / 4px 100% var(--canvas-soft);
   }
 
   /* First for the eye. Screen readers get the name of the ride first. */
