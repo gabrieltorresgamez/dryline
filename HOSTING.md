@@ -128,6 +128,8 @@ Then add `https://dryline.example/mcp` as a connector or MCP server in the chatb
 
 **HTTPS.** Dryline itself only speaks HTTP. Put a proxy in front of it. Without HTTPS, browsers also refuse to share the rider's position.
 
+**Always HTTPS.** The proxy can also tell browsers to never use your domain without HTTPS again (HSTS). In Caddy, add `header Strict-Transport-Security "max-age=31536000"` to the site. In nginx: `add_header Strict-Transport-Security "max-age=31536000" always;`. **It is hard to undo:** for a year, browsers that saw it refuse the domain if HTTPS stops working, for example when a certificate runs out. Start with `max-age=300`, and raise it once everything works. Don't add `includeSubDomains` unless all your subdomains have HTTPS.
+
 **The proxy.** Set `TRUSTED_PROXIES` to its address. Otherwise all riders count as one, and share one limit. Only name proxies that you control: Dryline believes the rider's address that they pass on. The proxy must add the address to `X-Forwarded-For`, as Caddy does on its own. In nginx, use `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
 
 **Attacks.** Dryline limits what one address can use up, and refuses rides with more than 1,000 km in straight lines between the stops, or 2,500 km by road, but not an attack from many addresses. If your proxy or provider can limit requests or connections, turn that on for a public instance.
