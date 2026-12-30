@@ -17,9 +17,9 @@
     ondelete: (ride: Saved) => void;
   } = $props();
 
-  const isOn = (ride: Saved) => ride.isFavourite && isUnderway(ride.found.loops[0]!, now);
+  const isOn = (ride: Saved) => isUnderway(ride.found.loops[0]!, now);
   const backOf = (ride: Saved) => clock(ride.found.loops[0]!.forecast.back);
-  const underway = $derived(rides.find(isOn));
+  const underway = $derived(rides.find((ride) => ride.isFavourite && isOn(ride)));
 </script>
 
 <section aria-label="Your rides">

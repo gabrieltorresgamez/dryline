@@ -530,7 +530,8 @@
 
   /** On which of the next days a saved ride would be good (FR30). */
   async function rateDays(plan: Own, next: Ride) {
-    const days = nextDays(next.date, next.back);
+    // A ride of today can end later than planned, and then today still counts.
+    const days = nextDays(next.date, next.date === swissDate() ? "24:00" : next.back);
     rated = plan;
     week = { days, found: null };
     const stops = allStops(plan, next.start).map((stop): Position => stop.position);
@@ -547,12 +548,13 @@
       return;
     }
     const { limits, bike } = entries; // The ride can still be as it was saved.
-    const showing = reload(own!, { ...ride!, date: day, limits, fuel: fuelOf(bike) });
+    const keeps = day !== ride!.date || !isOnRide;
+    const showing = reload(own!, { ...ride!, date: day, limits, fuel: fuelOf(bike) }, keeps);
     loadingDay = day;
     await showing;
     if (loadingDay !== day) return;
     loadingDay = "";
-    date = ride!.date;
+    if (ride!.date === day) date = day; // Otherwise it failed.
   }
 
   /** During a ride, the device keeps it as it was planned, or it would no longer be underway. */
@@ -1758,7 +1760,7 @@
                   label="This ride on each day"
                   chosen={date}
                   isWaiting={false}
-                  isBusy={busy}
+                  isBusy={busy || !week.found}
                   loading={busy ? loadingDay : ""}
                   onday={showOwnDay}
                   onnext={async () => {
@@ -2099,11 +2101,11 @@
     justify-self: start;
   }
 
-  /* As high as the longer text, so that nothing moves once the ride is calculated again. */
   .links > .control {
     flex: 1 0 auto;
   }
 
+  /* As high as the longer text, so that nothing moves once the ride is calculated again. */
   .seen {
     min-height: 3lh;
   }
@@ -2397,6 +2399,12 @@
     flex: 1;
   }
 
+  /* Each on one line, also at 360 px */
+  .dock:has(.onward) button {
+    flex: 1 1 auto;
+    padding-inline: var(--space-2);
+  }
+
   .view .charts {
     flex: 0 1 auto;
     max-height: 65%;
@@ -2509,7 +2517,7 @@
       background: var(--canvas);
     }
 
-    .actions > :is(p, .links) {
+    .actions > :is(p, .links, .onward) {
       grid-column: 1 / -1;
     }
 
