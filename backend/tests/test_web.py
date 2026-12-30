@@ -39,7 +39,7 @@ from dryline.core.content import (
 from dryline.core.fuel import RoutePlace
 from dryline.core.generating import Shown
 from dryline.core.judging import Spot, Weather
-from dryline.core.places import Place, Station
+from dryline.core.places import Place, Station, Town
 from dryline.core.planning import Ride
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of, centre_of
@@ -160,6 +160,7 @@ def a_planner(
         places=places,
         show_drafts=show_drafts,
         horizon=lambda asked: [(0.0, -90.0)] * len(asked),
+        towns=[Town("Zürich", Point(8.54, 47.38), 2), Town("Chur", Point(9.53, 46.85), 1)],
     )
 
 
@@ -1383,6 +1384,14 @@ def test_fr28_fr35_meeting_points_and_what_others_see(tmp_path: Path) -> None:
         assert "starts or ends" in post(app, "/api/shared-stops", own_start).json()["detail"]
         one_way = {"stops": stops, "meeting": meeting, "end": places(START)[0], **DAY}
         assert post(app, "/api/shared-stops", one_way).status_code == 422
+
+
+def test_fr4_waypoints_get_the_name_of_the_nearest_town(tmp_path: Path) -> None:
+    with TestClient(an_app(tmp_path, FakeRouter)) as app:
+        answer = post(app, "/api/near", {"points": places(FAR, START, [9.5, 46.8])})
+        assert answer.json() == {"names": ["Zürich", "Zürich", "Chur"]}
+        for wrong in ([], places(START) * 51, [{"lon": 8.5, "lat": "x"}]):
+            assert app.post("/api/near", json={"points": wrong}).status_code == 422
 
 
 def test_qr14_impossible_dates_are_refused(tmp_path: Path) -> None:

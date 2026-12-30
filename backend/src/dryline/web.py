@@ -313,6 +313,14 @@ class TrackAnswer(BaseModel):
     missed_metres: float  # Of the track. The ride takes other roads there.
 
 
+class NearRequest(BaseModel):
+    points: Annotated[list[Position], Field(min_length=1, max_length=MAX_STOPS)]
+
+
+class NearAnswer(BaseModel):
+    names: list[str]  # Of the nearest city, town, or village to each. Empty if none is known
+
+
 class StopRequest(Position):
     is_public: bool = False  # Only for the unchanged stops of a published loop.
 
@@ -1312,6 +1320,14 @@ def create_app(
         track = [Point(*point) for point in request.points]
         stops, missed = await in_pool(partial(planner.follow, track, request.roads.roads))
         return TrackAnswer(stops=[(stop.lon, stop.lat) for stop in stops], missed_metres=missed)
+
+    @app.post("/api/near")
+    async def near(request: NearRequest) -> NearAnswer:
+        """Only for the screen of the rider, so the names are never shared (FR35)."""
+        if planner is None:
+            raise HTTPException(503, STILL_LOADING)
+        places = [Point(one.lon, one.lat) for one in request.points]
+        return NearAnswer(names=await asyncio.to_thread(planner.names_near, places))
 
     @app.post("/api/shared-stops")
     async def shared(request: SharedStopsRequest) -> SharedStopsAnswer:

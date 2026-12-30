@@ -10,6 +10,7 @@
     meeting = null,
     canShare = true,
     look = "control",
+    about = [],
   }: {
     /** null while it isn't ready. */
     loop: Loop | null;
@@ -19,9 +20,12 @@
     /** Whether the rider can choose a meeting point on this screen. */
     canShare?: boolean;
     look?: "control" | "quiet";
+    /** What else to confirm, because the screen doesn't show it. */
+    about?: Warning[];
   } = $props();
 
   const notice = $derived<Warning[]>([
+    ...about,
     {
       title: "Google gets this route",
       text: meeting

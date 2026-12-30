@@ -36,7 +36,7 @@
   import LoopWeather from "./LoopWeather.svelte";
   import LoopList, { type Making } from "./LoopList.svelte";
   import { dropMaps, keepMap } from "./offline";
-  import { calculate, fromFile, type Own } from "./own";
+  import { calculate, fromFile, type Own, IN_FILE } from "./own";
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { type Kind, unusual } from "./RideForm.svelte";
@@ -219,6 +219,9 @@
   let own = $state.raw<Own | null>(null);
   /** Otherwise the rider only looks at it, in the same order as any other ride. */
   let isEditing = $state(false);
+  /** The waypoint whose buttons are shown, and that stands out on the maps. */
+  let waypoint = $state.raw<Waypoint | null>(null);
+  const markedAt = $derived(own && waypoint ? own.waypoints.indexOf(waypoint) : -1);
   const showsEditor = $derived(view === "own" && isEditing && !isSimple);
   /** It was on this device, and is calculated again. */
   let isReopened = $state(false);
@@ -1010,8 +1013,10 @@
 
   /** Shows the new order at once, and goes back to the last one that works if this one doesn't. */
   let working: Own | null = null;
-  async function change(waypoints: Waypoint[]) {
-    if (!busy) working = own;
+  let workingMarked: Waypoint | null = null;
+  async function change(waypoints: Waypoint[], marked = waypoint) {
+    if (!busy) [working, workingMarked] = [own, waypoint];
+    waypoint = marked;
     const before = own!;
     const isLoop = before.name === before.publicName; // Not from a file
     const name =
@@ -1023,12 +1028,14 @@
       !(await show(
         () => calculate(next, ride!),
         () => {
-          working = next;
+          [working, workingMarked] = [next, marked];
           news = newsAfter(warned);
         },
       ))
-    )
+    ) {
       own = working;
+      if (waypoint && !own?.waypoints.includes(waypoint)) waypoint = workingMarked;
+    }
   }
 
   /** Of the ride on the screen, with those about the list of closed roads. */
@@ -1046,7 +1053,8 @@
 
   function moveWaypoint(i: number, position: Position) {
     isPassport = false;
-    void change(own!.waypoints.with(i, { name: "", position, isPublic: false }));
+    const moved = { name: "", position, isPublic: false };
+    void change(own!.waypoints.with(i, moved), i === markedAt ? moved : waypoint);
   }
 
   function backToLoops() {
@@ -1521,8 +1529,9 @@
               onsubmit={(asked, isSurprise) => {
                 if (keepPreferences(entries)) hasPreferences = true;
                 keepView(isSimple); // As above
-                // A ride that is open can start where someone else wants to meet.
-                if (!own && asked.start.name !== EXAMPLE.name) keepStart(asked.start);
+                // An open ride or a file can start where someone else wants to meet.
+                const isTheirs = asked.start.name === EXAMPLE.name || asked.start.name === IN_FILE;
+                if (!own && !isTheirs) keepStart(asked.start);
                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
                 void (own ? update(asked) : find({ ...asked, ...included }, isSurprise));
               }}
@@ -1681,6 +1690,8 @@
               </div>
               {#if showsEditor && !sharing}
                 <WaypointEditor
+                  bind:marked={waypoint}
+                  line={selected.line}
                   {own}
                   start={ride.start}
                   {problem}
@@ -1844,6 +1855,7 @@
               }
             }
             waypoints={view === "own" && own ? own.waypoints : []}
+            marked={markedAt}
             chosen={choosesPasses ? chosen : null}
             onchoose={choosePass}
             onpick={pick}
