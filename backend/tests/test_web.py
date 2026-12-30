@@ -2085,6 +2085,42 @@ def test_qr2_a_thinner_line_is_never_more_than_a_metre_off() -> None:
         assert _thin(short) == short
 
 
+def simply_thinned(line: list[tuple[float, float]]) -> list[tuple[float, float]]:
+    """One piece after the other, which is slow."""
+    east = 111_195 * math.cos(math.radians(line[0][1])) if line else 0.0
+    flat = [(lon * east, lat * 111_195) for lon, lat in line]
+
+    def off(point: tuple[float, float], a: tuple[float, float], b: tuple[float, float]) -> float:
+        dx, dy = b[0] - a[0], b[1] - a[1]
+        px, py = point[0] - a[0], point[1] - a[1]
+        along = min(max((px * dx + py * dy) / (dx * dx + dy * dy or 1.0), 0.0), 1.0)
+        return (px - along * dx) ** 2 + (py - along * dy) ** 2
+
+    keep = {0, len(line) - 1} if line else set()
+    pieces = [(0, len(line) - 1)]
+    while pieces:
+        first, last = pieces.pop()
+        between = range(first + 1, last)
+        farthest = max(between, key=lambda i: off(flat[i], flat[first], flat[last]), default=0)
+        if farthest and off(flat[farthest], flat[first], flat[last]) > 1:
+            keep.add(farthest)
+            pieces += [(first, farthest), (farthest, last)]
+    return [line[i] for i in sorted(keep)]
+
+
+def test_qr2_a_line_is_thinned_like_with_the_simple_calculation() -> None:
+    chance = random.Random(3)
+    lines: list[list[tuple[float, float]]] = [[], [(8.5, 47.0)], [(8.5, 47.0)] * 9]
+    for count in (2, 3, 5, 40, 400, 3000):
+        lon, lat, line = 8.5, 47.0, []
+        for _ in range(count):
+            lon, lat = lon + chance.uniform(-1, 2) / 5000, lat + chance.uniform(-1, 1) / 5000
+            line.append((round(lon, 5), round(lat, 5)))
+        lines += [line, [*line, line[0]], [*line, *reversed(line)], line * 2]
+    for line in lines:
+        assert _thin(line) == simply_thinned(line)
+
+
 OPEN_NOW = PassStatus("open", "https://x.ch", date(2027, 7, 1), date(2027, 7, 20))
 
 
