@@ -364,6 +364,8 @@ test("fr4 the waypoints keep their place when the ride is calculated again", asy
   const top = async () => (await list.boundingBox())!.y;
   const change = async (button: Locator) => {
     await button.focus();
+    // At the edge, the page would follow the focus to the next row.
+    await button.evaluate((one) => one.scrollIntoView({ block: "center" }));
     const before = await top();
     await page.keyboard.press("Enter");
     await expect(ride).toHaveAttribute("aria-busy", "true");
