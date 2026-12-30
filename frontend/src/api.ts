@@ -65,6 +65,8 @@ export interface Ride {
   includeUnknown?: boolean;
   /** Also rides over closed and unknown passes, to plan ahead (FR21). */
   includeClosed?: boolean;
+  /** The ids of those that a round trip should have, in any order (FR62). Missing: any passes. */
+  passes?: string[];
 }
 
 /** The worst known values of one part of the ride. null is missing, never zero. */
@@ -150,6 +152,9 @@ export interface Loop {
   /** Of a generated loop: into places and back out on the same road, one way. Missing in older saved rides. */
   dead_end_metres?: number;
   passes: PassStatus[];
+  /** The names of chosen passes that it doesn't have, and of others on the way (FR62). */
+  missing?: string[];
+  also?: string[];
   /** With a ban, so the ride goes around them (FR61). Older saved rides don't have it. */
   avoided?: PassStatus[];
   /** High roads that aren't one of the known passes, so nobody knows if they are open. */
@@ -228,6 +233,16 @@ export interface Suggestions {
   unknown: { name: string; passes: string[] }[];
   /** There could be other loops, over passes without a current status. */
   avoids_unknown: boolean;
+  /** Chosen passes that the search left out because of their status (FR62). */
+  not_usable?: PassStatus[];
+  /** What a ride over all others needs, if that doesn't fit. */
+  needed?: { riding_seconds: number; break_seconds: number } | null;
+  /** The names of chosen passes without a way from the start. */
+  unreachable?: string[];
+  /** Set by the page itself: the day of the search, if the rides are shown for another one. */
+  searched?: string;
+  /** Another search can find more ways over the chosen passes. */
+  has_others?: boolean;
   /** How many loops exist at all. */
   available: number;
   /** Everywhere, for the map. Missing in rides that were saved before it existed. */
@@ -341,7 +356,8 @@ const NOTHING: Suggestions = {
 
 /** Loops picked by hand. If only they have a problem, Dryline can still make others. */
 export async function findLoops(ride: Ride, days: string[] = []): Promise<Suggestions> {
-  if (ride.end) return NOTHING; // All of them come back to the start.
+  // None of them goes to another place, or over passes that the rider chooses.
+  if (ride.end || ride.passes) return NOTHING;
   try {
     return await post<Suggestions>("/api/suggestions", { ...details(ride), days });
   } catch (error) {
@@ -372,7 +388,13 @@ export async function* makeLoops(
   let isComplete = false;
   for await (const found of postForParts<Suggestions>(
     "/api/generated",
-    { ...details(ride), shown: others, days, in_parts: inParts },
+    {
+      ...details(ride),
+      ...(ride.passes && { passes: ride.passes }),
+      shown: others,
+      days,
+      in_parts: inParts,
+    },
     signal,
   )) {
     isComplete = !found.has_more;
@@ -392,7 +414,7 @@ export function together(
   ride: Ride,
   isFurther = false,
 ): Suggestions {
-  if (!picked.loops.length && ride.end) return made;
+  if (!picked.loops.length && (ride.end || ride.passes)) return made;
   const ranked = (loops: Loop[]) =>
     loops.toSorted((a, b) => {
       if (isClosed(a) !== isClosed(b)) return isClosed(a) ? 1 : -1;
@@ -408,6 +430,7 @@ export function together(
       : ranked([...picked.loops, ...made.loops]),
     avoids_unknown: made.avoids_unknown,
     available: picked.available + made.available,
+    has_others: made.has_others,
     passes_closed: made.passes_closed,
     closures_checked: checked.includes(null) ? null : checked.sort()[0]!,
   };
@@ -498,6 +521,16 @@ const ofSearch = (loops: Loop[], ride: Ride) => ({
 export const loopDays = (loops: Loop[], ride: Ride, days: string[]): Promise<DayOutlook[]> =>
   post("/api/days", { ...ofSearch(loops, ride), days });
 
+/** A closure or a ban can lead it around a chosen pass on another day (FR62). */
+function overPasses(before: Loop, now: Loop): Pick<Loop, "missing" | "also"> {
+  const { missing = [], also = [] } = before;
+  const others = (loop: Loop, names: string[]) =>
+    loop.passes.map(({ name }) => name).filter((name) => !names.includes(name));
+  const chosen = [...missing, ...others(before, also)];
+  const its = others(now, []);
+  return { missing: chosen.filter((name) => !its.includes(name)), also: others(now, chosen) };
+}
+
 /** The same loops on another day, the best first. Without those that don't fit it. */
 export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
   const { date, fuel } = ride;
@@ -506,7 +539,11 @@ export async function loopsOn(loops: Loop[], ride: Ride): Promise<Suggestions> {
   const same = found.loops.map((loop) => {
     const before = loops[Number(loop.id)]!;
     const { id, name, description, draft, dead_end_metres, waypoints, isGenerated } = before;
-    return { ...loop, id, name, description, draft, dead_end_metres, waypoints, isGenerated };
+    return {
+      ...loop,
+      ...{ id, name, description, draft, dead_end_metres, waypoints, isGenerated },
+      ...(ride.passes && overPasses(before, loop)),
+    };
   });
   return { ...found, loops: same };
 }
