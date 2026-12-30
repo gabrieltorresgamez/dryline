@@ -346,20 +346,7 @@ def generate(
 
     def ready(guess: _Guess, parts: Sequence[list[Leg]], name: str) -> Suggestion | None:
         """Nothing if it uses a road that this ride can't, such as a high place right at a stop."""
-        every = tuple(leg for its in parts for leg in its)
-        if roads.blocked(every, is_finished=True):
-            return None
-        line = _line(every)
-        crossed = passes_on(line, passes)
-        _, possible = on_the_way(line, closures)
-        stops: list[Waypoint] = []
-        for way, its in zip(guess.ways, parts, strict=True):
-            stops += [Waypoint("", leg.line[-1]) for leg in its[:-1]] + [places[way[1]]]
-        between = tuple(stops[:-1])
-        loop = Loop(name, "", DESCRIPTION, False, crossed, between)
-        riding = timedelta(seconds=sum(leg.seconds for leg in every))
-        breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
-        return Suggestion(loop, crossed, every, riding, breaks, between, possible)
+        return _finished(roads, ride, guess.ways, parts, name)
 
     def avoids_unknown(reach: float) -> bool:
         return roads.has_unknown_height or any(
@@ -766,6 +753,25 @@ class _Roads:
             self.has_unknown_height |= bool(unknown)
             closed += unknown
         return ridden_places(line, closed, road)
+
+
+def _finished(
+    roads: _Roads, ride: Ride, ways: Sequence[Way], parts: Sequence[list[Leg]], name: str
+) -> Suggestion | None:
+    every = tuple(leg for its in parts for leg in its)
+    if roads.blocked(every, is_finished=True):
+        return None
+    line = _line(every)
+    crossed = passes_on(line, roads.passes)
+    _, possible = on_the_way(line, roads.closures)
+    stops: list[Waypoint] = []
+    for way, its in zip(ways, parts, strict=True):
+        stops += [Waypoint("", leg.line[-1]) for leg in its[:-1]] + [roads.places[way[1]]]
+    between = tuple(stops[:-1])
+    loop = Loop(name, "", DESCRIPTION, False, crossed, between)
+    riding = timedelta(seconds=sum(leg.seconds for leg in every))
+    breaks = default_breaks(riding) if ride.breaks is None else ride.breaks
+    return Suggestion(loop, crossed, every, riding, breaks, between, possible)
 
 
 def riding_quality(found: Suggestion) -> float:

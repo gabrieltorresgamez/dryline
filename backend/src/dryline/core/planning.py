@@ -32,6 +32,7 @@ class Ride:
     include_unknown: bool = False  # Also loops over passes without a current status (FR22)
     end: Point | None = None  # None: back to the start (FR5)
     include_closed: bool = False  # To plan ahead, also over closed and unknown passes (FR21)
+    chosen: tuple[str, ...] = ()  # Passes that a round trip must include, in any order (FR62)
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +78,7 @@ class Suggestion:
     closed_on_plan: ClosedPlace | None = None  # On the way as the rider planned it (FR20)
     # Passes with a ban at the estimated arrival (FR61). Only on the rider's own rides.
     banned: tuple[Banned, ...] = ()
+    missing: tuple[str, ...] = ()  # Chosen passes that it doesn't cross (FR62)
     avoided: tuple[str, ...] = ()  # Passes with a ban that it goes around, in the same way
 
 
@@ -89,6 +91,12 @@ class ClosedLoop:
     road: Closure | None
 
 
+@dataclass(frozen=True, slots=True, order=True)
+class Needed:
+    riding: timedelta
+    breaks: timedelta
+
+
 @dataclass(frozen=True, slots=True)
 class Suggestions:
     fitting: tuple[Suggestion, ...]
@@ -96,6 +104,12 @@ class Suggestions:
     closed: tuple[ClosedLoop, ...]
     unknown: tuple[Suggestion, ...]  # They would fit, but were left out (FR22).
     avoids_unknown: bool = False  # Generated loops only: there are such passes nearby.
+    # If the rider chose passes (FR62): those that can't be used, and what all others need together
+    # if that is too long.
+    unusable: tuple[str, ...] = ()
+    needed: Needed | None = None
+    has_others: bool = False  # Over the chosen passes, for a further search
+    unreachable: tuple[str, ...] = ()  # Chosen passes without a way from the start
 
 
 def track(loop: Loop, passes: dict[str, Pass], router: Router) -> Track:

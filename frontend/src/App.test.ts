@@ -15,7 +15,7 @@ import { noOutlook } from "./days";
 import { isoDate } from "./format";
 import { gpx, readGpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
-import { toPassportLink } from "./passport";
+import { PASSES, toPassportLink } from "./passport";
 import { DEFAULT_PREFERENCES, everything, loadPreferences, loadRides, loadStamps } from "./saved";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
@@ -25,6 +25,8 @@ let onMap: {
   pointed: Loop | null;
   onselect?: (loop: Loop) => void;
   onpick: (position: [number, number]) => boolean;
+  chosen: string[] | null;
+  onchoose: (id: string) => void;
 }; // What the map is told
 vi.mock("./forecast-score.json", () => ({
   default: { first: "2026-04-01", last: "2026-10-31", stations: 44, days: 1000, dry: 951 },
@@ -605,7 +607,7 @@ test("QR6: a new screen comes from the side it is on, but not when the page open
     expect(sides).toEqual(["panel right"]); // The list, but not the form that was there first
     expect(await press(/Details/)).toBe("panel right");
     expect(await press("Edit waypoints")).toBe("panel right");
-    expect(await press("Your passes")).toBe("panel right");
+    expect(await press("Your passport")).toBe("panel right");
     expect(await press("Back")).toBe("panel left");
     expect(await press(/^All/)).toBe("panel left");
     expect(await press("Change")).toBe("panel left");
@@ -4964,7 +4966,7 @@ test("QR17: a phone held upright has no handle", async () => {
 });
 
 const stamp = (name: string) => screen.getByRole("button", { name });
-const openPassport = () => fireEvent.click(screen.getByRole("button", { name: "Your passes" }));
+const openPassport = () => fireEvent.click(screen.getByRole("button", { name: "Your passport" }));
 
 test("FR58: a stamp stays in its place until the view changes, and is kept on the device", async () => {
   await findLoops();
@@ -5005,7 +5007,7 @@ test("FR58: opening a passport link only adds passes, and once", async () => {
   localStorage.setItem("dryline-passport", '["klausen","dropped"]');
   location.hash = toPassportLink(["klausen", "furka"], "").slice(1);
   render(App);
-  expect(await screen.findByRole("heading", { name: "Your passes" })).toBeTruthy();
+  expect(await screen.findByRole("heading", { name: "Your passport" })).toBeTruthy();
   expect(document.body.textContent).toMatch(/2 of \d+ ridden\. 1 pass added/);
   const kept = () => JSON.parse(localStorage.getItem("dryline-passport")!);
   expect(kept()).toEqual(["klausen", "dropped", "furka"]); // Also one that this version doesn't know
@@ -5133,7 +5135,7 @@ test("FR58, FR27, FR29: a passport link over a shared ride leaves the ride as it
   render(App);
   await screen.findByRole("heading", { name: "Sunday ride" });
   location.hash = toPassportLink(["furka"], "").slice(1);
-  await screen.findByRole("heading", { name: "Your passes" });
+  await screen.findByRole("heading", { name: "Your passport" });
   expect(location.hash).toBe(hash);
   await openPassport();
   await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
@@ -5246,4 +5248,313 @@ test("FR58, QR18: a link's message brings back the hidden panel, and is gone aft
   await fireEvent.click(screen.getByRole("radio", { name: "Ridden" }));
   await fireEvent.click(stamp("Albula"));
   expect(screen.queryByText(/1 pass added/)).toBeNull();
+});
+
+const kind = (name: string) => fireEvent.click(screen.getByRole("radio", { name }));
+async function choosePass(text: string, name = text) {
+  const field = screen.getByRole("combobox", { name: "Passes, in any order" });
+  await fireEvent.input(field, { target: { value: text } });
+  await fireEvent.click(await screen.findByRole("option", { name }));
+}
+const chosenPasses = () =>
+  screen.queryAllByRole("button", { name: /^Remove / }).map((one) => text(one).trim());
+const OVER: Loop = {
+  ...MADE,
+  id: "passes-1",
+  name: "Susten \u2013 Grimsel",
+  missing: ["Furka"],
+  also: ["Br\u00fcnig"],
+};
+const search = () => fireEvent.click(screen.getByRole("button", { name: "Find loops" }));
+
+test("FR62: the rider chooses passes in the field, and gets rides over them", async () => {
+  answers["/api/generated"] = () =>
+    Response.json({
+      ...NONE,
+      loops: [OVER],
+      needed: { riding_seconds: 9.5 * 3600, break_seconds: 3600 },
+      has_others: true,
+    });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  expect(screen.queryByRole("button", { name: "Surprise me" })).toBeNull();
+  await search();
+  expect(screen.getByRole("alert").textContent).toMatch(/Choose at least one pass/);
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("passes"));
+  await choosePass("sust", "Susten");
+  expect(screen.queryByRole("alert")).toBeNull();
+  await choosePass("Grimsel");
+  await choosePass("Furka");
+  expect(chosenPasses()).toEqual(["Susten", "Grimsel", "Furka"]);
+  expect(screen.getByText(/Furka added\. 3 of up to 12 chosen/)).toBeTruthy();
+
+  await search();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(sent("/api/suggestions")).toEqual([]); // None picked by hand
+  expect(sent("/api/generated")).toMatchObject([
+    { passes: ["susten", "grimsel", "furka"], end: null, in_parts: false },
+  ]);
+  const warning = text(screen.getByText("Your passes don't all fit.").closest(".warning")!);
+  expect(warning).toContain("Together, they need 9 h 30 min of riding and 1 h of breaks.");
+  const card = text(screen.getByRole("button", { name: /Details/ }));
+  expect(card).toContain("Without Furka.");
+  expect(card).toContain("Also on the way: Br\u00fcnig.");
+  expect(document.body.textContent).toContain("Over Susten, Grimsel, Furka");
+
+  answers["/api/generated"] = () => Response.json(NONE);
+  await fireEvent.click(screen.getByRole("button", { name: "Show more" }));
+  await screen.findByText(/found no more loops/);
+  expect(sent("/api/generated")[1]).toMatchObject({ shown: [{ name: OVER.name }] });
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+
+  await openLoop();
+  expect(document.querySelector(".ride")!.textContent).toMatch(/Without Furka.*Also on the way/s);
+});
+
+test("FR62: a removed pass gives the focus to the next one, and the old rides are gone", async () => {
+  answers["/api/generated"] = () => Response.json({ ...NONE, loops: [OVER] });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  for (const name of ["Susten", "Grimsel", "Furka"]) await choosePass(name);
+  await search();
+  await screen.findByRole("heading", { name: "One loop fits your day" });
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  expect(onMap.loops).toEqual([]);
+  await fireEvent.click(screen.getByRole("button", { name: "Remove Grimsel" }));
+  await tick();
+  expect(document.activeElement).toBe(screen.getByRole("button", { name: "Remove Furka" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Remove Furka" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Remove Susten" }));
+  await tick();
+  expect(document.activeElement?.id).toBe("passes");
+});
+
+test("FR62: passes on the map can be tapped, and the start stays unless its field is used", async () => {
+  render(App);
+  expect(onMap.chosen).toBeNull();
+  await kind("Passes");
+  expect(onMap.chosen).toEqual([]);
+  onMap.onpick([8.5, 47.3]); // There is no start yet.
+  await tick();
+  onMap.onchoose("susten");
+  onMap.onpick([7, 46]);
+  await tick();
+  expect(chosenPasses()).toEqual(["Susten"]);
+  expect((onMap as unknown as { start: { position: number[] } }).start.position).toEqual([
+    8.5, 47.3,
+  ]);
+  await fireEvent.focusIn(screen.getByRole("combobox", { name: "Start" }));
+  onMap.onpick([7, 46]);
+  await tick();
+  expect((onMap as unknown as { start: { position: number[] } }).start.position).toEqual([7, 46]);
+  onMap.onchoose("susten");
+  for (const { id } of PASSES.slice(0, 13)) {
+    onMap.onchoose(id);
+    await tick();
+  }
+  await tick();
+  expect(chosenPasses()).toHaveLength(12);
+  expect(screen.getByRole("alert").textContent).toMatch(/12 passes are the most/);
+  const field = screen.getByRole("combobox", { name: "Passes, in any order" });
+  await fireEvent.input(field, { target: { value: "Susten" } });
+  expect(await screen.findByText("12 passes are the most. Remove one first.")).toBeTruthy();
+});
+
+test("FR62: the passes stay while the rider looks at another kind, and only count for theirs", async () => {
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await kind("Round trip");
+  expect(onMap.chosen).toBeNull();
+  await kind("Passes");
+  expect(chosenPasses()).toEqual(["Susten"]);
+  await kind("Round trip");
+  await search();
+  await screen.findByRole("heading", { name: /loop fits your day/ });
+  expect(sent("/api/generated")[0]).not.toHaveProperty("passes");
+});
+
+test("FR62, FR52: the simple view names the passes, uses them, and can reset them", async () => {
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await fireEvent.click(screen.getByRole("button", { name: "Fewer options" }));
+  expect(document.body.textContent).toContain("Also set: over Susten.");
+  expect(screen.queryByRole("button", { name: "Surprise me" })).toBeNull();
+  expect(onMap.chosen).toBeNull();
+  await fireEvent.click(screen.getByRole("button", { name: "Reset" }));
+  expect(document.body.textContent).not.toContain("Also set");
+  await search();
+  await screen.findByRole("heading", { name: /loop fits your day/ });
+  expect(sent("/api/generated")[0]).not.toHaveProperty("passes");
+});
+
+test("FR62, FR21, FR22: chosen passes that can't be used are named with their status", async () => {
+  const none = { source: null, date: null, expires: null };
+  const closed = { ...none, name: "Furka", status: "closed", source: "https://www.ur.ch/" };
+  const furka = { ...closed, date: "2026-12-26" };
+  const susten = { ...none, name: "Susten", status: "unknown" };
+  answers["/api/generated"] = (body) =>
+    Response.json({
+      ...NONE,
+      avoids_unknown: true,
+      passes_closed: [
+        { ...furka, lon: 8.6, lat: 47.3 },
+        { ...furka, name: "Nearpass", lon: 8.6, lat: 47.3 },
+      ],
+      not_usable: JSON.parse(body).include_closed ? [] : [furka, susten],
+    });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await choosePass("Furka");
+  await search();
+  await screen.findByText("Closed passes left out.");
+  expect(screen.getByRole("link", { name: "Furka, source" }).getAttribute("href")).toBe(
+    "https://www.ur.ch/",
+  );
+  expect(document.body.textContent).toContain("closed, as of 26 December 2026");
+  expect(screen.getByText("Unknown passes left out.")).toBeTruthy();
+  expect(screen.getAllByRole("button", { name: INCLUDE })).toHaveLength(1);
+  await fireEvent.click(screen.getByRole("button", { name: "Plan with closed passes" }));
+  await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
+  expect(sent("/api/generated")[1]).toMatchObject({
+    include_closed: true,
+    passes: ["susten", "furka"],
+  });
+  await vi.waitFor(() => expect(screen.queryByText("Closed passes left out.")).toBeNull());
+});
+
+test("FR62, FR30: a ride over chosen passes is saved like any other", async () => {
+  answers["/api/generated"] = () => Response.json({ ...NONE, loops: [OVER] });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await search();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Save on this device" }));
+  expect(loadRides()[0]!.plan!.ride).not.toHaveProperty("passes");
+});
+
+test("FR62, FR56, FR61: on another day, what the search left out isn't said about that day", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  const ban = {
+    when: "on Saturdays",
+    source: "https://x.ch/",
+    date: "2027-01-01",
+    arrival: null,
+    next_day: DAYS[1],
+  };
+  const susten = {
+    name: "Susten",
+    status: "unknown",
+    source: null,
+    date: null,
+    expires: null,
+    ban,
+  };
+  const days = DAYS.map((date) => ({ ...noOutlook(date), rank: [0] }));
+  const [ricken] = MADE.passes;
+  const grimsel = { ...ricken!, name: "Grimsel" };
+  const over = { ...OVER, passes: [grimsel, ricken], missing: ["Susten"], also: ["Ricken"] };
+  const answer = { ...NONE, loops: [over], not_usable: [susten], avoids_unknown: true };
+  answers["/api/generated"] = () => Response.json({ ...answer, best_days: days });
+  const passes = [ricken]; // It goes around the other one on this day.
+  answers["/api/day"] = () => Response.json({ ...NONE, loops: [{ ...OVER, id: "0", passes }] });
+  render(App);
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
+  await fireEvent.input(screen.getByLabelText("Leave at"), { target: { value: "13:00" } });
+  await fireEvent.input(screen.getByLabelText("Back by"), { target: { value: "20:00" } });
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await choosePass("Grimsel");
+  await search();
+  await screen.findByText("Closed passes left out.");
+  // The pass is only banned, so the button for others with an unknown status is still there.
+  expect(screen.getByRole("button", { name: INCLUDE })).toBeTruthy();
+  await fireEvent.click(bar().getAllByRole("button")[1]!);
+  const box = (await screen.findByText("Some of your passes left out.")).closest(".warning")!;
+  expect(text(box)).toMatch(/found for Sat 3 Jul, without Susten/);
+  expect(screen.queryByText("Closed passes left out.")).toBeNull();
+  // From the ride as it is on this day
+  expect(text(screen.getByRole("button", { name: /Details/ }))).toMatch(
+    /Without Susten, Grimsel\. Also on the way: Ricken\./,
+  );
+  await fireEvent.click(screen.getByRole("button", { name: "Search again for Sun 4 Jul" }));
+  await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
+  expect(sent("/api/generated")[1]).toMatchObject({
+    date: DAYS[1],
+    passes: ["susten", "grimsel"],
+  });
+});
+
+test.each([
+  ["without Susten", { unreachable: ["Susten"] }],
+  ["when your passes didn't all fit", { needed: { riding_seconds: 3600, break_seconds: 0 } }],
+  ["", {}],
+])("FR62, FR56: on another day, only a new search can add rides: %s", async (reason, more) => {
+  vi.useFakeTimers({ toFake: ["Date"], now: NOON });
+  const best_days = DAYS.map((date) => ({ ...noOutlook(date), rank: [0] }));
+  answers["/api/generated"] = () =>
+    Response.json({ ...NONE, loops: [OVER], has_others: true, best_days, ...more });
+  answers["/api/day"] = () => Response.json({ ...NONE, loops: [{ ...OVER, id: "0" }] });
+  render(App);
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: DAYS[0] } });
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await search();
+  expect(await screen.findByRole("button", { name: "Show more" })).toBeTruthy();
+  await fireEvent.click(bar().getAllByRole("button")[1]!);
+  const again = await screen.findByRole("button", { name: "Search again for Sun 4 Jul" });
+  expect(screen.queryByRole("button", { name: "Show more" })).toBeNull();
+  expect(screen.queryByText("No way to your passes.")).toBeNull();
+  expect(screen.queryByText("Your passes don't all fit.")).toBeNull();
+  const box = again.closest(".warning");
+  if (reason) expect(text(box!)).toContain(`found for Sat 3 Jul, ${reason}. On Sun 4 Jul`);
+  else expect(box).toBeNull();
+  await fireEvent.click(again);
+  await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
+  expect(sent("/api/generated")[1]).toMatchObject({ date: DAYS[1], shown: [] });
+});
+
+test("FR62: chosen passes that no road reaches are named", async () => {
+  const needed = { riding_seconds: 3600, break_seconds: 0 };
+  answers["/api/generated"] = () => Response.json({ ...NONE, unreachable: ["Susten"], needed });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  await search();
+  await screen.findByText("No way to your passes.");
+  expect(document.body.textContent).toContain("no open road from your start to Susten.");
+  expect(text(document.body)).toContain("The others together need 1 h of riding.");
+});
+
+test("FR62: after an own ride, a tap beside a pass still doesn't move the start", async () => {
+  answers["/api/generated"] = () => Response.json({ ...NONE, loops: [OVER] });
+  render(App);
+  await kind("Passes");
+  await chooseZurich();
+  await choosePass("Susten");
+  onMap.onchoose("grimsel");
+  await tick();
+  expect(screen.queryByText(/Susten added/)).toBeNull(); // It would be about an older choice.
+  await search();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Change times" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find loops instead" }));
+  onMap.onpick([7, 46]);
+  await tick();
+  const { start } = onMap as unknown as { start: { position: number[] } };
+  expect(start.position).toEqual([8.54, 47.38]);
 });
