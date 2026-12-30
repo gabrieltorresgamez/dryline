@@ -10,6 +10,7 @@ import shutil
 import threading
 import zipfile
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, timedelta
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
@@ -30,6 +31,7 @@ from dryline.adapters import processes
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.processes import ProcessGenerator
 from dryline.adapters.valhalla import ValhallaRouter
+from dryline.adapters.ways import file_for, write
 from dryline.core.planning import Ride
 from dryline.core.routing import NoRouteError, Point, Roads
 from dryline.mappackage import build
@@ -398,9 +400,9 @@ def make_early() -> None:
 
 
 def test_fr2_helper_processes_can_send_rides_before_the_search_is_over(
-    built_package: Path,
+    built_package: Path, tmp_path: Path
 ) -> None:
-    generator = ProcessGenerator(built_package, 1)
+    generator = ProcessGenerator(built_package, 1, tmp_path)
 
     def check_early() -> None:
         generator._pool.submit(make_early).result()
@@ -436,7 +438,7 @@ def test_fr2_helper_processes_can_send_rides_before_the_search_is_over(
 
 
 def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(
-    built_package: Path,
+    built_package: Path, tmp_path: Path
 ) -> None:
     (a, b) = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
     ride = Ride(a, date(2027, 7, 3), timedelta(hours=5), timedelta(hours=3), end=b)
@@ -448,11 +450,38 @@ def test_qr3_helper_processes_make_the_same_rides_also_after_one_was_killed(
     expected = here(ride, {}, {}, (), (), Roads(), others_waiting=0)
     assert [one.loop.name for one in expected.fitting] == ["Direct way"]
 
-    generator = ProcessGenerator(built_package, 1)
+    generator = ProcessGenerator(built_package, 1, tmp_path)
     try:
         assert generator(ride, {}, {}, (), (), Roads(), others_waiting=0) == expected
         for helper in multiprocessing.active_children():
             helper.kill()
         assert generator(ride, {}, {}, (), (), Roads(), others_waiting=0) == expected
+    finally:
+        generator.close()
+
+
+def test_qr2_helper_processes_read_the_ways_that_another_one_calculated(
+    built_package: Path, tmp_path: Path
+) -> None:
+    a, b = (Point(*FIXTURE_LOOP_POINTS[i]) for i in (0, 2))
+    ride = Ride(a, date(2027, 7, 3), timedelta(hours=5), timedelta(hours=3), end=b)
+    generator = ProcessGenerator(built_package, 1, tmp_path)
+
+    def minutes() -> float:
+        (found,) = generator(ride, {}, {}, (), (), Roads(), others_waiting=0).fitting
+        return sum(leg.seconds for leg in found.legs) / 60
+
+    try:
+        usual = minutes()
+        path = file_for(tmp_path, built_package)
+        (leg,) = ValhallaRouter(built_package / "tiles.tar").route((a, b))
+        write(path, [((a, b), replace(leg, seconds=leg.seconds + 600))])
+        assert minutes() == pytest.approx(usual + 10)
+        # The small map has no usual ways, so this one is dropped.
+        generator.calculate_ahead({}, {}, ())
+        assert generator._ahead
+        generator._ahead.join(60)
+        assert generator._ahead.exitcode == 0
+        assert minutes() == usual
     finally:
         generator.close()
