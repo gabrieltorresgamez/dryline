@@ -1,16 +1,31 @@
+<script lang="ts" module>
+  import { SvelteMap } from "svelte/reactivity";
+  import { type Position, type Start, townsNear, type Waypoint } from "./api";
+
+  /** The nearest town to each place that was asked for. */
+  const towns = new SvelteMap<string, string>();
+  const keyOf = ([lon, lat]: Position) => `${lon.toFixed(5)},${lat.toFixed(5)}`;
+</script>
+
 <script lang="ts">
-  import { tick } from "svelte";
-  import type { Start, Waypoint } from "./api";
+  import { getContext, tick } from "svelte";
+  import CardMap from "./CardMap.svelte";
   import { insert, MAX_STOPS, type Own } from "./own";
+  import type { MapAccess } from "./PlaceField.svelte";
   import PlaceField from "./PlaceField.svelte";
 
   let {
+    marked = $bindable(),
+    line,
     own,
     start,
     problem,
     onchange,
     listen,
   }: {
+    /** The one whose buttons are shown, and that stands out on the maps. */
+    marked: Waypoint | null;
+    line: Position[];
     own: Own;
     start: Start;
     /** Why the last change was taken back. */
@@ -20,14 +35,35 @@
     listen: (listener: ((place: Start) => string | void) | null) => void;
   } = $props();
 
+  const map = getContext<MapAccess>("map");
   let said = $state("");
   let section = $state<HTMLElement>();
 
-  const nameOf = (i: number) => own.waypoints[i]!.name || `Waypoint ${i + 1}`;
+  /** Only shown here: the ride doesn't start or stop at the town, so nothing else gets its name. */
+  function townOf({ name, position }: Waypoint): string {
+    const town = !name && towns.get(keyOf(position));
+    return town ? `Near ${town}` : name;
+  }
+
+  const nameOf = (i: number) => townOf(own.waypoints[i]!) || `Waypoint ${i + 1}`;
+
+  $effect(() => {
+    const places = own.waypoints
+      .filter(({ name, position }) => !name && !towns.has(keyOf(position)))
+      .map(({ position }) => position);
+    if (!places.length) return;
+    // Without an answer, they keep their number as the name.
+    townsNear(places).then(
+      (names) => places.forEach((place, i) => towns.set(keyOf(place), names[i] ?? "")),
+      () => {},
+    );
+  });
 
   /** Several can have the same name. */
-  const labelOf = (i: number) =>
-    `waypoint ${i + 1}${own.waypoints[i]!.name && `, ${own.waypoints[i]!.name}`}`;
+  function labelOf(i: number): string {
+    const name = townOf(own.waypoints[i]!).replace(/^Near /, "near ");
+    return `waypoint ${i + 1}${name && `, ${name}`}`;
+  }
 
   function add(place: Start): string {
     if (own.waypoints.length >= MAX_STOPS) {
@@ -42,7 +78,7 @@
   }
 
   $effect(() => {
-    listen(add);
+    listen((place) => add({ ...place, name: "" }));
     return () => listen(null);
   });
 
@@ -59,7 +95,7 @@
   async function remove(i: number) {
     said = `${nameOf(i)} removed.`;
     onchange(own.waypoints.toSpliced(i, 1));
-    await focus(Math.min(i, own.waypoints.length - 1), ["remove"]);
+    await focus(Math.min(i, own.waypoints.length - 1), ["name"]);
   }
 
   async function focus(row: number, buttons: string[]) {
@@ -73,37 +109,62 @@
 
 <section aria-labelledby="waypoints-title" bind:this={section}>
   <h3 id="waypoints-title" class="heading-sm" tabindex="-1">Waypoints</h3>
+  {#if map.isApart}
+    <div class="picture">
+      <CardMap
+        {line}
+        height={200}
+        numbers={own.waypoints.map(({ position }) => position)}
+        marked={marked ? own.waypoints.indexOf(marked) : -1}
+      />
+      <button type="button" aria-label="Open the map" onclick={map.open}></button>
+    </div>
+    <p class="meta-small">
+      Map <a href="https://www.swisstopo.admin.ch">© swisstopo</a>, route
+      <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>
+    </p>
+  {/if}
   <ol>
     <li class="end">Start: {start.name}</li>
     {#each own.waypoints as waypoint, i (waypoint)}
       <li data-row={i}>
-        <span class="name"><b>{i + 1}</b> {nameOf(i)}</span>
         <button
           type="button"
-          class="control up"
-          aria-label={`Move ${labelOf(i)} up`}
-          disabled={i === 0}
-          onclick={() => move(i, i - 1)}
+          class="name"
+          aria-expanded={waypoint === marked}
+          onclick={() => (marked = waypoint === marked ? null : waypoint)}
         >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
+          <b>{i + 1}</b>
+          <span>{nameOf(i)}</span>
         </button>
-        <button
-          type="button"
-          class="control down"
-          aria-label={`Move ${labelOf(i)} down`}
-          disabled={i === own.waypoints.length - 1}
-          onclick={() => move(i, i + 1)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6" /></svg>
-        </button>
-        <button
-          type="button"
-          class="control remove"
-          aria-label={`Remove ${labelOf(i)}`}
-          onclick={() => remove(i)}
-        >
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
-        </button>
+        {#if waypoint === marked}
+          <button
+            type="button"
+            class="control up"
+            aria-label={`Move ${labelOf(i)} up`}
+            disabled={i === 0}
+            onclick={() => move(i, i - 1)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
+          </button>
+          <button
+            type="button"
+            class="control down"
+            aria-label={`Move ${labelOf(i)} down`}
+            disabled={i === own.waypoints.length - 1}
+            onclick={() => move(i, i + 1)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6" /></svg>
+          </button>
+          <button
+            type="button"
+            class="control remove"
+            aria-label={`Remove ${labelOf(i)}`}
+            onclick={() => remove(i)}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        {/if}
       </li>
     {/each}
     <li class="end">{own.end ? `End: ${own.end.name}` : `Back to ${start.name}`}</li>
@@ -146,18 +207,68 @@
   }
 
   .name {
+    display: flex;
     flex: 1;
+    gap: var(--space-2);
+    align-items: center;
     min-width: 0;
+    min-height: var(--control-height);
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    font: inherit;
+    text-align: left;
     overflow-wrap: anywhere;
+    cursor: pointer;
   }
 
+  .name span {
+    min-width: 0;
+  }
+
+  /* As on the maps. */
   b {
-    display: inline-block;
-    min-width: 1.5rem;
-    font-variant-numeric: tabular-nums;
+    display: grid;
+    flex: none;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    border: 1.5px solid var(--ink);
+    border-radius: 50%;
+    font: var(--text-label);
+    font-weight: 600;
   }
 
-  li button {
+  [aria-expanded="true"] b {
+    background: var(--ink);
+    color: var(--canvas);
+  }
+
+  /* There, the browser replaces the background. */
+  @media (forced-colors: active) {
+    [aria-expanded="true"] b {
+      border-width: 4px;
+    }
+  }
+
+  .picture {
+    position: relative;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+  }
+
+  /* Over the map and not around it, as its numbers are no name for a button. */
+  .picture button {
+    position: absolute;
+    inset: 0;
+    border: 0;
+    border-radius: var(--radius);
+    background: none;
+    cursor: pointer;
+  }
+
+  li .control {
     display: grid;
     place-items: center;
     width: var(--control-height);

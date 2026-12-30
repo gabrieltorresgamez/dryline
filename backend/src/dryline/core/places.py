@@ -45,3 +45,14 @@ class Town:
     name: str
     point: Point
     size: int  # 0: village, 1: town, 2: city
+
+
+def nearest(towns: Iterable[Town], point: Point) -> str:
+    """The name of the nearest one of any size. Empty if there are none."""
+
+    def away(one: Town) -> float:
+        # As above. Exact enough to compare, and quick for thousands of them
+        return ((one.point.lon - point.lon) * 76) ** 2 + ((one.point.lat - point.lat) * 111) ** 2
+
+    found = min(towns, key=away, default=None)
+    return found.name if found else ""

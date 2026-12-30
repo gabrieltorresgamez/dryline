@@ -8,7 +8,7 @@ from pathlib import Path
 import pytest
 
 from dryline.core.area import Area
-from dryline.core.places import Place, Station, Town, spread
+from dryline.core.places import Place, Station, Town, nearest, spread
 from dryline.core.routing import Point
 from dryline.mappackage.manifest import MapPackageError
 from dryline.mappackage.places import (
@@ -76,6 +76,18 @@ def test_fr2_towns_are_read_for_the_names_of_loops(tmp_path: Path, sample_area: 
         Town("Stadt", Point(8.55, 47.39), 2),
     )
     assert len(read_places(tmp_path, sample_area)) == 1
+
+
+def test_fr4_the_nearest_town_of_any_size_names_a_place() -> None:
+    towns = [
+        Town("City", Point(8.54, 47.38), 2),
+        Town("Village", Point(8.72, 47.35), 0),
+    ]
+    assert nearest(towns, Point(8.70, 47.35)) == "Village"
+    # A degree to the east is shorter than one to the north.
+    sides = [Town("North", Point(8.70, 47.39), 0), Town("East", Point(8.75, 47.35), 0)]
+    assert nearest(sides, Point(8.70, 47.35)) == "East"
+    assert nearest([], Point(8.7, 47.35)) == ""
 
 
 def test_fr28_read_stations_accepts_empty_list(tmp_path: Path, sample_area: Area) -> None:
