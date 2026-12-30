@@ -5,6 +5,9 @@ inputs:
   map-key:
     description: The key of the map package in the cache
     required: true
+  with-weather:
+    description: Set to true for a made-up forecast. Otherwise the app asks Open-Meteo.
+    default: "false"
 
 runs:
   using: composite
@@ -20,14 +23,18 @@ runs:
       env:
         CONTENT_REPOSITORY: https://github.com/${{ github.event.pull_request.head.repo.full_name || github.repository }}
         CONTENT_BRANCH: ${{ github.head_ref || github.ref_name }}
+        WITH_WEATHER: ${{ inputs.with-weather }}
       shell: bash
       run: |
         python3 -m http.server 8001 --directory data/map > /dev/null 2>&1 &
         echo $! > server.pid
+        weather=()
+        if [ "$WITH_WEATHER" = true ]; then weather=(python /scripts/made_up_weather.py); fi
         docker run --detach --name dryline --env CONTENT_REPOSITORY --env CONTENT_BRANCH --env REQUESTS_PER_MINUTE=0 \
           --env MCP_CALLS_PER_HOUR=60 --env PUBLIC_URL=http://localhost:8000 --memory=2g --memory-swap=2g --publish 8000:8000 \
           --add-host=host.docker.internal:host-gateway \
-          --env MAP_PACKAGE_URL=http://host.docker.internal:8001/manifest.json dryline
+          --env MAP_PACKAGE_URL=http://host.docker.internal:8001/manifest.json \
+          --volume "$PWD/backend/scripts:/scripts:ro" dryline "${weather[@]}"
         timeout 30 sh -c 'until curl -fs localhost:8000/api/health; do sleep 0.5; done'
         timeout 180 sh -c 'until curl -fs localhost:8000/api/ready; do sleep 1; done'
         curl -fs localhost:8000/ | grep -q "<title>Dryline: motorcycle rides"
