@@ -225,6 +225,16 @@
 
   .name span {
     min-width: 0;
+    line-height: 1.4;
+  }
+
+  /* As high as the buttons, so that no name moves the rows below when it arrives. */
+  [aria-expanded="true"] span {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   /* As on the maps. */

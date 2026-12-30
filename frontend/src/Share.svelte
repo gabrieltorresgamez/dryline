@@ -13,14 +13,16 @@
     type Start,
     stopsForOthers,
   } from "./api";
+  import { roadsWarnings } from "./ClosedRoads.svelte";
   import Confirm from "./Confirm.svelte";
+  import type { Warning } from "./warnings";
   import { duration, kilometres, minutesLater, shortName, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import { fileName, gpx, save } from "./gpx";
   import { MAX_LINK, toLink } from "./link";
   import { allStops, type Own } from "./own";
   import PlaceField from "./PlaceField.svelte";
-  import { clock } from "./weather";
+  import { aged, clock } from "./weather";
 
   let {
     loop,
@@ -60,7 +62,7 @@
   let time = $state("");
   let isOwnTime = false;
   let seconds = $state<number | null>(null);
-  let ready = $state.raw<{ loop: Loop; stops: Position[] } | null>(null);
+  let ready = $state.raw<{ loop: Loop; stops: Position[]; roads: Warning[] } | null>(null);
   let busy = $state(false);
   let done = $state("");
   const canSend = "share" in navigator;
@@ -169,18 +171,22 @@
         }
         time = clock(new Date(leaving).toISOString());
       }
-      const found = await rideOver(
-        seen.stops,
-        {
-          date: ride.date,
-          leave: time,
-          breakMinutes: ride.breakMinutes,
-          roads: ride.roads,
-          includeClosed: ride.includeClosed,
-        },
-        "",
+      const found = aged(
+        await rideOver(
+          seen.stops,
+          {
+            date: ride.date,
+            leave: time,
+            breakMinutes: ride.breakMinutes,
+            roads: ride.roads,
+            includeClosed: ride.includeClosed,
+          },
+          "",
+        ),
+        Date.now(),
       );
-      if (current === run) ready = { loop: found.loops[0]!, stops: seen.stops };
+      if (current === run)
+        ready = { loop: found.loops[0]!, stops: seen.stops, roads: roadsWarnings(found) };
     } catch (error) {
       if (current === run) {
         problem = message(error);
@@ -291,7 +297,7 @@
 
   <p class="progress" role="status">{progress}</p>
 
-  <Confirm loop={ready?.loop ?? null} verb="share">
+  <Confirm loop={ready?.loop ?? null} verb="share" notice={ready?.roads}>
     {#snippet children(ask)}
       <div class="actions">
         {#if canSend}
@@ -311,7 +317,12 @@
           Save shared GPX
         </button>
         {#if !isSimple}
-          <GoogleMaps loop={ready?.loop ?? null} roads={ride.roads} meeting={meeting?.name} />
+          <GoogleMaps
+            loop={ready?.loop ?? null}
+            roads={ride.roads}
+            meeting={meeting?.name}
+            about={ready?.roads}
+          />
         {/if}
       </div>
     {/snippet}
