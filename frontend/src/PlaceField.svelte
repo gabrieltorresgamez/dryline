@@ -9,8 +9,8 @@
 </script>
 
 <script lang="ts">
-  import { getContext, tick } from "svelte";
-  import type { Start } from "./api";
+  import { getContext, tick, untrack } from "svelte";
+  import { HERE, type Start } from "./api";
   import { searchPlaces } from "./swisstopo";
   import { whereAmI } from "./trip";
 
@@ -57,9 +57,12 @@
   });
 
   // Shows the place in the field, also when it was set on the map.
+  let shown = "";
   $effect(() => {
-    if (!place) return;
-    text = place.name;
+    if (place) text = shown = place.name;
+    // Typing takes the place away too, but then the text is another one already.
+    else if (untrack(() => text) !== shown) return;
+    else text = shown = "";
     close();
   });
 
@@ -128,7 +131,7 @@
       problem = "Your location isn't available. Type a place, or choose it on the map.";
     };
     whereAmI().then((position) => {
-      if (!outdated()) choose({ name: "Your location", position });
+      if (!outdated()) choose({ name: HERE, position });
     }, failed);
   }
 </script>

@@ -5,6 +5,9 @@ export interface Start {
   position: Position;
 }
 
+/** The name of a start that the device found. */
+export const HERE = "Your location";
+
 export interface Waypoint extends Start {
   /** An unchanged stop of a published loop. All others can show where the rider lives. */
   isPublic: boolean;

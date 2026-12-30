@@ -2,12 +2,14 @@ import {
   DEFAULT_LIMITS,
   DEFAULT_ROADS,
   type FuelRange,
+  HERE,
   type Limits,
   type Ride,
   type Roads,
+  type Start,
   type Suggestions,
 } from "./api";
-import type { Copy } from "./copy";
+import { type Copy, isStart } from "./copy";
 import { thin } from "./gpx";
 import { allStops, type Own } from "./own";
 import type { Height } from "./swisstopo";
@@ -53,6 +55,7 @@ export const RIDES = "dryline-rides";
 const PREFERENCES = "dryline-preferences";
 const VIEW = "dryline-view";
 const PANEL = "dryline-panel";
+const START = "dryline-start";
 export const PASSPORT = "dryline-passport";
 const MOST_OPENED = 5;
 const MOST_HEIGHTS = 250;
@@ -148,6 +151,15 @@ export function loadStamps(): string[] {
 
 export const keepStamps = (stamps: string[]) => write(PASSPORT, stamps);
 
+/** Of the last search. The rider is somewhere else by the next visit. */
+export const keepStart = ({ name, position }: Start) =>
+  write(START, { name: name === HERE ? "Your last location" : name, position } satisfies Start);
+
+export function loadStart(): Start | null {
+  const kept = read<unknown>(START, null);
+  return isStart(kept) ? (kept as Start) : null;
+}
+
 export const keepPanel = (width: number) => write(PANEL, width);
 
 /** The width that the rider chose for the panel, in px. */
@@ -200,7 +212,7 @@ export function drop(rides: Saved[], id: string): Saved[] {
 }
 
 export function dropEverything(): void {
-  for (const key of [RIDES, PREFERENCES, VIEW, PANEL, PASSPORT, "theme"]) remove(key);
+  for (const key of [RIDES, PREFERENCES, VIEW, PANEL, PASSPORT, START, "theme"]) remove(key);
 }
 
 export const everything = () =>
@@ -211,6 +223,7 @@ export const everything = () =>
       view: loadView() ? "simple" : "full",
       panel: loadPanel(),
       passes: loadStamps(),
+      start: loadStart(),
     },
     null,
     2,
@@ -240,6 +253,7 @@ export function addCopy(copy: Copy): { rides: number; passes: number } | null {
   ];
   if (copy.view) changes.push([VIEW, copy.view]);
   if (copy.panel) changes.push([PANEL, copy.panel]);
+  if (copy.start) changes.push([START, copy.start]);
   const before = changes.map(([key]) => [key, read<unknown>(key, null)] as const);
   if (!changes.every(([key, value]) => write(key, value))) {
     for (const [key] of before) remove(key); // Makes room, so that all of it fits again.
