@@ -63,7 +63,8 @@ async function checkAccessibility(page: Page, screen: string) {
     }, theme);
     expect.soft(problems, `${screen}, ${theme}`).toEqual([]);
   }
-  expect.soft(await shifted(page), `something moves on ${screen}`).toBe(before);
+  const moved = await page.evaluate(() => (window as unknown as { moved: string }).moved);
+  expect.soft(await shifted(page), `something moves on ${screen}, last: ${moved}`).toBe(before);
   const isWider = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   expect.soft(isWider, `${screen} is wider than the window`).toBe(false);
 }
@@ -74,14 +75,23 @@ const shifted = (page: Page) =>
 
 function watchShifts(page: Page) {
   return page.addInitScript(() => {
-    const all = window as unknown as { shifted: number };
-    all.shifted = 0;
+    const all = window as unknown as { shifted: number; moved: string };
+    [all.shifted, all.moved] = [0, "nothing"];
     new PerformanceObserver((list) => {
       for (const one of list.getEntries() as unknown as Shift[])
-        if (!one.hadRecentInput) all.shifted += one.value; // Otherwise the rider did it.
+        if (!one.hadRecentInput) {
+          all.shifted += one.value; // Otherwise the rider did it.
+          all.moved = one.sources
+            .map(({ node, previousRect: from, currentRect: to }) => {
+              const text = node?.textContent?.trim().slice(0, 40);
+              return `${node?.nodeName} "${text}" from ${from.y} to ${to.y}`;
+            })
+            .join(", ");
+        }
     }).observe({ type: "layout-shift" });
     interface Shift extends PerformanceEntry {
       hadRecentInput: boolean;
+      sources: { node: Node | null; previousRect: DOMRect; currentRect: DOMRect }[];
       value: number;
     }
   });
@@ -114,6 +124,7 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   const list = page.locator("section[aria-labelledby=loops-title] > ul");
   const top = async () => (await list.boundingBox())?.y;
   await expect(page.locator(".holder").first()).toBeVisible();
+  await expect(title("loops")).toBeInViewport(); // The button was below the list.
   const [before, shiftedBefore] = [await top(), await shifted(page)];
   await expect(page.locator(".holder")).toHaveCount(0);
   expect(await top(), "the list moves when the rides arrive").toBe(before);
