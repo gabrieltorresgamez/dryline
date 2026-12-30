@@ -502,6 +502,20 @@ test("FR56: beyond the forecast, the app says when to check again", async () => 
   expect(sent("/api/day")[1].rides).toHaveLength(2);
 });
 
+test("QR6: what was left out stays while the next search runs, so nothing jumps", async () => {
+  const closed = [{ name: "Susten", passes: [], road_updated: "2027-07-02" }];
+  const unknown = [{ name: "B", passes: ["B"] }];
+  answers["/api/generated"] = () => Response.json(NONE);
+  answers["/api/suggestions"] = () => Response.json({ ...NONE, closed, unknown });
+  await findLoops();
+  const button = await screen.findByRole("button", { name: INCLUDE });
+  await screen.findByText(/Left out: Susten/);
+  answers["/api/suggestions"] = () => new Promise(() => {});
+  await fireEvent.click(button);
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(2));
+  expect(document.body.textContent).toContain("Left out: Susten");
+});
+
 test("FR56, FR22: what is left out belongs to its day", async () => {
   const closed = [{ name: "Susten", passes: [], road_updated: "2027-07-02" }];
   const best_days = DAYS.map((date) => onDay(date));
@@ -1642,6 +1656,23 @@ test("FR22, QR6: a search that fails doesn't change the choice", async () => {
   expect(await lastChoice(4)).toEqual({ unknown: true, closed: false });
 });
 
+test("FR29: the start of a file isn't kept, as someone else can live there", async () => {
+  localStorage.clear();
+  localStorage.setItem("dryline-view", '"full"');
+  answerOwnRides();
+  render(App);
+  const points = LOOP.line.map(([lon, lat]) => `<rtept lat="${lat}" lon="${lon}"/>`);
+  const file = new File([`<gpx><rte>${points.join("")}</rte></gpx>`], "a.gpx");
+  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), {
+    target: { files: [file] },
+  });
+  await press("Change times");
+  await press("Find rides instead");
+  await press("Find rides");
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(1));
+  expect(localStorage.getItem("dryline-start")).toBeNull();
+});
+
 test("FR22, FR25: neither a file nor deleting everything changes the choice", async () => {
   answerByChoice();
   answerOwnRides();
@@ -2762,6 +2793,21 @@ test("FR4: a change that no road allows is taken back", async () => {
   expect(screen.getByRole("heading", { name: "Klausen" })).toBeTruthy();
 });
 
+test("FR4: a drag that no road allows keeps the waypoint chosen", async () => {
+  answers["/api/near"] = () => Response.json({ names: ["Uster"] });
+  answers["/api/rides"] = () =>
+    Response.json({ detail: "No road connects these places." }, { status: 422 });
+  await findLoops();
+  await openLoop();
+  await fireEvent.click(await screen.findByRole("button", { name: "Edit waypoints" }));
+  await fireEvent.click(screen.getByRole("button", { name: "2 Klausen" }));
+  onMap.onmove!(1, [8.7, 47.3]);
+  await screen.findByRole("alert");
+  const row = screen.getByRole("button", { name: "2 Klausen" });
+  expect(row.getAttribute("aria-expanded")).toBe("true");
+  expect(onMap.marked).toBe(1);
+});
+
 test("FR21: an own ride over a closed pass or road is clearly marked", async () => {
   answerOwnRides({
     ...LOOP,
@@ -2852,6 +2898,32 @@ test("FR27, QR19: while sharing, only the title, the facts, and the panel are th
   await fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await vi.waitFor(() => expect(document.activeElement?.id).toBe("share"));
   expect(screen.getByText("Ice possible.")).toBeTruthy();
+});
+
+test("QR19: a missing or old list of closed roads is confirmed before sharing", async () => {
+  vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-28T10:10+01:00") });
+  answerOwnRides();
+  const rides = answers["/api/rides"]!;
+  let checked: string | null = null;
+  answers["/api/rides"] = async (body, url) =>
+    Response.json({ ...(await (await rides(body, url)).json()), closures_checked: checked });
+  await findLoops();
+  await openLoop();
+  for (const [time, title] of [
+    [null, "No list of closed roads"],
+    ["2026-12-20T08:00:00Z", "Old list of closed roads"],
+  ] as const) {
+    checked = time;
+    await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
+    for (const name of ["Copy link", "Save shared GPX", "Google Maps"]) {
+      const button = await screen.findByRole<HTMLButtonElement>("button", { name });
+      await vi.waitFor(() => expect(button.disabled).toBe(false));
+      await fireEvent.click(button);
+      expect(text(await screen.findByRole("dialog"))).toContain(title);
+      await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    }
+    await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  }
 });
 
 test("Gate 4, FR35: no shared link or file contains the start", async () => {
