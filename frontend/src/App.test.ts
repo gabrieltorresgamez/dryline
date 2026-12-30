@@ -1265,6 +1265,7 @@ test("FR35, C3: the stops of a made loop count as private, and need no credit", 
   await vi.waitFor(() => expect(sent("/api/shared-stops")).toHaveLength(1));
   const { stops } = sent("/api/shared-stops")[0];
   expect(stops.map((stop: { is_public: boolean }) => stop.is_public)).not.toContain(true);
+  await fireEvent.click(screen.getByRole("button", { name: "Close" }));
   await fireEvent.click(screen.getByRole("button", { name: "Save GPX file" }));
   expect(saved).toHaveLength(1);
   expect(await saved[0]!.text()).not.toContain("CC BY-SA 4.0");
@@ -2785,6 +2786,34 @@ test("FR5: after an opened round trip, a tap on the map sets the start again", a
   expect(target()).toBe("start-help");
 });
 
+test("FR27, QR19: while sharing, only the title, the facts, and the panel are there", async () => {
+  answers["/api/suggestions"] = () => Response.json(NONE);
+  const ice = [{ ...LOOP.forecast.parts[0]!, ice: true }];
+  const made = { ...MADE, forecast: { ...MADE.forecast, parts: ice } };
+  answerOwnRides(made);
+  answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [made] });
+  await findLoops();
+  await openLoop();
+  await screen.findByRole("button", { name: "Save GPX file" });
+  expect(screen.getByText("Ice possible.")).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Share" }));
+  expect(screen.getByRole("heading", { name: "Round trip over Ricken" })).toBeTruthy();
+  expect(screen.getByText("Best start")).toBeTruthy();
+  expect(screen.queryByText("Ice possible.")).toBeNull();
+  for (const name of ["Save GPX file", "Save on this device", "Edit waypoints", "Share"])
+    expect(screen.queryByRole("button", { name })).toBeNull();
+  expect(screen.getByLabelText<HTMLInputElement>("Name that others see").value).toBe("Ricken");
+  expect(document.body.textContent).toContain("Your own start is never shared.");
+  // Hidden or not, all of them have to be confirmed.
+  const copy = screen.getByRole<HTMLButtonElement>("button", { name: "Copy link" });
+  await vi.waitFor(() => expect(copy.disabled).toBe(false));
+  await fireEvent.click(copy);
+  expect(text(screen.getByRole("dialog"))).toContain("Ice possible");
+  await fireEvent.click(screen.getByRole("button", { name: "Close" }));
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe("share"));
+  expect(screen.getByText("Ice possible.")).toBeTruthy();
+});
+
 test("Gate 4, FR35: no shared link or file contains the start", async () => {
   const saved = watchSaving();
   const copied: string[] = [];
@@ -2796,7 +2825,7 @@ test("Gate 4, FR35: no shared link or file contains the start", async () => {
   await openLoop();
   await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
   expect(await screen.findByRole("radio", { name: /Shell, 31.0 km/, checked: true })).toBeTruthy();
-  expect(screen.getByRole("radio", { name: /Avia, 1.2 km from your start/ })).toBeTruthy();
+  expect(screen.getByRole("radio", { name: /Avia, 1.2 km$/ })).toBeTruthy();
   const time = await screen.findByLabelText<HTMLInputElement>("Leave the meeting point at");
   expect(time.value).toBe("11:10"); // 10:30 and 40 minutes.
   expect(text(screen.getByText(/leave your start by/))).toContain("10:30");

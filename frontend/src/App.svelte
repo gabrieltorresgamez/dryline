@@ -1367,7 +1367,9 @@
     {/if}
   {/snippet}
 
-  {#snippet sharePanel(loop: Loop, planned: Own)}
+  <!-- While sharing, nothing else about the ride is in the way. Whoever shares it still has to
+       confirm its warnings. -->
+  {#snippet rideOrSharing(loop: Loop, planned: Own, canEdit: boolean, problem = "")}
     {#if sharing && ride}
       <Share
         {loop}
@@ -1381,6 +1383,15 @@
           void focus("share");
         }}
       />
+    {:else}
+      <LoopDetails found={found!} {loop} {isSimple}>
+        {#if !isWide.current}{@render rideActions(loop, planned, canEdit)}{/if}
+        {#if isSide.current && !isWide.current}{@render charts(loop)}{/if}
+      </LoopDetails>
+      <Sources found={found!} loops={[loop]} />
+      <!-- Here, it pushes nothing away, and the styles keep it in sight. -->
+      {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+      {#if isWide.current}{@render rideActions(loop, planned, canEdit)}{/if}
     {/if}
   {/snippet}
 
@@ -1414,7 +1425,7 @@
             isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
           />
           {@render saving({ own: planned, ride }, loop)}
-          {#if canEdit && !sharing && !isSimple}
+          {#if canEdit && !isSimple}
             <button
               type="button"
               class="control"
@@ -1426,7 +1437,7 @@
           {/if}
         </div>
         <div class="links">
-          {#if !sharing && !isSimple}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
+          {#if !isSimple}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
           {@render updating(planned, loop, ride.date)}
         </div>
       </div>
@@ -1546,7 +1557,7 @@
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
               </p>
-              <OverPasses loop={selected} />
+              {#if !sharing}<OverPasses loop={selected} />{/if}
               <div class="facts">
                 <LoopFacts loop={selected} isOneWay={ride.end !== null} />
                 <LoopWeather loop={selected} />
@@ -1558,13 +1569,7 @@
                 </p>
               {/if}
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-              <LoopDetails {found} loop={selected} {isSimple}>
-                {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
-                {@render sharePanel(selected, ownOf(selected))}
-                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
-              </LoopDetails>
-              <Sources {found} loops={[selected]} />
-              {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
+              {@render rideOrSharing(selected, ownOf(selected), true)}
             </section>
           {:else if view === "loops" && ride && isSurprise}
             <!-- Like the ride that comes, so that little changes its place. -->
@@ -1669,7 +1674,7 @@
                   {/if}
                 </p>
               {/if}
-              {#each own.notes as note (note)}<p>{note}</p>{/each}
+              {#if !sharing}{#each own.notes as note (note)}<p>{note}</p>{/each}{/if}
               <div class={["facts", { busy }]}>
                 <LoopFacts loop={selected} isOneWay={own.end !== null} />
                 {#if !showsEditor}<LoopWeather loop={selected} />{/if}
@@ -1687,21 +1692,13 @@
               {#if showsEditor}
                 <div class={["facts", { busy }]}><LoopWeather loop={selected} /></div>
               {/if}
-              {#if isTooLong}
+              {#if isTooLong && !sharing}
                 <p>
                   This is more than you planned. It takes
                   {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
                 </p>
               {/if}
-              <LoopDetails {found} loop={selected} {isSimple}>
-                {#if !isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
-                {@render sharePanel(selected, own)}
-                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
-              </LoopDetails>
-              <Sources {found} loops={[selected]} />
-              <!-- Here, it pushes nothing away, and the styles keep it in sight. -->
-              {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-              {#if isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
+              {@render rideOrSharing(selected, own, !showsEditor, problem)}
             </section>
           {:else if view === "trip" && trip && found && selected}
             <TripStop
