@@ -437,6 +437,7 @@
     theme!.signs(map, isDark, SIGNS);
     for (const kind of SIGNS) map.updateImage(kind, sign(kind));
     map.setPaintProperty("others", "line-color", isDark ? OTHER_DARK : OTHER);
+    map.setPaintProperty("route-outline", "line-color", isDark ? PLATE : OUTLINE);
   });
 
   type Point = { x: number; y: number };

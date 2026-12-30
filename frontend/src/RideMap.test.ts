@@ -386,6 +386,20 @@ test("QR6, QR18: another theme changes the map and its rain at once, without loa
   expect(updates).toEqual([]);
 });
 
+test("QR6, FR24: on the dark map, the chosen ride has a light edge, and it changes at once", async () => {
+  show(false);
+  for (const [name, edge] of [
+    ["dark", "#fffefb"],
+    ["light", "#201515"],
+    ["hc-dark", "#fffefb"],
+    ["hc-light", "#201515"],
+  ] as const) {
+    document.documentElement.dataset.theme = name;
+    await vi.waitFor(() => expect(painted["route-outline line-color"], name).toBe(edge));
+    expect(painted).not.toHaveProperty("route line-color"); // Always the same orange
+  }
+});
+
 test("QR18: the map gets its rain and theme back after the browser took its graphics away", async () => {
   document.documentElement.dataset.theme = "dark";
   delete below.rain;
