@@ -393,41 +393,42 @@
     </div>
   {/key}
 
-  {#if isUnsure || isBad}
-    <div class="bar" bind:this={bar} bind:offsetHeight={covered}>
-      {#if isUnsure && !(hasWayAround && taken === selected.id)}
-        <button
-          type="button"
-          class="primary"
-          aria-disabled={isChecking}
-          onclick={() => (isLost && map.isApart && !isChecking ? map.open() : check())}
-        >
-          {#key action}<span>{action}</span>{/key}
-        </button>
-        {#if hasWayAround}
-          <button type="button" class="quiet" onclick={take}>{choice}</button>
-        {/if}
-      {:else if isLater(selected)}
-        <p>Check again before you leave at {clock(selected.forecast.departure)}.</p>
-      {:else if taken !== selected.id}
-        <button type="button" class="primary" onclick={take}>{choice}</button>
-      {:else}
-        <p>Open it in your navigation:</p>
-        <div class="open">
-          <Export
-            loop={selected}
-            date={swissDate()}
-            way={`From where you were to ${trip.own.end?.name ?? trip.start.name}`}
-            isFromLoop={trip.own.waypoints.some((stop) => stop.isPublic)}
-          />
-          <GoogleMaps loop={selected} roads={trip.roads} canShare={false} />
-        </div>
-        {#if hasChoice}
-          <button type="button" class="quiet" onclick={takeBack}>Choose another way</button>
-        {/if}
+  <div class="bar" bind:this={bar} bind:offsetHeight={covered}>
+    {#if isUnsure && !(hasWayAround && taken === selected.id)}
+      <button
+        type="button"
+        class="primary"
+        aria-disabled={isChecking}
+        onclick={() => (isLost && map.isApart && !isChecking ? map.open() : check())}
+      >
+        {#key action}<span>{action}</span>{/key}
+      </button>
+      {#if hasWayAround}
+        <button type="button" class="quiet" onclick={take}>{choice}</button>
       {/if}
-    </div>
-  {/if}
+    {:else if isLater(selected)}
+      <p>Check again before you leave at {clock(selected.forecast.departure)}.</p>
+    {:else if taken !== selected.id}
+      <!-- If all is well, riding on is the main thing. -->
+      <button type="button" class={isBad ? "primary" : "control"} onclick={take}>
+        {isBad ? choice : "Open in navigation"}
+      </button>
+    {:else}
+      <p>Open it in your navigation:</p>
+      <div class="open">
+        <Export
+          loop={selected}
+          date={swissDate()}
+          way={`From where you were to ${trip.own.end?.name ?? trip.start.name}`}
+          isFromLoop={trip.own.waypoints.some((stop) => stop.isPublic)}
+        />
+        <GoogleMaps loop={selected} roads={trip.roads} canShare={false} />
+      </div>
+      {#if hasChoice}
+        <button type="button" class="quiet" onclick={takeBack}>Choose another way</button>
+      {/if}
+    {/if}
+  </div>
 </section>
 
 <style>

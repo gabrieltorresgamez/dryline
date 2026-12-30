@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { DayOutlook } from "./api";
-import { agedDays, bestOf, forecastFrom, lookOf, nextDays, noOutlook } from "./days";
+import { agedDays, bestOf, forecastFrom, lookOf, nextDay, nextDays, noOutlook } from "./days";
 
 const DRY: DayOutlook = {
   ...noOutlook("2027-07-03"),
@@ -35,6 +35,13 @@ test("FR56: the next 5 days begin tomorrow once the rider would be back", () => 
   expect(nextDays("2027-07-09", "17:00", noon)).toEqual(all.slice(0, 5));
   expect(nextDays("2027-12-31", "17:00", Date.parse("2027-12-30T23:30Z"))[0]).toBe("2027-12-31");
   expect(forecastFrom("2027-07-09")).toBe("2027-07-05");
+});
+
+test("FR30: a ride that is over opens today only if it still ends in time", () => {
+  const at = (time: string) => Date.parse(`2027-07-03T${time}+02:00`);
+  expect(nextDay("18:00", 3 * 3600, at("15:00"))).toBe("2027-07-03");
+  expect(nextDay("18:00", 3 * 3600, at("15:01"))).toBe("2027-07-04");
+  expect(nextDay("23:59", 3 * 3600, at("22:00"))).toBe("2027-07-04"); // Not after midnight
 });
 
 test("FR56, QR18: a day with an old forecast is unknown, but its danger stays", () => {
