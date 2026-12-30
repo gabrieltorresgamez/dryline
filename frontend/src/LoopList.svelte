@@ -307,7 +307,7 @@
         : ""}. Leave earlier, ride longer, or start closer to it.
     </p>
   {/if}
-  {#if !found.loops.length && !making.isBusy && !busy}
+  {#if !found.loops.length && !making.isBusy}
     {#each found.closed as loop (loop.name)}
       <p>
         Left out: {loop.name}.

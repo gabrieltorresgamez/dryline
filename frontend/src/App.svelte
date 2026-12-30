@@ -36,7 +36,7 @@
   import LoopWeather from "./LoopWeather.svelte";
   import LoopList, { type Making } from "./LoopList.svelte";
   import { dropMaps, keepMap } from "./offline";
-  import { calculate, fromFile, type Own } from "./own";
+  import { calculate, fromFile, type Own, IN_FILE } from "./own";
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { type Kind, unusual } from "./RideForm.svelte";
@@ -1013,8 +1013,10 @@
 
   /** Shows the new order at once, and goes back to the last one that works if this one doesn't. */
   let working: Own | null = null;
-  async function change(waypoints: Waypoint[]) {
-    if (!busy) working = own;
+  let workingMarked: Waypoint | null = null;
+  async function change(waypoints: Waypoint[], marked = waypoint) {
+    if (!busy) [working, workingMarked] = [own, waypoint];
+    waypoint = marked;
     const before = own!;
     const isLoop = before.name === before.publicName; // Not from a file
     const name =
@@ -1026,12 +1028,14 @@
       !(await show(
         () => calculate(next, ride!),
         () => {
-          working = next;
+          [working, workingMarked] = [next, marked];
           news = newsAfter(warned);
         },
       ))
-    )
+    ) {
       own = working;
+      if (waypoint && !own?.waypoints.includes(waypoint)) waypoint = workingMarked;
+    }
   }
 
   /** Of the ride on the screen, with those about the list of closed roads. */
@@ -1050,8 +1054,7 @@
   function moveWaypoint(i: number, position: Position) {
     isPassport = false;
     const moved = { name: "", position, isPublic: false };
-    if (i === markedAt) waypoint = moved;
-    void change(own!.waypoints.with(i, moved));
+    void change(own!.waypoints.with(i, moved), i === markedAt ? moved : waypoint);
   }
 
   function backToLoops() {
@@ -1526,8 +1529,9 @@
               onsubmit={(asked, isSurprise) => {
                 if (keepPreferences(entries)) hasPreferences = true;
                 keepView(isSimple); // As above
-                // A ride that is open can start where someone else wants to meet.
-                if (!own && asked.start.name !== EXAMPLE.name) keepStart(asked.start);
+                // An open ride or a file can start where someone else wants to meet.
+                const isTheirs = asked.start.name === EXAMPLE.name || asked.start.name === IN_FILE;
+                if (!own && !isTheirs) keepStart(asked.start);
                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
                 void (own ? update(asked) : find({ ...asked, ...included }, isSurprise));
               }}
