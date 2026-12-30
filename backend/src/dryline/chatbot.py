@@ -7,13 +7,16 @@ import asyncio
 import json
 import logging
 import math
+import re
 import time
+import unicodedata
 from base64 import urlsafe_b64encode
 from collections import deque
-from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+from collections.abc import AsyncIterator, Callable, Iterable, Mapping, Sequence
 from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from datetime import time as clock_time
+from difflib import get_close_matches
 from typing import Annotated, Any
 
 from anyio import CancelScope
@@ -23,10 +26,11 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.server.streamable_http_manager import StreamableHTTPSessionManager
 from mcp.server.transport_security import TransportSecuritySettings
 from mcp.types import ToolAnnotations
-from pydantic import BaseModel, Field, StringConstraints, model_validator
+from pydantic import BaseModel, BeforeValidator, Field, StringConstraints, model_validator
 from starlette.types import ASGIApp
 
 from dryline.core.bans import Ban
+from dryline.core.chosen import MOST_CHOSEN
 from dryline.core.judging import OLD_AFTER
 from dryline.core.own import MAX_STOPS
 from dryline.core.routing import Point
@@ -64,6 +68,7 @@ from dryline.wording import (
 log = logging.getLogger(__name__)
 
 MOST_RIDES = 5
+MOST_NAMED = 5  # Passes that a name could mean
 MOST_LINK = 4000  # Characters (FR45)
 LINK_VERSION = "2"  # As in frontend/src/link.ts
 CURVES = ("direct", "some", "most")
@@ -200,6 +205,53 @@ def _pass(one: PassAnswer) -> dict[str, Any]:
     return found
 
 
+def _plain(name: str) -> str:
+    """Without accents, and without "pass" at the end, as in "Furkapass"."""
+    letters = unicodedata.normalize("NFD", name.casefold())
+    words = re.sub(r"[^a-z0-9]+", " ", re.sub(r"[\u0300-\u036f]", "", letters)).strip()
+    return words.removesuffix("pass").strip() or words
+
+
+def _without_passes(ride: Any) -> Any:
+    """Otherwise they would be ignored without a word."""
+    if isinstance(ride, dict) and "passes" in ride:
+        raise ValueError("Give passes beside ride, not inside it.")
+    return ride
+
+
+def _chosen(wanted: Sequence[str], passes: Mapping[str, str]) -> list[str]:
+    """The ids of these passes. Asks back instead of guessing or leaving one out (FR62)."""
+    # An id has "ue" for "ü", as many people write it.
+    plain = {name: (_plain(full), _plain(name)) for name, full in passes.items()}
+    found, problems = [], []
+    for one in wanted:
+        text = _plain(one)
+        same = [name for name, its in plain.items() if text in its]
+        same = same or [
+            name
+            for name, its in plain.items()
+            # Only whole words: "Bernard" isn't San Bernardino.
+            if text and any(f" {text} " in f" {one} " for one in its)
+        ]
+        if len(same) == 1:
+            found += same
+        elif same:
+            names = ", ".join(sorted(passes[name] for name in same)[:MOST_NAMED])
+            problems.append(f"{one!r} can mean several passes, such as {names}.")
+        else:
+            near = [full for full in passes.values() if text and text in _plain(full)]
+            alike = get_close_matches(text, [_plain(full) for full in passes.values()], MOST_NAMED)
+            near += [full for its in alike for full in passes.values() if _plain(full) == its]
+            names = ", ".join(list(dict.fromkeys(near))[:MOST_NAMED])
+            problems.append(
+                f"Dryline doesn't know a pass called {one!r}."
+                + (f" The closest names are {names}." if names else "")
+            )
+    if problems:
+        raise ToolError(f"{' '.join(problems)} Ask the rider which ones they mean.")
+    return list(dict.fromkeys(found))
+
+
 def _ban(ban: Ban | BanAnswer) -> dict[str, Any]:
     return {
         "closed_to_motorcycles": ban.when,
@@ -305,6 +357,10 @@ def _ride(
             last.model_dump(),
         ],
     }
+    if loop.missing:
+        found["missing_passes"] = loop.missing
+    if loop.also:
+        found["also_on_the_way"] = loop.also
     if loop.avoided:
         found["goes_around"] = [_pass(one) for one in loop.avoided]
     if loop.dead_end_metres:
@@ -401,6 +457,31 @@ def _notes(found: SuggestionAnswer) -> list[str]:
         for one in found.passes_closed
         if one.ban and not one.ban.arrival
     ]
+    if found.not_usable:
+        names = ", ".join(one.name for one in found.not_usable)
+        notes.append(
+            f"No ride goes over {names}, although the rider wants that. "
+            "See not_usable for the status, the source, and the date."
+        )
+        if any(one.status == "closed" and not one.ban for one in found.not_usable):
+            notes.append("With include_closed, Dryline plans ahead over closed passes.")
+    if found.unreachable:
+        notes.append(
+            f"Dryline found no open road from the start to {', '.join(found.unreachable)}."
+        )
+    if found.needed:
+        breaks = found.needed.break_seconds
+        others = "other " if found.not_usable or found.unreachable else ""
+        notes.append(
+            f"The {others}chosen passes don't all "
+            f"fit. Together, they need {duration(found.needed.riding_seconds)} of riding"
+            f"{f' and {duration(breaks)} of breaks' if breaks else ''}. "
+            + (
+                "Each ride names the missing ones."
+                if found.loops
+                else "Leave earlier, or ride longer."
+            )
+        )
     if found.unknown:
         names = ", ".join(dict.fromkeys(name for one in found.unknown for name in one.passes))
         notes.append(
@@ -488,7 +569,11 @@ class Chatbot:
             raise ToolError(STILL_LOADING)
         return planner
 
-    async def suggest_rides(self, ride: SuggestionRequest) -> dict[str, Any]:
+    async def suggest_rides(
+        self,
+        ride: Annotated[SuggestionRequest, BeforeValidator(_without_passes)],
+        passes: Annotated[list[Name], Field(max_length=MOST_CHOSEN)] | None = None,
+    ) -> dict[str, Any]:
         """Suggest motorcycle rides from a start, the best weather first. Takes up to 30 seconds.
 
         Without `end`, they are round trips. `date` is within the next days, because the forecast
@@ -501,12 +586,23 @@ class Chatbot:
         They come last. `days` are up to five days within the forecast: the answer then says how
         good the best of the rides found would be on each. To see the rides of another day, ask
         again with it as `date`. `fuel` is the range of the motorcycle.
+
+        `passes`, beside `ride`, are the names of mountain passes that round trips must include.
+        They only work without `end`.
+        Give them in any order, and don't put them in order yourself: Dryline finds different ways.
+        `missing_passes` of a ride are those that it leaves out, and `also_on_the_way` are others.
         """
         self._count()
         body = ride.model_dump(mode="json")
+        if passes and ride.end:
+            raise ToolError("Passes can only be chosen for round trips. Leave out end or passes.")
+        chosen = _chosen(passes, self._loaded().pass_names()) if passes else []
         async with self._alone():
             # Loops picked by hand always come back to the start.
-            paths = ["/api/generated"] if ride.end else ["/api/suggestions", "/api/generated"]
+            is_made = ride.end or chosen
+            paths = ["/api/generated"] if is_made else ["/api/suggestions", "/api/generated"]
+            if chosen:
+                body["passes"] = chosen
             answers = await asyncio.gather(
                 *(self._ask(path, body, SuggestionAnswer) for path in paths), return_exceptions=True
             )
@@ -548,6 +644,7 @@ class Chatbot:
                 )
                 for loop in both.loops[:MOST_RIDES]
             ],
+            **({"not_usable": [_pass(one) for one in both.not_usable]} if chosen else {}),
             **({"days": days} if ride.days else {}),
             "notes": notes,
             **self._about,

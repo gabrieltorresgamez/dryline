@@ -473,6 +473,10 @@ class Planner:
         by_name = sorted(passes.items(), key=lambda pair: pair[1].name)
         return [(one, known[name]) for name, one in by_name], checked
 
+    def pass_names(self) -> dict[str, str]:
+        """By id."""
+        return {name: one.name for name, one in self._shown.content.passes.items()}
+
     def published_stops(self) -> tuple[frozenset[Point], frozenset[Point]]:
         """Of the curated loops, and all passes. They say nothing about where a rider lives.
 
