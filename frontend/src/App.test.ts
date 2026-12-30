@@ -751,8 +751,13 @@ test("QR6, QR19: the list names the dangers of each ride, and a ride opens on it
   );
 });
 
-test("FR1: shows the default for breaks", () => {
+test("FR1: shows the default for breaks", async () => {
   render(App);
+  // In the full view, only in the closed row, which the simple view doesn't have
+  expect(screen.getByText("breaks every 1.5 h, no rain")).toBeTruthy();
+  expect(screen.queryByText("Breaks: 15 min every 1.5 h")).toBeNull();
+  expect(screen.getByRole("option", { name: "15 min every 1.5 h" })).toBeTruthy();
+  await fireEvent.click(screen.getByRole("button", { name: "Fewer options" }));
   expect(screen.getByText("Breaks: 15 min every 1.5 h")).toBeTruthy();
 });
 
@@ -1635,7 +1640,9 @@ test("FR22, FR25: neither a file nor deleting everything changes the choice", as
   await press("Change");
   const points = LOOP.line.map(([lon, lat]) => `<rtept lat="${lat}" lon="${lon}"/>`);
   const file = new File([`<gpx><rte>${points.join("")}</rte></gpx>`], "a.gpx");
-  await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
+  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), {
+    target: { files: [file] },
+  });
   await press("Change times");
   await press("Find rides instead");
   await press("Find rides");
@@ -2731,7 +2738,9 @@ test("FR25: a GPX file becomes a ride", async () => {
     ([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`,
   );
   const file = new File([`<gpx><trk><name>My day</name>${points.join("")}</trk></gpx>`], "a.gpx");
-  await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
+  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), {
+    target: { files: [file] },
+  });
   expect(await screen.findByRole("heading", { name: "My day" })).toBeTruthy();
   expect(JSON.stringify(asked)).not.toContain("My day"); // The name stays in the browser.
   await fireEvent.click(screen.getByRole("button", { name: "Change times" }));
@@ -2758,7 +2767,9 @@ test("FR5: after an opened round trip, a tap on the map sets the start again", a
   expect(target()).toBe("destination-help"); // The start is there already.
   const points = round.map(([lon, lat]) => `<trkpt lat="${lat}" lon="${lon}"/>`);
   const file = new File([`<gpx><trk>${points.join("")}</trk></gpx>`], "a.gpx");
-  await fireEvent.change(screen.getByLabelText("Open a GPX file"), { target: { files: [file] } });
+  await fireEvent.change(screen.getByLabelText("Or open a GPX file"), {
+    target: { files: [file] },
+  });
   await fireEvent.click(await screen.findByRole("button", { name: "Change times" }));
   await fireEvent.click(screen.getByRole("button", { name: "Find rides instead" }));
   expect(screen.getByRole<HTMLInputElement>("radio", { name: "Round trip" }).checked).toBe(true);
@@ -2874,7 +2885,7 @@ test("FR50: Google gets the ride only after a notice, which says that the start 
   vi.stubGlobal("open", opened);
   await findLoops();
   await openLoop();
-  const button = await screen.findByRole("button", { name: "Traffic in Google Maps" });
+  const button = await screen.findByRole("button", { name: "Open in Google Maps" });
   await fireEvent.click(button);
   const dialog = screen.getByRole("dialog", { name: "Before you open this ride in Google Maps" });
   expect(text(dialog)).toContain("Your start location");
@@ -2895,7 +2906,7 @@ test("FR18, FR50: a danger comes before the notice about Google, and a caution a
   withForecast({}, { ice: true, temperature: -2 });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Traffic in Google Maps" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Open in Google Maps" }));
   expect(text(screen.getByRole("dialog"))).toMatch(
     /Ice possible.*Google gets this route.*Google may choose other roads.*Pass status unknown/,
   );
@@ -2908,7 +2919,7 @@ test("FR50: the notice also comes before a ride that has no warnings", async () 
     Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Traffic in Google Maps" }));
+  await fireEvent.click(await screen.findByRole("button", { name: "Open in Google Maps" }));
   expect(opened).not.toHaveBeenCalled();
   expect(text(screen.getByRole("dialog"))).toContain("Google gets this route");
 });
@@ -2920,7 +2931,7 @@ test("FR50: with a meeting point, Google gets the ride from there on, without th
   await findLoops();
   await openLoop();
   await fireEvent.click(await screen.findByRole("button", { name: "Share" }));
-  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Traffic in Google Maps" });
+  const button = screen.getByRole<HTMLButtonElement>("button", { name: "Google Maps" });
   await vi.waitFor(() => expect(button.disabled).toBe(false));
   await fireEvent.click(button);
   expect(text(screen.getByRole("dialog"))).toContain("starts at the meeting point, Shell");
@@ -2941,7 +2952,7 @@ test("FR27: a shared link shows the ride with its current forecast and warnings"
   expect(screen.getByText("Pass status unknown.")).toBeTruthy();
   expect(sent("/api/rides")[0]).toMatchObject({ date: "2027-07-03", leave: "10:15", back: null });
   expect(JSON.stringify(asked)).not.toContain("Sunday ride");
-  await fireEvent.click(screen.getByRole("button", { name: "Traffic in Google Maps" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Open in Google Maps" }));
   expect(text(screen.getByRole("dialog"))).toContain("starts at the meeting point, Shell"); // FR50
   await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
@@ -3066,7 +3077,7 @@ test("FR5: says how long the direct way takes if it doesn't fit", async () => {
 test("FR6, FR17: the roads and limits of the rider are sent with every search", async () => {
   render(App);
   await chooseZurich();
-  expect(screen.getByText("curvy roads, no rain")).toBeTruthy();
+  expect(screen.getByText("breaks every 1.5 h, no rain")).toBeTruthy();
   await fireEvent.change(screen.getByLabelText("Curves"), { target: { value: "direct" } });
   await fireEvent.click(screen.getByLabelText("Motorways"));
   await fireEvent.click(screen.getByLabelText("Toll roads"));
@@ -3083,7 +3094,7 @@ test("FR6, FR17: the roads and limits of the rider are sent with every search", 
   }
   expect(
     screen.getByText(
-      "quickest way, motorways, no toll roads, unpaved roads, rain up to 0.5 mm/h, at least 15 °C, gusts up to 40 km/h, best roads first",
+      "breaks every 1.5 h, quickest way, motorways, no toll roads, unpaved roads, rain up to 0.5 mm/h, at least 15 °C, gusts up to 40 km/h, best roads first",
     ),
   ).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
@@ -3608,7 +3619,7 @@ test("FR20, FR52: in the simple view, the way on can be opened in Google Maps to
   await check();
   expect(screen.queryByRole("button", { name: /Google/ })).toBeNull();
   await press("Take the shorter way");
-  await press("Traffic in Google Maps");
+  await press("Google Maps");
   const notice = (await screen.findByText("Google gets this route.")).closest("p")!;
   expect(notice.textContent).toContain("where you are now");
   expect(notice.textContent).not.toContain("Share"); // It isn't on this screen (FR50).
@@ -4221,10 +4232,10 @@ test("FR30, FR18: what to check first is announced with the good day", async () 
 test("FR1: breaks that aren't automatic are named in their closed row", async () => {
   render(App);
   const row = () => text(screen.getByText("Breaks, roads, and weather limits").parentElement!);
-  expect(row()).toContain("curvy roads, no rain");
+  expect(row()).toContain("breaks every 1.5 h, no rain");
   await fireEvent.change(screen.getByLabelText("Breaks"), { target: { value: "45" } });
   expect(row()).toContain("45 min of breaks");
-  expect(screen.queryByText(/^Breaks: 15 min/)).toBeNull();
+  expect(row()).not.toContain("every 1.5 h");
 });
 
 test("FR30: one favourite that can't be checked doesn't stop the others", async () => {
@@ -4422,7 +4433,7 @@ test("FR52, QR5: new riders start with the simple view, and find loops without o
   await screen.findByRole("heading", { name: "One ride fits your day" });
   await openLoop();
   await vi.waitFor(() => expect(asked.some(({ url }) => url.includes("profile"))).toBe(true));
-  for (const name of [...SPECIAL, "Edit waypoints", "Traffic in Google Maps"]) {
+  for (const name of [...SPECIAL, "Edit waypoints", "Open in Google Maps"]) {
     expect(screen.queryByText(name), name).toBeNull();
     expect(screen.queryByRole("button", { name }), name).toBeNull();
   }
@@ -4569,7 +4580,7 @@ test("FR52: an own ride opens in the simple view, without the waypoints and Goog
   answers["/api/meeting"] = () => Response.json([]);
   await fireEvent.click(screen.getByRole("button", { name: "Share" }));
   await screen.findByRole("button", { name: "Save shared GPX" });
-  expect(screen.queryByText("Traffic in Google Maps")).toBeNull();
+  expect(screen.queryByText("Open in Google Maps")).toBeNull();
 });
 
 test("FR52: beside a ride, the simple view names what that ride was made with", async () => {
@@ -5048,7 +5059,7 @@ test("FR58, QR9: without storage, the app says that the stamps will be gone", as
 });
 
 const load = (content: string) =>
-  fireEvent.change(screen.getByLabelText("Load a saved copy"), {
+  fireEvent.change(screen.getByLabelText("Load a copy"), {
     target: { files: [new File([content], "dryline-my-data.json")] },
   });
 

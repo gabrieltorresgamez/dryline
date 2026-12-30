@@ -34,20 +34,26 @@
     roads: Roads;
     limits: Limits;
   } = $props();
+
+  const now = $derived.by(() => {
+    const all = changes(breaks, roads, limits);
+    if (!all.length) all.push("no rain");
+    return breaks === "auto" ? ["breaks every 1.5 h", ...all] : all;
+  });
 </script>
 
 <details class="fold">
   <summary>
     <span>Breaks, roads, and weather limits</span>
     <span class="meta-small now">
-      {changes(breaks, roads, limits).join(", ") || "curvy roads, no rain"}
+      {now.join(", ")}
     </span>
   </summary>
   <div class="fields">
     <div>
       <label for="breaks">Breaks</label>
       <Select id="breaks" bind:value={breaks}>
-        <option value="auto">Automatic</option>
+        <option value="auto">15 min every 1.5 h</option>
         <option value="0">None</option>
         {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
           <option value={String(minutes)}>{duration(minutes * 60)}</option>

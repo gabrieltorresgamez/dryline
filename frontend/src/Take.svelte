@@ -26,10 +26,7 @@
       </li>
     {/each}
   </ul>
-  <p class="meta-small">
-    Only a suggestion from the forecast, on top of your full protective gear. You decide what you
-    need.
-  </p>
+  <p class="meta-small">Only a suggestion, on top of your full protective gear.</p>
 </section>
 
 <style>
