@@ -97,6 +97,48 @@ function watchShifts(page: Page) {
   });
 }
 
+test("qr6 fr24 the chosen ride has the same orange everywhere, and on dark maps a light edge", async ({
+  page,
+}) => {
+  const wrong = await prepare(page);
+  // "Weather in numbers" needs a forecast.
+  await page.route(/api\/(suggestions|generated)$/, async (route) => {
+    const response = await route.fetch();
+    // The first rides come early, on a line of their own.
+    const lines = (await response.text()).trim().split("\n");
+    const wet = lines.map((line) => {
+      const found = JSON.parse(line) as { loops: { forecast: { parts: object[] } }[] };
+      for (const { forecast } of found.loops) Object.assign(forecast.parts[0]!, { rain: 1 });
+      return JSON.stringify(found);
+    });
+    await route.fulfill({ response, body: wet.join("\n") });
+  });
+  await search(page, true);
+  await page.click("#show-unknown");
+  await expect(page.locator(".holder").first()).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  const chosen = page.locator(".choice[aria-current=true]");
+  const inAllThemes = async (part: Locator, property: string, light: string, dark = light) => {
+    for (const theme of THEMES) {
+      await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
+      const colour = new RegExp(theme.endsWith("dark") ? dark : light);
+      await expect(part, `${theme}, ${property}`).toHaveCSS(property, colour);
+    }
+  };
+  const ORANGE = "rgb\\(255, 79, 0\\)";
+  if (page.viewportSize()!.width < 640) {
+    const lines = chosen.locator("polyline:not(.other)");
+    await inAllThemes(lines.first(), "stroke", "rgb\\(32, 21, 21\\)", "rgb\\(255, 254, 251\\)");
+    await inAllThemes(lines.last(), "stroke", ORANGE);
+    await page.click("#show-map");
+  } else await inAllThemes(chosen, "background-image", ORANGE);
+  await inAllThemes(page.locator(".plot polyline"), "stroke", ORANGE);
+  await page.getByRole("button", { name: "Weather in numbers" }).click();
+  await page.locator("tbody tr").first().click();
+  await inAllThemes(page.locator("tr.active th"), "box-shadow", ORANGE);
+  expect(wrong).toEqual([]);
+});
+
 test("qr17 a ride from the search to a shared link", async ({ page, context }) => {
   const wrong = await prepare(page);
   await watchShifts(page);

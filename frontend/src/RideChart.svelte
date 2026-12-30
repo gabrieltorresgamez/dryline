@@ -8,6 +8,7 @@
 
 <script lang="ts">
   import type { Loop, Part } from "./api";
+  import { ROUTE } from "./cardmap";
   import { kilometres } from "./format";
   import { heightProfile, type Height } from "./swisstopo";
   import {
@@ -353,7 +354,7 @@
             aria-label="From {Math.round(bottom)} to {Math.round(top)} metres above sea level"
           >
             <polygon points="0,{HEIGHT} {line} {WIDTH},{HEIGHT}" />
-            <polyline points={line} />
+            <polyline points={line} stroke={ROUTE} />
           </svg>
         {:else}
           <div class={["none meta-small", { "placeholder pulse": !missing }]}>
@@ -692,8 +693,7 @@
 
   polyline {
     fill: none;
-    stroke: var(--ink);
-    stroke-width: 1.5;
+    stroke-width: 2;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
   }
