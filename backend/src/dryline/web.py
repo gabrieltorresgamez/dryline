@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal
 from zoneinfo import ZoneInfo
 
+import numpy as np
 from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.gzip import GZipMiddleware
@@ -651,32 +652,27 @@ def _thin(
     """Without the points that are at most this far off the line between those that stay
     (Douglas-Peucker, like `thin` in gpx.ts).
     """
-    if not line:
-        return []
-    east = 111_195 * math.cos(math.radians(line[0][1]))
-    flat = [(lon * east, lat * 111_195) for lon, lat in line]
-    keep = {0, len(line) - 1}
-    parts = [(0, len(line) - 1)]
-    while parts:
-        first, last = parts.pop()
-        ax, ay = flat[first]
-        dx, dy = flat[last][0] - ax, flat[last][1] - ay
-        square = dx * dx + dy * dy or 1.0
-        farthest, far = 0, most * most
-        for i in range(first + 1, last):
-            px, py = flat[i][0] - ax, flat[i][1] - ay
-            along = (px * dx + py * dy) / square
-            if along > 0:
-                along = min(along, 1.0)
-                px -= along * dx
-                py -= along * dy
-            off = px * px + py * py
-            if off > far:
-                farthest, far = i, off
-        if farthest:
-            keep.add(farthest)
-            parts += [(first, farthest), (farthest, last)]
-    return [line[i] for i in sorted(keep)]
+    if len(line) < 3:
+        return list(line)
+    # All parts at once with numpy, because a loop over the points holds up all other threads (QR2).
+    x, y = np.array(line).T
+    x, y = x * (111_195 * math.cos(math.radians(line[0][1]))), y * 111_195
+    keep = np.array([0, len(line) - 1])
+    while True:
+        part = np.repeat(np.arange(len(keep) - 1), np.diff(keep))  # Of each point but the last
+        first, last = keep[part], keep[part + 1]
+        dx, dy = x[last] - x[first], y[last] - y[first]
+        px, py = x[:-1] - x[first], y[:-1] - y[first]
+        square = dx * dx + dy * dy
+        square[square == 0] = 1.0
+        along = np.clip((px * dx + py * dy) / square, 0.0, 1.0)
+        off = (px - along * dx) ** 2 + (py - along * dy) ** 2
+        farthest = np.maximum.reduceat(off, keep[:-1])
+        is_far = np.flatnonzero((off == farthest[part]) & (off > most * most))
+        if not len(is_far):
+            return [line[i] for i in keep]
+        _, one_each = np.unique(part[is_far], return_index=True)
+        keep = np.sort(np.append(keep, is_far[one_each]))
 
 
 def _loop_answer(
@@ -1032,12 +1028,16 @@ def create_app(
         now: datetime,
         request: SuggestionRequest | OwnRideRequest | DayRequest,
     ) -> SuggestionAnswer:
-        limits = request.limits.limits
+        limits, roads = request.limits.limits, request.roads.roads
         return _suggestion_answer(
             planner.rank(found, leave, back, now, limits),
             limits,
-            # It can ask for routes, so it belongs in the pool.
-            lambda legs: pool.submit(planner.places_along, legs, request.roads.roads).result(),
+            # With motorways it asks for routes, so it belongs in the pool. Else it would only wait.
+            lambda legs: (
+                pool.submit(planner.places_along, legs, roads).result()
+                if roads.motorways
+                else planner.places_along(legs, roads)
+            ),
             request.fuel,
         )
 
