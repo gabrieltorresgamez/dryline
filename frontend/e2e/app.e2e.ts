@@ -856,8 +856,10 @@ test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page
   isOpened.is = true;
   const title = page.locator("#trip-title");
   const named = (name: string | RegExp) => page.getByRole("button", { name });
-  await page.locator("#saved-title").press("Enter");
-  await press(page, named(/^Klausen 120 km/), title);
+  const card = named("Check the rest of the ride");
+  await expect(card).toBeVisible();
+  await checkAccessibility(page, "start during a ride");
+  await press(page, card, title);
   await expect(title).toHaveText("Check the weather before you go on");
   await checkAccessibility(page, "stop before the check");
 
@@ -903,8 +905,34 @@ test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page
   await check(page.locator("div.bar .primary"));
   await expect(title).toHaveText("Dry all the way home");
   await checkAccessibility(page, "stop with a dry way home");
+  await press(page, named("Open in navigation"), named("Save GPX file"));
+  await expect(named("Google Maps")).toBeVisible();
+  await checkAccessibility(page, "stop with the rest of the ride for the navigation");
   isOpened.is = false;
+  /** Sharing isn't, during a ride. */
+  const isMain = async () => {
+    const main = page.locator(".primary").filter({ visible: true });
+    await expect(main).toHaveText(["Check from here"]);
+    const buttons = main.or(page.locator("#show-map")).filter({ visible: true });
+    for (const button of await buttons.all()) {
+      const lines = await button.evaluate((one) => {
+        const text = document.createRange();
+        text.selectNodeContents(one);
+        return new Set([...text.getClientRects()].map(({ y }) => y)).size;
+      });
+      expect(lines, "lines of a button").toBe(1);
+    }
+    const { width, y } = (await main.boundingBox())!;
+    if (page.viewportSize()!.width < 640)
+      expect(y, "beside the map").toBe((await page.locator("#show-map").boundingBox())!.y);
+    else expect(width, "it has no row of its own").toBeGreaterThan(300);
+  };
   await press(page, named("Whole ride"), page.locator("#own-title"));
+  await expect(page.getByText("Calculated again since you opened it.")).toBeVisible();
+  await isMain();
+  await checkAccessibility(page, "own ride during the ride");
+  await named("Change times").click();
+  await expect(card).toBeVisible();
 
   // The same from a link, whose error was out of sight before (#231).
   const link = toLink(
@@ -924,6 +952,8 @@ test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page
   await expect(page.locator("#shared-title")).toBeFocused(); // The ride before has the same button.
   const update = named("Check from here");
   await expect(update).toBeEnabled();
+  await isMain();
+  await checkAccessibility(page, "shared ride during the ride");
   isOpened.is = isFailing = true;
   await press(page, update, title);
   await check(page.locator("div.bar .primary"));
