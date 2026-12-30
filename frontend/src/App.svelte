@@ -373,7 +373,7 @@
   let week = $state.raw<{ days: string[]; found: DayOutlook[] | null }>({ days: [], found: null });
   let dayProblem = $state("");
   /** Of this search, also those that don't fit on the day that is shown. */
-  let all: Loop[] = [];
+  let all = $state.raw<Loop[]>([]);
   /** What the search left out, and for which day. */
   let left: Pick<Suggestions, "closed" | "unknown" | "best_days"> & { date: string };
   let search = new AbortController();
@@ -1601,6 +1601,7 @@
                   false,
                   isIn ? "plan-closed" : "leave-closed",
                 )}
+              isFull={all.length > MOST_SHOWN}
               onfurther={() => {
                 noSurprise = "";
                 return makeMore(ride!, true);
