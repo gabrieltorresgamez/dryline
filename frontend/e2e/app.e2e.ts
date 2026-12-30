@@ -375,8 +375,13 @@ test("fr4 the waypoints keep their place when the ride is calculated again", asy
     ).not.toBeNull();
   };
   const rows = list.locator(".name");
-  await rows.first().press("Enter");
+  // The buttons of a waypoint move no row.
+  const places = () => rows.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().y));
+  await rows.first().focus();
+  const placesBefore = await places();
+  await page.keyboard.press("Enter");
   await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
+  expect(await places()).toEqual(placesBefore);
   await checkAccessibility(page, "waypoints, one of them chosen");
   await change(named(/^Move waypoint 1\b.* down/));
   await expect(page.getByText(/^Calculated again/)).toBeAttached();

@@ -17,6 +17,9 @@ const MAX_POINTS = 4000; // The same as on the server.
 const SAME_PLACE = 200; // Metres
 
 /** A ride over the rider's own waypoints. */
+/** The name of a start that is only known from a file. */
+export const IN_FILE = "First point of the file";
+
 export interface Own {
   name: string;
   /** The name without anything from a private file. */
@@ -102,5 +105,5 @@ export async function fromFile(
     end: fromChosen || isLoop ? null : { name: "Last point of the file", position: last },
     notes,
   };
-  return { own, start: chosen ?? { name: "First point of the file", position: first } };
+  return { own, start: chosen ?? { name: IN_FILE, position: first } };
 }

@@ -954,6 +954,7 @@
     color: #201515;
     font: var(--text-label);
     font-weight: 600;
+    forced-color-adjust: none; /* Otherwise the browser removes the circles. */
     cursor: grab;
   }
 
