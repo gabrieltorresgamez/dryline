@@ -1,8 +1,8 @@
 """Routes as the core sees them. The routing engine behind the port can be replaced (QR15)."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
-from typing import Literal, NamedTuple, Protocol
+from typing import Literal, NamedTuple, Protocol, runtime_checkable
 
 type Curviness = Literal["direct", "some", "most"]
 
@@ -55,6 +55,15 @@ class Router(Protocol):
 
         The roads at the places to avoid are not used.
         """
+        ...
+
+
+@runtime_checkable
+class Expecting(Protocol):
+    """A router that can calculate ways before they are needed."""
+
+    def expect(self, ways: Iterable[tuple[Point, ...]]) -> None:
+        """They will probably be asked for soon, without places to avoid."""
         ...
 
 
