@@ -1,3 +1,4 @@
+import os
 from collections.abc import Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -6,12 +7,13 @@ import numpy as np
 import pytest
 from test_generating import CLOSED, DAY, OPEN, START, STATIONS, StraightRoads, search
 
+from dryline.adapters import valhalla, ways
 from dryline.adapters.ways import KeptWays, WithKeptWays, calculate, file_for
 from dryline.core.ahead import Pair, starts, usual_pairs
 from dryline.core.area import Area
 from dryline.core.closures import Closure, statuses
 from dryline.core.content import Pass
-from dryline.core.routing import NoRouteError, Point, Roads, Router
+from dryline.core.routing import Leg, NoRouteError, Point, Roads, Router
 
 PASSES = [Point(START.lon + 0.21, START.lat + 0.05), Point(START.lon - 0.17, START.lat + 0.13)]
 AROUND = Area.from_rings([[(8.0, 46.8), (8.6, 46.8), (8.6, 47.2), (8.0, 47.2), (8.0, 46.8)]])
@@ -111,13 +113,15 @@ def test_qr2_a_new_pass_is_added_and_the_other_ways_stay(tmp_path: Path) -> None
     calculate(old, first, Engine())
     engine = Engine()
     calculate(path, first, engine)
-    assert not old.exists()
+    assert old.exists()  # It can belong to another app that shares the folder.
+    os.utime(old, (0, 0))
     assert engine.asked == len(first)
     router = WithKeptWays(engine, path)
     router.look_again()
     calculate(path, all_of_them, engine)
     assert engine.asked == len(first) + len(set(all_of_them) - set(first))
     calculate(path, all_of_them, engine)  # Nothing is new.
+    assert list(tmp_path.iterdir()) == [path]
     engine.asked = 0
     new = next(pair for pair in all_of_them if pair not in first)
     router.route(new)
@@ -133,7 +137,11 @@ def test_qr24_without_a_whole_file_the_engine_is_asked(kept: Path, tmp_path: Pat
     router = WithKeptWays(engine, path)
     pair = next(iter(KeptWays(kept)))
     data = kept.read_bytes()
-    for i, damaged in enumerate((None, b"", data[:4], data[:1000], data[:-4]), 1):
+    middle = len(data) // 2
+    changed = data[:middle] + bytes([data[middle] ^ 1]) + data[middle + 1 :]
+    a_hole = bytes(4096) + data[4096:]
+    files = (None, b"", data[:4], data[:1000], data[:-4], changed, a_hole, bytes(len(data)))
+    for i, damaged in enumerate(files, 1):
         if damaged is not None:
             path.write_bytes(damaged)
         router.look_again()
@@ -156,9 +164,55 @@ def test_qr2_a_way_that_does_not_exist_is_left_out(tmp_path: Path) -> None:
     assert list(KeptWays(path)) == [(a, b)]
 
 
-def test_qr2_each_map_has_its_own_ways(tmp_path: Path) -> None:
+def test_qr24_a_calculation_that_fails_leaves_nothing_behind(tmp_path: Path) -> None:
+    class Fails(Engine):
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if self.asked:
+                raise OSError("disk full")
+            return super().route(stops, avoid)
+
+    a, b = PASSES
+    with pytest.raises(OSError, match="disk full"):
+        calculate(tmp_path / "now.ways", [(a, b), (b, a)], Fails())
+    assert not list(tmp_path.iterdir())
+
+
+def test_fr21_two_apps_that_write_at_the_same_time_dont_mix_their_files(tmp_path: Path) -> None:
+    path = tmp_path / "now.ways"
+    pairs = pairs_for(*OPEN_PASSES)[:50]
+
+    class Other(Engine):
+        """While this one calculates, another app writes the same file from start to end."""
+
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            if self.asked == 25:
+                calculate(path, pairs, Engine())
+                assert len(KeptWays(path)) == 50
+            return super().route(stops, avoid)
+
+    calculate(path, pairs, Other())
+    assert all(leg == Engine().route(pair)[0] for pair, leg in KeptWays(path).items())
+    assert list(tmp_path.iterdir()) == [path]
+
+
+def test_qr2_each_map_engine_and_way_of_asking_has_its_own_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    names = set()
+
+    def add() -> None:
+        names.add(file_for(tmp_path, tmp_path))
+        names.add(file_for(tmp_path, tmp_path))
+
     (tmp_path / "manifest.json").write_text("one")
-    one = file_for(tmp_path, tmp_path)
-    assert file_for(tmp_path, tmp_path) == one
+    add()
     (tmp_path / "manifest.json").write_text("other")
-    assert file_for(tmp_path, tmp_path) != one
+    add()
+    monkeypatch.setattr(ways, "version", lambda _: "0")
+    add()
+    monkeypatch.setattr(ways, "Roads", lambda: Roads("some"))
+    add()
+    for module in (ways, valhalla):
+        monkeypatch.setattr(module, "__file__", str(tmp_path / "manifest.json"))
+        add()
+    assert len(names) == 6
