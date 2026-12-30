@@ -1703,40 +1703,26 @@
             </section>
           {/if}
         </div>
-        <details class="about plus meta-small">
-          <summary>Planning aid only · Sources and privacy</summary>
+        <div class="about meta-small">
           <p>
             Dryline is a planning aid. Road signs and actual conditions come first. Don't use it
             while riding.
           </p>
           <p>
-            <a href="https://open-meteo.com/">Weather data by Open-Meteo.com</a>, from
-            <a href="https://www.meteoswiss.admin.ch">MeteoSwiss</a> models (<a
-              href="https://creativecommons.org/licenses/by/4.0/"
-            >
-              CC BY 4.0
-            </a>). A forecast can be wrong, and more so for later days. Rain on the map: source
-            MeteoSwiss.
-          </p>
-          <p>
-            Closed roads: Federal Roads Office (FEDRO) Traffic Data Platform (TDP). The list is
-            incomplete, and Dryline only knows the passes that it names. Check any others on your
-            way yourself.
-          </p>
-          <p>
-            Map, addresses, and heights: <a href="https://www.swisstopo.admin.ch">© swisstopo</a>.
-            Your browser loads them from there. Roads:
-            <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap contributors</a>.
-            Loops picked by hand: Dryline contributors,
-            <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.
-          </p>
-          <p>
-            <a href="/api/source">Source code</a> (AGPL-3.0) · <a href="/privacy">Privacy</a>
+            <!-- In a new tab, so that a search or an open ride isn't lost. -->
+            <a href="/sources" target="_blank">
+              Sources and limits<span class="hidden">, opens in a new tab</span>
+            </a>
+            ·
+            <a href="/privacy" target="_blank">
+              Privacy<span class="hidden">, opens in a new tab</span>
+            </a>
+            · <a href="/api/source">Source code</a>
             {#await legalNotice() then url}
               {#if url}· <a href={url}>Legal notice</a>{/if}
             {/await}
           </p>
-        </details>
+        </div>
       </div>
       {#if !isSide.current && view !== "form" && view !== "trip" && selected && !isPassport}
         <div class="dock" bind:offsetHeight={dockHeight}>
@@ -2177,13 +2163,9 @@
   }
 
   .about {
-    padding-inline: var(--gutter);
+    padding: var(--space-3) var(--gutter) var(--space-2);
     border-top: 1px solid var(--hairline);
     color: var(--ink-muted);
-  }
-
-  .about p {
-    margin-bottom: var(--space-2);
   }
 
   /* Phones, and windows that are very small or zoomed in a lot: the page scrolls as a whole, and
@@ -2349,8 +2331,6 @@
 
     .about {
       flex: none;
-      max-height: 60%;
-      overflow: auto;
     }
 
     /* Always in sight, below everything about the ride. */

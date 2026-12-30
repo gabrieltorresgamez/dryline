@@ -1530,6 +1530,8 @@ def create_app(
                 if privacy_url:
                     return RedirectResponse(privacy_url)
                 path = "privacy.html"
+            if path == "sources":
+                path = "sources.html"
             is_read = scope["method"] in ("GET", "HEAD")
             if start_page and is_read and path in (".", "index.html"):
                 return Response(start_page, media_type="text/html")
