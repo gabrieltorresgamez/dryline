@@ -168,6 +168,18 @@ def test_fr62_a_pass_without_a_road_is_missing() -> None:
     assert (alone.fitting, alone.unreachable) == ((), ("b",))
 
 
+@pytest.mark.parametrize("metres", [0, 50])
+def test_fr62_a_start_on_a_chosen_pass_has_that_pass(metres: int) -> None:
+    here = Point(START.lon, START.lat + metres / 111_200)
+    known = passes() | {"here": Pass("here", "HERE", here, OPEN)}
+    found = ask(["here", "a", "b"], known=known)
+    assert found.fitting
+    assert all(one.missing == () for one in found.fitting)
+    assert (found.unreachable, found.needed) == ((), None)
+    alone = ask(["here"], known=known)  # Not a ride of some metres
+    assert (alone.fitting, alone.unreachable, alone.needed) == ((), (), None)
+
+
 def test_fr62_what_all_need_is_only_there_if_no_ride_has_all_of_them() -> None:
     class Uphill(StraightRoads):
         """One direction takes longer, so an estimate from only one of them is wrong."""
@@ -188,6 +200,27 @@ def test_fr62_what_all_need_is_only_there_if_no_ride_has_all_of_them() -> None:
         assert not found.needed or found.needed.riding > hundredths / 100 * HOUR
         has_all.add(is_whole)
     assert has_all == {True, False}
+
+
+def test_fr62_a_ride_is_found_if_only_its_other_direction_fits() -> None:
+    class Slower(StraightRoads):
+        """Legs that turn to the left around the start take 10% longer."""
+
+        def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
+            def turn(a: Point, b: Point) -> float:
+                east, north = a.lon - START.lon, a.lat - START.lat
+                return east * (b.lat - START.lat) - north * (b.lon - START.lon)
+
+            return tuple(
+                replace(leg, seconds=leg.seconds * (1.1 if turn(a, b) > 0 else 1.0))
+                for leg, (a, b) in zip(super().route(stops, avoid), pairwise(stops), strict=True)
+            )
+
+    needed = ask("abcde", 3.7, router=Slower()).needed
+    assert needed
+    found = ask("abcde", needed.riding / HOUR * 1.02, router=Slower())
+    assert any(not one.missing for one in found.fitting)
+    assert found.needed is None
 
 
 def test_fr62_a_further_search_has_others_and_says_when_there_are_none() -> None:
