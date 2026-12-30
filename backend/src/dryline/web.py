@@ -1392,7 +1392,7 @@ def create_app(
         ride, leave, back, now = asked(request)
         found = await in_pool(
             partial(planner.find, ride, leave, request.roads.roads),
-            "No road leads from your start to a loop. Choose a place closer to a road.",
+            "No road leads from your start to a ride. Choose a place closer to a road.",
         )
         return as_response(await with_days(planner, found, leave, back, now, request))
 

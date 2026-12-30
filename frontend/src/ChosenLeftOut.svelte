@@ -58,6 +58,33 @@
       </button>
     {/snippet}
   </Warning>
+{:else if canInclude && unknown.length}
+  <Warning title="Closed passes left out">
+    You can't ride all passes that you chose:
+    {#snippet action()}
+      <ul>
+        {#each closed as pass (pass.name)}
+          {#each reasons(pass) as { text, source } (text)}
+            <li>
+              {#if isLink(source)}<a href={source} aria-label="{pass.name}, source">
+                  {pass.name}
+                </a>{:else}<b>{pass.name}</b>{/if}: {text}
+            </li>
+          {/each}
+        {/each}
+        <li>
+          <b>{unknown.map(({ name }) => name).join(", ")}</b>: unknown if open. There can be snow
+          and ice.
+        </li>
+      </ul>
+      <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
+        Include unknown passes
+      </button>
+      <button id="plan-closed" type="button" class="control" disabled={busy} onclick={onclosed}>
+        Include closed ones too
+      </button>
+    {/snippet}
+  </Warning>
 {:else if closed.length}
   <Warning title="Closed passes left out">
     You chose {closed.map(({ name }) => name).join(", ")}, but can't ride there at that time.
@@ -91,7 +118,7 @@
     {/snippet}
   </Warning>
 {/if}
-{#if !searched && unknown.length}
+{#if !searched && unknown.length && !canInclude}
   <Warning title="Unknown passes left out">
     You chose {unknown.map(({ name }) => name).join(", ")}. Dryline doesn't know if
     {unknown.length > 1 ? "they are" : "it is"} open. There can be snow and ice.
