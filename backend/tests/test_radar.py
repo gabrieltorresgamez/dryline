@@ -385,6 +385,29 @@ def test_qr9_qr18_bad_files_keep_last_image(
     assert "evil.example" not in caplog.text
 
 
+@pytest.mark.parametrize("step", ["list", "file"])
+@pytest.mark.parametrize(
+    ("error", "words"),
+    [
+        (urllib.error.HTTPError("https://a.ch/x", 403, "secret", Message(), None), "HTTP 403"),
+        (TimeoutError("https://a.ch/x"), "timeout"),
+    ],
+)
+def test_qr11_the_log_names_the_step_that_failed_without_the_address(
+    step: str, error: Exception, words: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    clock = _Clock(datetime(2026, 12, 26, 8, 40, tzinfo=UTC))
+    href = "https://data.geo.admin.ch/rzc263600835vl.001.h5"
+
+    def fetch(url: str, _t: float, _m: int) -> bytes:
+        if step == "list" or url == href:
+            raise error
+        return json.dumps({"assets": {"rzc263600835vl.001.h5": {"href": href}}}).encode()
+
+    RainRadar(now=clock.now, monotonic=clock.monotonic, fetch=fetch).refresh()
+    assert [one.getMessage() for one in caplog.records] == [f"Rain radar failed: {step}, {words}"]
+
+
 def test_qr9_backs_off_at_least_one_minute_after_failure() -> None:
     clock = _Clock(datetime(2026, 12, 26, 8, 40, tzinfo=UTC))
     calls = 0
