@@ -44,7 +44,7 @@
       onclick={() =>
         ask(() => window.open(toGoogleMaps(loop!, roads), "_blank", "noopener,noreferrer"))}
     >
-      Traffic in Google Maps
+      {look === "quiet" ? "Open in Google Maps" : "Google Maps"}
     </button>
   {/snippet}
 </Confirm>

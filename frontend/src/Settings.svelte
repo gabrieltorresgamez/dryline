@@ -83,13 +83,17 @@
       <span>All</span>
     </label>
   </div>
-  <p>The rides and their warnings are the same in both.</p>
+  <p class="meta-small">Same rides, same warnings.</p>
   <h2 class="heading-sm">Colours</h2>
   {#key wipes}<ThemeSelect />{/key}
   <h2 class="heading-sm">On this device</h2>
-  {#if hasAny}
-    <p>Your rides, passes, and settings are only kept in this browser.</p>
-    <div class="actions">
+  <p>
+    {hasAny
+      ? "Your rides, passes, and settings are only kept in this browser."
+      : "No rides or entries are kept yet."}
+  </p>
+  <div class="actions">
+    {#if hasAny}
       <button
         type="button"
         class="control"
@@ -97,23 +101,23 @@
       >
         Save a copy
       </button>
-      <button type="button" class="control" onclick={deleteAll} onblur={() => (isSure = false)}>
-        {isSure ? "Yes, delete it all" : "Delete everything"}
-      </button>
-    </div>
-  {:else}
-    <p>No rides or entries are kept yet.</p>
+    {/if}
+    <input
+      id="copy"
+      class="hidden"
+      type="file"
+      accept=".json,application/json"
+      aria-describedby="copy-help"
+      onchange={load}
+    />
+    <label for="copy" class="control">Load a copy</label>
+  </div>
+  <p id="copy-help" class="meta-small">Loading adds rides and passes, and replaces settings.</p>
+  {#if hasAny}
+    <button type="button" class="quiet" onclick={deleteAll} onblur={() => (isSure = false)}>
+      {isSure ? "Yes, delete it all" : "Delete everything"}
+    </button>
   {/if}
-  <input
-    id="copy"
-    class="hidden"
-    type="file"
-    accept=".json,application/json"
-    aria-describedby="copy-help"
-    onchange={load}
-  />
-  <label for="copy" class="control">Load a saved copy</label>
-  <p id="copy-help">It adds its rides and passes, and replaces your settings.</p>
   <p role="status" class={{ hidden: !told }}>{told}</p>
   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
 </div>
@@ -187,7 +191,6 @@
     display: flex;
     align-items: center;
     width: fit-content;
-    margin-top: var(--space-4);
     cursor: pointer;
   }
 
