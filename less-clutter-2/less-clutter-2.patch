@@ -1,0 +1,1148 @@
+diff --git a/src/App.svelte b/src/App.svelte
+index ae2b7e1..1a40c18 100644
+--- a/src/App.svelte
++++ b/src/App.svelte
+@@ -27,7 +27,7 @@
+   import { nextDaylight, tomorrow } from "./daylight";
+   import { agedDays, bestOf, nextDays } from "./days";
+   import Export from "./Export.svelte";
+-  import { dayName, duration, minutesLater, swissDate, wordFor } from "./format";
++  import { shortName, dayName, duration, minutesLater, swissDate, wordFor } from "./format";
+   import GoogleMaps from "./GoogleMaps.svelte";
+   import { readGpx } from "./gpx";
+   import { fromLink, isRideLink, type Shared } from "./link";
+@@ -85,7 +85,9 @@
+   import { aged, clock, dayAndClock, partAt } from "./weather";
+ 
+   let view = $state<"form" | "loops" | "own" | "shared" | "trip">("form");
+-  let start = $state<Start | null>(null);
++  const LAST = "dryline-last-start";
++  const lastStart: Start | null = JSON.parse(localStorage.getItem(LAST) ?? "null");
++  let start = $state<Start | null>(lastStart);
+   let end = $state<Start | null>(null);
+   let kind = $state<Kind>("round");
+   /** The ids of the passes for a round trip over them (FR62). */
+@@ -216,6 +218,8 @@
+   let suggestions = $state.raw<Suggestions | null>(null);
+   let own = $state.raw<Own | null>(null);
+   /** Otherwise the rider only looks at it, in the same order as any other ride. */
++  /** The waypoint that the list and the map highlight. */
++  let marked1 = $state<number | null>(null);
+   let isEditing = $state(false);
+   const showsEditor = $derived(view === "own" && isEditing && !isSimple);
+   /** It was on this device, and is calculated again. */
+@@ -612,6 +616,7 @@
+   }
+ 
+   function forgetEverything() {
++    localStorage.removeItem(LAST);
+     wipes++;
+     told = "";
+     dropEverything();
+@@ -1242,6 +1247,14 @@
+   }}
+ />
+ 
++<!-- Screen readers get the full name. -->
++{#snippet short(name: string)}
++  {#if shortName(name) !== name}<span class="hidden">
++      {name.replace(shortName(name), "").trim()}
++    </span>{/if}
++  {shortName(name)}
++{/snippet}
++
+ {#snippet charts(loop: Loop)}
+   <div class="charts" bind:offsetHeight={chartHeight}>
+     {#if isWide.current || !isSide.current}
+@@ -1496,6 +1509,7 @@
+               onview={setView}
+               own={own?.name ?? null}
+               onsubmit={(asked, isSurprise) => {
++                localStorage.setItem(LAST, JSON.stringify(start));
+                 if (keepPreferences(entries)) hasPreferences = true;
+                 keepView(isSimple); // As above
+                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
+@@ -1530,7 +1544,7 @@
+                     : "Back to the list"}
+                 </button>
+               {/if}
+-              <h2 id="loop-title" tabindex="-1">{selected.name}</h2>
++              <h2 id="loop-title" tabindex="-1">{@render short(selected.name)}</h2>
+               <p class="meta-small">
+                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
+               </p>
+@@ -1542,17 +1556,21 @@
+               <!-- Above the ride, it would push its name down. -->
+               {#if isSurprise && (making.problem || found.is_partial)}
+                 <p role="status">
+-                  Some loops couldn't be loaded, so there are fewer to choose from.
++                  Some rides couldn't be loaded, so there are fewer to choose from.
+                 </p>
+               {/if}
+               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+-              <LoopDetails {found} loop={selected} {isSimple}>
+-                {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
+-                {@render sharePanel(selected, ownOf(selected))}
+-                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
+-              </LoopDetails>
+-              <Sources {found} loops={[selected]} />
+-              {#if isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
++              {@render sharePanel(selected, ownOf(selected))}
++              {#if !sharing}<LoopDetails {found} loop={selected} {isSimple}>
++                  {#if !isWide.current}{@render rideActions(selected, ownOf(selected), true)}{/if}
++                  {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
++                </LoopDetails>
++                <Sources {found} loops={[selected]} />{/if}
++              {#if isWide.current && !sharing}{@render rideActions(
++                  selected,
++                  ownOf(selected),
++                  true,
++                )}{/if}
+             </section>
+           {:else if view === "loops" && ride && isSurprise}
+             <!-- Like the ride that comes, so that little changes its place. -->
+@@ -1632,13 +1650,15 @@
+                   <svg viewBox="0 0 24 24" aria-hidden="true">
+                     <path d="M19 12H5m6-6-6 6 6 6" />
+                   </svg>
+-                  {suggestions ? `All ${wordFor(!!ride.end, suggestions.loops)}s` : "Find loops"}
++                  {suggestions ? `All ${wordFor(!!ride.end, suggestions.loops)}s` : "Find rides"}
+                 </button>
+                 <button type="button" class="control" onclick={backToForm}>Change times</button>
+               </div>
+               <!-- Nothing above the waypoints may change its height, or they would move away from
+                    the finger. So the name stays, and all that depends on the ride comes later. -->
+-              <h2 id="own-title" tabindex="-1">{own.name.replace(/, changed$/, "")}</h2>
++              <h2 id="own-title" tabindex="-1">
++                {@render short(own.name.replace(/, changed$/, ""))}
++              </h2>
+               <p class="meta-small">
+                 {dayName(ride.date)}, {ride.leave} to {ride.back}, from {ride.start.name}{ride.end
+                   ? ` to ${ride.end.name}`
+@@ -1662,6 +1682,8 @@
+               </div>
+               {#if showsEditor && !sharing}
+                 <WaypointEditor
++                  bind:opened={marked1}
++                  line={selected.line}
+                   {own}
+                   start={ride.start}
+                   {problem}
+@@ -1679,15 +1701,19 @@
+                   {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
+                 </p>
+               {/if}
+-              <LoopDetails {found} loop={selected} {isSimple}>
+-                {#if !isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
+-                {@render sharePanel(selected, own)}
+-                {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
+-              </LoopDetails>
+-              <Sources {found} loops={[selected]} />
++              {@render sharePanel(selected, own)}
++              {#if !sharing}<LoopDetails {found} loop={selected} {isSimple}>
++                  {#if !isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
++                  {#if isSide.current && !isWide.current}{@render charts(selected)}{/if}
++                </LoopDetails>
++                <Sources {found} loops={[selected]} />{/if}
+               <!-- Here, it pushes nothing away, and the styles keep it in sight. -->
+               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+-              {#if isWide.current}{@render rideActions(selected, own, !showsEditor)}{/if}
++              {#if isWide.current && !sharing}{@render rideActions(
++                  selected,
++                  own,
++                  !showsEditor,
++                )}{/if}
+             </section>
+           {:else if view === "trip" && trip && found && selected}
+             <TripStop
+@@ -1702,7 +1728,9 @@
+             />
+           {:else if view === "shared"}
+             <section class="ride" aria-labelledby="shared-title" aria-busy={busy}>
+-              <h2 id="shared-title" tabindex="-1">{shared?.name || "Shared ride"}</h2>
++              <h2 id="shared-title" tabindex="-1">
++                {@render short(shared?.name || "Shared ride")}
++              </h2>
+               {#if shared}
+                 <p>
+                   <strong>Meet at {shared.meeting}</strong><br />
+@@ -1793,12 +1821,14 @@
+           <button id="close-map" type="button" class="control back" onclick={closeMap}>
+             {#if tapping}Done{:else}
+               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19 12H5m6-6-6 6 6 6" /></svg>
+-              {isOpen || view !== "loops" ? "Back to the ride" : "Back to routes"}
++              {isOpen || view !== "loops" ? "Back to the ride" : "Back to the list"}
+             {/if}
+           </button>
+           <div>
+             {#if problem && problem !== LOST}<p role="alert">{problem}</p>{/if}
+-            <p role="status">{problem && problem !== LOST ? "" : tapping || selected?.name}</p>
++            <p role="status">
++              {problem && problem !== LOST ? "" : tapping || (selected && shortName(selected.name))}
++            </p>
+           </div>
+         </div>
+       {/if}
+@@ -1827,6 +1857,7 @@
+               }
+             }
+             waypoints={view === "own" && own ? own.waypoints : []}
++            marked={showsEditor ? marked1 : null}
+             chosen={choosesPasses ? chosen : null}
+             onchoose={choosePass}
+             onpick={pick}
+diff --git a/src/CardMap.svelte b/src/CardMap.svelte
+index 4b85136..71024c8 100644
+--- a/src/CardMap.svelte
++++ b/src/CardMap.svelte
+@@ -12,6 +12,8 @@
+     others = [],
+     here = null,
+     height = 140,
++    numbers = [],
++    highlighted = null,
+   }: {
+     line: Position[];
+     /** Behind it, in grey. */
+@@ -19,6 +21,8 @@
+     /** Where the rider is. Then the end is marked instead of the start. */
+     here?: Position | null;
+     height?: number;
++    numbers?: Position[];
++    highlighted?: number | null;
+   } = $props();
+ 
+   const OTHER = "#605d52"; // As on the large map
+@@ -27,7 +31,7 @@
+   let isNear = $state(false);
+   let missing = $state(""); // The address that failed
+   let there = $state(""); // The one that has loaded
+-  const map = $derived(width ? cardMap(line, width, height, others, here) : null);
++  const map = $derived(width ? cardMap(line, width, height, others, here, numbers) : null);
+ 
+   /** Only the areas that the rider gets to see are asked for. */
+   function watch(node: HTMLElement) {
+@@ -80,6 +84,26 @@
+       {:else}
+         <circle cx={map.start[0]} cy={map.start[1]} r="6" fill={OUTLINE} stroke="#fff" />
+       {/if}
++      {#each map.numbers as [x, y], i (i)}
++        <circle
++          cx={x}
++          cy={y}
++          r={highlighted === i ? 12 : 9}
++          fill={highlighted === i ? OUTLINE : "#fff"}
++          stroke={highlighted === i ? "#fff" : OUTLINE}
++          stroke-width="1.5"
++        />
++        <text
++          {x}
++          y={y + 4}
++          text-anchor="middle"
++          font-size="11"
++          font-weight="700"
++          fill={highlighted === i ? "#fff" : OUTLINE}
++        >
++          {i + 1}
++        </text>
++      {/each}
+     </svg>
+   {/if}
+ </span>
+diff --git a/src/ChosenLeftOut.svelte b/src/ChosenLeftOut.svelte
+index 42cdf2e..afeb027 100644
+--- a/src/ChosenLeftOut.svelte
++++ b/src/ChosenLeftOut.svelte
+@@ -58,6 +58,33 @@
+       </button>
+     {/snippet}
+   </Warning>
++{:else if canInclude && unknown.length}
++  <Warning title="Closed passes left out">
++    You can't ride all passes that you chose:
++    {#snippet action()}
++      <ul>
++        {#each closed as pass (pass.name)}
++          {#each reasons(pass) as { text, source } (text)}
++            <li>
++              {#if isLink(source)}<a href={source} aria-label="{pass.name}, source">
++                  {pass.name}
++                </a>{:else}<b>{pass.name}</b>{/if}: {text}
++            </li>
++          {/each}
++        {/each}
++        <li>
++          <b>{unknown.map(({ name }) => name).join(", ")}</b>: unknown if open. There can be snow
++          and ice.
++        </li>
++      </ul>
++      <button id="show-unknown" type="button" class="control" disabled={busy} onclick={onunknown}>
++        Include unknown passes
++      </button>
++      <button id="plan-closed" type="button" class="control" disabled={busy} onclick={onclosed}>
++        Include closed ones too
++      </button>
++    {/snippet}
++  </Warning>
+ {:else if closed.length}
+   <Warning title="Closed passes left out">
+     You chose {closed.map(({ name }) => name).join(", ")}, but can't ride there at that time.
+@@ -91,7 +118,7 @@
+     {/snippet}
+   </Warning>
+ {/if}
+-{#if !searched && unknown.length}
++{#if !searched && unknown.length && !canInclude}
+   <Warning title="Unknown passes left out">
+     You chose {unknown.map(({ name }) => name).join(", ")}. Dryline doesn't know if
+     {unknown.length > 1 ? "they are" : "it is"} open. There can be snow and ice.
+diff --git a/src/ClosedRoads.svelte b/src/ClosedRoads.svelte
+index 654b1fc..0cb7f76 100644
+--- a/src/ClosedRoads.svelte
++++ b/src/ClosedRoads.svelte
+@@ -1,13 +1,22 @@
+ <script module lang="ts">
+   import type { Suggestions } from "./api";
++  import { dayAndClock } from "./weather";
+ 
+   /** Whether the warning below says it. */
+   export const isListMissing = (found: Suggestions) => !found.closures_checked && !!found.available;
++
++  /** The same in one box with something else. null: the list is there, and new enough. */
++  export const roadsTold = (found: Suggestions) => {
++    if (found.closures_checked && found.closures_old)
++      return `The list of closed roads is old, from ${dayAndClock(found.closures_checked)}, so a road on your way can be closed.`;
++    return isListMissing(found)
++      ? "There is no list of closed roads right now, so a road on your way can be closed."
++      : null;
++  };
+ </script>
+ 
+ <script lang="ts">
+   import Warning from "./Warning.svelte";
+-  import { dayAndClock } from "./weather";
+ 
+   let { found }: { found: Suggestions } = $props();
+ </script>
+diff --git a/src/GoogleMaps.svelte b/src/GoogleMaps.svelte
+index 0aac536..b02266f 100644
+--- a/src/GoogleMaps.svelte
++++ b/src/GoogleMaps.svelte
+@@ -44,7 +44,7 @@
+       onclick={() =>
+         ask(() => window.open(toGoogleMaps(loop!, roads), "_blank", "noopener,noreferrer"))}
+     >
+-      Traffic in Google Maps
++      {look === "quiet" ? "Open in Google Maps" : "Google Maps"}
+     </button>
+   {/snippet}
+ </Confirm>
+diff --git a/src/LoopList.svelte b/src/LoopList.svelte
+index fdc52db..46a2873 100644
+--- a/src/LoopList.svelte
++++ b/src/LoopList.svelte
+@@ -10,9 +10,9 @@
+ 
+ <script lang="ts">
+   import { isClosed, type Loop, type PassStatus, type Position, type Suggestions } from "./api";
+-  import ClosedNear from "./ClosedNear.svelte";
++  import ClosedNear, { nearest } from "./ClosedNear.svelte";
+   import ClosedOnDay from "./ClosedOnDay.svelte";
+-  import ClosedRoads from "./ClosedRoads.svelte";
++  import ClosedRoads, { roadsTold } from "./ClosedRoads.svelte";
+   import CardMap from "./CardMap.svelte";
+   import ChosenLeftOut from "./ChosenLeftOut.svelte";
+   import Dangers from "./Dangers.svelte";
+@@ -138,6 +138,7 @@
+     if (problem) return "";
+     if (found.loops.length) return `Dryline found no more ${what}s.`;
+     if (found.needed || found.unreachable?.length) return ""; // The warning says why.
++    if (unusable.length) return ""; // The box below says why.
+     if (found.avoids_unknown)
+       return "Dryline found no good round trip on roads that are known to be open.";
+     return `Dryline found no good round trip for your start and times. Try other times, or ${chosen ? "other passes" : "another start"}.`;
+@@ -147,10 +148,10 @@
+     const { isBusy, added, problem } = making;
+     if (added === undefined || problem) return "";
+     if (isBusy) return "This takes a few seconds.";
+-    if (!added) return "Dryline found no more loops for your start and times.";
++    if (!added) return "Dryline found no more rides for your start and times.";
+     return added > 1
+-      ? `${added} more loops are at the end of the list, marked “New”. The best of them comes first.`
+-      : "One more loop is at the end of the list, marked “New”.";
++      ? `${added} more rides are at the end of the list, marked “New”. The best of them comes first.`
++      : "One more ride is at the end of the list, marked “New”.";
+   });
+   /** Which chosen passes fit can be different on another day, so only a new search can add rides. */
+   const isElsewhen = $derived(chosen > 0 && !!found.searched);
+@@ -187,6 +188,12 @@
+     closed.filter(({ name }) => found.searched || !unusable.some((one) => one.name === name)),
+   );
+ 
++  const showsUnknown = $derived(
++    !includesUnknown && !asksUnknown && (found.unknown.length > 0 || !!found.avoids_unknown),
++  );
++  /** Said together with the unknown passes. */
++  const roads = $derived(roadsTold(found));
++
+   const what = $derived(wordFor(isOneWay, found.loops));
+   const outlooks = $derived(found.loops.map((loop) => loop.forecast.outlook));
+ 
+@@ -223,12 +230,6 @@
+       found.loops.findIndex((loop) => loop.isNew),
+     ),
+   );
+-
+-  /** The others are only named once they are included, on the card of each loop. */
+-  const shortened = (names: string[]) =>
+-    names.length > 4
+-      ? `${names.slice(0, 3).join(", ")}, and ${names.length - 3} more`
+-      : names.join(", ");
+ </script>
+ 
+ {#snippet trouble()}
+@@ -238,6 +239,60 @@
+   </p>
+ {/snippet}
+ 
++{#snippet closedLoops()}
++  {#each found.closed as loop (loop.name)}
++    <p>
++      Left out: {loop.name}.
++      {#each loop.passes as pass (pass.name)}
++        {#each reasons(pass) as { text, source } (text)}
++          {pass.name} is {text}, {#if isLink(source)}<a href={source}>
++              source
++            </a>{:else}{"reported by the Federal Roads Office"}{/if}.{" "}
++        {/each}
++      {/each}
++      {#if loop.road_updated && !loop.passes.length}
++        A road on the way is closed, as of {longDate(loop.road_updated)}, reported by the Federal
++        Roads Office.
++      {/if}
++    </p>
++  {/each}
++{/snippet}
++
++{#snippet leftOut()}
++  <!-- With rides in the list, the map marks the closed passes, with their date and source. -->
++  {#if !includesClosed && !asksClosed && !found.loops.length}
++    <ClosedNear passes={closed} {start} {busy} onplan={() => onclosed(true)} />
++  {/if}
++  {#if showsUnknown}
++    <Warning title={roads ? "Not all roads are known" : "Pass status unknown"}>
++      {roads ? `${roads} ` : ""}Some rides are left out{roads ? ", because their" : ". Their"} passes
++      can be closed, or have snow and ice.
++      {#snippet action()}
++        <button
++          id="show-unknown"
++          type="button"
++          class="control"
++          disabled={busy}
++          onclick={() => onunknown(true)}
++        >
++          {busy ? `Looking for ${what}s…` : "Include unknown passes"}
++        </button>
++      {/snippet}
++    </Warning>
++  {/if}
++  {#if !includesClosed && !asksClosed && found.loops.length && nearest( closed.filter((pass) => pass.status === "closed"), start ).length}
++    <button
++      id="plan-closed"
++      type="button"
++      class="quiet"
++      disabled={busy}
++      onclick={() => onclosed(true)}
++    >
++      Plan with closed passes
++    </button>
++  {/if}
++{/snippet}
++
+ <section aria-labelledby="loops-title">
+   <h2 id="loops-title" tabindex="-1">
+     {#if includesClosed && found.loops.some(isClosed)}
+@@ -285,42 +340,6 @@
+     </Warning>
+   {/if}
+   <ClosedOnDay passes={otherClosed} {start} {busy} {includesClosed} {onday} />
+-  {#if includesClosed}
+-    <Warning title="Closed passes included">
+-      You can't ride those with a red “Closed” label now.
+-      {#snippet action()}
+-        <button
+-          id="leave-closed"
+-          type="button"
+-          class="control"
+-          disabled={busy}
+-          onclick={() => onclosed(false)}
+-        >
+-          Leave closed passes out
+-        </button>
+-      {/snippet}
+-    </Warning>
+-  {/if}
+-  {#if includesUnknown}
+-    <Warning title="Unknown passes included">
+-      They can be closed, or have snow and ice.
+-      {#if includesClosed}To leave them out, leave closed passes out first.{/if}
+-      {#snippet action()}
+-        <!-- A search with closed passes always has the unknown ones too. -->
+-        {#if !includesClosed}
+-          <button
+-            id="leave-unknown"
+-            type="button"
+-            class="control"
+-            disabled={busy}
+-            onclick={() => onunknown(false)}
+-          >
+-            Leave unknown passes out
+-          </button>
+-        {/if}
+-      {/snippet}
+-    </Warning>
+-  {/if}
+   {#if making.problem && making.added === undefined && !isPart}
+     {@render trouble()}
+   {/if}
+@@ -334,9 +353,9 @@
+       </p>
+     {/if}
+   {:else if found.is_partial}
+-    <p class="problem" role="alert">The loops picked by hand can't be shown right now.</p>
++    <p class="problem" role="alert">The rides picked by hand can't be shown right now.</p>
+   {:else if !chosen && !found.available && !making.isBusy}
+-    <p>Loops picked by hand can appear here too, but none has been published so far.</p>
++    <p>Rides picked by hand can appear here too, but none has been published so far.</p>
+   {:else if !found.loops.length && !making.isBusy && !found.unknown.length && found.shortest}
+     <p>
+       The shortest one picked by hand is {found.shortest.name}. It takes
+@@ -345,22 +364,7 @@
+         : ""}. Leave earlier, ride longer, or start closer to it.
+     </p>
+   {/if}
+-  {#each found.closed as loop (loop.name)}
+-    <p>
+-      Left out: {loop.name}.
+-      {#each loop.passes as pass (pass.name)}
+-        {#each reasons(pass) as { text, source } (text)}
+-          {pass.name} is {text}, {#if isLink(source)}<a href={source}>
+-              source
+-            </a>{:else}{"reported by the Federal Roads Office"}{/if}.{" "}
+-        {/each}
+-      {/each}
+-      {#if loop.road_updated && !loop.passes.length}
+-        A road on the way is closed, as of {longDate(loop.road_updated)}, reported by the Federal
+-        Roads Office.
+-      {/if}
+-    </p>
+-  {/each}
++  {#if !found.loops.length && !making.isBusy && !busy}{@render closedLoops()}{/if}
+ 
+   <ul class={["cards", { busy }]} inert={busy}>
+     {#each found.loops as loop, i (loop.id)}
+@@ -438,7 +442,7 @@
+   <p role="status" tabindex="-1" class={{ hidden: !added }} bind:this={end}>{added}</p>
+   {#if canAdd}
+     <button type="button" class="control" aria-disabled={making.isBusy || busy} onclick={addMore}>
+-      {making.isBusy ? "Looking for more loops…" : chosen ? "Show more" : "Show 5 more"}
++      {making.isBusy ? "Looking for more rides…" : chosen ? "Show more" : "Show 5 more"}
+     </button>
+   {:else if isElsewhen && !unusable.length && !found.unreachable?.length && !found.needed}
+     <button
+@@ -451,33 +455,45 @@
+       Search again for {dayName(day)}
+     </button>
+   {/if}
+-  {#if !includesClosed && !asksClosed}
+-    <ClosedNear passes={closed} {start} {busy} onplan={() => onclosed(true)} />
+-  {/if}
+-  {#if !includesUnknown && !asksUnknown && (found.unknown.length || found.avoids_unknown)}
+-    <Warning title="Pass status unknown">
+-      {#if found.unknown.length}
+-        {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out, because
+-        {found.unknown.length === 1 ? "its" : "their"} passes may be closed, or have snow and ice:
+-        {shortened([...new Set(found.unknown.flatMap((loop) => loop.passes))])}.
+-      {:else}
+-        Some passes and high roads near you are left out, because they may be closed, or have snow
+-        and ice.
+-      {/if}
++  <!-- Where the rider asked for them, so that the list stays where it is. -->
++  {#if includesClosed}
++    <Warning title="Closed passes included">
++      You can't ride those with a red “Closed” label now.
+       {#snippet action()}
+         <button
+-          id="show-unknown"
++          id="leave-closed"
+           type="button"
+           class="control"
+           disabled={busy}
+-          onclick={() => onunknown(true)}
++          onclick={() => onclosed(false)}
+         >
+-          {busy ? `Looking for ${what}s…` : "Include unknown passes"}
++          Leave closed passes out
+         </button>
+       {/snippet}
+     </Warning>
+   {/if}
+-  <ClosedRoads {found} />
++  {#if includesUnknown}
++    <Warning title="Unknown passes included">
++      They can be closed, or have snow and ice.
++      {#if includesClosed}To leave them out, leave closed passes out first.{/if}
++      {#snippet action()}
++        <!-- A search with closed passes always has the unknown ones too. -->
++        {#if !includesClosed}
++          <button
++            id="leave-unknown"
++            type="button"
++            class="control"
++            disabled={busy}
++            onclick={() => onunknown(false)}
++          >
++            Leave unknown passes out
++          </button>
++        {/if}
++      {/snippet}
++    </Warning>
++  {/if}
++  {@render leftOut()}
++  {#if !showsUnknown}<ClosedRoads {found} />{/if}
+   <Sources {found} loops={found.loops} />
+ </section>
+ 
+diff --git a/src/Preferences.svelte b/src/Preferences.svelte
+index 705efa3..a8307b6 100644
+--- a/src/Preferences.svelte
++++ b/src/Preferences.svelte
+@@ -40,14 +40,17 @@
+   <summary>
+     <span>Breaks, roads, and weather limits</span>
+     <span class="meta-small now">
+-      {changes(breaks, roads, limits).join(", ") || "curvy roads, no rain"}
++      {[
++        ...(breaks === "auto" ? ["breaks every 1.5 h"] : []),
++        ...(changes(breaks, roads, limits).length ? changes(breaks, roads, limits) : ["no rain"]),
++      ].join(", ")}
+     </span>
+   </summary>
+   <div class="fields">
+     <div>
+       <label for="breaks">Breaks</label>
+       <Select id="breaks" bind:value={breaks}>
+-        <option value="auto">Automatic</option>
++        <option value="auto">15 min every 1.5 h</option>
+         <option value="0">None</option>
+         {#each [15, 30, 45, 60, 90, 120, 180] as minutes (minutes)}
+           <option value={String(minutes)}>{duration(minutes * 60)}</option>
+diff --git a/src/RideForm.svelte b/src/RideForm.svelte
+index 92e31bc..e9bda9c 100644
+--- a/src/RideForm.svelte
++++ b/src/RideForm.svelte
+@@ -336,7 +336,7 @@
+         <p class="meta-small">Also set: {others.join(", ")}.</p>
+         <button type="button" class="control" onclick={reset}>Reset</button>
+       {/if}
+-      {#if entries.breaks === "auto"}
++      {#if isSimple && entries.breaks === "auto"}
+         <p class="meta-small">Breaks: 15 min every 1.5 h</p>
+       {/if}
+       <button id="options" type="button" class="quiet" onclick={() => onview(!isSimple)}>
+@@ -361,8 +361,8 @@
+           aria-describedby="file-help"
+           onchange={open}
+         />
+-        <label for="file" class="control">Open a GPX file</label>
+-        <p id="file-help" class="meta-small help">It gets the way there and back.</p>
++        <label for="file" class="control">Or open a GPX file</label>
++        <p id="file-help" class="meta-small help">Dryline adds the way there and back.</p>
+       </div>
+     {/if}
+     <!-- Always in sight, also while the fields above are scrolled. -->
+@@ -372,10 +372,10 @@
+       {/if}
+       {#if own}
+         <button id="find" class="primary">{busy ? "Calculating…" : "Update your ride"}</button>
+-        <button type="button" class="control" onclick={onloops}>Find loops instead</button>
++        <button type="button" class="control" onclick={onloops}>Find rides instead</button>
+       {:else}
+         <button id="find" class="primary">
+-          {busy ? "Working…" : goesThere ? "Find rides" : "Find loops"}
++          {busy ? "Working…" : "Find rides"}
+         </button>
+         {#if !goesThere && !goesOver}
+           <button id="surprise" class="control">Surprise me</button>
+diff --git a/src/RideMap.svelte b/src/RideMap.svelte
+index 69ede4c..a94df84 100644
+--- a/src/RideMap.svelte
++++ b/src/RideMap.svelte
+@@ -35,6 +35,7 @@
+     onlyFill = false,
+     share = $bindable(null),
+     waypoints = [],
++    marked = null,
+     chosen = null,
+     covered = 48,
+     onchoose,
+@@ -62,6 +63,7 @@
+     share?: number | null;
+     /** Numbered, and the rider can drag them. */
+     waypoints?: Waypoint[];
++    marked?: number | null;
+     /** The ids of the chosen passes, while the rider chooses some (FR62). Otherwise none show. */
+     chosen?: string[] | null;
+     /** Adds the pass, or removes it. The field beside the map does the same. */
+@@ -820,19 +822,22 @@
+       const element = document.createElement("div");
+       element.className = "waypoint";
+       element.textContent = String(i + 1);
+-      const numbered = new Numbered({ element, draggable: true }).setLngLat(position).addTo(target);
++      const one = new Numbered({ element, draggable: true }).setLngLat(position).addTo(target);
+       // The list of waypoints does the same with buttons.
+       element.setAttribute("aria-hidden", "true");
+       element.removeAttribute("tabindex");
+       element.addEventListener("click", (event) => event.stopPropagation());
+-      numbered.on("dragend", () => {
+-        const { lng, lat } = numbered.getLngLat();
++      one.on("dragend", () => {
++        const { lng, lat } = one.getLngLat();
+         move(i, [lng, lat]);
+       });
+-      return numbered;
++      return one;
+     });
++    numbered = markers.map((one) => one.getElement());
+     return () => markers.forEach((one) => one.remove());
+   });
++  let numbered = $state.raw<HTMLElement[]>([]);
++  $effect(() => numbered.forEach((one, i) => one.classList.toggle("chosen", i === marked)));
+ </script>
+ 
+ <svelte:window ononline={limitZoom} onoffline={limitZoom} />
+@@ -939,13 +944,29 @@
+     place-items: center;
+     width: var(--control-height);
+     height: var(--control-height);
+-    background: radial-gradient(circle, #fffefb 0.8rem, #201515 0.85rem 0.95rem, transparent 1rem);
++    background: radial-gradient(
++      circle,
++      #fffefb 0.62rem,
++      #201515 0.66rem 0.74rem,
++      transparent 0.78rem
++    );
+     color: #201515;
+     font: var(--text-label);
+     font-weight: 600;
+     cursor: grab;
+   }
+ 
++  .map :global(.waypoint.chosen) {
++    z-index: 4;
++    background: radial-gradient(
++      circle,
++      #201515 0.76rem,
++      #fffefb 0.8rem 0.88rem,
++      transparent 0.92rem
++    );
++    color: #fffefb;
++  }
++
+   .map :global(.here) {
+     width: 1.125rem;
+     height: 1.125rem;
+diff --git a/src/Settings.svelte b/src/Settings.svelte
+index 249729d..64c25fa 100644
+--- a/src/Settings.svelte
++++ b/src/Settings.svelte
+@@ -83,13 +83,17 @@
+       <span>All</span>
+     </label>
+   </div>
+-  <p>The rides and their warnings are the same in both.</p>
++  <p class="meta-small">Same rides, same warnings.</p>
+   <h2 class="heading-sm">Colours</h2>
+   {#key wipes}<ThemeSelect />{/key}
+   <h2 class="heading-sm">On this device</h2>
+-  {#if hasAny}
+-    <p>Your rides, passes, and settings are only kept in this browser.</p>
+-    <div class="actions">
++  <p>
++    {hasAny
++      ? "Your rides, passes, and settings are only kept in this browser."
++      : "No rides or entries are kept yet."}
++  </p>
++  <div class="actions">
++    {#if hasAny}
+       <button
+         type="button"
+         class="control"
+@@ -97,23 +101,23 @@
+       >
+         Save a copy
+       </button>
+-      <button type="button" class="control" onclick={deleteAll} onblur={() => (isSure = false)}>
+-        {isSure ? "Yes, delete it all" : "Delete everything"}
+-      </button>
+-    </div>
+-  {:else}
+-    <p>No rides or entries are kept yet.</p>
++    {/if}
++    <input
++      id="copy"
++      class="hidden"
++      type="file"
++      accept=".json,application/json"
++      aria-describedby="copy-help"
++      onchange={load}
++    />
++    <label for="copy" class="control" style="margin: 0">Load a copy</label>
++  </div>
++  <p id="copy-help" class="meta-small">Loading adds rides and passes, and replaces settings.</p>
++  {#if hasAny}
++    <button type="button" class="quiet" onclick={deleteAll} onblur={() => (isSure = false)}>
++      {isSure ? "Yes, delete it all" : "Delete everything"}
++    </button>
+   {/if}
+-  <input
+-    id="copy"
+-    class="hidden"
+-    type="file"
+-    accept=".json,application/json"
+-    aria-describedby="copy-help"
+-    onchange={load}
+-  />
+-  <label for="copy" class="control">Load a saved copy</label>
+-  <p id="copy-help">It adds its rides and passes, and replaces your settings.</p>
+   <p role="status" class={{ hidden: !told }}>{told}</p>
+   {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
+ </div>
+diff --git a/src/Share.svelte b/src/Share.svelte
+index 1ffc54c..db300ef 100644
+--- a/src/Share.svelte
++++ b/src/Share.svelte
+@@ -14,7 +14,7 @@
+     stopsForOthers,
+   } from "./api";
+   import Confirm from "./Confirm.svelte";
+-  import { duration, kilometres, minutesLater, swissDate } from "./format";
++  import { duration, kilometres, minutesLater, shortName, swissDate } from "./format";
+   import GoogleMaps from "./GoogleMaps.svelte";
+   import { fileName, gpx, save } from "./gpx";
+   import { MAX_LINK, toLink } from "./link";
+@@ -51,7 +51,7 @@
+   const isOneWay = own.end !== null;
+ 
+   // svelte-ignore state_referenced_locally
+-  let name = $state(own.publicName);
++  let name = $state(shortName(own.publicName));
+   let proposed = $state.raw<MeetingPoint[]>([]);
+   let searched = $state(false);
+   let choice = $state("");
+@@ -227,10 +227,10 @@
+     <h3 id="sharing-title" class="heading-sm" tabindex="-1" bind:this={title}>Share this ride</h3>
+     <button type="button" class="control" onclick={onclose}>Close</button>
+   </div>
+-  <p>Others see the ride from the meeting point on. Your own start is never shared.</p>
++  <p>Your own start is never shared.</p>
+ 
+   <fieldset>
+-    <legend>Where do you meet?</legend>
++    <legend>Where do you meet? Distances are from your start.</legend>
+     <div class="stations">
+       {#if !searched}
+         <p class="hidden" role="status">Looking for fuel stations…</p>
+@@ -242,7 +242,7 @@
+         <label class="choice">
+           <input type="radio" name="meeting" value={String(i)} bind:group={choice} />
+           <span>
+-            {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km from your start
++            {station.name}, {(station.metres_from_start / 1000).toFixed(1)} km
+           </span>
+         </label>
+       {/each}
+diff --git a/src/Take.svelte b/src/Take.svelte
+index 792b958..9ccb22e 100644
+--- a/src/Take.svelte
++++ b/src/Take.svelte
+@@ -26,10 +26,7 @@
+       </li>
+     {/each}
+   </ul>
+-  <p class="meta-small">
+-    Only a suggestion from the forecast, on top of your full protective gear. You decide what you
+-    need.
+-  </p>
++  <p class="meta-small">Only a suggestion, on top of your full protective gear.</p>
+ </section>
+ 
+ <style>
+diff --git a/src/WaypointEditor.svelte b/src/WaypointEditor.svelte
+index 5f5180c..8dd517c 100644
+--- a/src/WaypointEditor.svelte
++++ b/src/WaypointEditor.svelte
+@@ -2,15 +2,24 @@
+   import { tick } from "svelte";
+   import type { Start, Waypoint } from "./api";
+   import { insert, MAX_STOPS, type Own } from "./own";
++  import CardMap from "./CardMap.svelte";
++  import { townAt } from "./proto";
++  import { getContext } from "svelte";
++  import type { MapAccess } from "./PlaceField.svelte";
+   import PlaceField from "./PlaceField.svelte";
+ 
+   let {
++    opened = $bindable(),
++    line,
+     own,
+     start,
+     problem,
+     onchange,
+     listen,
+   }: {
++    /** The one whose buttons are shown, and that the maps highlight. */
++    opened: number | null;
++    line: import("./api").Position[];
+     own: Own;
+     start: Start;
+     /** Why the last change was taken back. */
+@@ -20,10 +29,12 @@
+     listen: (listener: ((place: Start) => string | void) | null) => void;
+   } = $props();
+ 
++  const map = getContext<MapAccess>("map");
+   let said = $state("");
+   let section = $state<HTMLElement>();
+ 
+-  const nameOf = (i: number) => own.waypoints[i]!.name || `Waypoint ${i + 1}`;
++  const nameOf = (i: number) =>
++    own.waypoints[i]!.name || `Near ${townAt(own.waypoints[i]!.position)}`;
+ 
+   /** Several can have the same name. */
+   const labelOf = (i: number) =>
+@@ -51,6 +62,7 @@
+     const [moved] = waypoints.splice(from, 1);
+     waypoints.splice(to, 0, moved!);
+     said = `${nameOf(from)} is now waypoint ${to + 1}.`;
++    opened = to;
+     onchange(waypoints);
+     // The row moved, and at the ends one of its buttons can't be used.
+     await focus(to, to < from ? ["up", "down"] : ["down", "up"]);
+@@ -58,8 +70,9 @@
+ 
+   async function remove(i: number) {
+     said = `${nameOf(i)} removed.`;
++    opened = null;
+     onchange(own.waypoints.toSpliced(i, 1));
+-    await focus(Math.min(i, own.waypoints.length - 1), ["remove"]);
++    await focus(Math.min(i, own.waypoints.length - 1), ["name"]);
+   }
+ 
+   async function focus(row: number, buttons: string[]) {
+@@ -73,37 +86,61 @@
+ 
+ <section aria-labelledby="waypoints-title" bind:this={section}>
+   <h3 id="waypoints-title" class="heading-sm" tabindex="-1">Waypoints</h3>
++  {#if map.isApart}
++    <button type="button" class="picture" aria-label="Open the map" onclick={map.open}>
++      <CardMap
++        {line}
++        height={200}
++        highlighted={opened}
++        numbers={own.waypoints.map(({ position }) => position)}
++      />
++    </button>
++    <p class="meta-small">
++      Map <a href="https://www.swisstopo.admin.ch">© swisstopo</a>, route
++      <a href="https://www.openstreetmap.org/copyright">© OpenStreetMap</a>
++    </p>
++  {/if}
+   <ol>
+     <li class="end">Start: {start.name}</li>
+     {#each own.waypoints as waypoint, i (waypoint)}
+       <li data-row={i}>
+-        <span class="name"><b>{i + 1}</b> {nameOf(i)}</span>
+         <button
+           type="button"
+-          class="control up"
+-          aria-label={`Move ${labelOf(i)} up`}
+-          disabled={i === 0}
+-          onclick={() => move(i, i - 1)}
++          class="name tap"
++          aria-expanded={opened === i}
++          onclick={() => (opened = opened === i ? null : i)}
+         >
+-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
+-        </button>
+-        <button
+-          type="button"
+-          class="control down"
+-          aria-label={`Move ${labelOf(i)} down`}
+-          disabled={i === own.waypoints.length - 1}
+-          onclick={() => move(i, i + 1)}
+-        >
+-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6" /></svg>
+-        </button>
+-        <button
+-          type="button"
+-          class="control remove"
+-          aria-label={`Remove ${labelOf(i)}`}
+-          onclick={() => remove(i)}
+-        >
+-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
++          <b>{i + 1}</b>
++          <span>{nameOf(i)}</span>
+         </button>
++        {#if opened === i}
++          <button
++            type="button"
++            class="control up"
++            aria-label={`Move ${labelOf(i)} up`}
++            disabled={i === 0}
++            onclick={() => move(i, i - 1)}
++          >
++            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5m-6 6 6-6 6 6" /></svg>
++          </button>
++          <button
++            type="button"
++            class="control down"
++            aria-label={`Move ${labelOf(i)} down`}
++            disabled={i === own.waypoints.length - 1}
++            onclick={() => move(i, i + 1)}
++          >
++            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14m-6-6 6 6 6-6" /></svg>
++          </button>
++          <button
++            type="button"
++            class="control remove"
++            aria-label={`Remove ${labelOf(i)}`}
++            onclick={() => remove(i)}
++          >
++            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
++          </button>
++        {/if}
+       </li>
+     {/each}
+     <li class="end">{own.end ? `End: ${own.end.name}` : `Back to ${start.name}`}</li>
+@@ -145,6 +182,49 @@
+     overflow-wrap: anywhere;
+   }
+ 
++  li .tap {
++    display: flex;
++    gap: var(--space-2);
++    align-items: center;
++    width: auto;
++    min-height: var(--control-height);
++    border: 0;
++    background: none;
++    color: inherit;
++    font: inherit;
++    text-align: left;
++    cursor: pointer;
++  }
++
++  /* As on the map */
++  .tap b {
++    display: grid;
++    flex: none;
++    place-items: center;
++    width: 1.5rem;
++    height: 1.5rem;
++    border: 1.5px solid var(--ink);
++    border-radius: 50%;
++    font: var(--text-label);
++    font-weight: 600;
++  }
++
++  .tap[aria-expanded="true"] b {
++    background: var(--ink);
++    color: var(--canvas);
++  }
++
++  .picture {
++    display: block;
++    width: 100%;
++    padding: 0;
++    overflow: hidden;
++    border: 1px solid var(--border);
++    border-radius: var(--radius);
++    background: none;
++    cursor: pointer;
++  }
++
+   .name {
+     flex: 1;
+     min-width: 0;
+diff --git a/src/cardmap.ts b/src/cardmap.ts
+index c3eb7e6..938ba6b 100644
+--- a/src/cardmap.ts
++++ b/src/cardmap.ts
+@@ -20,8 +20,9 @@ export function cardMap(
+   height: number,
+   others: Position[][] = [],
+   here: Position | null = null,
++  numbers: Position[] = [],
+ ) {
+-  const places = [line, ...others, here ? [here] : []].flat().map(project);
++  const places = [line, ...others, here ? [here] : [], numbers].flat().map(project);
+   let [west, south, east, north] = [Infinity, Infinity, -Infinity, -Infinity];
+   for (const [x, y] of places) {
+     west = Math.min(west, x);
+@@ -68,6 +69,7 @@ export function cardMap(
+     start: pointAt(line[0]!),
+     end: pointAt(line.at(-1)!),
+     here: here && pointAt(here),
++    numbers: numbers.map(pointAt),
+     points: draw(line),
+     others: others.map(draw),
+     url: `https://wms.geo.admin.ch/?${query}`,
+diff --git a/src/format.ts b/src/format.ts
+index 6c77c7f..c796b7b 100644
+--- a/src/format.ts
++++ b/src/format.ts
+@@ -14,7 +14,7 @@ export function kilometres(metres: number): string {
+ 
+ /** A way to another place isn't a loop, and neither is one to a pass and back (FR2). */
+ export const wordFor = (isOneWay: boolean, loops: { id: string }[]) =>
+-  isOneWay || loops.some(({ id }) => id.startsWith("back-")) ? "ride" : "loop";
++  "ride";
+ 
+ /** Without what every loop is called. The ride itself has its full name. */
+ export const shortName = (name: string) => name.replace(/^Round trip (over|through) /, "");
+diff --git a/src/proto-towns.json b/src/proto-towns.json
+new file mode 100644
+index 0000000..fe51488
+--- /dev/null
++++ b/src/proto-towns.json
+@@ -0,0 +1 @@
++[]
+diff --git a/src/proto.ts b/src/proto.ts
+new file mode 100644
+index 0000000..8d12a82
+--- /dev/null
++++ b/src/proto.ts
+@@ -0,0 +1,10 @@
++import towns from "./proto-towns.json";
++export const townAt = ([lon, lat]: [number, number]) => {
++  let best = "",
++    least = Infinity;
++  for (const [name, x, y] of towns as [string, number, number][]) {
++    const away = Math.hypot((x - lon) * 76, (y - lat) * 111);
++    if (away < least) [least, best] = [away, name];
++  }
++  return best;
++};
+diff --git a/src/warnings.ts b/src/warnings.ts
+index c8d0955..8309b8a 100644
+--- a/src/warnings.ts
++++ b/src/warnings.ts
+@@ -20,6 +20,7 @@ const LEVELS = {
+   "Google may choose other roads": "caution",
+   // Many passes have no current status. If most rides were red, riders would stop noticing it.
+   "Pass status unknown": "caution",
++  "Not all roads are known": "caution",
+   "Unknown passes included": "caution",
+   "Unknown passes left out": "caution",
+   "Your passes don't all fit": "caution",
