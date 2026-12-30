@@ -55,7 +55,10 @@ MOST_MORE_ROUTES = 60  # For those other ways. Shared by the riders who search o
 LEAST_DETOUR = 1.1  # Of the straight line. A place closer to it hardly changes the way.
 MOST_DETOUR = 2.0
 PLACES_BETWEEN = 3  # Tried for each part of a ride
-ROUGHLY = 1.03  # Both directions of a way take about as long.
+# The other direction of a ride can be quicker than the one that is estimated. For 99 of 100 rides
+# over one to four passes, they differ by less than 9%.
+ROUGHLY = 1.1
+AT_START = 0.1  # Kilometres. The ride is on such a pass already.
 
 type _Order = tuple[int, ...]
 
@@ -85,8 +88,13 @@ def ways_over(
     unusable = {name: one for name, one in passes.items() if statuses[name].state not in states}
     chosen = [name for name in dict.fromkeys(ride.chosen) if name in passes]
     chosen.sort()  # The order in which they were chosen doesn't matter.
-    wanted = [name for name in chosen if name not in unusable]
-    others = [one for name, one in passes.items() if name not in unusable and name not in wanted]
+    away = {
+        name
+        for name, one in passes.items()
+        if name not in unusable and math.hypot(*_flat(one.point, ride.start)) > AT_START
+    }
+    wanted = [name for name in chosen if name in away]
+    others = [one for name, one in passes.items() if name in away and name not in wanted]
     places = [Waypoint("", ride.start)]
     places += [Waypoint(passes[name].name, passes[name].point) for name in wanted]
     first_other = len(places)
