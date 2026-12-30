@@ -1,0 +1,14 @@
+name = "Pragel"
+lon = 8.8695
+lat = 46.9992
+
+[status]
+state = "closed"
+source = "https://bezirk-schwyz.ch/aktuelles/pragelpass/"
+date = 2026-12-29
+
+# On the 5.5 km from the border of the canton, 2 km after the pass, to Richisau
+[ban]
+days = ["Saturday", "Sunday"]
+source = "https://bezirk-schwyz.ch/aktuelles/pragelpass/"
+date = 2026-12-29
