@@ -39,14 +39,14 @@ from dryline.core.content import (
 )
 from dryline.core.fuel import RoutePlace
 from dryline.core.generating import Shown
-from dryline.core.judging import Spot, Weather
+from dryline.core.judging import Spot, Weather, spots
 from dryline.core.places import Place, Station, Town
 from dryline.core.planning import Ride
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router, RoutingError
 from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of, centre_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
-from dryline.planner import USUAL_ROADS, Found, Planner
+from dryline.planner import USUAL_ROADS, Found, Planner, Ways
 from dryline.web import (
     GENERATED_AT_ONCE,
     MOST_WAITING,
@@ -2201,10 +2201,12 @@ def test_fr62_fr56_the_days_are_only_for_the_directions_in_the_list(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     rated: list[list[tuple[Point, ...]]] = []
+    known: list[Ways] = []
     usual = Planner.own_on_days
 
     def spy(self: Planner, days: Any, *more: Any) -> Any:
         rated.append([ride.stops for ride in days[0]])
+        known.append(more[1])
         return usual(self, days, *more)
 
     monkeypatch.setattr(Planner, "own_on_days", spy)
@@ -2221,3 +2223,6 @@ def test_fr62_fr56_the_days_are_only_for_the_directions_in_the_list(
     assert answer["best_days"]
     listed = [[(stop["lon"], stop["lat"]) for stop in one["waypoints"]] for one in answer["loops"]]
     assert sorted([(p.lon, p.lat) for p in stops[1:-1]] for stops in rated[0]) == sorted(listed)
+    assert len(known[0]) == len(listed)
+    for legs, places in known[0].values():  # Each with its own places for the forecast
+        assert places == tuple(spots(legs, lambda _: 400.0))
