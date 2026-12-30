@@ -142,7 +142,7 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   await checkAccessibility(page, "sharing");
   await press(page, named(/^Close$/), page.locator("#share"));
   await press(page, page.locator("#share"), title("sharing"));
-  const nearest = page.getByRole("radio", { name: /from your start/ }).first();
+  const nearest = page.getByRole("radio", { name: / km$/ }).first();
   await nearest.focus();
   await page.keyboard.press("Space");
   await expect(copy).toBeEnabled();
