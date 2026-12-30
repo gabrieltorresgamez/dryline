@@ -43,7 +43,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR47 | Must | The app states that it is a planning aid, that road signs and actual conditions take precedence, and that it must not be operated while riding. |
 | FR49 | Must | Routes stay within Switzerland. If a start location or imported route lies outside the covered area, the app says so. |
 | FR48 | Could | In a later version, routes can go up to about 50 km beyond the Swiss border. |
-| FR52 | Should | The user can switch between a simple and a full view, and the choice is kept on the device. The simple view shows only the start, date, times, longest riding time, round trips, the suggested rides with their reason, the map, the weather along the ride, what to take, and sharing, saving, and GPX export. New users start with it, and people who already have saved rides or settings with the full view. Both views give the same rides for the same entries, open shared and saved rides completely, and show the same warnings, confirmations, data age, and safety notice. The simple view names settings that aren't at their default and offers to reset them. Switching keeps what was entered. The simple view also shows the day bar. The simple view also shows “Surprise me”. The simple view also shows the passport. The simple view also shows the screen for a stop during a trip (FR20), with everything on it. |
+| FR52 | Should | The user can switch between a simple and a full view, and the choice is kept on the device. The simple view shows only the start, date, times, longest riding time, round trips, the suggested rides with their reason, the map, the weather along the ride, what to take, and sharing, saving, and GPX export. New users start with it, and people who already have saved rides or settings with the full view. Both views give the same rides for the same entries, open shared and saved rides completely, and show the same warnings, confirmations, data age, and safety notice. The simple view names settings that aren't at their default and offers to reset them. Switching keeps what was entered. The simple view also shows the day bar. The simple view also shows “Surprise me”. The simple view also shows the passport. The simple view also shows bans. The simple view also shows the screen for a stop during a trip (FR20), with everything on it. |
 | FR55 | Should | On the first visit, the app says what it is for before it shows the form, and offers an example with real rides and the current forecast. Once closed, this doesn't appear again on that device. Shared rides open directly, without it. |
 
 ### Fuel and breaks
@@ -84,6 +84,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 |---|---|---|
 | FR21 | Must | The system avoids known closures and shows the source and age of each status. The map marks closed passes. To plan ahead, the user can include closed passes. Each ride over one then says that it is closed now, also when it is shared or exported. |
 | FR22 | Must | Routes over passes with an unknown or expired status are left out by default. The user can include them after a clear warning. |
+| FR61 | Must | The system avoids roads with a known ban at the estimated arrival, and says which road, when, and why. An own ride over such a road is shown with a warning that must be confirmed. |
 | FR23 | Should | The system shows roadworks and major disruptions. |
 
 ### Saving and sharing
@@ -109,7 +110,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 |---|---|---|
 | FR31 | Must | Curated loops and manual pass statuses are kept as files in a Git repository. Loops are stored as hand-picked waypoints and a description, and the app calculates the track from them. |
 | FR32 | Must | Changes are published only after automatic checks of format, required fields, and whether a track can be calculated. |
-| FR33 | Must | Each manual pass status has a source, a date, and an expiry date. An "open" status lasts at most 30 days from June to September and 7 days otherwise. A "closed" status stays until it is changed. |
+| FR33 | Must | Each manual pass status has a source, a date, and an expiry date. An "open" status lasts at most 30 days from June to September and 7 days otherwise. A "closed" status stays until it is changed. A pass can also have a ban, with its times, an official source, and the date it was read. |
 | FR34 | Could | Others can propose loops or corrections through the Git platform. The app itself collects nothing. |
 
 ### Use through an LLM

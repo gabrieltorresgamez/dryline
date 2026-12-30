@@ -6,7 +6,7 @@ A feed only ever adds closures. A pass that is missing from it is not open.
 import math
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from itertools import pairwise
 from typing import Literal, Protocol
 
@@ -28,6 +28,7 @@ ROUTE_METRES = 150.0
 MAX_DETOUR = 5  # Even a winding pass road is shorter than this many times the straight line.
 NEARBY_METRES = PASS_METRES  # Too far to be sure, but near enough to warn.
 SAME_METRES = 1000.0
+FASTEST = 25.0  # Metres per second in a straight line. No way to a place is quicker.
 FEDRO = "Data source: Federal Roads Office (FEDRO) Traffic Data Platform (TDP)"
 
 
@@ -123,6 +124,28 @@ def statuses(
     return found
 
 
+def banned_passes(
+    passes: Mapping[str, Pass], start: Point, leave: datetime, back: datetime
+) -> frozenset[str]:
+    """Those with a ban at any time when a ride from there can cross them (FR61).
+
+    Before the ride is known, only the quickest way there is.
+    """
+    found = set()
+    for name, one in passes.items():
+        first = leave + timedelta(seconds=distance_metres(start, one.point) / FASTEST)
+        if one.ban and one.ban.touches(first, max(back, first)):
+            found.add(name)
+    return frozenset(found)
+
+
+def without_banned(
+    known: Mapping[str, KnownStatus], banned: Iterable[str]
+) -> dict[str, KnownStatus]:
+    """Only for the way. The answer has to say what is closed, and what has a ban."""
+    return {**known, **dict.fromkeys(banned, KnownStatus("closed"))}
+
+
 def on_the_way(
     line: Sequence[Point], closures: Sequence[Closure]
 ) -> tuple[Closure | None, tuple[Closure, ...]]:
@@ -203,12 +226,12 @@ def ridden_places(
 
 def _is_ridden(a: Point, b: Point, line: Sequence[Point]) -> bool:
     """Whether the ride gets from one place to the other without a long way around."""
-    at_a, at_b = _passings(a, line), _passings(b, line)
+    at_a, at_b = passings(a, line), passings(b, line)
     shortest = min(abs(x - y) for x in at_a for y in at_b)
     return shortest <= MAX_DETOUR * distance_metres(a, b) + 1000.0
 
 
-def _passings(point: Point, line: Sequence[Point], most: float = ROUTE_METRES) -> list[float]:
+def passings(point: Point, line: Sequence[Point], most: float = ROUTE_METRES) -> list[float]:
     """How far along the ride it comes past this place, every time. Needs one that is near."""
     found = []
     ridden = 0.0
@@ -224,7 +247,7 @@ def metres_along(
     line: Sequence[Point], places: Iterable[Point], most: float = ROUTE_METRES
 ) -> float:
     """How far along the ride it first comes past one of these places. Needs one that is near."""
-    return min(at for place in places for at in _passings(place, line, most))
+    return min(at for place in places for at in passings(place, line, most))
 
 
 def metres_until(line: Sequence[Point], closure: Closure) -> float:

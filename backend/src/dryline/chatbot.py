@@ -26,6 +26,7 @@ from mcp.types import ToolAnnotations
 from pydantic import BaseModel, Field, StringConstraints, model_validator
 from starlette.types import ASGIApp
 
+from dryline.core.bans import Ban
 from dryline.core.judging import OLD_AFTER
 from dryline.core.own import MAX_STOPS
 from dryline.core.routing import Point
@@ -34,6 +35,7 @@ from dryline.planner import Planner
 from dryline.web import (
     STILL_LOADING,
     SWITZERLAND,
+    BanAnswer,
     Day,
     DayAnswer,
     DayWarning,
@@ -191,14 +193,26 @@ def _pass(one: PassAnswer) -> dict[str, Any]:
     if one.date:
         found["as_of"] = one.date.isoformat()
         found["source"] = one.source
+    if one.ban:
+        found |= _ban(one.ban)
     if one.expires:
         found["valid_until"] = one.expires.isoformat()
     return found
 
 
+def _ban(ban: Ban | BanAnswer) -> dict[str, Any]:
+    return {
+        "closed_to_motorcycles": ban.when,
+        "ban_as_of": ban.date.isoformat(),
+        "ban_source": ban.source,
+    }
+
+
 def _is_closed(loop: LoopAnswer) -> bool:
-    """Nobody can ride it now (FR21)."""
-    return loop.closed_road is not None or any(one.status == "closed" for one in loop.passes)
+    """Nobody can ride it now (FR21), or not at that time (FR61)."""
+    return loop.closed_road is not None or any(
+        one.status == "closed" or one.ban for one in loop.passes
+    )
 
 
 OUTLOOKS = {"dry": "Dry", "within": "Within the limits", "unknown": "Unknown, so it may rain"}
@@ -291,6 +305,8 @@ def _ride(
             last.model_dump(),
         ],
     }
+    if loop.avoided:
+        found["goes_around"] = [_pass(one) for one in loop.avoided]
     if loop.dead_end_metres:
         found["dead_end"] = f"{kilometres(loop.dead_end_metres)} there and back on the same road"
     if loop.draft:
@@ -347,14 +363,25 @@ def _closures(checked: datetime | None) -> list[str]:
     return notes
 
 
+def _reasons(one: PassAnswer) -> list[str]:
+    """Why it is closed. It can be both."""
+    found = []
+    if one.status == "closed" and one.date:
+        found.append(f"closed, as of {long_date(one.date)}, source: {one.source}")
+    if one.ban:
+        found.append(
+            f"closed to motorcycles {one.ban.when}, as of {long_date(one.ban.date)}, "
+            f"source: {one.ban.source}"
+        )
+    return found
+
+
 def _notes(found: SuggestionAnswer) -> list[str]:
     """What was left out and why, as in the app (FR21, FR22)."""
     notes = []
     for one in found.closed:
         reasons = [
-            f"{a_pass.name} is closed, as of {long_date(a_pass.date)}, source: {a_pass.source}"
-            for a_pass in one.passes
-            if a_pass.date
+            f"{a_pass.name} is {reason}" for a_pass in one.passes for reason in _reasons(a_pass)
         ]
         if one.road_updated and not one.passes:
             reasons.append(
@@ -362,6 +389,18 @@ def _notes(found: SuggestionAnswer) -> list[str]:
                 "reported by the Federal Roads Office"
             )
         notes.append(f"Left out: {one.name}. {', '.join(reasons)}.")
+    # Not those of a ride, which has its own warning.
+    notes += [
+        f"The rides avoid {one.name}, which is {', and '.join(_reasons(one))}."
+        + (
+            f" The first day without this ban is {long_date(one.ban.next_day)}, but the pass can "
+            "still be closed for other reasons then."
+            if one.ban.next_day
+            else ""
+        )
+        for one in found.passes_closed
+        if one.ban and not one.ban.arrival
+    ]
     if found.unknown:
         names = ", ".join(dict.fromkeys(name for one in found.unknown for name in one.passes))
         notes.append(
@@ -568,6 +607,7 @@ class Chatbot:
                     )
                 )
                 | {"lon": one.point.lon, "lat": one.point.lat}
+                | (_ban(one.ban) if one.ban and one.ban.applies_on(date) else {})
             )
         notes = [
             f"Dryline doesn't know a pass called {name!r}, so it can't say whether it is open."

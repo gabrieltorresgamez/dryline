@@ -9,12 +9,20 @@
 </script>
 
 <script lang="ts">
-  import { isClosed, MOST_SHOWN, type Loop, type Position, type Suggestions } from "./api";
+  import {
+    isClosed,
+    MOST_SHOWN,
+    type Loop,
+    type PassStatus,
+    type Position,
+    type Suggestions,
+  } from "./api";
   import ClosedNear from "./ClosedNear.svelte";
+  import ClosedOnDay from "./ClosedOnDay.svelte";
   import ClosedRoads from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
   import Dangers from "./Dangers.svelte";
-  import { duration, isLink, kilometres, longDate, shortName, wordFor } from "./format";
+  import { duration, isLink, kilometres, longDate, reasons, shortName, wordFor } from "./format";
   import Sources from "./Sources.svelte";
   import Tag from "./Tag.svelte";
   import Warning from "./Warning.svelte";
@@ -35,6 +43,8 @@
     includesClosed,
     onclosed,
     onfurther,
+    closed,
+    onday,
     selected,
     onopen,
     pointed = $bindable(),
@@ -56,6 +66,10 @@
     /** Also rides over closed passes, or without them again (FR21). */
     onclosed: (isIn: boolean) => void;
     onfurther: () => Promise<void>;
+    /** Those that are closed at the time of these loops. */
+    closed: PassStatus[];
+    /** The same search on another day (FR61). */
+    onday: (day: string) => void;
     /** The one on the map. */
     selected: Loop | null;
     onopen: (loop: Loop) => void;
@@ -204,6 +218,7 @@
     <span class={{ hidden: order }}>{said}</span>
     {order}
   </p>
+  <ClosedOnDay passes={closed} {start} {busy} {includesClosed} {onday} />
   {#if includesClosed}
     <Warning title="Closed passes included">
       You can't ride those with a red “Closed” label now.
@@ -268,11 +283,11 @@
     <p>
       Left out: {loop.name}.
       {#each loop.passes as pass (pass.name)}
-        {pass.name} is closed, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a
-            href={pass.source}
-          >
-            source
-          </a>{:else}reported by the Federal Roads Office{/if}.{" "}
+        {#each reasons(pass) as { text, source } (text)}
+          {pass.name} is {text}, {#if isLink(source)}<a href={source}>
+              source
+            </a>{:else}{"reported by the Federal Roads Office"}{/if}.{" "}
+        {/each}
       {/each}
       {#if loop.road_updated && !loop.passes.length}
         A road on the way is closed, as of {longDate(loop.road_updated)}, reported by the Federal
@@ -360,7 +375,7 @@
     </button>
   {/if}
   {#if !includesClosed}
-    <ClosedNear passes={found.passes_closed ?? []} {start} {busy} onplan={() => onclosed(true)} />
+    <ClosedNear passes={closed} {start} {busy} onplan={() => onclosed(true)} />
   {/if}
   {#if !includesUnknown && (found.unknown.length || found.avoids_unknown)}
     <Warning title="Pass status unknown">

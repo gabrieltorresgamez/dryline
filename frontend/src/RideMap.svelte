@@ -14,7 +14,7 @@
   import type { Loop, PassStatus, Position, RainPicture, Start, Waypoint } from "./api";
   import { OUTLINE, ROUTE } from "./cardmap";
   import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
-  import { isLink, kilometres, longDate } from "./format";
+  import { isLink, kilometres, reasons } from "./format";
   import { LAST_ZOOM } from "./offline";
   import type { Shadows } from "./Shadows.svelte";
   import { hours, KINDS } from "./Stops.svelte";
@@ -545,16 +545,19 @@
   const NAMES_FROM = 9; // Below this zoom, there is only space for the signs.
 
   /** With what the rider has to know about it. The list beside the map says it for those nearby. */
-  function about({ name, date, source }: PassStatus): HTMLElement {
+  function about(pass: PassStatus): HTMLElement {
+    const { name } = pass;
     const text = document.createElement("div");
     const title = document.createElement("strong");
     title.textContent = `${name} is closed`;
-    text.append(title, `, as of ${longDate(date!)}. `);
-    if (isLink(source)) {
+    text.append(title);
+    for (const [i, { text: reason, source }] of reasons(pass).entries()) {
+      text.append(i ? ` Also ${reason}. ` : `${reason.replace("closed", "")}. `);
+      if (!isLink(source)) continue;
       const link = document.createElement("a");
       link.href = source!;
       link.textContent = "Source";
-      link.setAttribute("aria-label", `Source for ${name}`);
+      link.setAttribute("aria-label", `${i ? "Second source" : "Source"} for ${name}`);
       link.setAttribute("aria-describedby", "others-closed"); // It gets the focus, not the text.
       text.append(link);
     }
@@ -588,7 +591,12 @@
       const element = document.createElement("button");
       element.type = "button";
       element.className = "closed";
-      element.setAttribute("aria-label", `${pass.name} closed, as of ${longDate(pass.date!)}`);
+      element.setAttribute(
+        "aria-label",
+        `${pass.name} ${reasons(pass)
+          .map(({ text }) => text)
+          .join(", and ")}`,
+      );
       const name = document.createElement("span");
       name.textContent = `${pass.name} closed`;
       element.append(icon.content.cloneNode(true), name);

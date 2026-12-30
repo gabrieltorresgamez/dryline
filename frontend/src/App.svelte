@@ -725,6 +725,15 @@
     await focus(worked ? "loops-title" : pressed);
   }
 
+  /** Not only the rides that are there, because some passes were avoided on the other day (FR61). */
+  async function searchOn(day: string) {
+    const asked = { ...ride!, date: day };
+    await find(asked, false, "other-day");
+    if (ride === asked) date = day;
+  }
+
+  const closed = $derived(found?.passes_closed ?? []);
+
   function stopSearch() {
     search.abort();
     making = { isBusy: false, count: 0, problem: "" };
@@ -832,7 +841,7 @@
         ride = asked;
         date = day;
         noSurprise = "";
-        const { loops, unknown, closures_checked, closures_old } = found!;
+        const { loops, unknown, closures_checked, closures_old, passes_closed } = found!;
         found = suggestions = {
           ...suggestions!,
           loops,
@@ -841,6 +850,7 @@
           unknown: [...left.unknown, ...unknown],
           closures_checked,
           closures_old,
+          passes_closed, // Bans depend on the day (FR61).
         };
       },
     );
@@ -1552,6 +1562,8 @@
                   false,
                   isIn ? "show-unknown" : "leave-unknown",
                 )}
+              {closed}
+              onday={searchOn}
               includesClosed={!!ride.includeClosed}
               onclosed={(isIn) =>
                 void find(
@@ -1785,7 +1797,7 @@
               : (found?.loops ?? [])}
             {selected}
             {pointed}
-            closed={found?.passes_closed}
+            {closed}
             {rain}
             {shadows}
             {hasPlaces}

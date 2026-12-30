@@ -23,10 +23,12 @@ from test_web import (
     RIDE,
     SHUT,
     TOMORROW,
+    WHEN,
     FakeContent,
     FakeRouter,
     a_planner,
     an_app,
+    banned,
     content,
     days_from,
     until_ready,
@@ -457,6 +459,36 @@ class AroundIt(FakeRouter):
         AroundIt.detours += bool(avoid)
         over = Point(8.9, 47.2 if avoid else 47.0)
         return tuple(Leg(1000.0, 60.0, (a, over, b)) for a, b in pairwise(stops))
+
+
+def test_fr61_fr40_the_chatbot_says_when_a_pass_is_banned(tmp_path: Path) -> None:
+    sunday = {"date": "2027-07-04"}
+    with a_chatbot(tmp_path, content=banned()) as client:
+        ride = {"start": HOME, "leave": "09:00", "back": "17:00", "max_riding_minutes": 360}
+        ride["include_unknown"] = True
+        notes = call(client, "suggest_rides", {"ride": ride | sunday})["notes"]
+        assert (
+            f"The rides avoid Klausen, which is closed to motorcycles {WHEN}, as of "
+            "2 January 2027, source: https://x.ch. The first day without this ban is 5 July 2027, "
+            "but the pass can still be closed for other reasons then." in notes
+        )
+        assert any(f"Klausen is closed to motorcycles {WHEN}" in note for note in notes[:1])
+        over = [{"lon": 8.8, "lat": 47.0}, {"lon": 9.0, "lat": 47.0}]
+        checked = call(client, "check_ride", {"ride": WHOLE | sunday | {"stops": over}})["ride"]
+        assert checked["warnings"][0]["title"] == "Closed when you get there"
+        assert checked["passes"][0]["closed_to_motorcycles"] == WHEN
+        (one,) = call(client, "check_passes", sunday)["passes"]
+        assert (one["status"], one["closed_to_motorcycles"]) == ("unknown", WHEN)
+        assert (one["ban_as_of"], one["ban_source"]) == ("2027-01-02", "https://x.ch")
+        (one,) = call(client, "check_passes", {"date": "2027-07-03"})["passes"]
+        assert "closed_to_motorcycles" not in one
+    with a_chatbot(tmp_path, content=banned(SHUT)) as client:
+        notes = call(client, "suggest_rides", {"ride": ride | sunday})["notes"]
+        both = "Klausen, which is closed, as of 1 January 2027, source: https://x.ch, and closed to"
+        assert any(both in note for note in notes)
+    with a_chatbot(tmp_path, router=AroundIt, content=banned()) as client:
+        checked = call(client, "check_ride", {"ride": WHOLE | sunday | {"stops": over}})["ride"]
+        assert (checked["passes"], checked["goes_around"][0]["name"]) == ([], "Klausen")
 
 
 def test_fr21_fr40_qr19_a_link_stays_on_a_closed_pass_only_if_asked_and_confirmed(
