@@ -20,6 +20,7 @@ from dryline.logs import set_up_logs
 from dryline.mappackage.border import read_border
 from dryline.mappackage.load import ensure_package
 from dryline.mappackage.places import read_places, read_towns, stations_of
+from dryline.memory import give_back
 from dryline.planner import Planner
 from dryline.settings import Settings, SettingsError
 from dryline.web import GENERATED_AT_ONCE, create_app
@@ -31,6 +32,7 @@ def main() -> None:
     except SettingsError as error:
         sys.exit(f"Dryline can't start: {error}")
     set_up_logs()
+    give_back()
 
     forecasts = OpenMeteo(settings.weather_calls_per_day)
     if settings.weather_calls_per_day:
