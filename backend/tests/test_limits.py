@@ -232,6 +232,10 @@ def test_c10_only_files_that_never_change_are_kept(tmp_path: Path) -> None:
     assert "immutable" in kept.pop("/assets/index-abc.js")
     assert set(kept.values()) == {"no-cache"}
     assert page.headers["X-Content-Type-Options"] == "nosniff"
+    permissions = page.headers["Permissions-Policy"].split(", ")
+    assert {"geolocation=(self)", "camera=()", "microphone=()"} <= set(permissions)
+    # Copying and sending a link must stay possible.
+    assert not {"clipboard-write=()", "web-share=()"} & set(permissions)
 
 
 def test_qr12_the_page_contacts_only_the_server_and_swisstopo(tmp_path: Path) -> None:
