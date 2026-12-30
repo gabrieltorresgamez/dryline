@@ -930,7 +930,7 @@ test("FR2, FR22: a search for more keeps the warning, and another search can rep
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [further] });
   await fireEvent.click(more);
   await screen.findByRole("heading", { name: "2 loops fit your day" });
-  expect(screen.getByText(/avoids some passes and high roads near you/)).toBeTruthy();
+  expect(screen.getByText(/Some passes and high roads near you are left out/)).toBeTruthy();
 
   const { fetch } = window;
   vi.stubGlobal("fetch", (url: string, options?: RequestInit) =>
@@ -1254,7 +1254,7 @@ test("FR22: made loops avoid passes with an unknown status, unless the rider wan
   answers["/api/generated"] = () =>
     Response.json({ ...FOUND, loops: [MADE], avoids_unknown: true });
   await findLoops();
-  expect(await screen.findByText(/avoids some passes and high roads near you/)).toBeTruthy();
+  expect(await screen.findByText(/Some passes and high roads near you are left out/)).toBeTruthy();
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [MADE] });
   await fireEvent.click(screen.getByRole("button", { name: INCLUDE }));
   await vi.waitFor(() => expect(sent("/api/generated")).toHaveLength(2));
@@ -1295,7 +1295,9 @@ test("FR21, FR22: closed passes nearby are named, and nothing says that they can
   expect(source.getAttribute("href")).toBe("https://x.ch/klausen");
   // Below the rides, so that they keep their place
   expect(isAfter(box, cards().at(-1)!)).toBe(true);
-  expect(screen.getByText(/known to be closed stay out/)).toBeTruthy();
+  expect(
+    screen.getByText(/near you are left out, because they may be closed, or have snow/),
+  ).toBeTruthy();
   expect(screen.getByRole("button", { name: INCLUDE })).toBeTruthy();
   expect(screen.queryByRole("button", { name: /anyway/ })).toBeNull();
 });
@@ -1309,6 +1311,27 @@ const BAN = {
 };
 /** Nobody knows whether it is open, but it has a ban. */
 const BANNED = { ...SHUT, name: "Weissenstein", status: "unknown" as const, date: null };
+
+test("FR22: the loops over unknown passes are counted, with a few of the passes", async () => {
+  const warned = async (...unknown: string[][]) => {
+    answers["/api/suggestions"] = () =>
+      Response.json({ ...NONE, unknown: unknown.map((passes) => ({ name: "x", passes })) });
+    await findLoops();
+    const box = (await screen.findByText(/^Pass status unknown/)).closest(".warning")!;
+    const said = text(box.querySelector("p")!);
+    cleanup();
+    return said;
+  };
+  expect(await warned(["Albis"])).toContain(
+    "One loop is left out, because its passes may be closed, or have snow and ice: Albis.",
+  );
+  expect(await warned(["Albis", "Ricken"], ["Ricken", "Furka", "Susten"])).toContain(
+    "2 loops are left out, because their passes may be closed, or have snow and ice: Albis, Ricken, Furka, Susten.",
+  );
+  expect(await warned(["Albis", "Ricken"], ["Furka", "Susten", "Ibergeregg"])).toContain(
+    "Albis, Ricken, Furka, and 2 more.",
+  );
+});
 
 test("FR61: a pass with a ban on that day is named above the loops, with the next day without it", async () => {
   const searched: string[] = [];

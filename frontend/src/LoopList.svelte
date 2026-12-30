@@ -192,6 +192,12 @@
       found.loops.findIndex((loop) => loop.isNew),
     ),
   );
+
+  /** The others are only named once they are included, on the card of each loop. */
+  const shortened = (names: string[]) =>
+    names.length > 4
+      ? `${names.slice(0, 3).join(", ")}, and ${names.length - 3} more`
+      : names.join(", ");
 </script>
 
 {#snippet trouble()}
@@ -381,13 +387,12 @@
     <Warning title="Pass status unknown">
       {#if found.unknown.length}
         {found.unknown.length === 1 ? "One loop is" : `${found.unknown.length} loops are`} left out, because
-        nobody has checked lately whether these passes are open:
-        {[...new Set(found.unknown.flatMap((loop) => loop.passes))].join(", ")}.
+        {found.unknown.length === 1 ? "its" : "their"} passes may be closed, or have snow and ice:
+        {shortened([...new Set(found.unknown.flatMap((loop) => loop.passes))])}.
       {:else}
-        Dryline avoids some passes and high roads near you, because nobody has checked lately
-        whether they are open.
+        Some passes and high roads near you are left out, because they may be closed, or have snow
+        and ice.
       {/if}
-      The roads can be closed, or have snow and ice. Passes that are known to be closed stay out.
       {#snippet action()}
         <button
           id="show-unknown"
