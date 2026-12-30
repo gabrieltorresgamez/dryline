@@ -24,6 +24,7 @@ import {
   loadRides,
   loadStamps,
   loadStart,
+  type Saved,
 } from "./saved";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
@@ -4352,6 +4353,184 @@ test("FR20: a ride that was only opened also says until when it is planned, but 
     "Planned until 15:00",
   );
   expect(screen.queryByText("On your ride?")).toBeNull();
+});
+
+/** Opens the saved ride at this time, after its plan was changed on the device. */
+async function reopenAt(time: string, change: (saved: Saved) => void = () => {}) {
+  await openSavedAt("08:00");
+  await screen.findByRole("heading", { name: "Klausen" });
+  await isCalculated();
+  cleanup();
+  const rides = JSON.parse(localStorage.getItem("dryline-rides")!) as Saved[];
+  rides.forEach(change);
+  localStorage.setItem("dryline-rides", JSON.stringify(rides));
+  asked = [];
+  answers["/api/days"] = (body) =>
+    Response.json(JSON.parse(body).days.map((date: string) => ({ ...outlookOn(0), date })));
+  vi.setSystemTime(new Date(`${THIS_DAY}T${time}`));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen \d+ km/ }));
+}
+const dayBar = () => screen.findByRole("group", { name: "This ride on each day" });
+const dayCells = async () => within(await dayBar()).getAllByRole<HTMLButtonElement>("button");
+const chosenDay = async () => (await dayCells()).find((day) => day.ariaPressed === "true")?.id;
+const isCalculated = () =>
+  vi.waitFor(() => expect(screen.queryByText(/This is how the ride was/)).toBeNull());
+const daysReady = () =>
+  vi.waitFor(async () => expect((await dayCells()).some((day) => day.disabled)).toBe(false));
+
+test("FR30: a tap on Change times while a day is loading keeps the ride", async () => {
+  await reopenAt("08:00");
+  await isCalculated();
+  await daysReady();
+  answers["/api/rides"] = () => new Promise(() => {});
+  await fireEvent.click((await dayCells())[2]!);
+  await press("Change times");
+  expect(screen.getByRole("button", { name: "Update your ride" })).toBeTruthy();
+});
+
+test("FR30: after several quick taps, the bar marks the day of the ride", async () => {
+  await reopenAt("08:00");
+  await isCalculated();
+  await daysReady();
+  const done: (() => void)[] = [];
+  answers["/api/rides"] = () => new Promise((give) => done.push(() => give(Response.json(FOUND))));
+  const [, second, third] = await dayCells();
+  for (const day of [third!, second!, third!, third!]) await fireEvent.click(day);
+  for (const give of done) {
+    give();
+    await new Promise((later) => setTimeout(later, 10));
+  }
+  expect(sent("/api/rides").at(-1).date).toBe(inDays(2));
+  expect(await chosenDay()).toBe(`day-${inDays(2)}`);
+  expect(loadRides()[0]!.plan!.ride.date).toBe(inDays(2));
+  // Also after everything on the device was deleted
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  await vi.waitFor(() => expect(loadRides()).toEqual([]));
+  expect(await chosenDay()).toBe(`day-${inDays(2)}`);
+});
+
+test("FR30: a tap on the day that the app chose keeps the ride for it", async () => {
+  await reopenAt("16:00", ({ plan, found }) => {
+    plan!.ride.date = inDays(-1);
+    found.loops[0]!.forecast.back = `${inDays(-1)}T12:00:00Z`;
+  });
+  await isCalculated();
+  const next = sent("/api/rides")[0].date;
+  expect(loadRides()[0]!.plan!.ride.date).toBe(inDays(-1));
+  await daysReady();
+  await fireEvent.click((await dayCells()).find((day) => day.id === `day-${next}`)!);
+  await vi.waitFor(() => expect(loadRides()[0]!.plan!.ride.date).toBe(next));
+  expect(loadRides()[0]!.isFavourite).toBe(true);
+});
+
+test("FR30, QR6: from beyond the forecast, a ride moves to the first day on which it fits", async () => {
+  await reopenAt("08:00", ({ plan, found }) => {
+    plan!.ride.date = inDays(20);
+    const { forecast } = found.loops[0]!;
+    [forecast.departure, forecast.back] = [`${inDays(20)}T09:00:00Z`, `${inDays(20)}T15:00:00Z`];
+  });
+  cleanup();
+  answers["/api/days"] = () => Response.json([1, 2, 3, 4].map((day) => outlookOn(day)));
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen \d+ km/ }));
+  await isCalculated();
+  await press("Show the next 5 days");
+  await vi.waitFor(() => expect(document.activeElement?.id).toBe(`day-${inDays(1)}`));
+  expect(sent("/api/rides").at(-1).date).toBe(inDays(1));
+});
+
+test("QR6: the focus isn't lost if the ride began or ended while the app was away", async () => {
+  await reopenAt("08:00");
+  await isCalculated();
+  const comeBackAt = async (time: string) => {
+    vi.setSystemTime(new Date(`${THIS_DAY}T${time}`));
+    await fireEvent(document, new Event("visibilitychange"));
+    await new Promise((done) => setTimeout(done, 10));
+  };
+  screen.getByRole("button", { name: "Share" }).focus();
+  await comeBackAt("10:00");
+  expect(document.activeElement).not.toBe(document.body);
+  screen.getByRole("button", { name: CHECK }).focus();
+  await comeBackAt("16:00");
+  expect(document.activeElement).not.toBe(document.body);
+  await comeBackAt("10:00");
+  await press("Change times");
+  screen.getByRole("button", { name: "Check the rest of the ride" }).focus();
+  await comeBackAt("16:00");
+  expect(document.activeElement?.id).toBe("saved-title");
+});
+
+test("FR20: a ride that is moved to another day isn't underway any more", async () => {
+  await reopenAt("10:00");
+  await press("Whole ride");
+  await isCalculated();
+  expect((await screen.findByRole("button", { name: CHECK })).className).toContain("primary");
+  await daysReady();
+  const later = { ...PLANNED.forecast, departure: `${inDays(2)}T08:00:00Z` };
+  const loops = [{ ...PLANNED, forecast: { ...later, back: `${inDays(2)}T12:00:00Z` } }];
+  answers["/api/rides"] = () => Response.json({ ...FOUND, loops });
+  await press("Change times");
+  await fireEvent.input(screen.getByLabelText("Date"), { target: { value: inDays(2) } });
+  await press("Update your ride");
+  await vi.waitFor(() => expect(sent("/api/rides").at(-1).date).toBe(inDays(2)));
+  await vi.waitFor(() =>
+    expect(screen.getByRole("button", { name: "Share" }).className).toContain("primary"),
+  );
+  expect(screen.queryByRole("button", { name: CHECK })).toBeNull();
+});
+
+test("FR20: after midnight, a ride that is underway stays as it was, and later it is over", async () => {
+  const pastMidnight = ({ plan, found }: Saved) => {
+    plan!.ride.date = inDays(-1);
+    const { forecast } = found.loops[0]!;
+    [forecast.departure, forecast.back] = [
+      new Date(`${inDays(-1)}T20:00`).toISOString(),
+      today("01:00"),
+    ];
+  };
+  await reopenAt("00:15", pastMidnight);
+  const before = localStorage.getItem("dryline-rides");
+  await press("Whole ride");
+  await new Promise((done) => setTimeout(done, 20));
+  expect(sent("/api/rides")).toHaveLength(0);
+  expect(screen.getByText(/This is how the ride was/)).toBeTruthy();
+  await press(CHECK);
+  await press("Whole ride");
+  cleanup();
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen \d+ km/ }));
+  vi.setSystemTime(new Date(`${THIS_DAY}T07:00`)); // The screen stayed open.
+  await press("Whole ride");
+  await isCalculated();
+  expect(await chosenDay()).toBe(`day-${THIS_DAY}`);
+  expect(localStorage.getItem("dryline-rides")).toBe(before);
+});
+
+test("FR20: a ride that began while its screen was open keeps its plan", async () => {
+  await reopenAt("08:20");
+  await isCalculated();
+  await press("Change times");
+  const answer = answers["/api/rides"]!;
+  answers["/api/rides"] = () => Promise.reject(new TypeError("offline"));
+  await fireEvent.click(screen.getByRole("button", { name: /^Klausen \d+ km/ }));
+  await screen.findByRole("alert");
+  await daysReady();
+  const before = localStorage.getItem("dryline-rides");
+  answers["/api/rides"] = answer;
+  vi.setSystemTime(new Date(`${THIS_DAY}T10:00`)); // Nobody left the screen.
+  await fireEvent.click((await dayCells())[0]!);
+  await isCalculated();
+  expect(localStorage.getItem("dryline-rides")).toBe(before);
+});
+
+test("FR30: a ride that is underway can't begin again today, and its day says so", async () => {
+  await reopenAt("10:00");
+  answers["/api/days"] = () => Response.json([1, 2, 3, 4].map((day) => outlookOn(day)));
+  await press("Whole ride");
+  await isCalculated();
+  await vi.waitFor(async () => expect(text((await dayCells())[0]!)).toContain("Underway"));
 });
 
 test("FR20, FR29: a ride that was deleted on this screen doesn't come back", async () => {

@@ -8,6 +8,7 @@
     days,
     found,
     chosen,
+    isUnderway = false,
     isWaiting,
     isBusy,
     loading,
@@ -22,6 +23,8 @@
     /** More loops are on their way, so the best one can still change. */
     isWaiting: boolean;
     isBusy: boolean;
+    /** The chosen ride can no longer begin on its day, because the rider is on it. */
+    isUnderway?: boolean;
     /** The day whose rides are on their way, or empty. */
     loading: string;
     onday: (day: string) => void;
@@ -34,7 +37,8 @@
   const cells = $derived(
     days.map((date) => {
       const day = found?.find((one) => one.date === date);
-      const look = day ? lookOf(day) : { look: null, word: found ? "No ride" : "" };
+      const none = isUnderway && date === chosen ? "Underway" : "No ride";
+      const look = day ? lookOf(day) : { look: null, word: found ? none : "" };
       return { date, ...look, isOff: !day || isWaiting };
     }),
   );

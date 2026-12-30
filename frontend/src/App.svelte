@@ -487,10 +487,9 @@
 
   const isSaved = (id: string) => rides.some((one) => one.id === id && one.isFavourite);
 
-  /** Shows it at once as it was, and loads the current forecast, for the next day if it is over. */
+  /** Shows it at once as it was, and loads the current forecast. */
   async function openSaved(saved: Saved) {
-    const loop = saved.found.loops[0]!;
-    const isTrip = isUnderway(loop, Date.now());
+    const isTrip = isUnderway(saved.found.loops[0]!, Date.now());
     if (!saved.plan) {
       if (isTrip && openSharedTrip(saved)) return;
       if (location.hash === saved.hash) return openLink();
@@ -502,14 +501,14 @@
     busy = false;
     stopSearch();
     own = plan;
+    rated = null;
     isEditing = false;
     isReopened = true;
     start = asked.start;
     setEnd(plan.end);
     ride = asked;
+    date = asked.date;
     const { leave, back, roads } = asked;
-    const isOver = Date.parse(loop.forecast.back) <= Date.now() || asked.date < swissDate();
-    date = isOver ? nextDay(back, loop.riding_seconds + loop.break_seconds) : asked.date;
     const { limits, bike } = entries; // They belong to the rider, not to the ride.
     const breaks = asked.breakMinutes === null ? "auto" : String(asked.breakMinutes);
     entries = { leave, back, riding: asked.maxRidingMinutes, breaks, roads, limits, bike };
@@ -517,15 +516,29 @@
     problem = "";
     showSaved(saved);
     view = "own";
-    const next = { ...asked, date, limits, fuel: fuelOf(bike) };
-    if (isTrip)
-      return openTrip(plan, selected!, () => {
-        void rateDays(plan, next);
-        void reload(plan, next, false);
-      });
-    void rateDays(plan, next);
+    if (isTrip) return openTrip(plan, selected!, () => void renew(saved));
+    const renewed = renew(saved);
     await focus("own-title");
-    await reload(plan, next, !isOver); // The rider hasn't chosen the next day.
+    await renewed;
+  }
+
+  /** The day on which a saved ride opens, until it is calculated for it. */
+  let opensOn = $state("");
+
+  /** The current forecast of a saved ride and its next days, or the next day if it is over. */
+  async function renew({ plan, found }: Saved) {
+    const { own, ride: asked } = plan!;
+    const [loop] = found.loops;
+    const isOn = isUnderway(loop!, Date.now());
+    const isPast = asked.date < swissDate();
+    if (isOn && isPast) return; // After midnight, it stays as it was.
+    const isOver = isPast || Date.parse(loop!.forecast.back) <= Date.now();
+    const seconds = loop!.riding_seconds + loop!.break_seconds;
+    opensOn = date = isOver ? nextDay(asked.back, seconds) : asked.date;
+    const next = { ...asked, date, limits: entries.limits, fuel: fuelOf(entries.bike) };
+    void rateDays(own, next);
+    // The rider hasn't chosen the next day. During a ride, its plan has to stay.
+    await reload(own, next, !isOver && !isOn);
   }
 
   /** On which of the next days a saved ride would be good (FR30). */
@@ -540,31 +553,35 @@
   }
 
   async function showOwnDay(day: string) {
+    if (busy && day === loadingDay) return;
+    const kept = keptPlan();
     if (day === ride!.date && !loaded) {
-      if (!loadingDay) return;
-      run++; // The other day isn't wanted any more.
-      busy = false;
-      loadingDay = "";
+      if (busy && loadingDay) {
+        run++; // The other day isn't wanted any more.
+        busy = false;
+      }
+      // The app chose this day, and now the rider did too.
+      if (kept?.plan && kept.plan.ride.date !== day)
+        void keepOpened({ own: own!, ride: ride! }, selected!);
       return;
     }
     const { limits, bike } = entries; // The ride can still be as it was saved.
-    const keeps = day !== ride!.date || !isOnRide;
-    const showing = reload(own!, { ...ride!, date: day, limits, fuel: fuelOf(bike) }, keeps);
+    const isOn = !!kept && day === ride!.date && isUnderway(kept.found.loops[0]!, Date.now());
+    const showing = reload(own!, { ...ride!, date: day, limits, fuel: fuelOf(bike) }, !isOn);
     loadingDay = day;
     await showing;
-    if (loadingDay !== day) return;
-    loadingDay = "";
-    if (ride!.date === day) date = day; // Otherwise it failed.
   }
 
   /** During a ride, the device keeps it as it was planned, or it would no longer be underway. */
-  async function reload(plan: Own, next: Ride, keeps = true) {
+  async function reload(plan: Own, next: Ride, keeps: boolean) {
     const before = wipes;
     const warned = allWarnings();
+    working = plan;
     const worked = await show(
       () => calculate(plan, next),
       () => {
         ride = next;
+        date = next.date;
         news = newsAfter(warned);
       },
     );
@@ -1208,10 +1225,27 @@
   /** Then the check from here is the main thing, and no longer sharing (FR20). */
   const isOnRide = $derived.by(() => {
     if (!selected || showsEditor || (view !== "own" && view !== "shared")) return false;
-    const id = view === "shared" ? rideLink : own && ride && rideId(own, ride);
-    const kept = rides.find((one) => one.id === id)?.found.loops[0];
-    return [selected, kept].some((loop) => loop && isUnderway(loop, cameBack));
+    const kept = keptPlan();
+    const isSameDay = !kept?.plan || kept.plan.ride.date === ride?.date;
+    return [selected, isSameDay && kept?.found.loops[0]].some(
+      (loop) => loop && isUnderway(loop, cameBack),
+    );
   });
+  /** The ride on the screen as it is on the device, which can be for another day. */
+  function keptPlan(): Saved | undefined {
+    const id = view === "shared" ? rideLink : own && ride && rideId(own, ride);
+    return rides.find((one) => one.id === id);
+  }
+
+  /** The buttons can be others now, and the focus must not get lost with them. */
+  async function comeBack() {
+    age();
+    const before = document.activeElement;
+    cameBack = Date.now();
+    await tick();
+    if (before && !before.isConnected)
+      await focus(view === "form" ? "saved-title" : `${view}-title`);
+  }
 
   /** Gives back whether the place was needed for something. */
   function pick(position: Position): boolean {
@@ -1299,12 +1333,7 @@
   const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 </script>
 
-<svelte:document
-  onvisibilitychange={() => {
-    age();
-    cameBack = Date.now();
-  }}
-/>
+<svelte:document onvisibilitychange={comeBack} />
 <svelte:window
   bind:innerWidth={windowWidth}
   onhashchange={openLink}
@@ -1758,15 +1787,17 @@
                 <DayBar
                   {...week}
                   label="This ride on each day"
-                  chosen={date}
+                  chosen={loaded && opensOn ? opensOn : ride.date}
+                  isUnderway={isOnRide}
                   isWaiting={false}
                   isBusy={busy || !week.found}
                   loading={busy ? loadingDay : ""}
                   onday={showOwnDay}
                   onnext={async () => {
                     if (busy || !week.found) return;
-                    await showOwnDay(week.days[0]!);
-                    await focus(`day-${week.days[0]}`);
+                    const first = week.found[0]?.date;
+                    await showOwnDay(first ?? week.days[0]!);
+                    await focus(first ? `day-${first}` : "own-title");
                   }}
                 />
               {/if}
