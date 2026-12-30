@@ -35,7 +35,7 @@ from dryline.core.judging import (
     wet_road,
 )
 from dryline.core.meeting import MeetingPoint, Stop, propose, shared_stops
-from dryline.core.own import OwnRide, check_total, follow, own_ride, with_banned
+from dryline.core.own import OwnRide, check_total, crossed_by, follow, own_ride, with_banned
 from dryline.core.places import Place, Station, Town, nearest, spread
 from dryline.core.planning import Ride, Suggestion, Suggestions, Track, suggest, track
 from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
@@ -255,8 +255,25 @@ def fitting(
     )
 
 
-type Ways = Mapping[tuple[Point, ...], tuple[Leg, ...]]  # By the start, all stops, and the end
+# What a search knows about its rides, by the start, all stops, and the end
+type Ways = Mapping[tuple[Point, ...], tuple[tuple[Leg, ...], tuple[Spot, ...]]]
 NO_WAYS: Ways = {}
+
+
+class _Once[Result]:
+    """Works something out once for each way. By identity, as comparing long ways is slow."""
+
+    def __init__(self, work_out: Callable[[tuple[Leg, ...]], Result]) -> None:
+        self._work_out = work_out
+        self._known: dict[int, tuple[tuple[Leg, ...], Result]] = {}  # The way keeps its identity.
+
+    def __call__(self, legs: tuple[Leg, ...]) -> Result:
+        if id(legs) not in self._known:
+            self.add(legs, self._work_out(legs))
+        return self._known[id(legs)][1]
+
+    def add(self, legs: tuple[Leg, ...], result: Result) -> None:
+        self._known[id(legs)] = legs, result
 
 
 class _Remembering:
@@ -268,7 +285,7 @@ class _Remembering:
 
     def route(self, stops: Sequence[Point], avoid: Sequence[Point] = ()) -> tuple[Leg, ...]:
         if not avoid and tuple(stops) in self._ways:
-            return self._ways[tuple(stops)]
+            return self._ways[tuple(stops)][0]
         return self._route(tuple(stops), tuple(avoid))
 
 
@@ -430,15 +447,19 @@ class Planner:
         """The rides of each day (FR30, FR56). Their ids are their places in the list.
 
         Those without a road are missing, unless there is no other. A search has just found the
-        ways of its rides, so they aren't calculated again (QR2).
+        ways of its rides and the places along them, so they aren't calculated again (QR2). Only
+        what can differ between days is worked out for each: statuses, closures, and bans.
         """
         check_total(ride.stops for ride in (days[0] if days else ()) if ride.stops not in ways)
         passes = self._shown.content.passes
         checked = self._closures.checked
         closures = self._closures.current
         router = _Remembering(self._router(roads), ways)
-        spots_of = cache(lambda legs: spots(legs, self._height))
-        same_road = cache(lambda legs: out_metres([squares(leg.line) for leg in legs]))
+        spots_of = _Once(lambda legs: spots(legs, self._height))
+        for legs, its_spots in ways.values():
+            spots_of.add(legs, its_spots)
+        same_road = _Once(lambda legs: out_metres([squares(leg.line) for leg in legs]))
+        crossed = _Once(lambda legs: crossed_by(legs, passes))
         found = []
         for rides in days:
             for ride in rides:
@@ -447,7 +468,7 @@ class Planner:
             known: dict[str, KnownStatus] = {}
             for i, ride in enumerate(rides):
                 try:
-                    one, its = own_ride(ride, passes, closures, router)
+                    one, its = own_ride(ride, passes, closures, router, crossed)
                 except NoRouteError:
                     if i == len(rides) - 1 and not ones:
                         raise
