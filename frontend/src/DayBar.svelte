@@ -4,6 +4,7 @@
   import WarningIcon from "./WarningIcon.svelte";
 
   let {
+    label = "The best of these rides on each day",
     days,
     found,
     chosen,
@@ -13,6 +14,7 @@
     onday,
     onnext,
   }: {
+    label?: string;
     days: string[];
     /** The best ride of each day. null: not known yet. */
     found: DayOutlook[] | null;
@@ -51,7 +53,7 @@
   {loading && `Looking at ${dateOf(loading, { weekday: "short", day: "numeric" })}…`}
 </p>
 {#if days.includes(chosen)}
-  <div class="days" role="group" aria-label="The best of these rides on each day">
+  <div class="days" role="group" aria-label={label}>
     {#each cells as { date, look, word, isOff } (date)}
       <button
         id="day-{date}"

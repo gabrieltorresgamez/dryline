@@ -335,50 +335,80 @@ test("fr47 c3 the sources and limits open beside the search", async ({ page, con
   expect(wrong).toEqual([]);
 });
 
-test("fr30 the good days of saved rides arrive without moving the form", async ({ page }) => {
+test("fr30 the days of a saved ride arrive without moving it", async ({ page }) => {
   const wrong = await prepare(page);
   await watchShifts(page);
-  await search(page);
-  await page.locator("#show-unknown, [id^=open-]").first().waitFor();
-  await expect(page.locator(".holder")).toHaveCount(0);
-  if (await page.locator("#show-unknown").count()) {
-    await page.click("#show-unknown");
-    await expect(page.locator(".holder").first()).toBeVisible();
-    await expect(page.locator(".holder")).toHaveCount(0);
-  }
-  await press(page, page.locator("[id^=open-]").first(), page.locator("#loop-title"));
-  await page.getByRole("button", { name: "Save on this device" }).click();
-  await expect(page.getByRole("button", { name: "Saved" })).toBeDisabled();
-
+  await page.clock.setFixedTime(NOW);
   let answer = () => {};
   const isAsked = new Promise<void>((resolve) => (answer = resolve));
-  await page.route("**/api/days", async (route) => {
+  let count = 0;
+  await page.route("**/api/{rides,days}", async (route) => {
+    if (route.request().url().endsWith("/rides"))
+      return route.fulfill({ json: answerWith(rideWith("own", at("13:00"), at("16:00"))) });
+    count++;
     await isAsked;
     const { days } = route.request().postDataJSON() as { days: string[] };
-    const day = { outlook: "dry", is_closed: false, warnings: ["ice"] };
-    await route.fulfill({
-      json: days.map((date) => ({ ...day, date, departure: `${date}T09:00:00Z` })),
-    });
+    const json = days.map((date, i) => ({
+      ...{
+        date,
+        departure: `${date}T09:00:00Z`,
+        outlook: i === 1 ? "over" : "dry",
+        over: ["rain"],
+      },
+      ...{ is_sunny: true, is_closed: false, checked: NOW, rank: [0, 0, 0, 0] },
+      warnings: i === 2 ? ["ice"] : [],
+    }));
+    await route.fulfill({ json });
   });
-  await page.reload();
-  const row = page.locator("#saved-title");
-  await expect(row).toContainText("Checking");
-  const top = async () => (await page.locator("#start").boundingBox())!.y;
-  const [before, shiftedBefore] = [await top(), await shifted(page)];
-  expect(before + 48, "the start is not on the first screen").toBeLessThan(
-    page.viewportSize()!.height,
+  const ride = {
+    ...{ start: { name: "Zürich main station", position: [8.5402, 47.3782] }, end: null },
+    ...{ date: "2027-07-03", leave: "10:00", back: "17:00", maxRidingMinutes: 360 },
+    ...{ breakMinutes: null, fuel: null, limits: { rain: 0, temperature: 5, gusts: 60 } },
+    roads: { curviness: "most", motorways: false, tolls: true, unpaved: false },
+  };
+  const own = {
+    ...{ name: "Klausen", publicName: "Klausen", end: null, privatePlaces: [], notes: [] },
+    waypoints: [{ name: "Klausen", position: [8.85, 46.87], isPublic: true }],
+  };
+  const saved = {
+    ...{ id: "one", name: "Klausen", isFavourite: true, loaded: at("08:40"), hash: null },
+    found: answerWith(rideWith("own", at("08:00"), at("11:00"))),
+    plan: { own, ride },
+  };
+  await page.addInitScript(
+    (saved) => localStorage.setItem("dryline-rides", JSON.stringify([saved])),
+    saved,
   );
-  answer();
-  await expect(row).toContainText(/day \d+: /);
-  expect(await top()).toBe(before);
-  expect(await shifted(page)).toBe(shiftedBefore);
-  await checkAccessibility(page, "form with a saved ride");
+  await page.goto("/");
+  const row = page.locator("#saved-title");
+  await expect(row).toBeVisible();
+  expect(
+    (await page.locator("#start").boundingBox())!.y + 48,
+    "the start is not on the first screen",
+  ).toBeLessThan(page.viewportSize()!.height);
   await row.focus();
   await page.keyboard.press("Enter");
-  await expect(
-    page.getByRole("button", { name: /Check first: ice possible/ }).first(),
-  ).toBeVisible();
   await checkAccessibility(page, "saved rides");
+  expect(count, "asked for days before a ride is opened").toBe(0);
+  await press(page, page.getByRole("button", { name: /^Klausen/ }), page.locator("#own-title"));
+  const days = page.getByRole("group", { name: "This ride on each day" }).getByRole("button");
+  await expect(days).toHaveCount(5);
+  await expect(page.getByText("Calculated again since you opened it.")).toBeVisible();
+  await page.waitForTimeout(700); // Later, the browser blames the page.
+  const top = async () => (await page.locator(".facts").first().boundingBox())!.y;
+  const [before, shiftedBefore] = [await top(), await shifted(page)];
+  answer();
+  await expect(days.nth(1)).toContainText("Rain");
+  await expect(days.nth(2)).toContainText("Ice possible");
+  expect(await top()).toBe(before);
+  expect(await shifted(page)).toBe(shiftedBefore);
+  await checkAccessibility(page, "saved ride with its days");
+  await days.nth(3).focus();
+  await page.keyboard.press("Enter");
+  await expect(days.nth(3)).toHaveAttribute("aria-pressed", "true");
+  await expect(days.nth(3)).toBeFocused();
+  await page.reload();
+  await row.press("Enter");
   await press(page, page.getByRole("button", { name: /^Delete / }).last(), page.locator("#ride"));
   expect(wrong).toEqual([]);
 });
@@ -892,7 +922,7 @@ test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page
   );
   await page.goto(link);
   await expect(page.locator("#shared-title")).toBeFocused(); // The ride before has the same button.
-  const update = named("On the way? Check from here");
+  const update = named("Check from here");
   await expect(update).toBeEnabled();
   isOpened.is = isFailing = true;
   await press(page, update, title);
