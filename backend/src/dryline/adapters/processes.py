@@ -8,19 +8,25 @@ import multiprocessing
 import os
 import signal
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from concurrent.futures.process import BrokenProcessPool
 from itertools import count
 from multiprocessing.connection import Connection
+from multiprocessing.process import BaseProcess
 from multiprocessing.synchronize import Lock
 from pathlib import Path
 from typing import Any
 
 from dryline.adapters.heights import HeightReader
 from dryline.adapters.valhalla import ValhallaRouter
+from dryline.adapters.ways import WithKeptWays, calculate, file_for
+from dryline.core.ahead import starts, usual_pairs
+from dryline.core.content import KnownStatus, Pass
 from dryline.core.planning import Suggestions
+from dryline.core.routing import Point
 from dryline.logs import set_up_logs
+from dryline.mappackage.border import read_border
 from dryline.mappackage.places import read_towns
 from dryline.planner import HereGenerator
 
@@ -28,6 +34,7 @@ log = logging.getLogger(__name__)
 
 # In each helper process
 _generator: HereGenerator
+_router: WithKeptWays
 _early: Connection  # Rides that are ready before the others, with the number of their search
 _sending: Lock
 
@@ -45,15 +52,15 @@ def become_helper() -> None:
     threading.Thread(target=wait, daemon=True).start()
 
 
-def _start(package: Path, early: Connection, sending: Lock) -> None:
+def _start(package: Path, ways: Path, early: Connection, sending: Lock) -> None:
     become_helper()
     signal.signal(signal.SIGINT, signal.SIG_IGN)  # The app stops its helpers itself.
     heights = HeightReader.from_package(package)
-    router = ValhallaRouter(package / "tiles.tar", at_once=1)
-    global _generator, _early, _sending
+    global _generator, _router, _early, _sending
+    _router = WithKeptWays(ValhallaRouter(package / "tiles.tar", at_once=1), ways)
     _early, _sending = early, sending
     _generator = HereGenerator(
-        router, lambda point: heights.height(point.lon, point.lat), read_towns(package)
+        _router, lambda point: heights.height(point.lon, point.lat), read_towns(package)
     )
 
 
@@ -62,12 +69,36 @@ def _generate(number: int | None, *asked: Any, **options: Any) -> Suggestions:
         with _sending:
             _early.send((number, some))
 
+    _router.look_again()
     return _generator(*asked, **options, first=None if number is None else send)
 
 
+def _calculate_ahead(
+    package: Path,
+    ways: Path,
+    passes: Mapping[str, Pass],
+    statuses: Mapping[str, KnownStatus],
+    road_places: tuple[Point, ...],
+) -> None:
+    become_helper()
+    signal.signal(signal.SIGINT, signal.SIG_IGN)
+    os.nice(19)  # Riders come first (QR3).
+    heights = HeightReader.from_package(package)
+
+    def height(point: Point) -> float | None:
+        return heights.height(point.lon, point.lat)
+
+    froms = starts(read_border(package))
+    pairs = usual_pairs(passes, statuses, road_places, froms, height)
+    calculate(ways, pairs, ValhallaRouter(package / "tiles.tar", at_once=1))
+
+
 class ProcessGenerator:
-    def __init__(self, package: Path, at_once: int) -> None:
+    def __init__(self, package: Path, at_once: int, kept: Path) -> None:
+        """`kept` is a folder for the ways that are calculated ahead."""
         self._package = package
+        self._ways = file_for(kept, package)
+        self._ahead: BaseProcess | None = None
         self._at_once = at_once
         self._lock = threading.Lock()
         self._numbers = count()
@@ -78,7 +109,7 @@ class ProcessGenerator:
         # Not forked, because this process already has threads.
         context = multiprocessing.get_context("spawn")
         reader, self._writer = context.Pipe(duplex=False)
-        started = self._package, self._writer, context.Lock()
+        started = self._package, self._ways, self._writer, context.Lock()
         pool = ProcessPoolExecutor(self._at_once, context, _start, started)
         threading.Thread(target=self._listen, args=(reader,), name="early", daemon=True).start()
         for _ in range(self._at_once):
@@ -128,6 +159,27 @@ class ProcessGenerator:
                     self._pool = self._started()
             return self._pool.submit(_generate, *asked, **options).result()
 
+    def calculate_ahead(
+        self,
+        passes: Mapping[str, Pass],
+        statuses: Mapping[str, KnownStatus],
+        road_places: tuple[Point, ...],
+    ) -> None:
+        """The usual ways between these places, in a process of its own. Until they are ready,
+        searches calculate them as before (QR24). Again if the passes change.
+        """
+        self._stop_ahead()
+        asked = self._package, self._ways, passes, statuses, road_places
+        context = multiprocessing.get_context("spawn")
+        self._ahead = context.Process(target=_calculate_ahead, args=asked, daemon=True)
+        self._ahead.start()
+
+    def _stop_ahead(self) -> None:
+        if self._ahead:
+            self._ahead.terminate()
+            self._ahead.join()
+
     def close(self) -> None:
+        self._stop_ahead()
         self._pool.shutdown(cancel_futures=True)
         self._writer.send(None)

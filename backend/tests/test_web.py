@@ -30,6 +30,7 @@ from dryline.core.bans import Ban
 from dryline.core.closures import FEDRO, Closure, Closures, Disruption, NoClosures
 from dryline.core.content import (
     Content,
+    KnownStatus,
     Loop,
     Pass,
     PassStatus,
@@ -46,7 +47,7 @@ from dryline.core.routing import Engine, Leg, NoRouteError, Point, Roads, Router
 from dryline.core.weather import Cell, Forecast, Hour, Wind, cell_of, centre_of
 from dryline.logs import set_up_logs
 from dryline.mappackage.load import ensure_package
-from dryline.planner import USUAL_ROADS, Found, Planner
+from dryline.planner import USUAL_ROADS, Ahead, Found, Planner
 from dryline.web import (
     GENERATED_AT_ONCE,
     MOST_WAITING,
@@ -149,6 +150,7 @@ def a_planner(
     show_drafts: bool = False,
     stations: Sequence[Station] = (),
     places: Sequence[Place] = (),
+    calculate_ahead: Ahead | None = None,
 ) -> Planner:
     return Planner(
         router,
@@ -162,6 +164,7 @@ def a_planner(
         show_drafts=show_drafts,
         horizon=lambda asked: [(0.0, -90.0)] * len(asked),
         towns=[Town("Zürich", Point(8.54, 47.38), 2), Town("Chur", Point(9.53, 46.85), 1)],
+        calculate_ahead=calculate_ahead,
     )
 
 
@@ -888,6 +891,20 @@ def test_c8_new_content_that_could_not_be_calculated_is_tried_again() -> None:
         planner.refresh()
     assert planner.refresh() is True
     assert planner.refresh() is False
+
+
+def test_qr2_the_usual_ways_are_calculated_at_the_start_and_for_new_content() -> None:
+    asked: list[tuple[dict[str, Pass], dict[str, KnownStatus], tuple[Point, ...]]] = []
+    closed = PassStatus("closed", "https://x.ch", date.today())
+    planner = a_planner(
+        FakeRouter(),
+        FakeContent(content(), content(status=closed)),
+        calculate_ahead=lambda *all_of_it: asked.append(all_of_it),
+    )
+    assert [known["klausen"].state for _, known, _ in asked] == ["unknown"]
+    planner.refresh()
+    planner.refresh()  # Nothing is new.
+    assert [known["klausen"].state for _, known, _ in asked] == ["unknown", "closed"]
 
 
 TOMORROW = (date.today() + timedelta(days=1)).isoformat()
