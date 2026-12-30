@@ -63,7 +63,8 @@ async function checkAccessibility(page: Page, screen: string) {
     }, theme);
     expect.soft(problems, `${screen}, ${theme}`).toEqual([]);
   }
-  expect.soft(await shifted(page), `something moves on ${screen}`).toBe(before);
+  const moved = await page.evaluate(() => (window as unknown as { moved: string }).moved);
+  expect.soft(await shifted(page), `something moves on ${screen}, last: ${moved}`).toBe(before);
   const isWider = await page.evaluate(() => document.documentElement.scrollWidth > innerWidth);
   expect.soft(isWider, `${screen} is wider than the window`).toBe(false);
 }
@@ -74,14 +75,23 @@ const shifted = (page: Page) =>
 
 function watchShifts(page: Page) {
   return page.addInitScript(() => {
-    const all = window as unknown as { shifted: number };
-    all.shifted = 0;
+    const all = window as unknown as { shifted: number; moved: string };
+    [all.shifted, all.moved] = [0, "nothing"];
     new PerformanceObserver((list) => {
       for (const one of list.getEntries() as unknown as Shift[])
-        if (!one.hadRecentInput) all.shifted += one.value; // Otherwise the rider did it.
+        if (!one.hadRecentInput) {
+          all.shifted += one.value; // Otherwise the rider did it.
+          all.moved = one.sources
+            .map(({ node, previousRect: from, currentRect: to }) => {
+              const text = node?.textContent?.trim().slice(0, 40);
+              return `${node?.nodeName} "${text}" from ${from.y} to ${to.y}`;
+            })
+            .join(", ");
+        }
     }).observe({ type: "layout-shift" });
     interface Shift extends PerformanceEntry {
       hadRecentInput: boolean;
+      sources: { node: Node | null; previousRect: DOMRect; currentRect: DOMRect }[];
       value: number;
     }
   });
@@ -114,6 +124,7 @@ test("qr17 a ride from the search to a shared link", async ({ page, context }) =
   const list = page.locator("section[aria-labelledby=loops-title] > ul");
   const top = async () => (await list.boundingBox())?.y;
   await expect(page.locator(".holder").first()).toBeVisible();
+  await expect(title("loops")).toBeInViewport(); // The button was below the list.
   const [before, shiftedBefore] = [await top(), await shifted(page)];
   await expect(page.locator(".holder")).toHaveCount(0);
   expect(await top(), "the list moves when the rides arrive").toBe(before);
@@ -353,6 +364,8 @@ test("fr4 the waypoints keep their place when the ride is calculated again", asy
   const top = async () => (await list.boundingBox())!.y;
   const change = async (button: Locator) => {
     await button.focus();
+    // At the edge, the page would follow the focus to the next row.
+    await button.evaluate((one) => one.scrollIntoView({ block: "center" }));
     const before = await top();
     await page.keyboard.press("Enter");
     await expect(ride).toHaveAttribute("aria-busy", "true");
@@ -363,9 +376,20 @@ test("fr4 the waypoints keep their place when the ride is calculated again", asy
       "focus",
     ).not.toBeNull();
   };
+  const rows = list.locator(".name");
+  // The buttons of a waypoint move no row.
+  const places = () => rows.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().y));
+  await rows.first().focus();
+  const placesBefore = await places();
+  await page.keyboard.press("Enter");
+  await expect(rows.first()).toHaveAttribute("aria-expanded", "true");
+  expect(await places()).toEqual(placesBefore);
+  await checkAccessibility(page, "waypoints, one of them chosen");
   await change(named(/^Move waypoint 1\b.* down/));
   await expect(page.getByText(/^Calculated again/)).toBeAttached();
-  await change(named(/^Remove waypoint 1\b/));
+  await expect(rows.nth(1)).toHaveAttribute("aria-expanded", "true");
+  await change(named(/^Remove waypoint 2\b/));
+  await rows.first().press("Enter");
   isWrong = true;
   await change(named(/^Remove waypoint 1\b/));
   await expect(page.getByRole("alert")).toBeInViewport({ ratio: 1 });

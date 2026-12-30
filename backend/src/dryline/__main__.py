@@ -19,7 +19,7 @@ from dryline.core.closures import Closures, NoClosures
 from dryline.logs import set_up_logs
 from dryline.mappackage.border import read_border
 from dryline.mappackage.load import ensure_package
-from dryline.mappackage.places import read_places, stations_of
+from dryline.mappackage.places import read_places, read_towns, stations_of
 from dryline.planner import Planner
 from dryline.settings import Settings, SettingsError
 from dryline.web import GENERATED_AT_ONCE, create_app
@@ -78,6 +78,7 @@ def main() -> None:
                     [(point.lon, point.lat, direction) for point, direction in asked]
                 ),
                 grid=heights.packed(),
+                towns=read_towns(package),
             )
         except Exception:
             generator.close()  # The next try starts new ones.
