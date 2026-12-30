@@ -297,7 +297,7 @@ def many(host: str, seconds: float, per_second: float, days: list[str]) -> tuple
             f"{times[len(times) // 2]:.1f} s, 95% within {results[-1]:.1f} s, "
             f"slowest {times[-1]:.1f} s"
         )
-    known = 1 - outlooks.count("unknown") / max(1, len(outlooks))
+    known = sum(one != "unknown" for one in outlooks) / max(1, len(outlooks))
     print(
         f"All ready after {time.monotonic() - begin:.0f} s, {known:.0%} of the rides with weather"
     )
