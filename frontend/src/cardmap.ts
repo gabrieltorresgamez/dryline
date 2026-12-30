@@ -3,6 +3,7 @@ import type { Position } from "./api";
 // Plain colours, because MapLibre takes no others. The same on the light and on the dark map.
 export const ROUTE = "#ff4f00";
 export const OUTLINE = "#201515";
+export const OTHER_DARK = "#b5ae9f"; // The rides that aren't chosen, on the dark map
 
 const EDGE = 16; // Pixels around the ride, for the dot at the start
 const FINEST = 20; // Metres in one pixel, so that a very short ride still shows where it is
