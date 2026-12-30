@@ -28,6 +28,7 @@ export interface Copy {
   view?: "simple" | "full";
   panel?: number | null;
   passes?: string[];
+  start?: Start | null;
 }
 
 const MAX_FILE = 10_000_000; // Bytes. Browsers keep about 5 million characters.
@@ -85,6 +86,7 @@ const position: Check = (value) =>
   list(number, 2, 2)(value) && lon((value as Position)[0]) && lat((value as Position)[1]);
 const time = matches(/^([01]\d|2[0-3]):[0-5]\d$/);
 const start = { name: text, position };
+export const isStart = shape<Start>(start);
 
 const closure = { metres: number, updated: instant, is_part_time: flag };
 const part = shape<Part>({
@@ -304,6 +306,7 @@ const copy = shape<Copy>({
   view: maybe(oneOf("simple", "full")),
   panel: maybe(orNull(within(1, 10_000))),
   passes: maybe(list(matches(/^[a-z0-9-]{1,60}$/), 0, 1000)),
+  start: maybe(orNull(isStart)),
 });
 
 /** Checks all of it, because a damaged ride would stay on the device (FR29, QR14). */

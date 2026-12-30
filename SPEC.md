@@ -101,7 +101,7 @@ User accounts, group voting, push alerts, in-app user reports, turn-by-turn navi
 | FR45 | Must | Share links carry a format version and stay under 4,000 characters. If a ride doesn't fit, the app offers the shared GPX instead. Damaged or outdated links give a clear message. |
 | FR36 | Should | The user sees when to leave home to reach the meeting point on time. This is not shared. |
 | FR50 | Could | The user can open a ride in Google Maps to check live traffic. The app first says that this sends the route to Google, and that Google may choose other roads. The ride starts at the meeting point if there is one, otherwise the user is told that their start location is included. |
-| FR29 | Should | The user can save favourites, bike details, and preferences on their device, and export or delete them. The user can also load an exported copy again. |
+| FR29 | Should | The user can save favourites, bike details, and preferences on their device, and export or delete them. The last start is kept there too. The user can also load an exported copy again. |
 | FR30 | Should | When opened, the app highlights favourites that meet the user's weather limits within the next 5 days. |
 | FR46 | Should | Saved and opened rides can be viewed offline, with their route, map area, and last forecast including its age. |
 
