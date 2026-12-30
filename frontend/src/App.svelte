@@ -59,9 +59,11 @@
     isKept,
     keep,
     keepPreferences,
+    keepStart,
     keepStamps,
     keepView,
     loadPreferences,
+    loadStart,
     loadRides,
     loadStamps,
     PASSPORT,
@@ -85,7 +87,7 @@
   import { aged, clock, dayAndClock, partAt } from "./weather";
 
   let view = $state<"form" | "loops" | "own" | "shared" | "trip">("form");
-  let start = $state<Start | null>(null);
+  let start = $state<Start | null>(loadStart());
   let end = $state<Start | null>(null);
   let kind = $state<Kind>("round");
   /** The ids of the passes for a round trip over them (FR62). */
@@ -351,10 +353,12 @@
     keepView(isSimple); // From now on, it isn't the first visit.
   }
 
+  const EXAMPLE: Start = { name: "Zürich main station", position: [8.5402, 47.3782] };
+
   /** A normal search. Nothing of it is kept as the rider's own settings. */
   async function showExample() {
     keepView(isSimple);
-    const start = { name: "Zürich main station", position: [8.5402, 47.3782] as Position };
+    const start = EXAMPLE;
     const { riding, roads, limits } = DEFAULT_PREFERENCES;
     const { date, leave, back } = tomorrow();
     const times = { date, leave, back, maxRidingMinutes: riding, breakMinutes: null };
@@ -605,6 +609,7 @@
     stamps = loadStamps();
     hasPreferences = isKept();
     entries = { ...entries, ...loadPreferences() };
+    if (copy.start && !own) start = loadStart();
     panelWidth = loadPanel();
     showView(loadView());
     isWelcome = false;
@@ -615,6 +620,7 @@
     wipes++;
     told = "";
     dropEverything();
+    start = null;
     rides = [];
     stamps = [];
     hasPreferences = false;
@@ -1504,6 +1510,8 @@
               onsubmit={(asked, isSurprise) => {
                 if (keepPreferences(entries)) hasPreferences = true;
                 keepView(isSimple); // As above
+                // A ride that is open can start where someone else wants to meet.
+                if (!own && asked.start.name !== EXAMPLE.name) keepStart(asked.start);
                 if (asked.fuel && !ride?.fuel) wantsPlaces = null; // A new range shows them again.
                 void (own ? update(asked) : find({ ...asked, ...included }, isSurprise));
               }}

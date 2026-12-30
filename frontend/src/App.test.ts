@@ -16,7 +16,15 @@ import { isoDate } from "./format";
 import { gpx, readGpx, thin } from "./gpx";
 import { fromLink, type Shared, toLink } from "./link";
 import { PASSES, toPassportLink } from "./passport";
-import { DEFAULT_PREFERENCES, everything, loadPreferences, loadRides, loadStamps } from "./saved";
+import {
+  DEFAULT_PREFERENCES,
+  everything,
+  keepStart,
+  loadPreferences,
+  loadRides,
+  loadStamps,
+  loadStart,
+} from "./saved";
 import { aged, conditions, degrees, rainRange, sunAlong } from "./weather";
 import { brief } from "./warnings";
 
@@ -1651,6 +1659,7 @@ test("FR22, FR25: neither a file nor deleting everything changes the choice", as
   await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
   await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
   await press("Change");
+  await chooseZurich(); // The start is gone too.
   await press("Find rides"); // As the list just said
   expect(await lastChoice(4)).toEqual({ unknown: true, closed: false });
 });
@@ -3246,7 +3255,7 @@ test("FR29: a ride and then everything can be deleted, after asking once", async
   expect(screen.queryByRole("region", { name: "Your rides" })).toBeNull();
 });
 
-test("FR1, FR29: the settings are there again the next time, but not the start and times", async () => {
+test("FR1, FR29: the settings and the start are there again the next time, but not the times", async () => {
   vi.useFakeTimers({ toFake: ["Date"], now: Date.parse("2026-12-28T10:10+01:00") });
   localStorage.setItem("dryline-preferences", '{"leave":"07:15","back":"12:00","riding":300}');
   const value = (label: string) => screen.getByLabelText<HTMLInputElement>(label).value;
@@ -3261,8 +3270,56 @@ test("FR1, FR29: the settings are there again the next time, but not the start a
   cleanup();
   render(App);
   expect(all()).toEqual(["2026-12-28", "11:00", "16:30", "240"]);
-  expect(screen.getByRole<HTMLInputElement>("combobox", { name: "Start" }).value).toBe("");
+  expect(startField().value).toContain("Zürich");
+  expect(sent("/api/suggestions")).toHaveLength(1); // Nothing is asked before the rider searches.
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(2));
+  expect(sent("/api/suggestions")[1].start).toEqual({ lon: 8.54, lat: 47.38 });
+  await fireEvent.click(await screen.findByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Delete everything", hidden: true }));
+  await fireEvent.click(screen.getByRole("button", { name: "Yes, delete it all", hidden: true }));
+  expect(startField().value).toBe("");
   expect(JSON.stringify(localStorage)).not.toContain("Zürich");
+});
+
+const startField = () => screen.getByRole<HTMLInputElement>("combobox", { name: "Start" });
+
+test.each(['{"name":"Home"}', '{"name":"Home","position":[8.5,"x"]}', '"Home"', "{", "null"])(
+  "FR29: a damaged start leaves the field empty: %s",
+  (kept) => {
+    localStorage.setItem("dryline-start", kept);
+    render(App);
+    expect(document.body.textContent).toContain("Dryline"); // It starts
+    expect(document.querySelector<HTMLInputElement>("#start")!.value).toBe("");
+  },
+);
+
+test("FR29: only the start of the rider's own search is kept, and a copy brings it back", async () => {
+  localStorage.clear();
+  render(App);
+  await fireEvent.click(screen.getByRole("button", { name: "See an example from Zürich" }));
+  await screen.findByRole("heading", { name: "One ride fits your day" });
+  await fireEvent.click(screen.getByRole("button", { name: "Change" }));
+  await fireEvent.click(screen.getByRole("button", { name: "Find rides" }));
+  await vi.waitFor(() => expect(sent("/api/suggestions")).toHaveLength(2));
+  expect(localStorage.getItem("dryline-start")).toBeNull();
+
+  // Where the device was, which is another place by the next visit
+  keepStart({ name: "Your location", position: [8.5, 47.3] });
+  expect(loadStart()).toEqual({ name: "Your last location", position: [8.5, 47.3] });
+  const copy = everything();
+  keepStart({ name: "Elsewhere", position: [7.5, 47.2] });
+  cleanup();
+  render(App);
+  expect(document.querySelector<HTMLInputElement>("#start")!.value).toBe("Elsewhere");
+  await load(copy);
+  await screen.findByText(/^Added 0 rides/);
+  expect(document.querySelector<HTMLInputElement>("#start")!.value).toBe("Your last location");
+  const { start, ...older } = JSON.parse(copy);
+  expect(start.name).toBe("Your last location");
+  await load(JSON.stringify(older));
+  await vi.waitFor(() => expect(screen.getByText(/^Added 0 rides/)).toBeTruthy());
+  expect(loadStart()?.name).toBe("Your last location");
 });
 
 const STATIONS: Loop["places"] = [
