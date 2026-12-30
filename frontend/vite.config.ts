@@ -43,7 +43,7 @@ function serviceWorker(): Plugin {
 export default defineConfig({
   plugins: [svelte(), svelteTesting(), serviceWorker()],
   server: { proxy: { "/api": "http://127.0.0.1:8000" } },
-  build: { rolldownOptions: { input: ["index.html", "privacy.html"] } },
+  build: { rolldownOptions: { input: ["index.html", "privacy.html", "sources.html"] } },
   // As the app counts days. On a machine in UTC, it is still yesterday after midnight.
   test: {
     environment: "jsdom",

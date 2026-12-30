@@ -1890,14 +1890,26 @@ test("without a map, the rest still works", async () => {
   expect(await screen.findByText(/map can't be loaded/)).toBeTruthy();
 });
 
-test("FR47, C3, C10: notices, credits, and the source code", () => {
-  render(App);
-  expect(text(screen.getByText(/planning aid/))).toContain("Don't use it while riding");
-  const target = (name: string) => screen.getAllByRole("link", { name })[0]!.getAttribute("href");
-  expect(target("© OpenStreetMap contributors")).toBe("https://www.openstreetmap.org/copyright");
-  expect(target("CC BY-SA 4.0")).toContain("by-sa/4.0");
-  expect(target("Source code")).toBe("/api/source");
-});
+test.each(["simple", "full"])(
+  "FR47, FR52, C3, C10: the notice is always there in the %s view, with links",
+  (view) => {
+    localStorage.setItem("dryline-view", JSON.stringify(view));
+    render(App);
+    const notice = screen.getByText(/planning aid/);
+    expect(text(notice)).toContain("Don't use it while riding");
+    expect(notice.closest("details, [hidden], .hidden")).toBeNull();
+    // In a new tab, so that a search isn't lost. Screen readers say so.
+    for (const [name, page] of [
+      ["Sources and limits", "/sources"],
+      ["Privacy", "/privacy"],
+    ]) {
+      const link = screen.getByRole("link", { name: `${name}, opens in a new tab` });
+      expect([link.getAttribute("href"), link.getAttribute("target")]).toEqual([page, "_blank"]);
+    }
+    const code = screen.getByRole("link", { name: "Source code" });
+    expect(code.getAttribute("href")).toBe("/api/source");
+  },
+);
 
 function withForecast(changes: Partial<Forecast>, worst: Partial<Part> = {}) {
   const forecast = {
@@ -2010,8 +2022,8 @@ test("QR7: names the source, the time, and an old forecast", async () => {
   expect(text((await screen.findByText("Old forecast.")).closest("p")!)).toContain(
     "from Saturday 3 July, 08:00",
   );
-  expect(screen.getByRole("link", { name: "Weather data by Open-Meteo.com" })).toBeTruthy();
-  expect(screen.getByRole("link", { name: "MeteoSwiss" })).toBeTruthy();
+  // All credits are on the page about the sources (C3), which the backend's tests check.
+  expect(screen.getAllByRole("link", { name: "Open-Meteo" })[0]).toBeTruthy();
 });
 
 test("QR9: says when there is no forecast at all, and shows no empty table", async () => {
@@ -2517,14 +2529,13 @@ test("QR19: a forecast that gets old just before or during the question is confi
   clock.mockRestore();
 });
 
-test("QR9: says when closed roads aren't checked, and names the source when they are", async () => {
+test("QR9: says when closed roads aren't checked, and when they were", async () => {
   await findLoops();
   await openLoop();
   const line = () => text(screen.getByText(/· Clos/));
   expect(line()).toContain(
     "Forecast Saturday 3 July, 08:00 (Open-Meteo) · Closures Saturday 3 July, 08:00",
   );
-  expect(screen.getByText(/Federal Roads Office \(FEDRO\) Traffic Data Platform/)).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Back to the list" }));
   answers["/api/suggestions"] = () => Response.json({ ...FOUND, closures_checked: null });
   await fireEvent.click(screen.getByRole("button", { name: "Change" }));
@@ -2555,7 +2566,7 @@ test("C4: links to the notices of the host if they are set", async () => {
   render(App);
   const link = await screen.findByRole("link", { name: "Legal notice" });
   expect(link.getAttribute("href")).toBe("https://example.org/l");
-  expect(screen.getByRole("link", { name: "Privacy" }).getAttribute("href")).toBe("/privacy");
+  expect(screen.getByRole("link", { name: /^Privacy/ }).getAttribute("href")).toBe("/privacy");
 });
 
 /** The rider's own ride, and what the server makes of a shared one. */
