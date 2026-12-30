@@ -2216,13 +2216,13 @@ def test_fr62_fr56_the_days_are_only_for_the_directions_in_the_list(
         "sattel": Pass("sattel", "Sattel", Point(8.62, 47.29), OPEN_NOW),
     }
     store = replace(base, passes=base.passes | others)
-    with TestClient(an_app(tmp_path, HourRouter, store)) as client:
+    with TestClient(an_app(tmp_path, HourRouter, store, stations=GRID)) as client:
         until_ready(client)
-        asked = RIDE | {"passes": ["furka", "sattel"], "days": days_from(3)}
+        asked = RIDE | {"passes": ["furka", "sattel", "klausen"], "days": days_from(3)}
         answer = client.post("/api/generated", json=asked).json()
     assert answer["best_days"]
     listed = [[(stop["lon"], stop["lat"]) for stop in one["waypoints"]] for one in answer["loops"]]
     assert sorted([(p.lon, p.lat) for p in stops[1:-1]] for stops in rated[0]) == sorted(listed)
-    assert len(known[0]) == len(listed)
+    assert len(known[0]) == len(listed) > 1
     for legs, places in known[0].values():  # Each with its own places for the forecast
         assert places == tuple(spots(legs, lambda _: 400.0))
