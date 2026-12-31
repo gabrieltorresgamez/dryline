@@ -524,6 +524,86 @@ test("fr4 the waypoints keep their place when the ride is calculated again", asy
   expect(wrong).toEqual([]);
 });
 
+test("fr25 fr50 qr6 qr19 the ways to navigate are in a menu, in one calm row", async ({ page }) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  const isPhone = page.viewportSize()!.width < 640;
+  // The narrowest panel
+  await page.addInitScript(() => localStorage.setItem("dryline-panel", "320"));
+  await search(page, true);
+  await page.click("#show-unknown");
+  await expect(page.locator(".holder").first()).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await press(page, page.locator("[id^=open-]").first(), page.locator("#loop-title"));
+  if (!isPhone) expect((await page.locator(".side").boundingBox())!.width).toBeLessThan(322);
+  const named = (name: string | RegExp) => page.getByRole("button", { name });
+  const row = page.locator(".more > button");
+  const isRow = async (names: string[]) => {
+    await expect(row).toHaveText(names);
+    const boxes = await row.evaluateAll((all) =>
+      all.map((one) => {
+        const { y, width, height } = one.getBoundingClientRect();
+        return { y, isBig: width >= 48 && height >= 48, isCut: one.scrollWidth > one.clientWidth };
+      }),
+    );
+    expect(new Set(boxes.map(({ y }) => y)).size, "rows").toBe(1);
+    expect(boxes.every(({ isBig, isCut }) => isBig && !isCut)).toBe(true);
+  };
+  await isRow([...(isPhone ? [] : ["Share"]), "Navigate", "Save"]);
+
+  const button = named("Navigate");
+  const menu = page.getByRole("group", { name: "Navigate" });
+  const isInside = async () => {
+    const [box, at] = [(await menu.boundingBox())!, (await button.boundingBox())!];
+    const { width, height } = page.viewportSize()!;
+    expect(box.x >= 0 && box.y >= 0).toBe(true);
+    expect(box.x + box.width <= width && box.y + box.height <= height).toBe(true);
+    expect(box.y + box.height <= at.y || box.y >= at.y + at.height, "covers its button").toBe(true);
+  };
+  await expect(menu).toBeHidden();
+  await press(page, button, button);
+  await expect(menu).toBeVisible();
+  await isInside();
+  await checkAccessibility(page, "menu to navigate");
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+
+  await page.keyboard.press("Enter");
+  await page.keyboard.press("Tab");
+  await expect(named(/^Google Maps/)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.locator("#open-title")).toBeFocused();
+  await expect(menu).toBeHidden();
+  await expect(page.getByText("Google gets this route.")).toBeVisible();
+  await press(page, named("Cancel"), button);
+
+  await page.keyboard.press("Enter");
+  await press(page, named(/^GPX file/), page.locator("#save-title"));
+  const file = page.waitForEvent("download");
+  await press(page, named("I understand, save it"), button);
+  expect((await file).suggestedFilename()).toMatch(/\.gpx$/);
+
+  // By mouse or finger too, which doesn't give a button the focus in each browser
+  await button.click();
+  await isInside();
+  await named(/^GPX file/).click();
+  await expect(page.locator("#save-title")).toBeFocused();
+  await press(page, named("Cancel"), button);
+  await button.click();
+  await page.locator("#loop-title").click();
+  await expect(menu).toBeHidden();
+
+  await named("Save on this device").click();
+  await isRow([...(isPhone ? [] : ["Share"]), "Navigate", "Saved"]);
+  const title = page.locator(".title");
+  const { height } = (await title.boundingBox())!;
+  await press(page, named("Edit waypoints"), page.locator("#own-title"));
+  await expect(named("Edit waypoints")).toHaveCount(0);
+  expect((await title.boundingBox())!.height, "the title changes its height").toBe(height);
+  expect(wrong).toEqual([]);
+});
+
 test("fr14 a tap right after the order changed opens no other ride", async ({ page }) => {
   const wrong = await prepare(page);
   // The ride picked by hand comes first, and falls behind the others.
@@ -976,6 +1056,9 @@ test("fr20 at a stop, the answer comes slowly, and nothing moves", async ({ page
       });
       expect(lines, "lines of a button").toBe(1);
     }
+    const others = page.locator(".more > button");
+    const rows = await others.evaluateAll((all) => all.map((one) => one.getBoundingClientRect().y));
+    expect(new Set(rows).size, "rows of the others").toBe(1);
     const { width, y } = (await main.boundingBox())!;
     if (page.viewportSize()!.width < 640)
       expect(y, "beside the map").toBe((await page.locator("#show-map").boundingBox())!.y);
