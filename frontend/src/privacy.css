@@ -1,18 +1,42 @@
 main {
   display: grid;
   gap: var(--space-4);
-  max-width: 42rem;
+  max-width: 40rem;
   margin: 0 auto;
   padding: var(--space-6) var(--gutter);
 }
 
+.theme-select {
+  position: relative;
+  min-width: 0;
+}
+
+.theme-select select {
+  width: auto;
+  padding-right: var(--space-8);
+  appearance: none;
+  cursor: pointer;
+}
+
+.theme-select svg {
+  position: absolute;
+  top: calc(50% - 0.5rem);
+  right: var(--space-2);
+  width: 1rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
 h1 {
-  font: var(--text-title);
+  font: var(--text-section);
 }
 
 h2 {
   margin-top: var(--space-5);
-  font: var(--text-heading-sm);
+  font: var(--text-title);
 }
 
 ul {

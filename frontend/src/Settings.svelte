@@ -144,7 +144,7 @@
     width: min(22rem, calc(100vw - 2 * var(--gutter)));
     margin: 0;
     padding: var(--space-4);
-    border: 1px solid var(--border);
+    border: 1px solid var(--hairline);
     border-radius: var(--radius);
     background: var(--surface-raised);
     box-shadow: var(--elevation-2);
@@ -196,7 +196,7 @@
 
   #copy:focus-visible + label {
     outline: 2px solid var(--accent);
-    outline-offset: 2px;
+    outline-offset: 3px;
   }
 
   .actions {

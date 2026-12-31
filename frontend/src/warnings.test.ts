@@ -93,3 +93,8 @@ test.each([
     expect(contrast(edge, set.canvas!)).toBeGreaterThan(line);
   }
 });
+
+test("QR6: links inside warnings keep ink contrast instead of orange link colour", () => {
+  const css = readFileSync("src/Warning.svelte", "utf8");
+  expect(css).toMatch(/\.warning\s+:global\(a\)\s*\{[^}]*color:\s*inherit/);
+});

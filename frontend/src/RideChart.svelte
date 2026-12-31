@@ -610,12 +610,6 @@
     border: 0;
   }
 
-  .readout dt {
-    font-size: 0.75rem;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-  }
-
   .readout dd {
     margin: 0;
   }
