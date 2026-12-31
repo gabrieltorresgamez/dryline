@@ -6,13 +6,14 @@
     Map,
     Marker,
     Popup,
+    PositionAnchor,
     StyleSpecification,
   } from "maplibre-gl";
   import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
   import type { Loop, PassStatus, Position, RainPicture, Start, Waypoint } from "./api";
-  import { OUTLINE, ROUTE } from "./cardmap";
+  import { OTHER_DARK, OUTLINE, ROUTE } from "./cardmap";
   import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
   import { isLink, kilometres, reasons } from "./format";
   import { LAST_ZOOM } from "./offline";
@@ -79,7 +80,6 @@
   } = $props();
 
   const OTHER = "#605d52";
-  const OTHER_DARK = "#b5ae9f";
   const PLATE = "#fffefb";
   const SIGNS = ["fuel", "rest", "fill"];
   const OFFERED = ["offered-outline", "offered"];
@@ -404,10 +404,22 @@
       map!.getCanvas().focus();
     });
     question?.remove();
-    question = new PopupClass!({ closeButton: false, offset: 14 })
-      .setLngLat([its[0]!.lon, its[0]!.lat])
+    const at: Position = [its[0]!.lon, its[0]!.lat];
+    question = new PopupClass!({ closeButton: false, offset: 14, anchor: sideOf(at) })
+      .setLngLat(at)
       .setDOMContent(box)
       .addTo(map!);
+  }
+
+  /**
+   * Which side of its box touches the place, so that the box is where there is more room. MapLibre
+   * would choose again whenever the map comes to rest, and then the box can jump.
+   */
+  function sideOf(at: Position): PositionAnchor {
+    const { x, y } = map!.project(at);
+    const { clientWidth: width, clientHeight: height } = container;
+    const side = x < width / 3 ? "-left" : x > (width * 2) / 3 ? "-right" : "";
+    return `${y < (covered + height) / 2 ? "top" : "bottom"}${side}`;
   }
 
   /** The letter that road signs use, on a plate. Where to fill up is the other way round. */
@@ -438,6 +450,7 @@
     theme!.signs(map, isDark, SIGNS);
     for (const kind of SIGNS) map.updateImage(kind, sign(kind));
     map.setPaintProperty("others", "line-color", isDark ? OTHER_DARK : OTHER);
+    map.setPaintProperty("route-outline", "line-color", isDark ? PLATE : OUTLINE);
   });
 
   type Point = { x: number; y: number };
@@ -770,7 +783,7 @@
           open?.remove();
           element.focus();
         });
-        open = new PopupClass!({ closeButton: false, offset: 16 })
+        open = new PopupClass!({ closeButton: false, offset: 16, anchor: sideOf(at) })
           .setLngLat(at)
           .setDOMContent(text)
           .addTo(target);

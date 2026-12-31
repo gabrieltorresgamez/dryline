@@ -49,7 +49,7 @@ function change(id: string, type: string, property: string): (from: Hsl) => Hsl 
       s < 0.2 || id.startsWith("hillshade")
         ? [18, 0.13, Math.max(0.03, 0.16 - (0.99 - l) * 0.55)]
         : [h, s * 0.6, l * 0.32];
-  if (/fill$/.test(id)) return ([h, s, l]) => [h, s * 0.35, l * 0.37]; // Roads
+  if (/fill$/.test(id)) return ([h, s, l]) => [h, s * 0.35, l * 0.24]; // Roads
   if (/road_casing$/.test(id)) return ([h, s]) => [h, s * 0.3, 0.07];
   return ([h, s, l]) => [h, s * 0.6, 0.72 - 0.45 * l];
 }

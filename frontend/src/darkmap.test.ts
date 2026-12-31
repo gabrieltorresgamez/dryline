@@ -1,6 +1,6 @@
 import type { LayerSpecification, Map, StyleSpecification } from "maplibre-gl";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { ROUTE } from "./cardmap";
+import { OTHER_DARK, ROUTE } from "./cardmap";
 import { calm, darkColours, darkRain, GROUND, mapTheme, rainPaint, themed } from "./darkmap.svelte";
 import recorded from "./lightbasemap.test.json"; // From swisstopo on 27 December 2026
 import { DARKEST, HEIGHT, paint, UNKNOWN, WIDTH } from "./shadows";
@@ -59,6 +59,18 @@ test("QR6: on the dark map, all text has a contrast of 4.5 and the route one of 
   for (const { id, name, dark } of darkColours(LAYERS)!)
     if (name === "fill-color" && !id.startsWith("hachure"))
       for (const area of inside(dark)) expect(light(over(numbers(area), ground))).toBeLessThan(0.1);
+});
+
+test("QR6: on the roads of the dark map, the chosen ride has a contrast of 3 and the others one of 4.5", () => {
+  const roads = darkColours(LAYERS)!
+    .filter(({ id, name }) => /fill$/.test(id) && name === "line-color")
+    .flatMap(({ dark }) => inside(dark).map(numbers))
+    .filter(([, , , alpha]) => alpha === 1);
+  expect(roads.length).toBeGreaterThan(10);
+  for (const road of roads) {
+    expect(contrast(hex(OTHER_DARK), road), `${road}`).toBeGreaterThan(4.5);
+    expect(contrast(hex(ROUTE), road), `${road}`).toBeGreaterThan(3);
+  }
 });
 
 test("QR6: the dark map stays readable if swisstopo renames its layers or leaves a colour out", () => {
