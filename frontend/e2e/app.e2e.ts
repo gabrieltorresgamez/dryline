@@ -621,6 +621,14 @@ test("fr25 fr50 qr6 qr19 the ways to navigate are in a menu, in one calm row", a
 
   await named("Save on this device").click();
   await isRow([...(isPhone ? [] : ["Share"]), "Navigate", "Saved"]);
+  // The system fonts of some devices are wider.
+  const space = (width: string) =>
+    row.evaluateAll((all: HTMLElement[], width) => {
+      for (const one of all) one.style.letterSpacing = width;
+    }, width);
+  await space("0.05em");
+  await isRow([...(isPhone ? [] : ["Share"]), "Navigate", "Saved"]);
+  await space("");
   const title = page.locator(".title");
   const { height } = (await title.boundingBox())!;
   await press(page, named("Edit waypoints"), page.locator("#own-title"));

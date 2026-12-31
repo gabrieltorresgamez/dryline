@@ -2582,9 +2582,9 @@
       background: var(--canvas);
     }
 
-    /* Each row stays one, also in the narrowest panel. */
+    /* One row, also in the narrowest panel and with a wide font. They grow to fill it. */
     .more > :global(button) {
-      padding-inline: var(--space-2);
+      padding-inline: var(--space-1);
     }
 
     .more > :global(.primary) {
