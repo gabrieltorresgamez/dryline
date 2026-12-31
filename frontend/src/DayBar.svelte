@@ -205,7 +205,7 @@
 
   @media (hover: hover) and (pointer: fine) {
     .days button:hover:enabled {
-      background: var(--canvas);
+      background: var(--canvas) padding-box; /* Leaves the outline of the bar whole. */
     }
   }
 </style>
