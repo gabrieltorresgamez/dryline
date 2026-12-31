@@ -18,15 +18,18 @@
   more.addEventListener("change", applyTheme);
   window.applyTheme = applyTheme;
 
-  // Standalone pages (/privacy, /sources) carry a plain theme select, hidden until JS runs.
-  document.addEventListener("DOMContentLoaded", function () {
+  function readChoice() {
+    try {
+      return localStorage.getItem("theme") || "auto";
+    } catch (e) {
+      return "auto";
+    }
+  }
+
+  function wireSelect() {
     var select = document.querySelector("select[data-theme-select]");
     if (!select) return;
-    try {
-      select.value = localStorage.getItem("theme") || "auto";
-    } catch (e) {
-      select.value = "auto";
-    }
+    select.value = readChoice();
     var box = select.closest("[hidden]");
     if (box) box.hidden = false;
     select.addEventListener("change", function () {
@@ -37,5 +40,20 @@
       }
       applyTheme();
     });
+  }
+
+  // Keep open tabs (such as /sources or /privacy beside the app) on the same theme.
+  window.addEventListener("storage", function (event) {
+    if (event.key !== null && event.key !== "theme") return;
+    applyTheme();
+    var select = document.querySelector("select[data-theme-select]");
+    if (select) select.value = readChoice();
   });
+
+  // Standalone pages (/privacy, /sources) carry a plain theme select, hidden until JS runs.
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", wireSelect);
+  } else {
+    wireSelect();
+  }
 })();

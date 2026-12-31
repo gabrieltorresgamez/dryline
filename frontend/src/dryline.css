@@ -23,9 +23,7 @@
 }
 
 [data-theme="hc-light"] {
-  --danger: #fbdedb;
   --danger-line: #7f1610;
-  --caution: #fbeec4;
   --caution-line: #574200;
 }
 
