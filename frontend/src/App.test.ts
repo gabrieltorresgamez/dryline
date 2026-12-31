@@ -293,7 +293,7 @@ test("FR18, QR18: a ride starts with its numbers and all warnings, dangers first
     screen.getByText("Ice possible."),
     screen.getByText("Pass status unknown."),
     screen.getByText("No list of closed roads."),
-    screen.getByRole("button", { name: "Save GPX file" }),
+    screen.getByRole("button", { name: "Navigate" }),
     screen.getByRole("heading", { name: "Take with you" }),
     // Always in sight on a phone, so last for the keyboard.
     screen.getByRole("button", { name: "Map & weather" }),
@@ -1250,7 +1250,7 @@ test("FR35, C3: the stops of a made loop count as private, and need no credit", 
   const { stops } = sent("/api/shared-stops")[0];
   expect(stops.map((stop: { is_public: boolean }) => stop.is_public)).not.toContain(true);
   await fireEvent.click(screen.getByRole("button", { name: "Close" }));
-  await fireEvent.click(screen.getByRole("button", { name: "Save GPX file" }));
+  await navigate("GPX file");
   expect(saved).toHaveLength(1);
   expect(await saved[0]!.text()).not.toContain("CC BY-SA 4.0");
 });
@@ -1523,6 +1523,12 @@ function answerByChoice() {
 }
 const press = async (name: string | RegExp) =>
   fireEvent.click(await screen.findByRole("button", { name }));
+/** Through the menu. jsdom can't open it, so `app.e2e.ts` checks that it opens and closes. */
+async function navigate(name: "Google Maps" | "GPX file") {
+  const button = await screen.findByRole("button", { name: "Navigate" });
+  const menu = document.getElementById(button.getAttribute("popovertarget")!)!;
+  await fireEvent.click(within(menu).getByText(new RegExp(`^${name}`)));
+}
 const LEAVE_CLOSED = "Leave closed passes out";
 const LEAVE_UNKNOWN = "Leave unknown passes out";
 /** What the last search asked for, in both of its requests. */
@@ -1679,7 +1685,7 @@ test("FR21, QR19: a ride over closed passes says so on the ride, saved, shared, 
     "Furka, as of 26 December 2026; Susten, as of 26 December 2026. You can't ride there";
   expect(text(screen.getByText(/^Closed\.$/).closest(".warning")!)).toContain(says);
 
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
+  await navigate("GPX file");
   expect(saved).toHaveLength(0);
   expect(text(screen.getByRole("dialog"))).toContain(says);
   await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
@@ -1739,7 +1745,7 @@ test("QR19: a high road that nobody knows has to be confirmed before the export"
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [high] });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
+  await navigate("GPX file");
   expect(saved).toHaveLength(0);
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
   expect(text(dialog)).toContain("High road with unknown status");
@@ -2521,7 +2527,7 @@ test("QR19: a ride with warnings is saved only after they are confirmed", async 
   withForecast({}, { ice: true, temperature: -2 });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
+  await navigate("GPX file");
   expect(saved).toHaveLength(0);
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
   expect(text(dialog)).toMatch(/Danger: Ice possible.*Pass status unknown/);
@@ -2530,7 +2536,7 @@ test("QR19: a ride with warnings is saved only after they are confirmed", async 
   expect(dialog.querySelectorAll(".warning.caution svg.caution")).toHaveLength(1);
   await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(saved).toHaveLength(0);
-  await fireEvent.click(screen.getByRole("button", { name: "Save GPX file" }));
+  await navigate("GPX file");
   await fireEvent.click(screen.getByRole("button", { name: "I understand, save it" }));
   expect(saved).toHaveLength(1);
 });
@@ -2541,7 +2547,7 @@ test("FR25: a ride without warnings is saved at once", async () => {
     Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
+  await navigate("GPX file");
   expect(saved).toHaveLength(1);
   expect(saved[0]!.type).toBe("application/gpx+xml");
 });
@@ -2577,7 +2583,7 @@ test("QR19: a forecast that gets old just before or during the question is confi
   withForecast({ fetched: new Date().toISOString() }, { ice: true, temperature: -2 });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Save GPX file" }));
+  await navigate("GPX file");
   const dialog = screen.getByRole("dialog", { name: "Before you save this ride" });
   expect(document.activeElement?.id).toBe("save-title");
   expect(text(dialog)).not.toContain("Old forecast");
@@ -2848,13 +2854,13 @@ test("FR27, QR19: while sharing, only the title, the facts, and the panel are th
   answers["/api/generated"] = () => Response.json({ ...FOUND, loops: [made] });
   await findLoops();
   await openLoop();
-  await screen.findByRole("button", { name: "Save GPX file" });
+  await screen.findByRole("button", { name: "Navigate" });
   expect(screen.getByText("Ice possible.")).toBeTruthy();
   await fireEvent.click(screen.getByRole("button", { name: "Share" }));
   expect(screen.getByRole("heading", { name: "Round trip over Ricken" })).toBeTruthy();
   expect(screen.getByText("Best start")).toBeTruthy();
   expect(screen.queryByText("Ice possible.")).toBeNull();
-  for (const name of ["Save GPX file", "Save on this device", "Edit waypoints", "Share"])
+  for (const name of ["Navigate", "Save on this device", "Edit waypoints", "Share"])
     expect(screen.queryByRole("button", { name })).toBeNull();
   expect(screen.getByLabelText<HTMLInputElement>("Name that others see").value).toBe("Ricken");
   expect(document.body.textContent).toContain("Your own start is never shared.");
@@ -3003,15 +3009,14 @@ test("FR50: Google gets the ride only after a notice, which says that the start 
   vi.stubGlobal("open", opened);
   await findLoops();
   await openLoop();
-  const button = await screen.findByRole("button", { name: "Open in Google Maps" });
-  await fireEvent.click(button);
+  await navigate("Google Maps");
   const dialog = screen.getByRole("dialog", { name: "Before you open this ride in Google Maps" });
   expect(text(dialog)).toContain("Your start location");
   expect(text(dialog)).toContain("Google may choose other roads");
   expect(text(dialog)).toContain("Pass status unknown"); // QR19
   await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(opened).not.toHaveBeenCalled();
-  await fireEvent.click(button);
+  await navigate("Google Maps");
   await fireEvent.click(screen.getByRole("button", { name: "I understand, open it" }));
   expect(opened).toHaveBeenCalledExactlyOnceWith(
     expect.stringContaining("https://www.google.com/maps/dir/?api=1"),
@@ -3020,11 +3025,41 @@ test("FR50: Google gets the ride only after a notice, which says that the start 
   );
 });
 
+test("FR4, FR20, FR25, FR29: a ride has one row of buttons, Edit at its title, and Check at its end", async () => {
+  answerOwnRides();
+  const names = (within: string) =>
+    [...document.querySelectorAll(`${within} > button`)].map((one) => text(one).trim());
+  vi.useFakeTimers({ toFake: ["Date"], now: new Date(`${LINK.date}T06:00`) });
+  await findLoops();
+  await openLoop();
+  expect(names(".ride .actions > .more")).toEqual(["Share", "Navigate", "Save"]);
+  expect(names(".ride .actions")).toEqual([]);
+  expect(names(".title")).toEqual(["Edit"]);
+  await press("Edit waypoints");
+  // Its place stays, so that the title doesn't get other lines.
+  const edit = document.querySelector<HTMLButtonElement>(".title > button")!;
+  expect(edit.disabled && edit.ariaHidden).toBe("true");
+  cleanup();
+
+  location.hash = new URL(toLink(LINK, "https://x.ch/")).hash;
+  render(App);
+  await screen.findByRole("button", { name: "Navigate" });
+  expect(names(".ride .actions > .more")).toEqual(["Navigate", "Save"]);
+  expect(document.querySelectorAll(".ride .actions .primary")).toHaveLength(1);
+  expect(screen.getByRole("button", { name: "Navigate" }).className).toContain("primary");
+  expect(names(".title")).toEqual([]);
+  const check = screen.getByRole("button", { name: ON_THE_WAY }); // It is the day of the ride.
+  expect(check.closest(".actions")).toBeNull();
+  expect(isAfter(check, screen.getByText(/^Forecast/))).toBe(true);
+  await fewer();
+  expect(names(".ride .actions > .more")).toEqual(["Save as GPX", "Save"]);
+});
+
 test("FR18, FR50: a danger comes before the notice about Google, and a caution after it", async () => {
   withForecast({}, { ice: true, temperature: -2 });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Open in Google Maps" }));
+  await navigate("Google Maps");
   expect(text(screen.getByRole("dialog"))).toMatch(
     /Ice possible.*Google gets this route.*Google may choose other roads.*Pass status unknown/,
   );
@@ -3037,7 +3072,7 @@ test("FR50: the notice also comes before a ride that has no warnings", async () 
     Response.json({ ...FOUND, loops: [{ ...LOOP, passes: [OPEN] }] });
   await findLoops();
   await openLoop();
-  await fireEvent.click(await screen.findByRole("button", { name: "Open in Google Maps" }));
+  await navigate("Google Maps");
   expect(opened).not.toHaveBeenCalled();
   expect(text(screen.getByRole("dialog"))).toContain("Google gets this route");
 });
@@ -3070,7 +3105,7 @@ test("FR27: a shared link shows the ride with its current forecast and warnings"
   expect(screen.getByText("Pass status unknown.")).toBeTruthy();
   expect(sent("/api/rides")[0]).toMatchObject({ date: "2027-07-03", leave: "10:15", back: null });
   expect(JSON.stringify(asked)).not.toContain("Sunday ride");
-  await fireEvent.click(screen.getByRole("button", { name: "Open in Google Maps" }));
+  await navigate("Google Maps");
   expect(text(screen.getByRole("dialog"))).toContain("starts at the meeting point, Shell"); // FR50
   await fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   await fireEvent.click(screen.getByRole("button", { name: "Plan your own ride" }));
@@ -4875,7 +4910,7 @@ test("FR52, QR5: new riders start with the simple view, and find loops without o
   await screen.findByRole("heading", { name: "One ride fits your day" });
   await openLoop();
   await vi.waitFor(() => expect(asked.some(({ url }) => url.includes("profile"))).toBe(true));
-  for (const name of [...SPECIAL, "Edit waypoints", "Open in Google Maps"]) {
+  for (const name of [...SPECIAL, "Edit waypoints", "Navigate", "Google Maps"]) {
     expect(screen.queryByText(name), name).toBeNull();
     expect(screen.queryByRole("button", { name }), name).toBeNull();
   }
@@ -5022,7 +5057,7 @@ test("FR52: an own ride opens in the simple view, without the waypoints and Goog
   answers["/api/meeting"] = () => Response.json([]);
   await fireEvent.click(screen.getByRole("button", { name: "Share" }));
   await screen.findByRole("button", { name: "Save shared GPX" });
-  expect(screen.queryByText("Open in Google Maps")).toBeNull();
+  expect(screen.queryByText("Google Maps")).toBeNull();
 });
 
 test("FR52: beside a ride, the simple view names what that ride was made with", async () => {
