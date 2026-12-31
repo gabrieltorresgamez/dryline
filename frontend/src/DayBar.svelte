@@ -4,15 +4,18 @@
   import WarningIcon from "./WarningIcon.svelte";
 
   let {
+    label = "The best of these rides on each day",
     days,
     found,
     chosen,
+    isUnderway = false,
     isWaiting,
     isBusy,
     loading,
     onday,
     onnext,
   }: {
+    label?: string;
     days: string[];
     /** The best ride of each day. null: not known yet. */
     found: DayOutlook[] | null;
@@ -20,6 +23,8 @@
     /** More loops are on their way, so the best one can still change. */
     isWaiting: boolean;
     isBusy: boolean;
+    /** The chosen ride can no longer begin on its day, because the rider is on it. */
+    isUnderway?: boolean;
     /** The day whose rides are on their way, or empty. */
     loading: string;
     onday: (day: string) => void;
@@ -32,7 +37,8 @@
   const cells = $derived(
     days.map((date) => {
       const day = found?.find((one) => one.date === date);
-      const look = day ? lookOf(day) : { look: null, word: found ? "No ride" : "" };
+      const none = isUnderway && date === chosen ? "Underway" : "No ride";
+      const look = day ? lookOf(day) : { look: null, word: found ? none : "" };
       return { date, ...look, isOff: !day || isWaiting };
     }),
   );
@@ -51,7 +57,7 @@
   {loading && `Looking at ${dateOf(loading, { weekday: "short", day: "numeric" })}…`}
 </p>
 {#if days.includes(chosen)}
-  <div class="days" role="group" aria-label="The best of these rides on each day">
+  <div class="days" role="group" aria-label={label}>
     {#each cells as { date, look, word, isOff } (date)}
       <button
         id="day-{date}"

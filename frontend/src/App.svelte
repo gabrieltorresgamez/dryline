@@ -3,6 +3,7 @@
   import { MediaQuery } from "svelte/reactivity";
   import {
     type DayOutlook,
+    daysOf,
     findLoops,
     legalNotice,
     isClosed,
@@ -25,7 +26,7 @@
   import type { Copy } from "./copy";
   import DayBar from "./DayBar.svelte";
   import { nextDaylight, tomorrow } from "./daylight";
-  import { agedDays, bestOf, nextDays } from "./days";
+  import { agedDays, bestOf, nextDay, nextDays } from "./days";
   import Export from "./Export.svelte";
   import { dayName, duration, minutesLater, shortName, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
@@ -36,7 +37,7 @@
   import LoopWeather from "./LoopWeather.svelte";
   import LoopList, { type Making } from "./LoopList.svelte";
   import { dropMaps, keepMap } from "./offline";
-  import { calculate, fromFile, type Own, IN_FILE } from "./own";
+  import { allStops, calculate, fromFile, type Own, IN_FILE } from "./own";
   import RideChart, { type Dock } from "./RideChart.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { type Kind, unusual } from "./RideForm.svelte";
@@ -225,6 +226,8 @@
   const showsEditor = $derived(view === "own" && isEditing && !isSimple);
   /** It was on this device, and is calculated again. */
   let isReopened = $state(false);
+  /** The saved ride that the days are about, until it is changed (FR30). Otherwise the list. */
+  let rated = $state.raw<Own | null>(null);
   let shared = $state.raw<Shared | null>(null);
   /** Of the shared ride. The address can be that of a passport for a moment. */
   let rideLink = $state("");
@@ -484,9 +487,9 @@
 
   const isSaved = (id: string) => rides.some((one) => one.id === id && one.isFavourite);
 
-  /** Shows it at once as it was, and loads the current forecast if the day isn't over. */
-  async function openSaved(saved: Saved, day?: string) {
-    const isTrip = !day && isUnderway(saved.found.loops[0]!, Date.now());
+  /** Shows it at once as it was, and loads the current forecast. */
+  async function openSaved(saved: Saved) {
+    const isTrip = isUnderway(saved.found.loops[0]!, Date.now());
     if (!saved.plan) {
       if (isTrip && openSharedTrip(saved)) return;
       if (location.hash === saved.hash) return openLink();
@@ -498,12 +501,13 @@
     busy = false;
     stopSearch();
     own = plan;
+    rated = null;
     isEditing = false;
     isReopened = true;
     start = asked.start;
     setEnd(plan.end);
     ride = asked;
-    date = day ?? asked.date;
+    date = asked.date;
     const { leave, back, roads } = asked;
     const { limits, bike } = entries; // They belong to the rider, not to the ride.
     const breaks = asked.breakMinutes === null ? "auto" : String(asked.breakMinutes);
@@ -512,23 +516,76 @@
     problem = "";
     showSaved(saved);
     view = "own";
-    const next = { ...asked, date, limits, fuel: fuelOf(bike) };
-    if (isTrip) return openTrip(plan, selected!, () => reload(plan, next));
+    if (isTrip) return openTrip(plan, selected!, () => void renew(saved));
+    const renewed = renew(saved);
     await focus("own-title");
-    if (date >= swissDate()) await reload(plan, next);
+    await renewed;
   }
 
-  async function reload(plan: Own, next: Ride) {
+  /** The day on which a saved ride opens, until it is calculated for it. */
+  let opensOn = $state("");
+
+  /** The current forecast of a saved ride and its next days, or the next day if it is over. */
+  async function renew({ plan, found }: Saved) {
+    const { own, ride: asked } = plan!;
+    const [loop] = found.loops;
+    const isOn = isUnderway(loop!, Date.now());
+    const isPast = asked.date < swissDate();
+    if (isOn && isPast) return; // After midnight, it stays as it was.
+    const isOver = isPast || Date.parse(loop!.forecast.back) <= Date.now();
+    const seconds = loop!.riding_seconds + loop!.break_seconds;
+    opensOn = date = isOver ? nextDay(asked.back, seconds) : asked.date;
+    const next = { ...asked, date, limits: entries.limits, fuel: fuelOf(entries.bike) };
+    void rateDays(own, next);
+    // The rider hasn't chosen the next day. During a ride, its plan has to stay.
+    await reload(own, next, !isOver && !isOn);
+  }
+
+  /** On which of the next days a saved ride would be good (FR30). */
+  async function rateDays(plan: Own, next: Ride) {
+    // A ride of today can end later than planned, and then today still counts.
+    const days = nextDays(next.date, next.date === swissDate() ? "24:00" : next.back);
+    rated = plan;
+    week = { days, found: null };
+    const stops = allStops(plan, next.start).map((stop): Position => stop.position);
+    const found = await daysOf([stops], next, days).catch(() => null);
+    if (week.days === days) week = { days, found: bestOf(days, found) }; // Unknown without an answer
+  }
+
+  async function showOwnDay(day: string) {
+    if (busy && day === loadingDay) return;
+    const kept = keptPlan();
+    if (day === ride!.date && !loaded) {
+      if (busy && loadingDay) {
+        run++; // The other day isn't wanted any more.
+        busy = false;
+      }
+      // The app chose this day, and now the rider did too.
+      if (kept?.plan && kept.plan.ride.date !== day)
+        void keepOpened({ own: own!, ride: ride! }, selected!);
+      return;
+    }
+    const { limits, bike } = entries; // The ride can still be as it was saved.
+    const isOn = !!kept && day === ride!.date && isUnderway(kept.found.loops[0]!, Date.now());
+    const showing = reload(own!, { ...ride!, date: day, limits, fuel: fuelOf(bike) }, !isOn);
+    loadingDay = day;
+    await showing;
+  }
+
+  /** During a ride, the device keeps it as it was planned, or it would no longer be underway. */
+  async function reload(plan: Own, next: Ride, keeps: boolean) {
     const before = wipes;
     const warned = allWarnings();
+    working = plan;
     const worked = await show(
       () => calculate(plan, next),
       () => {
         ride = next;
+        date = next.date;
         news = newsAfter(warned);
       },
     );
-    if (worked && before === wipes && ride === next && selected)
+    if (keeps && worked && before === wipes && ride === next && selected)
       void keepOpened({ own: plan, ride: next }, selected);
   }
 
@@ -941,6 +998,7 @@
         view = "own";
       },
     );
+    if (worked && isReopened && ride === asked) void rateDays(current, asked);
     await focus(worked ? "own-title" : "find");
   }
 
@@ -1158,6 +1216,37 @@
     return () => clearInterval(timer);
   });
 
+  /** Not each minute, because what depends on it would move while the rider looks at it. */
+  let cameBack = $state(Date.now());
+  $effect(() => {
+    void view;
+    cameBack = Date.now();
+  });
+  /** Then the check from here is the main thing, and no longer sharing (FR20). */
+  const isOnRide = $derived.by(() => {
+    if (!selected || showsEditor || (view !== "own" && view !== "shared")) return false;
+    const kept = keptPlan();
+    const isSameDay = !kept?.plan || kept.plan.ride.date === ride?.date;
+    return [selected, isSameDay && kept?.found.loops[0]].some(
+      (loop) => loop && isUnderway(loop, cameBack),
+    );
+  });
+  /** The ride on the screen as it is on the device, which can be for another day. */
+  function keptPlan(): Saved | undefined {
+    const id = view === "shared" ? rideLink : own && ride && rideId(own, ride);
+    return rides.find((one) => one.id === id);
+  }
+
+  /** The buttons can be others now, and the focus must not get lost with them. */
+  async function comeBack() {
+    age();
+    const before = document.activeElement;
+    cameBack = Date.now();
+    await tick();
+    if (before && !before.isConnected)
+      await focus(view === "form" ? "saved-title" : `${view}-title`);
+  }
+
   /** Gives back whether the place was needed for something. */
   function pick(position: Position): boolean {
     isPassport = false; // The tap is for what is behind it.
@@ -1244,7 +1333,7 @@
   const minutes = (time: string) => Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5));
 </script>
 
-<svelte:document onvisibilitychange={age} />
+<svelte:document onvisibilitychange={comeBack} />
 <svelte:window
   bind:innerWidth={windowWidth}
   onhashchange={openLink}
@@ -1359,11 +1448,22 @@
   {/snippet}
 
   {#snippet updating(plan: Own, loop: Loop, day: string)}
-    {#if day === swissDate()}
-      <button type="button" class="quiet" disabled={busy} onclick={() => openTrip(plan, loop)}>
+    {#if day === swissDate() && !isOnRide}
+      <button type="button" class="control" disabled={busy} onclick={() => openTrip(plan, loop)}>
         On the way? Check from here
       </button>
     {/if}
+  {/snippet}
+
+  {#snippet checkButton(plan: Own, loop: Loop)}
+    <button
+      type="button"
+      class="primary onward"
+      disabled={busy}
+      onclick={() => openTrip(plan, loop)}
+    >
+      Check from here
+    </button>
   {/snippet}
 
   {#snippet lastSeen()}
@@ -1408,7 +1508,7 @@
       <button
         id="share"
         type="button"
-        class="primary"
+        class={isOnRide ? "control" : "primary"}
         disabled={busy}
         onclick={() => {
           if (problem === LOST) problem = ""; // Now a tap means the meeting point.
@@ -1424,8 +1524,11 @@
     {#if ride}
       <div class="actions" bind:offsetHeight={actionsHeight}>
         <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
-        {#if isSide.current}{@render shareButton()}{/if}
+        {#if isSide.current}
+          {#if isOnRide}{@render checkButton(planned, loop)}{:else}{@render shareButton()}{/if}
+        {/if}
         <div class="more">
+          {#if isOnRide}{@render shareButton()}{/if}
           <Export
             {loop}
             date={ride.date}
@@ -1453,16 +1556,23 @@
   {/snippet}
 
   {#snippet sharedActions(loop: Loop, plan: Shared)}
-    <div class="actions" bind:offsetHeight={actionsHeight}>
-      <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
+    {#snippet exporting(isMain: boolean)}
       <Export
-        isMain
+        {isMain}
         {loop}
         date={plan.date}
         way={`From ${plan.meeting} ${plan.end ? `to ${plan.end}` : "and back"}`}
         isFromLoop={plan.isFromLoop}
       />
-      <div class="more">{@render saving(null, loop)}</div>
+    {/snippet}
+    <div class="actions" bind:offsetHeight={actionsHeight}>
+      <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
+      {#if isOnRide && isSide.current}{@render checkButton(ownOfShared(plan), loop)}{/if}
+      {#if !isOnRide}{@render exporting(true)}{/if}
+      <div class="more">
+        {#if isOnRide}{@render exporting(false)}{/if}
+        {@render saving(null, loop)}
+      </div>
       <div class="links">
         {#if !isSimple}
           <GoogleMaps {loop} roads={plan.roads} meeting={plan.meeting} look="quiet" />
@@ -1508,7 +1618,7 @@
           {/if}
           <div hidden={view !== "form" || isWelcome || !rides.length}>
             {#if rides.length}
-              <SavedRides {rides} limits={entries.limits} onopen={openSaved} ondelete={forget} />
+              <SavedRides {rides} now={cameBack} onopen={openSaved} ondelete={forget} />
             {/if}
           </div>
           <div hidden={view !== "form" || isWelcome}>
@@ -1673,6 +1783,24 @@
                   : ""}
                 {#if isSimple && others.length}<br />Also set: {others.join(", ")}{/if}
               </p>
+              {#if rated === own && !showsEditor && !sharing}
+                <DayBar
+                  {...week}
+                  label="This ride on each day"
+                  chosen={loaded && opensOn ? opensOn : ride.date}
+                  isUnderway={isOnRide}
+                  isWaiting={false}
+                  isBusy={busy || !week.found}
+                  loading={busy ? loadingDay : ""}
+                  onday={showOwnDay}
+                  onnext={async () => {
+                    if (busy || !week.found) return;
+                    const first = week.found[0]?.date;
+                    await showOwnDay(first ?? week.days[0]!);
+                    await focus(first ? `day-${first}` : "own-title");
+                  }}
+                />
+              {/if}
               {#if isReopened}
                 <p class="seen">
                   {#if loaded}
@@ -1784,7 +1912,9 @@
           <button id="show-map" type="button" class="control" onclick={openMap}>
             Map & weather
           </button>
-          {#if isOpen || view === "own"}{@render shareButton()}{/if}
+          {#if isOnRide}
+            {#if !sharing}{@render checkButton(own ?? ownOfShared(shared!), selected)}{/if}
+          {:else if isOpen || view === "own"}{@render shareButton()}{/if}
         </div>
       {/if}
     </div>
@@ -2000,6 +2130,10 @@
 
   .ride > button {
     justify-self: start;
+  }
+
+  .links > .control {
+    flex: 1 0 auto;
   }
 
   /* As high as the longer text, so that nothing moves once the ride is calculated again. */
@@ -2296,6 +2430,12 @@
     flex: 1;
   }
 
+  /* Each on one line, also at 360 px */
+  .dock:has(.onward) button {
+    flex: 1 1 auto;
+    padding-inline: var(--space-2);
+  }
+
   .view .charts {
     flex: 0 1 auto;
     max-height: 65%;
@@ -2408,7 +2548,7 @@
       background: var(--canvas);
     }
 
-    .actions > :is(p, .links) {
+    .actions > :is(p, .links, .onward) {
       grid-column: 1 / -1;
     }
 
