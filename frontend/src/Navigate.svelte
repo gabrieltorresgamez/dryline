@@ -20,31 +20,39 @@
     isMain?: boolean;
   } = $props();
 
-  let button: HTMLButtonElement;
-  let menu: HTMLElement;
+  let button = $state<HTMLButtonElement>();
+  let menu = $state<HTMLElement>();
   let isOpen = $state(false);
 
-  /** Above its button, or below it if there is no room. Never beside the row of the button. */
-  function place() {
-    if (!isOpen) return;
+  /** While it is open, it stays above its button, or below it if there is no room. The button can
+   * move without scrolling, when something above it changes. */
+  function follow() {
+    if (!isOpen || !button || !menu) return;
     const { top, bottom, left } = button.getBoundingClientRect();
+    if (bottom < 0 || top > innerHeight) return menu.hidePopover();
     const { right } = button.parentElement!.getBoundingClientRect();
     const { offsetWidth: width, offsetHeight: height } = menu;
     const above = top - height - 8;
     menu.style.left = `${Math.max(8, Math.min(left, right - width))}px`;
     menu.style.top = `${above >= 8 ? above : Math.max(8, Math.min(bottom + 8, innerHeight - height - 8))}px`;
+    requestAnimationFrame(follow);
+  }
+
+  /** Otherwise it would stay over what the rider goes on to. */
+  function leave({ target }: FocusEvent) {
+    if (isOpen && target !== button && !menu?.contains(target as Node)) menu?.hidePopover();
   }
 
   /** The question before it is outside of the menu, so that it stays. After it, the focus goes back
    * to where it was. */
   function choose(action: () => void) {
-    menu.hidePopover?.();
-    button.focus();
+    menu?.hidePopover?.();
+    button?.focus();
     action();
   }
 </script>
 
-<svelte:window onscrollcapture={place} onresize={place} />
+<svelte:document onfocusin={leave} />
 
 <GoogleMaps {loop} {roads} {meeting}>
   {#snippet children(openMaps)}
@@ -69,7 +77,7 @@
           bind:this={menu}
           onbeforetoggle={({ newState }) => {
             isOpen = newState === "open";
-            requestAnimationFrame(place); // It has no size before.
+            requestAnimationFrame(follow); // It has no size before.
           }}
         >
           <button type="button" onclick={() => choose(openMaps)}>

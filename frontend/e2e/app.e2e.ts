@@ -553,13 +553,17 @@ test("fr25 fr50 qr6 qr19 the ways to navigate are in a menu, in one calm row", a
 
   const button = named("Navigate");
   const menu = page.getByRole("group", { name: "Navigate" });
-  const isInside = async () => {
-    const [box, at] = [(await menu.boundingBox())!, (await button.boundingBox())!];
-    const { width, height } = page.viewportSize()!;
-    expect(box.x >= 0 && box.y >= 0).toBe(true);
-    expect(box.x + box.width <= width && box.y + box.height <= height).toBe(true);
-    expect(box.y + box.height <= at.y || box.y >= at.y + at.height, "covers its button").toBe(true);
-  };
+  // It gets its place in the first picture that shows it.
+  const isInside = () =>
+    expect(async () => {
+      const [box, at] = [(await menu.boundingBox())!, (await button.boundingBox())!];
+      const { width, height } = page.viewportSize()!;
+      expect(box.x >= 0 && box.y >= 0).toBe(true);
+      expect(box.x + box.width <= width && box.y + box.height <= height).toBe(true);
+      expect(box.y + box.height <= at.y || box.y >= at.y + at.height, "covers its button").toBe(
+        true,
+      );
+    }).toPass({ timeout: 2000 });
   await expect(menu).toBeHidden();
   await press(page, button, button);
   await expect(menu).toBeVisible();
@@ -593,6 +597,27 @@ test("fr25 fr50 qr6 qr19 the ways to navigate are in a menu, in one calm row", a
   await button.click();
   await page.locator("#loop-title").click();
   await expect(menu).toBeHidden();
+
+  // It goes with its button, and doesn't stay over something else.
+  await press(page, button, button);
+  await page.keyboard.press("Shift+Tab");
+  await expect(menu).toBeHidden();
+  if (isPhone) {
+    await page.setViewportSize({ width: 360, height: 420 });
+    await button.evaluate((one) => one.scrollIntoView({ block: "center" }));
+    await press(page, button, button);
+    await isInside();
+    const top = async () => (await button.boundingBox())!.y - (await menu.boundingBox())!.y;
+    const before = await top();
+    // Without scrolling, such as by a message above the row
+    await page.locator(".title").evaluate((one) => (one.style.paddingBottom = "20px"));
+    await expect.poll(top).toBe(before);
+    await page.locator(".title").evaluate((one) => (one.style.paddingBottom = ""));
+    await page.evaluate(() => scrollTo(0, document.body.scrollHeight));
+    await expect(button).not.toBeInViewport();
+    await expect(menu).toBeHidden();
+    await page.setViewportSize({ width: 360, height: 740 });
+  }
 
   await named("Save on this device").click();
   await isRow([...(isPhone ? [] : ["Share"]), "Navigate", "Saved"]);
