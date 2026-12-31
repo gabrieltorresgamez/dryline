@@ -414,7 +414,7 @@ button.plus[aria-expanded="true"]::before {
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
-  font: 600 1.0625rem/1.6 var(--font-sans);
+  font: 600 1rem/1.6 var(--font-sans); /* Larger, "Check from here" has no room beside the map button with wide fonts. */
   cursor: pointer;
   transition:
     background-color 160ms ease,
