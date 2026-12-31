@@ -41,6 +41,21 @@
     }
   }
 
+  /* High contrast outlines every surface, also beyond the left stripe. */
+  :global([data-theme^="hc"]) .warning {
+    outline: 1px solid var(--caution-line);
+    outline-offset: -1px;
+  }
+
+  :global([data-theme^="hc"]) .danger {
+    outline-color: var(--danger-line);
+  }
+
+  /* Orange links lack contrast on the warning tints, so links stay in ink. */
+  .warning :global(a) {
+    color: inherit;
+  }
+
   /* The orange of the ring is too weak on yellow. */
   .warning :global(:focus-visible) {
     outline-color: var(--ink);

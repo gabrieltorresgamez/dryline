@@ -119,7 +119,7 @@
     max-height: calc(100dvh - 1rem);
     margin: 0;
     padding: var(--space-1);
-    border: 1px solid var(--border);
+    border: 1px solid var(--hairline);
     border-radius: var(--radius);
     background: var(--surface-raised);
     box-shadow: var(--elevation-2);

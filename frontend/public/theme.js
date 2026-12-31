@@ -17,4 +17,25 @@
   dark.addEventListener("change", applyTheme);
   more.addEventListener("change", applyTheme);
   window.applyTheme = applyTheme;
+
+  // Standalone pages (/privacy, /sources) carry a plain theme select, hidden until JS runs.
+  document.addEventListener("DOMContentLoaded", function () {
+    var select = document.querySelector("select[data-theme-select]");
+    if (!select) return;
+    try {
+      select.value = localStorage.getItem("theme") || "auto";
+    } catch (e) {
+      select.value = "auto";
+    }
+    var box = select.closest("[hidden]");
+    if (box) box.hidden = false;
+    select.addEventListener("change", function () {
+      try {
+        localStorage.setItem("theme", select.value);
+      } catch (e) {
+        select.value = "auto";
+      }
+      applyTheme();
+    });
+  });
 })();

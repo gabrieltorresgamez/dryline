@@ -4,33 +4,33 @@ figure {
   margin: 0;
 }
 
-svg {
+figure svg {
   width: 100%;
   max-width: 26rem;
-  font: 400 12px var(--font-sans);
+  font: 400 0.8125rem var(--font-sans);
 }
 
-rect {
+figure rect {
   fill: var(--canvas-soft);
   stroke: var(--border);
 }
 
 /* As in the README: a light orange, which text can be read on in every theme. */
-.focal {
+figure .focal {
   fill: color-mix(in srgb, var(--accent) 9%, var(--canvas));
   stroke: var(--accent);
   stroke-width: 1.5;
 }
 
-path {
+figure path {
   stroke: var(--ink-muted);
 }
 
-polygon {
+figure polygon {
   fill: var(--ink-muted);
 }
 
-text {
+figure text {
   fill: var(--ink-muted);
   text-anchor: middle;
 }
