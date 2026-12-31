@@ -2382,9 +2382,9 @@
     }
   }
 
-  @container charts (width >= 53rem) {
+  @container charts (width >= 54rem) {
     .charts > :global(*) {
-      --chart-compact: 16.5rem;
+      --chart-compact: 17rem;
     }
   }
 

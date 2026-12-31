@@ -469,6 +469,20 @@ test("fr30 the days of a saved ride arrive without moving it", async ({ page }) 
   const days = page.getByRole("group", { name: "This ride on each day" }).getByRole("button");
   await expect(days).toHaveCount(5);
   await expect(page.getByText("Calculated again since you opened it.")).toBeVisible();
+  // The chosen day stays readable while it can't be tapped, which axe doesn't check.
+  const chosen = page.locator(".days [aria-pressed=true]");
+  await expect(chosen).toBeDisabled();
+  for (const theme of THEMES) {
+    const [text, readable] = await chosen.evaluate((one, theme) => {
+      document.documentElement.dataset.theme = theme;
+      const probe = document.body.appendChild(document.createElement("i"));
+      probe.style.color = "var(--on-accent)";
+      const colours = [getComputedStyle(one).color, getComputedStyle(probe).color];
+      probe.remove();
+      return colours;
+    }, theme);
+    expect(text, theme).toBe(readable);
+  }
   await page.waitForTimeout(700); // Later, the browser blames the page.
   const top = async () => (await page.locator(".facts").first().boundingBox())!.y;
   const [before, shiftedBefore] = [await top(), await shifted(page)];
