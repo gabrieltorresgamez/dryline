@@ -141,8 +141,13 @@
 
   .days button[aria-pressed="true"] {
     z-index: 1; /* Its neighbours overlap it, and have a background under the pointer. */
-    border-color: var(--ink);
-    background: var(--canvas);
+    border-color: var(--accent);
+    background: var(--accent);
+    color: var(--on-accent);
+
+    /* Its red has too little contrast there. The shape and the word stay. */
+    --danger-line: var(--on-accent);
+    --danger: var(--accent);
   }
 
   /* Behind the text, which stays easy to read. The old day keeps its outline until then. */
@@ -158,6 +163,10 @@
     background: color-mix(in srgb, var(--hairline) 50%, transparent);
   }
 
+  .days [aria-pressed="true"] .loading {
+    background: color-mix(in srgb, var(--on-accent) 20%, transparent);
+  }
+
   .days button:focus-visible {
     z-index: 2;
   }
@@ -167,8 +176,12 @@
   }
 
   .days button:disabled {
-    color: var(--ink-muted);
     cursor: default;
+  }
+
+  /* The chosen day keeps its own colour, or it would be too hard to read on the accent. */
+  .days button:disabled:not([aria-pressed="true"]) {
+    color: var(--ink-muted);
   }
 
   .icon {
@@ -204,7 +217,7 @@
   }
 
   @media (hover: hover) and (pointer: fine) {
-    .days button:hover:enabled {
+    .days button:hover:enabled:not([aria-pressed="true"]) {
       background: var(--canvas) padding-box; /* Leaves the outline of the bar whole. */
     }
   }

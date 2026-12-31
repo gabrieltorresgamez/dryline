@@ -1376,7 +1376,7 @@
   style:--panel={panelWidth && `clamp(${NARROWEST}px, ${panelWidth}px, ${widest}px)`}
 >
   <header inert={isMapOnTop}>
-    <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
+    <a class="wordmark" href="/" aria-label="Dryline CH">DRYLINE<span>/</span>CH</a>
     <div class="settings">
       <button
         id="passport"
@@ -2091,7 +2091,7 @@
 
   .settings {
     display: flex;
-    flex: 1 1 13rem; /* Below the wordmark with large text. */
+    flex: 1 1 10.75rem; /* Below the wordmark with large text. */
     flex-wrap: wrap;
     gap: var(--space-2);
     justify-content: flex-end;
@@ -2101,6 +2101,7 @@
   #passport {
     display: flex;
     gap: var(--space-2);
+    padding: 0 var(--space-2); /* All fits beside the wordmark on a phone. */
     align-items: center;
   }
 
@@ -2381,9 +2382,9 @@
     }
   }
 
-  @container charts (width >= 53rem) {
+  @container charts (width >= 54rem) {
     .charts > :global(*) {
-      --chart-compact: 16.5rem;
+      --chart-compact: 17rem;
     }
   }
 

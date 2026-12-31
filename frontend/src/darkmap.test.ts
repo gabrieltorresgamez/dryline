@@ -1,6 +1,6 @@
 import type { LayerSpecification, Map, StyleSpecification } from "maplibre-gl";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
-import { OTHER_DARK, ROUTE } from "./cardmap";
+import { RIDE } from "./cardmap";
 import { calm, darkColours, darkRain, GROUND, mapTheme, rainPaint, themed } from "./darkmap.svelte";
 import recorded from "./lightbasemap.test.json"; // From swisstopo on 27 December 2026
 import { DARKEST, HEIGHT, paint, UNKNOWN, WIDTH } from "./shadows";
@@ -54,22 +54,47 @@ test("QR6: on the dark map, all text has a contrast of 4.5 and the route one of 
   expect(texts(LAYERS).length).toBeGreaterThan(20);
   for (const text of texts(LAYERS))
     expect(contrast(over(numbers(text), ground), ground), text).toBeGreaterThan(4.5);
-  expect(contrast(hex(ROUTE), ground)).toBeGreaterThan(3);
+  for (const { route } of [RIDE.dark, RIDE["hc-dark"]])
+    expect(contrast(hex(route), ground)).toBeGreaterThan(4.5);
   // The areas below the text and the route are dark too.
   for (const { id, name, dark } of darkColours(LAYERS)!)
     if (name === "fill-color" && !id.startsWith("hachure"))
       for (const area of inside(dark)) expect(light(over(numbers(area), ground))).toBeLessThan(0.1);
 });
 
-test("QR6: on the roads of the dark map, the chosen ride has a contrast of 3 and the others one of 4.5", () => {
+test("QR6: on the roads of the dark map, the chosen ride has a contrast of 4 and the others one of 4.5", () => {
   const roads = darkColours(LAYERS)!
     .filter(({ id, name }) => /fill$/.test(id) && name === "line-color")
     .flatMap(({ dark }) => inside(dark).map(numbers))
     .filter(([, , , alpha]) => alpha === 1);
   expect(roads.length).toBeGreaterThan(10);
-  for (const road of roads) {
-    expect(contrast(hex(OTHER_DARK), road), `${road}`).toBeGreaterThan(4.5);
-    expect(contrast(hex(ROUTE), road), `${road}`).toBeGreaterThan(3);
+  for (const road of roads)
+    for (const { route, other } of [RIDE.dark, RIDE["hc-dark"]]) {
+      expect(contrast(hex(other), road), `${road}`).toBeGreaterThan(4.5);
+      expect(contrast(hex(route), road), `${road}`).toBeGreaterThan(4);
+    }
+});
+
+test("QR6: on the light map, the chosen ride has a contrast of 4.5, and the others one of 3", () => {
+  // The ground, the most common roads, a lake, and a forest
+  const below = ["#fcfcfc", "#ffffff", "#ffe6a0", "#ffe08a", "#c7e0f5", "#d7e0d1"].map(hex);
+  for (const { route, other } of [RIDE.light, RIDE["hc-light"]])
+    for (const one of below) {
+      expect(contrast(hex(route), one), `${one}`).toBeGreaterThan(4.5);
+      expect(contrast(hex(other), one), `${one}`).toBeGreaterThan(3);
+    }
+});
+
+test("QR6, QR18, FR24: the ride or its edge has a contrast of 3 on any rain, which is blue too", () => {
+  for (const [theme, { route, halo }] of Object.entries(RIDE)) {
+    const isDark = theme.endsWith("dark");
+    const ground = hex(isDark ? GROUND : "#fcfcfc");
+    expect(contrast(hex(route), hex(halo)), theme).toBeGreaterThan(3);
+    for (const colour of RAIN) {
+      const rain = over(isDark ? numbers(darkRain(colour)) : hex(colour), ground, RAIN_ALPHA);
+      const best = Math.max(contrast(hex(route), rain), contrast(hex(halo), rain));
+      expect(best, `${theme}, ${colour}`).toBeGreaterThan(3);
+    }
   }
 });
 

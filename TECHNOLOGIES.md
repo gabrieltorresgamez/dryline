@@ -63,11 +63,11 @@ Needs: avoid motorways, prefer curves, close single roads per request, and run i
 
 | Option | For | Against |
 |---|---|---|
-| **TORRES.** (the author's design system) | Light, dark, and two high-contrast themes, which help with WCAG and sunlight (QR6, QR21). No tracking, one self-hosted font, MIT licence. | Made for reading pages. Its five components need React, and it has no forms, dialogs, warnings, or map rules. |
+| **TORRES.** (the author's design system) | Light, dark, and two high-contrast themes, which help with WCAG and sunlight (QR6, QR21). No tracking, self-hosted fonts, MIT licence. Its system "Alpine Survey" is made for Dryline, with rules for warnings, charts, and the map. | It is only tokens, fonts, and rules, without components for Svelte. |
 | A ready-made Svelte component library | Forms and dialogs exist already. | Looks generic, adds a dependency, and must be restyled for high contrast. |
 | Own design from scratch | Fits exactly. | Most work. |
 
-**Rationale:** Its colours, type, and themes suit the app, and the missing parts can be built from them (5). Only `tokens.css` and the font are used, and the few components are rebuilt in Svelte. The additions Dryline needs are in [AGENTS.md](AGENTS.md).
+**Rationale:** Its colours, type, and themes suit the app, and the missing parts can be built from them (5). Only `foundation.css`, `tokens.css`, and the fonts are used, and the few components are built in Svelte. The additions Dryline needs are in [AGENTS.md](AGENTS.md).
 
 **Would change if:** building the forms and dialogs takes too long. Then an unstyled Svelte library with the TORRES. tokens.
 

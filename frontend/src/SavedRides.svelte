@@ -47,9 +47,9 @@
               <span>
                 {ride.name}
                 <span class="meta-small length">
-                  {kilometres(ride.found.loops[0]!.metres)}{ride.isFavourite
-                    ? ""
-                    : ", opened lately"}
+                  <span class="data">
+                    {kilometres(ride.found.loops[0]!.metres)}
+                  </span>{ride.isFavourite ? "" : ", opened lately"}
                 </span>
               </span>
               {#if isOn(ride)}<span class="meta-small">Planned until {backOf(ride)}</span>{/if}

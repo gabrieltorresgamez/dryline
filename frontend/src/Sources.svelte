@@ -35,6 +35,5 @@
 <style>
   p {
     color: var(--ink-muted);
-    font-variant-numeric: tabular-nums;
   }
 </style>

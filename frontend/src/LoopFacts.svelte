@@ -18,19 +18,19 @@
 <dl>
   <div>
     <dt>{isFixed || loop.forecast.outlook === "unknown" ? "Leave" : "Best start"}</dt>
-    <dd>{clock(loop.forecast.departure)}</dd>
+    <dd class="data">{clock(loop.forecast.departure)}</dd>
   </div>
   <div>
     <dt>{isOneWay ? "There" : "Back"} around</dt>
-    <dd>{clock(loop.forecast.back)}</dd>
+    <dd class="data">{clock(loop.forecast.back)}</dd>
   </div>
   <div>
     <dt>Riding</dt>
-    <dd>{duration(loop.riding_seconds)}</dd>
+    <dd class="data">{duration(loop.riding_seconds)}</dd>
   </div>
   <div>
     <dt>Distance</dt>
-    <dd>{kilometres(loop.metres)}</dd>
+    <dd class="data">{kilometres(loop.metres)}</dd>
   </div>
 </dl>
 
@@ -52,9 +52,6 @@
 
   dd {
     margin: 0;
-    font: var(--text-meta);
     font-weight: 600;
-    font-variant-numeric: tabular-nums;
-    white-space: nowrap;
   }
 </style>

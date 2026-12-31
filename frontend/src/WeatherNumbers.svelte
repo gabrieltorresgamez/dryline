@@ -1,6 +1,6 @@
 <script lang="ts">
   import type { Loop } from "./api";
-  import { ROUTE } from "./cardmap";
+  import Measured from "./Measured.svelte";
   import { clock, degrees, partAt, rainRange, sunOf, windOf } from "./weather";
 
   let { loop, share = $bindable() }: { loop: Loop; share: number | null } = $props();
@@ -50,7 +50,7 @@
   onkeydown={key}
   onblur={() => (share = null)}
 >
-  <table class="meta-small" style:--route={ROUTE}>
+  <table class="meta-small">
     <thead>
       <tr>
         <th scope="col">Arrival</th>
@@ -73,14 +73,27 @@
           onpointerleave={({ pointerType }) => pointerType === "mouse" && (share = null)}
         >
           <th scope="row">
-            {clock(part.earliest)}–{clock(part.latest)}{#if !part.is_complete}, gaps{/if}
+            <Measured text="{clock(part.earliest)}–{clock(part.latest)}" />{#if !part.is_complete},
+              gaps{/if}
           </th>
-          <td>{Math.round(part.from_metres / 1000)}–{Math.round(part.to_metres / 1000)}</td>
-          <td>{rainRange(part)}</td>
-          <td>{part.rain_probability === null ? "unknown" : `${part.rain_probability}%`}</td>
-          <td>{part.temperature === null ? "unknown" : degrees(part.temperature)}</td>
-          <td>{windOf(part)}</td>
-          <td>{part.gusts === null ? "unknown" : `${Math.round(part.gusts)} km/h`}</td>
+          <td>
+            <Measured
+              text="{Math.round(part.from_metres / 1000)}–{Math.round(part.to_metres / 1000)}"
+            />
+          </td>
+          <td><Measured text={rainRange(part)} /></td>
+          <td>
+            <Measured
+              text={part.rain_probability === null ? "unknown" : `${part.rain_probability}%`}
+            />
+          </td>
+          <td>
+            <Measured text={part.temperature === null ? "unknown" : degrees(part.temperature)} />
+          </td>
+          <td><Measured text={windOf(part)} /></td>
+          <td>
+            <Measured text={part.gusts === null ? "unknown" : `${Math.round(part.gusts)} km/h`} />
+          </td>
           <td>{part.sun ? sunOf(part) : "unknown"}</td>
         </tr>
       {/each}
@@ -102,7 +115,6 @@
   table {
     width: 100%;
     border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
 
@@ -129,6 +141,6 @@
   }
 
   .active th {
-    box-shadow: inset 3px 0 0 var(--route);
+    box-shadow: inset 3px 0 0 var(--accent);
   }
 </style>
