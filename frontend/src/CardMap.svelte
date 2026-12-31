@@ -82,7 +82,7 @@
       {#each map.others as points, i (i)}
         <polyline {points} class="other" stroke={OTHER} stroke-width="3" />
       {/each}
-      <polyline points={map.points} stroke={OUTLINE} stroke-width="6" />
+      <polyline points={map.points} class="edge" stroke={OUTLINE} stroke-width="6" />
       <polyline points={map.points} stroke={ROUTE} stroke-width="3" />
       {#if map.here}
         <circle cx={map.end[0]} cy={map.end[1]} r="5" fill="#fff" stroke={OUTLINE} />
@@ -144,6 +144,10 @@
 
   :global([data-theme$="dark"]) .other {
     stroke: #b5ae9f;
+  }
+
+  :global([data-theme$="dark"]) .edge {
+    stroke: #fffefb; /* Both as on the large map */
   }
 
   text {

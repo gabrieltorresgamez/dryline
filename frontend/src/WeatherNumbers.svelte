@@ -1,5 +1,6 @@
 <script lang="ts">
   import type { Loop } from "./api";
+  import { ROUTE } from "./cardmap";
   import { clock, degrees, partAt, rainRange, sunOf, windOf } from "./weather";
 
   let { loop, share = $bindable() }: { loop: Loop; share: number | null } = $props();
@@ -49,7 +50,7 @@
   onkeydown={key}
   onblur={() => (share = null)}
 >
-  <table class="meta-small">
+  <table class="meta-small" style:--route={ROUTE}>
     <thead>
       <tr>
         <th scope="col">Arrival</th>
@@ -128,6 +129,6 @@
   }
 
   .active th {
-    box-shadow: inset 3px 0 0 var(--accent);
+    box-shadow: inset 3px 0 0 var(--route);
   }
 </style>

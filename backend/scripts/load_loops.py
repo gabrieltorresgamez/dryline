@@ -22,7 +22,7 @@ import random
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import UTC, date, datetime, timedelta
 from itertools import combinations, pairwise
 from urllib.parse import urlsplit
 
@@ -36,7 +36,8 @@ TOWNS = {
 }
 HOURS = (3, 5, 7)
 DAYS = [(date.today() + timedelta(days=30 + i)).isoformat() for i in range(5)]
-SOON = [(date.today() + timedelta(days=1 + i)).isoformat() for i in range(5)]
+# In UTC, as the forecast. After midnight, the Swiss date is one day ahead of it.
+SOON = [(datetime.now(UTC).date() + timedelta(days=1 + i)).isoformat() for i in range(5)]
 DAY = DAYS[0]
 USERS = 100
 ENOUGH = 16  # Rides with a loop at all. On this day, no pass has a status.
