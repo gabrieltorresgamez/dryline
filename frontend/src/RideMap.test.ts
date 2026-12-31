@@ -207,12 +207,23 @@ const show = (hasPlaces: boolean) =>
 
 test("FR8: the map shows fuel stations and rest stops only if they are wanted", async () => {
   const { rerender } = show(false);
+  // Says what the signs say, because a keyboard can't open them (QR6).
+  const list = () => screen.queryByRole("region", { name: "Fuel stations and rest stops" });
+  const listed = () =>
+    within(list()!)
+      .getAllByRole("listitem")
+      .map((one) => one.textContent);
   await vi.waitFor(() => expect(shown.route?.features).toHaveLength(1));
   expect(shown.places!.features).toEqual([]);
+  expect(list()).toBeNull();
   await rerender({ hasPlaces: true });
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill", "rest"]);
+  const avia = "Avia. Fuel station. After 1 km. Opening hours unknown";
+  expect(listed()).toEqual([avia, "Avia. Picnic site. After 1 km"]);
+  expect(list()!.tabIndex).toBe(0); // To scroll it
   await rerender({ onlyFill: true }); // In the simple view (FR52)
   expect(shown.places!.features.map((one) => one.properties.sign)).toEqual(["fill"]);
+  expect(listed()).toEqual([avia]);
 });
 
 const FURKA = {

@@ -3570,9 +3570,10 @@ test("FR8, FR9, FR10: with the range of the bike, the ride says where to fill up
   expect(sent.fuel).toEqual({ full_km: 200, remaining_km: 120, reserve: 0.2 });
   expect(document.body.textContent).toMatch(/Avia, after 90 km\s+Opening hours unknown/);
   const all = text(screen.getByRole("region", { name: "Fuel stations and rest stops" }));
-  expect(all).toContain("20 km: Agip Fuel station. Open when you get there (24/7)");
-  expect(all).toContain("60 km: Picnic site");
-  // On the map too, without asking for them.
+  expect(all).toContain("Agip. Fuel station. After 20 km. Open when you get there (24/7)");
+  expect(all).toContain("Picnic site. After 60 km");
+  expect(document.querySelector(".ride")!.textContent).not.toMatch(/Agip|Picnic/); // Only there (#293)
+  // On the map without asking for them.
   expect(
     screen.getByRole("button", { name: /^Fuel and rest stops \(\d\)$/, pressed: true }),
   ).toBeTruthy();
@@ -4966,12 +4967,12 @@ test("FR52, QR18, QR19: the simple view leaves out options, but no danger", asyn
     [...document.querySelectorAll(".ride strong")].map((one) => text(one).trim());
   const full = titles();
   expect(full).toEqual(expect.arrayContaining(["Roadworks", "Traffic jam", "Disruption"]));
-  expect(screen.getByText(/Fuel stations and rest stops/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: /^Fuel and rest stops/ })).toBeTruthy();
   await fewer(); // In the settings, so the ride stays open.
   expect(titles()).toEqual(full.filter((title) => !/works|jam/.test(title)));
   expect(titles().join()).toMatch(/Ice possible.*Pass status unknown/);
   expect(titles().join()).toMatch(/Old forecast/i);
-  expect(screen.queryByText(/Fuel stations and rest stops/)).toBeNull();
+  expect(screen.queryByRole("button", { name: /^Fuel and rest stops/ })).toBeNull();
   await fireEvent.click(screen.getByRole("button", { name: "Save GPX file" }));
   expect(await screen.findByRole("dialog")).toBeTruthy(); // The question before saving
 });
