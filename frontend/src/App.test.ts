@@ -39,10 +39,6 @@ let onMap: {
   chosen: string[] | null;
   onchoose: (id: string) => void;
 }; // What the map is told
-vi.mock("./forecast-score.json", () => ({
-  default: { first: "2026-04-01", last: "2026-10-31", stations: 44, days: 1000, dry: 951 },
-}));
-
 vi.mock("./RideMap.svelte", async (original) => {
   const { default: RideMap } = await original<{ default: (...all: unknown[]) => unknown }>();
   return { default: (at: unknown, props: typeof onMap) => RideMap(at, (onMap = props)) };
@@ -285,19 +281,6 @@ test("FR59: a ride says what to take, and that it is only a suggestion", async (
   expect(document.body.textContent).toMatch(/Only a suggestion.*full protective gear/s);
 });
 
-test("FR60: the full view says how often the forecast was right, and that it isn't for a ride", async () => {
-  await findLoops();
-  await openLoop();
-  const row = (await screen.findByText("Can I trust this forecast?")).closest("summary")!;
-  expect(text(row)).toContain("right 95 of 100 times at one place, less often for a whole ride");
-  const { open, textContent: card } = row.closest("details")!;
-  expect(open).toBe(false);
-  expect(card).toMatch(/95 of 100\s+days stayed dry at one place/);
-  expect(card).toMatch(/April to October 2026, 9 to 17, 44 weather stations/);
-  expect(card).toMatch(/A ride passes many places, so its chance is lower/);
-  expect(card).toMatch(/Open-Meteo.*MeteoSwiss/s);
-});
-
 test("FR18, QR18: a ride starts with its numbers and all warnings, dangers first", async () => {
   const icy = { ...FORECAST, parts: [{ ...PART, ice: true, temperature: 1 }] };
   answers["/api/suggestions"] = () =>
@@ -312,7 +295,6 @@ test("FR18, QR18: a ride starts with its numbers and all warnings, dangers first
     screen.getByText("No list of closed roads."),
     screen.getByRole("button", { name: "Save GPX file" }),
     screen.getByRole("heading", { name: "Take with you" }),
-    screen.getByText("Can I trust this forecast?"),
     // Always in sight on a phone, so last for the keyboard.
     screen.getByRole("button", { name: "Map & weather" }),
     screen.getByRole("button", { name: "Share" }),
@@ -320,21 +302,6 @@ test("FR18, QR18: a ride starts with its numbers and all warnings, dangers first
   for (const [i, one] of order.slice(1).entries())
     expect(isAfter(one, order[i]!), String(i)).toBe(true);
   expect(cell("Arrival")).toBe("latest 12:30"); // Not when the rider is probably back (FR12)
-});
-
-test("FR60, FR52: no card in the simple view or without a forecast", async () => {
-  localStorage.setItem("dryline-view", '"simple"');
-  await findLoops();
-  await openLoop();
-  expect(screen.getByRole("heading", { name: "Take with you" })).toBeTruthy();
-  expect(screen.queryByText("Can I trust this forecast?")).toBeNull();
-  cleanup();
-  localStorage.setItem("dryline-view", '"full"');
-  withForecast({ outlook: "unknown", fetched: null, checked: null });
-  await findLoops();
-  await openLoop();
-  await screen.findByRole("heading", { name: "Take with you" });
-  expect(screen.queryByText("Can I trust this forecast?")).toBeNull();
 });
 
 const NOON = Date.parse("2027-07-03T10:00Z"); // 12:00 in Switzerland
