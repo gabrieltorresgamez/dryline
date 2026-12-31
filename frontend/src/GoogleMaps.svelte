@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { Loop, Roads } from "./api";
   import Confirm from "./Confirm.svelte";
   import { toGoogleMaps } from "./google";
@@ -9,8 +10,8 @@
     roads,
     meeting = null,
     canShare = true,
-    look = "control",
     about = [],
+    children,
   }: {
     /** null while it isn't ready. */
     loop: Loop | null;
@@ -19,9 +20,10 @@
     meeting?: string | null;
     /** Whether the rider can choose a meeting point on this screen. */
     canShare?: boolean;
-    look?: "control" | "quiet";
     /** What else to confirm, because the screen doesn't show it. */
     about?: Warning[];
+    /** In place of the button. */
+    children?: Snippet<[() => void]>;
   } = $props();
 
   const notice = $derived<Warning[]>([
@@ -37,18 +39,16 @@
       text: "It gets the start, the end, up to nine places between them, and whether you avoid motorways or tolls. The warnings and the weather here don't cover other roads.",
     },
   ]);
+
+  const openMaps = () => window.open(toGoogleMaps(loop!, roads), "_blank", "noopener,noreferrer");
 </script>
 
 <Confirm {loop} verb="open" where="in Google Maps" {notice}>
   {#snippet children(ask)}
-    <button
-      type="button"
-      class={look}
-      disabled={!loop}
-      onclick={() =>
-        ask(() => window.open(toGoogleMaps(loop!, roads), "_blank", "noopener,noreferrer"))}
-    >
-      {look === "quiet" ? "Open in Google Maps" : "Google Maps"}
-    </button>
+    {#if children}{@render children(() => ask(openMaps))}{:else}
+      <button type="button" class="control" disabled={!loop} onclick={() => ask(openMaps)}>
+        Google Maps
+      </button>
+    {/if}
   {/snippet}
 </Confirm>

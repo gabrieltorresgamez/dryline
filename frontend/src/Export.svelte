@@ -1,4 +1,5 @@
 <script lang="ts">
+  import type { Snippet } from "svelte";
   import type { Loop } from "./api";
   import Confirm from "./Confirm.svelte";
   import { fileName, gpx, save } from "./gpx";
@@ -9,6 +10,7 @@
     way,
     isFromLoop,
     isMain = false,
+    children,
   }: {
     loop: Loop;
     date: string;
@@ -17,18 +19,24 @@
     isFromLoop: boolean;
     /** Whether nothing on the screen is more important. */
     isMain?: boolean;
+    /** In place of the button. */
+    children?: Snippet<[() => void]>;
   } = $props();
+
+  const saveFile = () => save(fileName(loop, date), gpx(loop, way, isFromLoop));
 </script>
 
 <Confirm {loop} verb="save">
   {#snippet children(ask)}
-    <button
-      type="button"
-      aria-label={isMain ? null : "Save GPX file"}
-      class={isMain ? "primary" : "control"}
-      onclick={() => ask(() => save(fileName(loop, date), gpx(loop, way, isFromLoop)))}
-    >
-      {isMain ? "Save as GPX" : "GPX file"}
-    </button>
+    {#if children}{@render children(() => ask(saveFile))}{:else}
+      <button
+        type="button"
+        aria-label={isMain ? null : "Save GPX file"}
+        class={isMain ? "primary" : "control"}
+        onclick={() => ask(saveFile)}
+      >
+        {isMain ? "Save as GPX" : "GPX file"}
+      </button>
+    {/if}
   {/snippet}
 </Confirm>
