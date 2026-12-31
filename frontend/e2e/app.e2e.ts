@@ -317,6 +317,60 @@ async function search(page: Page, showsAll = false, button = "#find") {
   await page.click(button);
 }
 
+test("fr8 qr6 what the signs of fuel stations and rest stops say, with only the keyboard", async ({
+  page,
+}) => {
+  const wrong = await prepare(page);
+  await watchShifts(page);
+  // Made up, because the map package of the test can be without them
+  const places = Array.from({ length: 40 }, (_, i) => ({
+    ...{ kind: i % 2 ? "picnic_site" : "fuel", name: `Stop ${i}`, metres: i * 1000 },
+    ...{ lon: 8.6 + i / 200, lat: 47.3, opening_hours: null, is_open: null },
+  }));
+  await page.route(/api\/(suggestions|generated)$/, async (route) => {
+    const response = await route.fetch();
+    const lines = (await response.text()).trim().split("\n");
+    const filled = lines.map((line) => {
+      const found = JSON.parse(line) as { loops: object[] };
+      for (const loop of found.loops) Object.assign(loop, { places });
+      return JSON.stringify(found);
+    });
+    await route.fulfill({ response, body: filled.join("\n") });
+  });
+  await search(page, true);
+  await page.click("#show-unknown");
+  await expect(page.locator(".holder").first()).toBeVisible();
+  await expect(page.locator(".holder")).toHaveCount(0);
+  await press(page, page.locator("[id^=open-]").first(), page.locator("#loop-title"));
+  await expect(page.locator(".ride")).not.toContainText("Stop 1"); // Only on the map (#293)
+  if (page.viewportSize()!.width < 640)
+    await press(page, page.locator("#show-map"), page.locator("#close-map"));
+  const list = page.getByRole("region", { name: "Fuel stations and rest stops" });
+  const isFocused = () => list.evaluate((one) => one === document.activeElement);
+  const stops = page.getByRole("button", { name: /stops \(40\)$/ });
+  await expect(list).toHaveCount(0);
+  await press(page, stops, stops);
+  // Back past the other switches
+  for (let i = 0; i < 6 && !(await isFocused()); i++) await page.keyboard.press("Shift+Tab");
+  await expect(list).toBeFocused();
+  await expect(list.getByRole("listitem").nth(1)).toHaveText("Stop 1. Picnic site. After 1 km");
+  const box = (await list.boundingBox())!;
+  const map = (await page.locator(".map > .canvas").boundingBox())!;
+  expect(box.height).toBeGreaterThan(100);
+  expect(box.y).toBeGreaterThan(map.y);
+  expect(box.y + box.height).toBeLessThan(map.y + map.height);
+  if (page.viewportSize()!.width > 640) expect(box.x).toBeGreaterThan(map.x + 24); // The handle
+  await page.keyboard.press("End");
+  await expect(list.getByRole("listitem").last()).toBeInViewport();
+  await checkAccessibility(page, "list of stops on the map");
+  await page.keyboard.press("Tab");
+  expect((await list.boundingBox())!.height).toBeLessThan(2);
+  await checkAccessibility(page, "signs of stops on the map");
+  await press(page, stops, stops);
+  await expect(list).toHaveCount(0);
+  expect(wrong).toEqual([]);
+});
+
 test("fr47 c3 the sources and limits open beside the search", async ({ page, context }) => {
   const wrong = await prepare(page);
   await search(page);

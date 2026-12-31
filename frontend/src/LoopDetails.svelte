@@ -54,7 +54,7 @@
   </p>
 {/each}
 <Disruptions {loop} {isSimple} />
-<Stops {loop} {isSimple} />
+<Stops {loop} />
 
 <style>
   .warnings {
