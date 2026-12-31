@@ -15,7 +15,7 @@ figure rect {
   stroke: var(--border);
 }
 
-/* As in the README: a light orange, which text can be read on in every theme. */
+/* As in the README: a light blue, which text can be read on in every theme. */
 figure .focal {
   fill: color-mix(in srgb, var(--accent) 9%, var(--canvas));
   stroke: var(--accent);

@@ -2201,7 +2201,7 @@ test("FR15, FR24: the chart shows the range of the rain, and a chance of rain fr
   expect((bars[2] as HTMLElement).style.getPropertyValue("--certain")).toMatch(/^33\.3/);
   // On a computer, the short texts leave more room for the map.
   expect(text(document.querySelector(".key")!)).toMatch(
-    /^\s*Depends on place and time\s+30% chance or more/,
+    /^\s*Rain\s+Depends on place and time\s+30% chance or more/,
   );
   await fireEvent.click(screen.getByRole("button", { name: "Expand" }));
   expect(text(document.querySelector(".key")!)).toMatch(
@@ -2293,6 +2293,20 @@ test("FR51: a stretch shows what most of it is, and the less sunny of two", () =
   expect(along()).toEqual([null]);
 });
 
+test("FR24, QR18: the key names the rain, but only if there is some", async () => {
+  withForecast({ parts: [{ ...PART, to_metres: 200_000, rain: 1, least_rain: 1 }] });
+  await findLoops();
+  await screen.findByText(/Wind in km\/h/);
+  const key = () =>
+    [...document.querySelectorAll(".key span")].map((one) => one.textContent.trim());
+  expect(key()).toContain("Rain");
+  cleanup();
+  withForecast({ parts: [{ ...PART, to_metres: 200_000, rain: 0, least_rain: 0 }] });
+  await findLoops();
+  await screen.findByText(/Wind in km\/h/);
+  expect(key()).not.toContain("Rain");
+});
+
 test("QR18: a calm stretch says 0, without an arrow", async () => {
   withForecast({ parts: [{ ...PART, to_metres: 200_000, wind: 0, wind_from: 0, sun: null }] });
   await findLoops();
@@ -2354,9 +2368,10 @@ test("FR24: the place is gone with the ride, and its text stays while the chart 
   await choose();
   await fireEvent.click(screen.getByRole("button", { name: "Minimize" }));
   expect(screen.queryByRole("slider", { name: "Place along the ride" })).toBeNull();
-  expect(screen.getByText(/^50 km, 793 m · Rain 0\.0 mm\/h/)).toBeTruthy();
+  const brief = document.querySelector(".brief")!;
+  expect(brief.textContent.trim()).toMatch(/^50 km, 793 m · Rain 0\.0 mm\/h/);
   await fireEvent.click(screen.getByRole("button", { name: /Ricken/ }));
-  await vi.waitFor(() => expect(screen.queryByText(/^50 km, /)).toBeNull());
+  await vi.waitFor(() => expect(brief.textContent).not.toMatch(/50 km, /));
   await fireEvent.click(screen.getByRole("button", { name: "Compact" }));
   expect(
     screen.getByRole("slider", { name: "Place along the ride" }).getAttribute("aria-valuetext"),

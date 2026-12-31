@@ -65,7 +65,11 @@
     <ul class="label">
       <li>mm/h</li>
       {#each steps as { from, colour } (from)}
-        <li><i style:background={mapTheme.isDark ? darkRain(colour) : colour}></i>{from}</li>
+        <li>
+          <i style:background={mapTheme.isDark ? darkRain(colour) : colour}></i><span class="data">
+            {from}
+          </span>
+        </li>
       {/each}
     </ul>
     <p class="label">
@@ -85,7 +89,6 @@
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--canvas);
-    font-variant-numeric: tabular-nums;
   }
 
   /* On a low screen, the handle of the panel is in front of it. */

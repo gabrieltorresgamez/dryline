@@ -5,9 +5,9 @@
 <style>
 /* Colours of TORRES. (frontend/src/torres/tokens.css). A viewer may not use the theme of the page
    around the picture, so it has its own background and can be read on any. */
-svg { --paper: #fffefb; --ink: #201515; --muted: #605d52; --line: #807d72; --soft: #f8f4f0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+svg { --paper: #f5f6f2; --ink: #13181c; --muted: #525d66; --line: #6f7c85; --soft: #e9ece5; --accent: #1545c2; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
 @media (prefers-color-scheme: dark) {
-  svg { --paper: #1a1210; --ink: #fffefb; --muted: #c5c0b1; --soft: #241c19; }
+  svg { --paper: #101519; --ink: #f0f3f0; --muted: #9eabb5; --line: #6c7d8a; --soft: #171f25; --accent: #6ea2ff; }
 }
 text { text-anchor: middle; fill: var(--ink); }
 .name { font-size: 14px; font-weight: 600; }
@@ -19,13 +19,13 @@ text { text-anchor: middle; fill: var(--ink); }
 .paper { fill: var(--paper); }
 .box { fill: var(--paper); stroke: var(--line); }
 .src { fill: var(--soft); }
-.focal { fill: #ff4f00; fill-opacity: 0.09; stroke: #ff4f00; stroke-width: 1.5; }
+.focal { fill: var(--accent); fill-opacity: 0.09; stroke: var(--accent); stroke-width: 1.5; }
 .zone { fill: none; stroke: var(--line); stroke-opacity: 0.5; }
 .wire { stroke: var(--muted); stroke-width: 1.2; }
 marker polygon { fill: var(--muted); }
 </style>
 <rect class="paper" width="760" height="704"/>
-<rect class="zone" x="4" y="180" width="752" height="324" rx="8"/><text class="tag" x="744" y="202">One container, stores no rider data</text>
+<rect class="zone" x="4" y="180" width="752" height="324" rx="2"/><text class="tag" x="744" y="202">One container, stores no rider data</text>
 <line class="wire" x1="560" y1="46" x2="448" y2="46" marker-end="url(#arrow)"/>
 <line class="wire" x1="448" y1="110" x2="560" y2="110" marker-end="url(#arrow)"/>
 <line class="wire" x1="70" y1="224" x2="70" y2="132" marker-end="url(#arrow)"/>
@@ -58,67 +58,67 @@ marker polygon { fill: var(--muted); }
 <text class="lab" x="536" y="536">every 15 min</text>
 <text class="lab" x="684" y="528">every 5 to</text>
 <text class="lab" x="684" y="543">10 min</text>
-<rect class="box" x="16" y="60" width="108" height="72" rx="6"/>
+<rect class="box" x="16" y="60" width="108" height="72" rx="2"/>
 <text class="name" x="70" y="85">Chatbot</text>
 <text class="sub" x="70" y="101">over MCP,</text>
 <text class="sub" x="70" y="116">off by default</text>
-<rect class="box" x="164" y="16" width="284" height="116" rx="6"/>
+<rect class="box" x="164" y="16" width="284" height="116" rx="2"/>
 <text class="name" x="306" y="55.5">Dryline in the browser</text>
 <text class="sub" x="306" y="71.5">Svelte app with a MapLibre map</text>
 <text class="sub" x="306" y="86.5">Favourites, bike, and settings</text>
 <text class="sub" x="306" y="101.5">stay on the device</text>
-<rect class="box src" x="560" y="16" width="184" height="60" rx="6"/>
+<rect class="box src" x="560" y="16" width="184" height="60" rx="2"/>
 <text class="name" x="652" y="35">swisstopo</text>
 <text class="sub" x="652" y="51">map, address search,</text>
 <text class="sub" x="652" y="66">elevation profile</text>
-<rect class="box src" x="560" y="88" width="184" height="44" rx="6"/>
+<rect class="box src" x="560" y="88" width="184" height="44" rx="2"/>
 <text class="name" x="652" y="106.5">Google Maps</text>
 <text class="sub" x="652" y="122.5">only if the rider opens it</text>
-<rect class="box" x="16" y="224" width="108" height="52" rx="6"/>
+<rect class="box" x="16" y="224" width="108" height="52" rx="2"/>
 <text class="name" x="70" y="246.5">MCP endpoint</text>
 <text class="sub" x="70" y="262.5">read-only</text>
-<rect class="box" x="164" y="224" width="580" height="52" rx="6"/>
+<rect class="box" x="164" y="224" width="580" height="52" rx="2"/>
 <text class="name" x="454" y="246.5">Web API</text>
 <text class="sub" x="454" y="262.5">FastAPI, JSON over HTTP</text>
-<rect class="paper" x="16" y="316" width="580" height="64" rx="6"/><rect class="box focal" x="16" y="316" width="580" height="64" rx="6"/>
+<rect class="paper" x="16" y="316" width="580" height="64" rx="2"/><rect class="box focal" x="16" y="316" width="580" height="64" rx="2"/>
 <text class="name" x="306" y="344.5">Planner</text>
 <text class="sub" x="306" y="360.5">finds rides, estimates arrival times, ranks by weather and road, warns</text>
-<rect class="box" x="16" y="420" width="136" height="64" rx="6"/>
+<rect class="box" x="16" y="420" width="136" height="64" rx="2"/>
 <text class="name" x="84" y="448.5">Routing, heights</text>
 <text class="sub" x="84" y="464.5">Valhalla</text>
-<rect class="box" x="164" y="420" width="136" height="64" rx="6"/>
+<rect class="box" x="164" y="420" width="136" height="64" rx="2"/>
 <text class="name" x="232" y="448.5">Forecast</text>
 <text class="sub" x="232" y="464.5">cached by grid cell</text>
-<rect class="box" x="312" y="420" width="136" height="64" rx="6"/>
+<rect class="box" x="312" y="420" width="136" height="64" rx="2"/>
 <text class="name" x="380" y="448.5">Closures</text>
 <text class="sub" x="380" y="464.5">jams, roadworks</text>
-<rect class="box" x="460" y="420" width="136" height="64" rx="6"/>
+<rect class="box" x="460" y="420" width="136" height="64" rx="2"/>
 <text class="name" x="528" y="448.5">Loops, passes</text>
 <text class="sub" x="528" y="464.5">checked before use</text>
-<rect class="box" x="608" y="420" width="136" height="64" rx="6"/>
+<rect class="box" x="608" y="420" width="136" height="64" rx="2"/>
 <text class="name" x="676" y="448.5">Rain on the map</text>
 <text class="sub" x="676" y="464.5">cached images</text>
-<rect class="box src" x="16" y="556" width="136" height="104" rx="6"/>
+<rect class="box src" x="16" y="556" width="136" height="104" rx="2"/>
 <text class="name" x="84" y="582">Map package</text>
 <text class="sub" x="84" y="598">OpenStreetMap roads</text>
 <text class="sub" x="84" y="613">and fuel stations,</text>
 <text class="sub" x="84" y="628">swisstopo heights;</text>
 <text class="sub" x="84" y="643">built separately</text>
-<rect class="box src" x="164" y="556" width="136" height="104" rx="6"/>
+<rect class="box src" x="164" y="556" width="136" height="104" rx="2"/>
 <text class="name" x="232" y="589.5">Open-Meteo</text>
 <text class="sub" x="232" y="605.5">MeteoSwiss models,</text>
 <text class="sub" x="232" y="620.5">asked for areas of</text>
 <text class="sub" x="232" y="635.5">about 3 km</text>
-<rect class="box src" x="312" y="556" width="136" height="104" rx="6"/>
+<rect class="box src" x="312" y="556" width="136" height="104" rx="2"/>
 <text class="name" x="380" y="597">FEDRO</text>
 <text class="sub" x="380" y="613">traffic feed,</text>
 <text class="sub" x="380" y="628">needs a token</text>
-<rect class="box src" x="460" y="556" width="136" height="104" rx="6"/>
+<rect class="box src" x="460" y="556" width="136" height="104" rx="2"/>
 <text class="name" x="528" y="589.5">Git repository</text>
 <text class="sub" x="528" y="605.5">curated loops and</text>
 <text class="sub" x="528" y="620.5">pass statuses</text>
 <text class="sub" x="528" y="635.5">entered by hand</text>
-<rect class="box src" x="608" y="556" width="136" height="104" rx="6"/>
+<rect class="box src" x="608" y="556" width="136" height="104" rx="2"/>
 <text class="name" x="676" y="597">MeteoSwiss</text>
 <text class="sub" x="676" y="613">rain radar, and rain</text>
 <text class="sub" x="676" y="628">forecast for 5 days</text>

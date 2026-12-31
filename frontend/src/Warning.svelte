@@ -51,12 +51,12 @@
     outline-color: var(--danger-line);
   }
 
-  /* Orange links lack contrast on the warning tints, so links stay in ink. */
+  /* Links stay in ink, because only the level of the warning has a colour. */
   .warning :global(a) {
     color: inherit;
   }
 
-  /* The orange of the ring is too weak on yellow. */
+  /* A blue ring would be one more colour in the box. */
   .warning :global(:focus-visible) {
     outline-color: var(--ink);
   }

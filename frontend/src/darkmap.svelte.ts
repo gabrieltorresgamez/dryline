@@ -1,22 +1,27 @@
 // swisstopo has no dark style, so its light one gets other colours in the browser (QR6).
 import type { LayerSpecification, Map, StyleSpecification } from "maplibre-gl";
+import { RIDE } from "./cardmap";
 
-export const GROUND = "#2e2723"; // A little lighter than `canvas`, so that shadows can be darker
+export const GROUND = "#212a31"; // A little lighter than `canvas`, so that shadows can be darker
 const GREY = "rgba(80, 80, 80,"; // Like the heights on the map
 const WATER = "#17364a";
-const HALO: Hsl = [12, 0.24, 0.08]; // `canvas`
+const HALO: Hsl = [207, 0.22, 0.08]; // `canvas`
 
-const isDarkTheme = () => !!document.documentElement.dataset.theme?.endsWith("dark");
-let isWanted = $state(isDarkTheme());
+const theme = () => document.documentElement.dataset.theme ?? "light";
+let wanted = $state(theme());
 let isPossible = $state(true);
-new MutationObserver(() => (isWanted = isDarkTheme())).observe(document.documentElement, {
+new MutationObserver(() => (wanted = theme())).observe(document.documentElement, {
   attributeFilter: ["data-theme"],
 });
 
 /** The rain and the shadows, with their legend, always have to suit the map below them (QR18). */
 export const mapTheme = {
   get isDark() {
-    return isWanted && isPossible;
+    return wanted.endsWith("dark") && isPossible;
+  },
+  /** The colours of the rides, which have to suit the map too. */
+  get ride() {
+    return RIDE[`${wanted.startsWith("hc") ? "hc-" : ""}${this.isDark ? "dark" : "light"}`];
   },
 };
 
@@ -47,7 +52,7 @@ function change(id: string, type: string, property: string): (from: Hsl) => Hsl 
   if (type === "fill")
     return ([h, s, l]) =>
       s < 0.2 || id.startsWith("hillshade")
-        ? [18, 0.13, Math.max(0.03, 0.16 - (0.99 - l) * 0.55)]
+        ? [205, 0.19, Math.max(0.03, 0.16 - (0.99 - l) * 0.55)]
         : [h, s * 0.6, l * 0.32];
   if (/fill$/.test(id)) return ([h, s, l]) => [h, s * 0.35, l * 0.24]; // Roads
   if (/road_casing$/.test(id)) return ([h, s]) => [h, s * 0.3, 0.07];

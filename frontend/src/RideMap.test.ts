@@ -2,6 +2,7 @@ import { fireEvent, render, screen, within } from "@testing-library/svelte";
 import { tick } from "svelte";
 import { beforeEach, expect, test, vi } from "vitest";
 import type { Loop } from "./api";
+import { RIDE as COLOURS } from "./cardmap";
 import { mapTheme } from "./darkmap.svelte";
 import { type Pass, PASSES } from "./passport";
 import RideMap from "./RideMap.svelte";
@@ -421,17 +422,14 @@ test("QR6, QR18: another theme changes the map and its rain at once, without loa
   expect(updates).toEqual([]);
 });
 
-test("QR6, FR24: on the dark map, the chosen ride has a light edge, and it changes at once", async () => {
+test("QR6, FR24: the rides on the map get the colours of each theme at once", async () => {
   show(false);
-  for (const [name, edge] of [
-    ["dark", "#fffefb"],
-    ["light", "#201515"],
-    ["hc-dark", "#fffefb"],
-    ["hc-light", "#201515"],
-  ] as const) {
+  for (const name of ["dark", "light", "hc-dark", "hc-light"] as const) {
     document.documentElement.dataset.theme = name;
-    await vi.waitFor(() => expect(painted["route-outline line-color"], name).toBe(edge));
-    expect(painted).not.toHaveProperty("route line-color"); // Always the same orange
+    const { route, halo, other } = COLOURS[name];
+    await vi.waitFor(() => expect(painted["route line-color"], name).toBe(route));
+    expect(painted["route-outline line-color"], name).toBe(halo);
+    expect(painted["others line-color"], name).toBe(other);
   }
 });
 
@@ -444,7 +442,7 @@ test("QR18: the map gets its rain and theme back after the browser took its grap
   calls.webglcontextlost!({});
   await tick();
   // What MapLibre has kept has other names for the same colours.
-  const own = (id: string) => ({ id, type: "line", paint: { "line-color": "#ff4f00" } });
+  const own = (id: string) => ({ id, type: "line", paint: { "line-color": "#1545c2" } });
   const kept = {
     sources: { map: {}, route: {}, rain: {}, shadows: {} },
     layers: ["names", "rain", "shadows", "route"].map(own),
@@ -531,7 +529,7 @@ test("FR24: the map and the chart show the same place on the ride", async () => 
   expect(placed.at(-1)).toBeNull();
 });
 
-test("QR21: a grey ride can be chosen on the map, but not where the orange one is", async () => {
+test("QR21: a grey ride can be chosen on the map, but not where the chosen one is", async () => {
   const grey = {
     ...RIDE,
     id: "grey",

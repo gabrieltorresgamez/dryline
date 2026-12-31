@@ -1,9 +1,16 @@
 import type { Position } from "./api";
 
-// Plain colours, because MapLibre takes no others. The orange is the same in all themes.
-export const ROUTE = "#ff4f00";
-export const OUTLINE = "#201515";
-export const OTHER_DARK = "#b5ae9f"; // The rides that aren't chosen, on the dark map
+// Plain colours, because MapLibre takes no others. A test compares them with the style sheets.
+/** The chosen ride, the edge around it, and the other rides: `accent`, `canvas`, and `other`. */
+export const RIDE = {
+  light: { route: "#1545c2", halo: "#f5f6f2", other: "#6f7c85" },
+  dark: { route: "#6ea2ff", halo: "#101519", other: "#9eabb5" },
+  "hc-light": { route: "#0d2f8f", halo: "#ffffff", other: "#39434a" },
+  "hc-dark": { route: "#9cc0ff", halo: "#090d10", other: "#a8b7c4" },
+};
+/** Of the signs on the map, which are the same in all themes: `ink` and `canvas` of the light one. */
+export const INK = "#13181c";
+export const PAPER = "#f5f6f2";
 
 const EDGE = 16; // Pixels around the ride, for the dot at the start
 const FINEST = 20; // Metres in one pixel, so that a very short ride still shows where it is

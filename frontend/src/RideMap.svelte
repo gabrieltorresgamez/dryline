@@ -13,7 +13,7 @@
   import { onMount, untrack } from "svelte";
   import { follow } from "./along";
   import type { Loop, PassStatus, Position, RainPicture, Start, Waypoint } from "./api";
-  import { OTHER_DARK, OUTLINE, ROUTE } from "./cardmap";
+  import { INK, PAPER } from "./cardmap";
   import { calm, mapTheme, rainPaint, themed } from "./darkmap.svelte";
   import { isLink, kilometres, reasons } from "./format";
   import { LAST_ZOOM } from "./offline";
@@ -79,8 +79,6 @@
     onmove?: (index: number, position: Position) => void;
   } = $props();
 
-  const OTHER = "#605d52";
-  const PLATE = "#fffefb";
   const SIGNS = ["fuel", "rest", "fill"];
   const OFFERED = ["offered-outline", "offered"];
   const SWITZERLAND: [Position, Position] = [
@@ -94,6 +92,7 @@
   /** Added while they are wanted, above or below others. */
   const WEATHER = ["rain", "shadows"];
   const isDark = $derived(mapTheme.isDark);
+  const ride = $derived(mapTheme.ride);
   /** Not while the browser has taken the graphics away, as it may do in the background. */
   let ready = $state(false);
   let missing = $state(false);
@@ -245,12 +244,12 @@
           "line-opacity-transition": { duration: 400, delay: 0 },
         },
       });
-    line("others", "others", OTHER, 3);
-    line("route-outline", "route", OUTLINE, 8);
-    line("route", "route", ROUTE, 4);
+    line("others", "others", ride.other, 3);
+    line("route-outline", "route", ride.halo, 9);
+    line("route", "route", ride.route, 5);
     // Above the chosen one, or it would have gaps where both use the same road.
-    line("offered-outline", "others", PLATE, 10);
-    line("offered", "others", OUTLINE, 6);
+    line("offered-outline", "others", PAPER, 10);
+    line("offered", "others", INK, 6);
     for (const id of OFFERED) {
       target.setFilter(id, ["==", ["get", "id"], ""]);
       target.setPaintProperty(id, "line-opacity", 1); // Under the mouse, there is no time to fade.
@@ -320,7 +319,7 @@
   });
   $effect(() => {
     if (!map || !ready) return;
-    const [ink, paper] = isDark ? [PLATE, OUTLINE] : [OUTLINE, PLATE];
+    const [ink, paper] = isDark ? [PAPER, INK] : [INK, PAPER];
     map.setPaintProperty("passes", "circle-color", ["case", ["get", "isIn"], ink, paper]);
     map.setPaintProperty("passes", "circle-stroke-color", ink);
     if (!map.getStyle().glyphs) return;
@@ -428,12 +427,12 @@
     const canvas = document.createElement("canvas");
     canvas.width = canvas.height = size;
     const draw = canvas.getContext("2d")!;
-    const [plate, letter] = kind === "fill" ? [OUTLINE, PLATE] : [PLATE, OUTLINE];
+    const [plate, letter] = kind === "fill" ? [INK, PAPER] : [PAPER, INK];
     draw.fillStyle = plate;
-    draw.strokeStyle = isDark ? letter : OUTLINE;
+    draw.strokeStyle = isDark ? letter : INK;
     draw.lineWidth = 3;
     draw.beginPath();
-    draw.roundRect(2, 2, size - 4, size - 4, 8);
+    draw.roundRect(2, 2, size - 4, size - 4, 4);
     draw.fill();
     draw.stroke();
     draw.fillStyle = letter;
@@ -449,8 +448,9 @@
     theme!.colours(map, isDark);
     theme!.signs(map, isDark, SIGNS);
     for (const kind of SIGNS) map.updateImage(kind, sign(kind));
-    map.setPaintProperty("others", "line-color", isDark ? OTHER_DARK : OTHER);
-    map.setPaintProperty("route-outline", "line-color", isDark ? PLATE : OUTLINE);
+    map.setPaintProperty("others", "line-color", ride.other);
+    map.setPaintProperty("route-outline", "line-color", ride.halo);
+    map.setPaintProperty("route", "line-color", ride.route);
   });
 
   type Point = { x: number; y: number };
@@ -709,7 +709,7 @@
     const Pin = MarkerClass;
     const pins = [start, end].flatMap((place) =>
       place
-        ? [new Pin({ color: isDark ? PLATE : OUTLINE }).setLngLat(place.position).addTo(target)]
+        ? [new Pin({ color: isDark ? PAPER : INK }).setLngLat(place.position).addTo(target)]
         : [],
     );
     if (rider) {
@@ -983,10 +983,10 @@
   .map :global(.rider) {
     width: 1.5rem;
     height: 1.5rem;
-    border: 0.5rem solid #fffefb;
+    border: 0.5rem solid #f5f6f2;
     border-radius: 50%;
-    outline: 2px solid #201515;
-    background: #201515;
+    outline: 2px solid #13181c;
+    background: #13181c;
   }
 
   /* The start, the waypoints, and what the rider reads stay above the signs. */
@@ -1019,11 +1019,11 @@
     height: var(--control-height);
     background: radial-gradient(
       circle,
-      #fffefb 0.62rem,
-      #201515 0.66rem 0.74rem,
+      #f5f6f2 0.62rem,
+      #13181c 0.66rem 0.74rem,
       transparent 0.78rem
     );
-    color: #201515;
+    color: #13181c;
     font: var(--text-label);
     font-weight: 600;
     forced-color-adjust: none; /* Otherwise the browser removes the circles. */
@@ -1034,19 +1034,19 @@
     z-index: 4;
     background: radial-gradient(
       circle,
-      #201515 0.76rem,
-      #fffefb 0.8rem 0.88rem,
+      #13181c 0.76rem,
+      #f5f6f2 0.8rem 0.88rem,
       transparent 0.92rem
     );
-    color: #fffefb;
+    color: #f5f6f2;
   }
 
   .map :global(.here) {
     width: 1.125rem;
     height: 1.125rem;
-    border: 4px solid #201515;
+    border: 4px solid #13181c;
     border-radius: 50%;
-    background: #fffefb;
+    background: #f5f6f2;
     pointer-events: none;
   }
 
@@ -1091,13 +1091,13 @@
   }
 
   .map :global(.maplibregl-ctrl-attrib) {
-    color: #201515;
+    color: #13181c;
     font: var(--text-label);
   }
 
   .map :global(.maplibregl-popup-content) {
     border-radius: var(--radius);
-    color: #201515;
+    color: #13181c;
     font: var(--text-meta-small);
   }
 

@@ -5,7 +5,7 @@
 
 <script lang="ts">
   import type { Position } from "./api";
-  import { cardMap, OUTLINE, ROUTE } from "./cardmap";
+  import { cardMap, INK, PAPER } from "./cardmap";
 
   let {
     line,
@@ -27,7 +27,6 @@
     marked?: number;
   } = $props();
 
-  const OTHER = "#605d52"; // As on the large map
   const NEAR = "300px"; // About one card before it comes into sight
   let width = $state(0);
   let isNear = $state(false);
@@ -80,26 +79,26 @@
     {/if}
     <svg viewBox="0 0 {width} {height}" aria-hidden="true">
       {#each map.others as points, i (i)}
-        <polyline {points} class="other" stroke={OTHER} stroke-width="3" />
+        <polyline {points} class="other" stroke-width="2.5" />
       {/each}
-      <polyline points={map.points} class="edge" stroke={OUTLINE} stroke-width="6" />
-      <polyline points={map.points} stroke={ROUTE} stroke-width="3" />
+      <polyline points={map.points} class="edge" stroke-width="7" />
+      <polyline points={map.points} class="route" stroke-width="3.5" />
       {#if map.here}
-        <circle cx={map.end[0]} cy={map.end[1]} r="5" fill="#fff" stroke={OUTLINE} />
-        <circle cx={map.here[0]} cy={map.here[1]} r="10" fill="#fff" stroke={OUTLINE} />
-        <circle cx={map.here[0]} cy={map.here[1]} r="4" fill={OUTLINE} stroke={OUTLINE} />
+        <circle cx={map.end[0]} cy={map.end[1]} r="5" fill={PAPER} stroke={INK} />
+        <circle cx={map.here[0]} cy={map.here[1]} r="10" fill={PAPER} stroke={INK} />
+        <circle cx={map.here[0]} cy={map.here[1]} r="4" fill={INK} stroke={INK} />
       {:else}
-        <circle cx={map.start[0]} cy={map.start[1]} r="6" fill={OUTLINE} stroke="#fff" />
+        <circle cx={map.start[0]} cy={map.start[1]} r="6" fill={INK} stroke={PAPER} />
       {/if}
       {#each order as [i, [x, y]] (i)}
         <circle
           cx={x}
           cy={y}
           r={i === marked ? 12 : 9}
-          fill={i === marked ? OUTLINE : "#fff"}
-          stroke={i === marked ? "#fff" : OUTLINE}
+          fill={i === marked ? INK : PAPER}
+          stroke={i === marked ? PAPER : INK}
         />
-        <text {x} y={y + 4} fill={i === marked ? "#fff" : OUTLINE}>{i + 1}</text>
+        <text {x} y={y + 4} fill={i === marked ? PAPER : INK}>{i + 1}</text>
       {/each}
     </svg>
   {/if}
@@ -110,7 +109,7 @@
     position: relative;
     display: block;
     overflow: hidden;
-    background: #f3f1ec; /* As the map */
+    background: #eef0ed; /* As the map */
   }
 
   img,
@@ -131,7 +130,7 @@
   }
 
   :global([data-theme$="dark"]) .map {
-    background: #2e2723;
+    background: #212a31;
   }
 
   :global([data-theme$="dark"]) img {
@@ -142,12 +141,17 @@
     opacity: 0.45;
   }
 
-  :global([data-theme$="dark"]) .other {
-    stroke: #b5ae9f;
+  /* All as on the large map */
+  .other {
+    stroke: var(--other);
   }
 
-  :global([data-theme$="dark"]) .edge {
-    stroke: #fffefb; /* Both as on the large map */
+  .edge {
+    stroke: var(--canvas);
+  }
+
+  .route {
+    stroke: var(--accent);
   }
 
   text {

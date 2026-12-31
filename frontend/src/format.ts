@@ -64,3 +64,7 @@ export function minutesLater(time: string, minutes: number): string {
   const total = (hour! * 60 + minute! + minutes + 2 * 1440) % 1440;
   return `${String(Math.floor(total / 60)).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
+
+/** A number, or a range or time, with its unit. For `split`, which then has them at the odd places. */
+export const MEASURE =
+  /([−-]?\d+(?:[.,:]\d+)*(?:\s?[–/]\s?[−-]?\d+(?:[.,:]\d+)*)*(?:\s?(?:km\/h|mm\/h|km|min|m|h|°C|%)(?![a-z]))?)/;
