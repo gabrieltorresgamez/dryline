@@ -3,7 +3,6 @@
   import type { Loop, Suggestions } from "./api";
   import ClosedRoads from "./ClosedRoads.svelte";
   import { isLink, longDate } from "./format";
-  import ForecastScore from "./ForecastScore.svelte";
   import Disruptions from "./Disruptions.svelte";
   import Stops from "./Stops.svelte";
   import Take from "./Take.svelte";
@@ -39,7 +38,6 @@
 {#if loop.description}
   <p>{loop.description}</p>
 {/if}
-{#if !isSimple && loop.forecast.fetched}<ForecastScore />{/if}
 {#each known as pass (pass.name)}
   <p class="meta-small">
     {pass.name}: {pass.status}, as of {longDate(pass.date!)}, {#if isLink(pass.source)}<a
@@ -56,7 +54,7 @@
   </p>
 {/each}
 <Disruptions {loop} {isSimple} />
-<Stops {loop} {isSimple} />
+<Stops {loop} />
 
 <style>
   .warnings {
