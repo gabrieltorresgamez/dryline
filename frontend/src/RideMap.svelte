@@ -521,7 +521,26 @@
     offer(undefined);
   });
 
-  /** What the sign on the map stands for. The list beside it says the same. */
+  const fill = $derived(selected?.fuel?.stops ?? []);
+  /** The places with a sign on the map, by their number in the ride. */
+  const signed = $derived(
+    [...((hasPlaces && selected?.places) || []).entries()].filter(
+      ([index]) => !onlyFill || fill.includes(index),
+    ),
+  );
+
+  /** What the sign of a place stands for. */
+  const meaning = (place: Loop["places"][number]) =>
+    [
+      place.name,
+      place.name === KINDS[place.kind] ? "" : KINDS[place.kind],
+      `After ${kilometres(place.metres)}`,
+      hours(place),
+    ]
+      .filter(Boolean)
+      .join(". ");
+
+  /** Only by mouse or touch. For the keyboard and screen readers, a list says the same. */
   function tell(point: Point): boolean {
     if (!map || !PopupClass || !selected) return false;
     const [hit] = map.queryRenderedFeatures(
@@ -533,11 +552,9 @@
     );
     const place = hit && selected.places[hit.properties.index];
     if (!place) return false;
-    const kind = place.name === KINDS[place.kind] ? "" : KINDS[place.kind];
-    const text = [place.name, kind, `After ${kilometres(place.metres)}`, hours(place)];
     new PopupClass({ closeButton: false, offset: 12 })
       .setLngLat([place.lon, place.lat])
-      .setText(text.filter(Boolean).join(". "))
+      .setText(meaning(place))
       .addTo(map);
     return true;
   }
@@ -610,19 +627,15 @@
 
   $effect(() => {
     if (!map || !ready) return;
-    const fill = selected?.fuel?.stops ?? [];
     map.getSource<GeoJSONSource>("places")!.setData({
       type: "FeatureCollection",
-      features: (hasPlaces ? (selected?.places ?? []) : []).flatMap(({ kind, lon, lat }, index) => {
-        if (onlyFill && !fill.includes(index)) return [];
+      features: signed.map(([index, { kind, lon, lat }]) => {
         const sign = fill.includes(index) ? "fill" : kind === "fuel" ? "fuel" : "rest";
-        return [
-          {
-            type: "Feature" as const,
-            properties: { index, sign, order: ["fill", "fuel", "rest"].indexOf(sign) },
-            geometry: { type: "Point" as const, coordinates: [lon, lat] },
-          },
-        ];
+        return {
+          type: "Feature" as const,
+          properties: { index, sign, order: ["fill", "fuel", "rest"].indexOf(sign) },
+          geometry: { type: "Point" as const, coordinates: [lon, lat] },
+        };
       }),
     });
   });
@@ -868,6 +881,17 @@
       <path d="M8 2.5h8L21.5 8v8L16 21.5H8L2.5 16V8Z" /><path class="bar" d="M7 12h10" />
     </svg>
   </template>
+  {#if signed.length}
+    <!-- For the keyboard and screen readers, which can't open the signs. -->
+    <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
+    <div class="signs" role="region" aria-label="Fuel stations and rest stops" tabindex="0">
+      <ul>
+        {#each signed as [index, place] (index)}
+          <li>{meaning(place)}</li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
   {#if missing}
     <p role="status">The map can't be loaded completely. You can still plan a ride.</p>
   {/if}
@@ -896,6 +920,41 @@
     border-radius: var(--radius);
     background: var(--canvas);
     font: var(--text-meta);
+  }
+
+  .signs {
+    position: absolute;
+    right: var(--space-3);
+    bottom: var(--space-12);
+    left: var(--space-3);
+    z-index: 2; /* Above the signs and their boxes */
+    max-width: 24rem;
+    margin-left: auto; /* Away from the handle of the panel */
+    max-height: min(16rem, 50%);
+    padding: var(--space-3);
+    overflow: auto;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--canvas);
+    font: var(--text-meta-small);
+  }
+
+  /* Like a link that skips the menu */
+  .signs:not(:focus) {
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    border: 0;
+    clip-path: inset(50%);
+  }
+
+  ul {
+    display: grid;
+    gap: var(--space-2);
+    margin: 0;
+    padding: 0;
+    list-style: none;
   }
 
   .map :global(.closed svg) {
