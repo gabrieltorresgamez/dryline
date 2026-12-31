@@ -97,9 +97,7 @@ function watchShifts(page: Page) {
   });
 }
 
-test("qr6 fr24 the chosen ride has the same orange everywhere, and on dark maps a light edge", async ({
-  page,
-}) => {
+test("qr6 fr24 the chosen ride has the accent of the theme everywhere", async ({ page }) => {
   const wrong = await prepare(page);
   // "Weather in numbers" needs a forecast.
   await page.route(/api\/(suggestions|generated)$/, async (route) => {
@@ -118,24 +116,38 @@ test("qr6 fr24 the chosen ride has the same orange everywhere, and on dark maps 
   await expect(page.locator(".holder").first()).toBeVisible();
   await expect(page.locator(".holder")).toHaveCount(0);
   const chosen = page.locator(".choice[aria-current=true]");
-  const inAllThemes = async (part: Locator, property: string, light: string, dark = light) => {
+  /** What a token of the theme is as a colour. */
+  const ACCENT = "--accent";
+  const inAllThemes = async (part: Locator, property: string, token = ACCENT) => {
     for (const theme of THEMES) {
       await page.evaluate((theme) => (document.documentElement.dataset.theme = theme), theme);
-      const colour = new RegExp(theme.endsWith("dark") ? dark : light);
-      await expect(part, `${theme}, ${property}`).toHaveCSS(property, colour);
+      const colour = await page.evaluate((token) => {
+        const probe = document.body.appendChild(document.createElement("i"));
+        probe.style.color = `var(${token})`;
+        const { color } = getComputedStyle(probe);
+        probe.remove();
+        return color;
+      }, token);
+      expect(colour, theme).toMatch(/^rgb\(/);
+      await expect
+        .poll(
+          () =>
+            part.evaluate((one, name) => getComputedStyle(one).getPropertyValue(name), property),
+          { message: `${theme}, ${property}` },
+        )
+        .toContain(colour);
     }
   };
-  const ORANGE = "rgb\\(255, 79, 0\\)";
   if (page.viewportSize()!.width < 640) {
     const lines = chosen.locator("polyline:not(.other)");
-    await inAllThemes(lines.first(), "stroke", "rgb\\(32, 21, 21\\)", "rgb\\(255, 254, 251\\)");
-    await inAllThemes(lines.last(), "stroke", ORANGE);
+    await inAllThemes(lines.first(), "stroke", "--canvas");
+    await inAllThemes(lines.last(), "stroke");
     await page.click("#show-map");
-  } else await inAllThemes(chosen, "background-image", ORANGE);
-  await inAllThemes(page.locator(".plot polyline"), "stroke", ORANGE);
+  } else await inAllThemes(chosen, "background-image");
+  await inAllThemes(page.locator(".plot polyline"), "stroke");
   await page.getByRole("button", { name: "Weather in numbers" }).click();
   await page.locator("tbody tr").first().click();
-  await inAllThemes(page.locator("tr.active th"), "box-shadow", ORANGE);
+  await inAllThemes(page.locator("tr.active th"), "box-shadow");
   expect(wrong).toEqual([]);
 });
 

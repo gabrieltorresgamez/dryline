@@ -33,7 +33,7 @@
       <ol>
         {#each fill as place (place.metres)}
           <li>
-            {place.name}, after {kilometres(place.metres)}
+            {place.name}, after <span class="data">{kilometres(place.metres)}</span>
             <span class="meta-small">{hours(place)}</span>
           </li>
         {/each}

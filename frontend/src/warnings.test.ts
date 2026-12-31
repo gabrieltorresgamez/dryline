@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 import type { Loop } from "./api";
+import { INK, PAPER, RIDE } from "./cardmap";
 import { byUrgency, levelOf, onCard, type Title, warnings } from "./warnings";
 
 const { cases } = JSON.parse(readFileSync("../backend/tests/wording.json", "utf8")) as {
@@ -72,6 +73,15 @@ function light(colour: string) {
   return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
 }
 
+test("QR6, FR24: the maps draw the rides in the colours of each theme", () => {
+  for (const [theme, ride] of Object.entries(RIDE)) {
+    const set = colours(theme);
+    const other = theme === "dark" ? set["ink-muted"] : set.border; // As `--other`
+    expect(ride, theme).toEqual({ route: set.accent, halo: set.canvas, other });
+  }
+  expect([INK, PAPER]).toEqual([colours("light").ink, colours("light").canvas]);
+});
+
 /** As in WCAG 2.2 */
 function contrast(a: string, b: string) {
   const [less, more] = [light(a), light(b)].sort((x, y) => x - y);
@@ -94,7 +104,7 @@ test.each([
   }
 });
 
-test("QR6: links inside warnings keep ink contrast instead of orange link colour", () => {
+test("QR6: links inside warnings keep ink contrast instead of the colour of links", () => {
   const css = readFileSync("src/Warning.svelte", "utf8");
   expect(css).toMatch(/\.warning\s+:global\(a\)\s*\{[^}]*color:\s*inherit/);
 });

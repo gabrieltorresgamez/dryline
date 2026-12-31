@@ -62,7 +62,8 @@
   }
 
   :global([data-theme^="hc"]) li {
-    border: 1px solid var(--hairline);
+    outline: 1px solid var(--hairline); /* Unlike a border, it takes no space. */
+    outline-offset: -1px;
   }
 
   svg {

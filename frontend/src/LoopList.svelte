@@ -14,10 +14,10 @@
   import ClosedOnDay from "./ClosedOnDay.svelte";
   import ClosedRoads, { roadsTold } from "./ClosedRoads.svelte";
   import CardMap from "./CardMap.svelte";
-  import { ROUTE } from "./cardmap";
   import ChosenLeftOut from "./ChosenLeftOut.svelte";
   import Dangers from "./Dangers.svelte";
   import { dayName, duration, isLink, kilometres, longDate, reasons, shortName } from "./format";
+  import Measured from "./Measured.svelte";
   import OverPasses from "./OverPasses.svelte";
   import Sources from "./Sources.svelte";
   import Tag from "./Tag.svelte";
@@ -336,7 +336,6 @@
           type="button"
           class={["choice", { mapped: hasMaps }]}
           aria-current={selected?.id === loop.id}
-          style:--route={ROUTE}
           onclick={(event) => open(loop, event)}
           onmousemove={() => (pointed = loop)}
           onmouseleave={() => leave(loop)}
@@ -357,12 +356,16 @@
               </svg>
             </span>
             <span class="row meta-small">
-              <b>
+              <b class="data">
                 {clock(loop.forecast.departure)}
                 <span aria-hidden="true">–</span> <span class="hidden">to around</span>
                 {clock(loop.forecast.back)}
               </b>
-              <span>{duration(loop.riding_seconds)} riding, {kilometres(loop.metres)}</span>
+              <span>
+                <Measured
+                  text="{duration(loop.riding_seconds)} riding, {kilometres(loop.metres)}"
+                />
+              </span>
             </span>
             <span class="meta-small">{outlook(loop, true)}</span>
             {#if loop.isGenerated}<span class="hidden">Made by Dryline.</span>{/if}
@@ -567,7 +570,7 @@
 
   .choice[aria-current="true"] {
     border-color: var(--ink);
-    background: linear-gradient(var(--route) 0 0) no-repeat 0 / 4px 100% var(--canvas-soft);
+    background: linear-gradient(var(--accent) 0 0) no-repeat 0 / 4px 100% var(--canvas-soft);
   }
 
   /* First for the eye. Screen readers get the name of the ride first. */
@@ -594,7 +597,6 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 0.25rem var(--space-2);
-    font-variant-numeric: tabular-nums;
   }
 
   .heading-sm {

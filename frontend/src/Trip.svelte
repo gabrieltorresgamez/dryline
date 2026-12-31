@@ -16,6 +16,7 @@
   import { duration, longDate, swissDate } from "./format";
   import GoogleMaps from "./GoogleMaps.svelte";
   import type { MapAccess } from "./PlaceField.svelte";
+  import Measured from "./Measured.svelte";
   import Sources from "./Sources.svelte";
   import {
     headline,
@@ -324,12 +325,14 @@
               <span class="row">
                 <span class="name">{nameOf(way)}</span>
                 <span class="time">
-                  {trip.own.end ? "there" : "home"} <b>{clock(way.forecast.back)}</b>
+                  {trip.own.end ? "there" : "home"} <b class="data">{clock(way.forecast.back)}</b>
                 </span>
               </span>
               <span class="meta-small">
                 {outlook(way, true)}
-                <span class="whole">{duration(way.riding_seconds)} of riding.</span>
+                <span class="whole">
+                  <Measured text="{duration(way.riding_seconds)} of riding." />
+                </span>
               </span>
               <Dangers loop={way} />
             </label>
@@ -378,7 +381,7 @@
         <ol>
           {#each next as { time, name, about }, i (i)}
             <li>
-              <b>{time ?? "–"}</b>
+              <b class="data">{time ?? "–"}</b>
               <div>
                 <span class="name">{name}</span>
                 {#each about.filter(Boolean) as one, i (i)}<span class="meta-small">
@@ -463,7 +466,6 @@
     color: var(--ink-muted);
     text-align: right;
     text-wrap: balance;
-    font-variant-numeric: tabular-nums;
   }
 
   .back {
@@ -617,7 +619,6 @@
   .time {
     margin-left: auto;
     white-space: nowrap;
-    font-variant-numeric: tabular-nums;
   }
 
   .warnings {
@@ -676,7 +677,6 @@
   li b {
     flex: none;
     width: 3.25rem;
-    font-variant-numeric: tabular-nums;
   }
 
   li div {

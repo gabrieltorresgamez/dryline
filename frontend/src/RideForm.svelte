@@ -319,7 +319,7 @@
     <div class="riding">
       <label for="riding">Ride at most</label>
       <!-- Screen readers get it from the slider. -->
-      <span aria-hidden="true">{duration(entries.riding * 60)}</span>
+      <span class="data" aria-hidden="true">{duration(entries.riding * 60)}</span>
       <input
         id="riding"
         type="range"

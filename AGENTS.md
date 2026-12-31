@@ -43,12 +43,12 @@ One model leads: it designs, hands out the work, and is the only one that commit
 
 Roles as of 26 December 2026. They rest on vendor numbers and a few single tests, so the lead may change them if results here show otherwise. Update this table and log why.
 
-| Work | Model | Watch out for |
-|---|---|---|
-| Lead, design, safety rules, screens, and map | Claude Opus 5.6 | Simple solutions that miss edge cases |
-| Backend parts from a finished brief | Gemini 4 Neon | Bringing back ideas that were ruled out, so it doesn't decide the design |
-| Small, clear chores | Claude Sonnet 5.6 or Gemini Helium | Sonnet sometimes acts without being asked |
-| Problems unsolved after two serious attempts, and disputes between reviewers | Claude Fable 5.2 | Costs twice as much as Opus per token |
+| Work                                                                         | Model                              | Watch out for                                                            |
+| ---------------------------------------------------------------------------- | ---------------------------------- | ------------------------------------------------------------------------ |
+| Lead, design, safety rules, screens, and map                                 | Claude Opus 5.6                    | Simple solutions that miss edge cases                                    |
+| Backend parts from a finished brief                                          | Gemini 4 Neon                      | Bringing back ideas that were ruled out, so it doesn't decide the design |
+| Small, clear chores                                                          | Claude Sonnet 5.6 or Gemini Helium | Sonnet sometimes acts without being asked                                |
+| Problems unsolved after two serious attempts, and disputes between reviewers | Claude Fable 5.2                   | Costs twice as much as Opus per token                                    |
 
 ## Skills
 
@@ -136,20 +136,24 @@ Write for someone who hasn't followed the work. Keep it short, and leave out sec
 [model]
 
 ## What you can do now
+
 Two or three sentences, without code terms.
 
 ## Screenshots
 
 ## Requirements
-| ID | How it was checked |
-|---|---|
+
+| ID  | How it was checked |
+| --- | ------------------ |
 
 ## Try it
+
 The command, and what to click.
 
 ## Not tested, and known limits
 
 ## Decisions and questions
+
 Choices worth knowing, and links to open questions.
 
 Closes #
@@ -175,7 +179,7 @@ Closes #
 
 Each of these was found by testing.
 
-- **FEDRO:** "Freigegeben" at the start of a message means *published*, not *reopened*. "Aufgehoben" means the message was withdrawn. Use the structured fields, not the text.
+- **FEDRO:** "Freigegeben" at the start of a message means _published_, not _reopened_. "Aufgehoben" means the message was withdrawn. Use the structured fields, not the text.
 - **FEDRO:** a pass missing from the feed says nothing. On 26 December 2026, 11 of 12 closed passes were missing.
 - **Valhalla:** riding times are too short. Multiply by 1.3 everywhere, also when choosing loops.
 - **Valhalla:** the matrix function uses a lot of memory and sometimes returns no time. Use normal routes, which take about 5 ms.
@@ -189,14 +193,15 @@ Each of these was found by testing.
 
 ## Design
 
-Use the tokens and font of [TORRES.](https://github.com/gabrieltorresgamez/TORRES.) and follow its README. Rebuild its components in Svelte. Dryline adds:
+Use [Alpine Survey](https://github.com/gabrieltorresgamez/TORRES./tree/main/systems/alpine-survey), a system of TORRES. made for Dryline, and follow its DESIGN.md and the FOUNDATION.md beside it. Rebuild its components in Svelte. Unchanged copies of the tokens and fonts are in `frontend/src/torres/`. Dryline adds:
 
-- **Wordmark:** DRYLINE. with the orange full stop.
-- **Map:** swisstopo's light base map, without railways, the red signs of stations, and borders between cantons. In the dark themes, the browser gives it dark colours. The route is orange (#ff4f00) with a dark coffee outline (#201515), because orange alone is too close to the road colours, and on the dark map with a light one (#fffefb). Everything else that stands for the chosen ride, such as its elevation line, has the same orange in every theme. Other routes are grey.
-- **Warnings:** never by colour alone. Use an icon, a word such as "Closed" or "Ice possible", and a coloured background with a line on the left, so that they don't look like something to tap. There are two levels: `danger` (red, a filled octagon) for what can end or endanger the ride, and `caution` (yellow, a triangle) for all others. Their colours are in `dryline.css`, and the level of each warning in `warnings.ts`. Nothing else uses them. Orange stays reserved for the route and the one main action.
-- **Weather and radar:** a blue scale made from `chart-blue`, with numbers beside it. On the dark map, more rain is lighter, or heavy rain would look dry. This is the one exception to the single accent colour.
-- **Corners:** every box has `--radius` (12 px), also controls, unlike TORRES. Only small labels inside a card or a line of text, and the focus ring of plain text, have `--radius-sm`. Circles stay round.
-- **Same job, same look:** the chosen one of a group has a 2 px outline in `ink`. A box that opens has an arrow, and text that opens has a plus. Checkboxes and radio buttons are 1.5rem and `ink`.
+- **Wordmark:** DRYLINE / CH with the cobalt slash.
+- **Numbers:** measured values, such as distances, heights, and times, are in IBM Plex Mono (`.data`, or `Measured.svelte` if there are words between them). Words, dates, and sentences never are.
+- **Map:** swisstopo's light base map, without railways, the red signs of stations, and borders between cantons. In the dark themes, the browser gives it dark colours. The chosen ride has the `accent` of the theme with an edge in `canvas`, because rain and lakes are blue too: on any of them, the line or its edge stands out. Everything else that stands for the chosen ride, such as its elevation line, has the same `accent`. Other rides are grey and thinner. MapLibre takes no variables, so these colours are also in `cardmap.ts`, and a test compares them.
+- **Warnings:** never by colour alone. Use an icon, a word such as "Closed" or "Ice possible", and a coloured background with a line on the left, so that they don't look like something to tap. There are two levels: `danger` (red, a filled octagon) for what can end or endanger the ride, and `caution` (yellow, a triangle) for all others. Their colours are in `dryline.css`, and the level of each warning in `warnings.ts`. Nothing else uses them. The `accent` stays reserved for the chosen ride, the chosen day, the one main action, links, and the focus.
+- **Rain:** on the map, a blue scale with numbers beside it. On the dark map, more rain is lighter, or heavy rain would look dry. In the chart, it is `chart-2` (ochre), because the elevation line is blue, and the key names it.
+- **Corners:** every box has `--radius` (2 px), also controls and labels. Circles stay round.
+- **Same job, same look:** the chosen one of a group has a 2 px outline in `ink`, but the chosen day is filled with `accent`. A box that opens has an arrow, and text that opens has a plus. Checkboxes and radio buttons are 1.5rem and `ink`.
 - **Touch targets:** at least 48 × 48 px (QR21), so controls are 3rem high instead of 2.75rem.
 - **Dialogs:** only for warnings that must be confirmed (QR19).
 - **Voice:** plain and short. The app says "you", not "I".

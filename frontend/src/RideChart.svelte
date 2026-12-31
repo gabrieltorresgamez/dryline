@@ -8,8 +8,8 @@
 
 <script lang="ts">
   import type { Loop, Part } from "./api";
-  import { ROUTE } from "./cardmap";
   import { kilometres } from "./format";
+  import Measured from "./Measured.svelte";
   import { heightProfile, type Height } from "./swisstopo";
   import {
     clock,
@@ -271,12 +271,14 @@
       <h2 class="meta-small wide">Elevation and weather</h2>
       <p class="brief meta-small">
         {#if size === "low"}
-          {[
-            ...readout.notes,
-            share === null ? readout.elevation : `${readout.distance}, ${readout.elevation}`,
-            `Rain ${readout.rain}`,
-            `Wind ${readout.wind}`,
-          ].join(" · ")}
+          <Measured
+            text={[
+              ...readout.notes,
+              share === null ? readout.elevation : `${readout.distance}, ${readout.elevation}`,
+              `Rain ${readout.rain}`,
+              `Wind ${readout.wind}`,
+            ].join(" · ")}
+          />
         {/if}
       </p>
       {#if size !== "low"}{@render numbersButton()}{/if}
@@ -319,7 +321,7 @@
       {#each cells as [name, value] (name)}
         <div>
           <dt class="label">{name}</dt>
-          <dd class="meta-small">{value}</dd>
+          <dd class="meta-small"><Measured text={value!} /></dd>
         </div>
       {/each}
     </dl>
@@ -328,7 +330,7 @@
   {#if showsChart}
     <div class="chart">
       {#if heights.length}
-        <div class="axis label">
+        <div class="axis label data">
           <span>{Math.round(top)} m</span><span>{Math.round(bottom)} m</span>
         </div>
       {/if}
@@ -354,7 +356,7 @@
             aria-label="From {Math.round(bottom)} to {Math.round(top)} metres above sea level"
           >
             <polygon points="0,{HEIGHT} {line} {WIDTH},{HEIGHT}" />
-            <polyline points={line} stroke={ROUTE} />
+            <polyline points={line} />
           </svg>
         {:else}
           <div class={["none meta-small", { "placeholder pulse": !missing }]}>
@@ -389,7 +391,7 @@
           </div>
         {/if}
         {#if hasWind}
-          <div class="stretches label" aria-hidden="true">
+          <div class="stretches label data" aria-hidden="true">
             {#each winds as part, i (i)}
               <span>
                 {#if !part}?{:else}
@@ -419,9 +421,10 @@
         {/if}
       </div>
       <div class="distance label">
-        <span>0 km</span>
-        {#if hasRange || hasChances || hasShadow || hasWind}
+        <span class="data">0 km</span>
+        {#if wettest > 0 || hasChances || hasShadow || hasWind}
           <p class="key">
+            {#if wettest > 0}<span><i style:--certain="100%"></i>Rain</span>{/if}
             {#if hasRange}
               <span>
                 <i></i>{isShort
@@ -446,7 +449,7 @@
             {/if}
           </p>
         {/if}
-        <span>{kilometres(loop.metres)}</span>
+        <span class="data">{kilometres(loop.metres)}</span>
       </div>
     </div>
   {/if}
@@ -526,7 +529,6 @@
     min-width: 0;
     overflow: hidden;
     color: var(--ink-muted);
-    font-variant-numeric: tabular-nums;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
@@ -587,7 +589,6 @@
     grid-template-columns: repeat(12, minmax(0, 1fr));
     gap: 0.25rem 0;
     margin: 0 0 var(--space-2);
-    font-variant-numeric: tabular-nums;
   }
 
   .readout div {
@@ -647,7 +648,6 @@
   .distance {
     display: flex;
     justify-content: space-between;
-    font-variant-numeric: tabular-nums;
   }
 
   .axis {
@@ -682,11 +682,12 @@
   }
 
   polygon {
-    fill: var(--canvas-soft);
+    fill: color-mix(in srgb, var(--accent) 11%, transparent);
   }
 
   polyline {
     fill: none;
+    stroke: var(--accent);
     stroke-width: 2;
     stroke-linejoin: round;
     vector-effect: non-scaling-stroke;
@@ -711,17 +712,17 @@
 
   .bars i,
   .key i {
-    border-top: 2px solid var(--chart-blue);
+    border-top: 2px solid var(--chart-2);
     background: linear-gradient(
       to top,
-      var(--chart-blue) var(--certain, 0%),
-      color-mix(in srgb, var(--chart-blue) 30%, transparent) 0
+      var(--chart-2) var(--certain, 0%),
+      color-mix(in srgb, var(--chart-2) 30%, transparent) 0
     );
   }
 
   .bars b,
   .key b {
-    border-bottom: 3px dotted var(--chart-blue);
+    border-bottom: 3px dotted var(--chart-2);
   }
 
   .distance {
@@ -815,7 +816,6 @@
     display: grid;
     grid-template-columns: repeat(6, 1fr);
     padding-top: 0.25rem;
-    font-variant-numeric: tabular-nums;
   }
 
   .stretches span {

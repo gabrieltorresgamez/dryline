@@ -17,7 +17,7 @@ function serviceWorker(): Plugin {
         "/favicon.svg",
         "/theme.js",
         ...Object.keys(bundle)
-          .filter((name) => !name.endsWith(".html"))
+          .filter((name) => !/\.html$|-italic-/.test(name)) // The app has no italics.
           .map((name) => `/${name}`),
       ].sort();
       const code = readFileSync(new URL("src/sw.js", import.meta.url), "utf8");

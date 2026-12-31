@@ -1,38 +1,12 @@
-/* Dryline's additions to TORRES. The tokens themselves are in torres/tokens.css. */
+/* Dryline's additions to TORRES. The tokens themselves are in torres/, and load before this. */
 :root {
   --chart-axis: 3rem; /* Elevation and rain share it, so they line up. */
   --control-height: 3rem; /* Touch targets for gloves, at least 48 px (QR21). TORRES. uses 2.75rem. */
-  --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --gutter: clamp(1.25rem, 5vw, 2rem);
-  --space-1: 0.25rem;
-  --backdrop: rgb(32 21 21 / 60%);
-
-  /* The backgrounds and lines of the two levels of warnings. Never for anything else. */
-  --danger: #fbdedb;
-  --danger-line: #b3261e;
-  --caution: #fbeec4;
-  --caution-line: #8a6a00;
+  --other: var(--border); /* The rides that aren't chosen, on the maps */
 }
 
 [data-theme="dark"] {
-  --backdrop: rgb(0 0 0 / 70%);
-  --danger: #4d1f1f;
-  --danger-line: #f2857b;
-  --caution: #3b2f12;
-  --caution-line: #d9b44a;
-}
-
-[data-theme="hc-light"] {
-  --danger-line: #7f1610;
-  --caution-line: #574200;
-}
-
-[data-theme="hc-dark"] {
-  --backdrop: rgb(0 0 0 / 70%);
-  --danger: #3d1414;
-  --danger-line: #ffaaa2;
-  --caution: #2c220a;
-  --caution-line: #f0cc62;
+  --other: var(--ink-muted); /* `border` is too dark on the roads of the dark map. */
 }
 
 *,
@@ -43,11 +17,30 @@
 
 body {
   margin: 0;
-  background: var(--canvas);
-  color: var(--ink);
-  font: var(--text-body);
-  caret-color: var(--accent);
-  accent-color: var(--accent);
+}
+
+/* Most of the small text here is what a rider has to read, also in the sun (QR21). */
+.meta,
+.meta-small {
+  color: inherit;
+}
+
+/* Measured values, never words */
+.data {
+  font-family: var(--font-mono);
+  font-size: 0.875em;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  word-spacing: -0.15em; /* Between a number and its unit */
+}
+
+/* Within a line, another font must not make it higher. */
+span.data {
+  line-height: 1;
+}
+
+.label.data {
+  font-size: 0.8125rem;
 }
 
 h1,
@@ -72,7 +65,7 @@ header {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 0 var(--space-4);
+  gap: 0 var(--space-2);
   justify-content: space-between;
   padding: var(--space-3) var(--gutter);
   border-bottom: 1px solid var(--hairline);
@@ -81,6 +74,7 @@ header {
 .wordmark {
   display: flex;
   align-items: center;
+  gap: 0.2em;
   height: var(--control-height);
   color: var(--ink);
   text-decoration: none;
@@ -88,17 +82,6 @@ header {
 
 .wordmark span {
   color: var(--accent);
-}
-
-::selection {
-  background: var(--selection);
-  color: var(--ink);
-}
-
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-  border-radius: var(--radius-sm);
 }
 
 [hidden] {
@@ -414,7 +397,7 @@ button.plus[aria-expanded="true"]::before {
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
-  font: 600 1rem/1.6 var(--font-sans); /* Larger, "Check from here" has no room beside the map button with wide fonts. */
+  font: 600 1rem/1.6 var(--font-sans); /* Larger, "Check from here" could wrap beside the map button. */
   cursor: pointer;
   transition:
     background-color 160ms ease,
@@ -432,6 +415,10 @@ button.plus[aria-expanded="true"]::before {
   .primary:hover:enabled {
     background: var(--ink);
     color: var(--canvas);
+  }
+
+  button.control:hover:enabled:not([aria-pressed="true"]) {
+    background: var(--canvas-soft);
   }
 }
 
