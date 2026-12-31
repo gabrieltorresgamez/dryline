@@ -4,6 +4,8 @@
   --control-height: 3rem; /* Touch targets for gloves, at least 48 px (QR21). TORRES. uses 2.75rem. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
   --gutter: clamp(1.25rem, 5vw, 2rem);
+  --space-1: 0.25rem;
+  --backdrop: rgb(32 21 21 / 60%);
 
   /* The backgrounds and lines of the two levels of warnings. Never for anything else. */
   --danger: #fbdedb;
@@ -13,6 +15,7 @@
 }
 
 [data-theme="dark"] {
+  --backdrop: rgb(0 0 0 / 70%);
   --danger: #4d1f1f;
   --danger-line: #f2857b;
   --caution: #3b2f12;
@@ -25,6 +28,7 @@
 }
 
 [data-theme="hc-dark"] {
+  --backdrop: rgb(0 0 0 / 70%);
   --danger: #3d1414;
   --danger-line: #ffaaa2;
   --caution: #2c220a;
@@ -111,7 +115,15 @@ header {
 
 a {
   color: var(--link);
+  text-decoration: underline 1px;
   text-underline-offset: 0.18em;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  a:hover,
+  .quiet:hover:enabled {
+    text-decoration-thickness: 2px;
+  }
 }
 
 label {
@@ -402,10 +414,11 @@ button.plus[aria-expanded="true"]::before {
   border-radius: var(--radius);
   background: var(--accent);
   color: var(--on-accent);
-  font: var(--text-heading-sm);
+  font: 600 1rem/1.6 var(--font-sans); /* Larger, "Check from here" has no room beside the map button with wide fonts. */
   cursor: pointer;
   transition:
     background-color 160ms ease,
+    color 160ms ease,
     scale 140ms var(--ease-out);
 }
 

@@ -6,6 +6,13 @@
     <title>Privacy notice – Dryline</title>
     <link rel="icon" href="/favicon.svg" />
     <script src="/theme.js"></script>
+    <link
+      rel="preload"
+      href="/src/torres/fonts/bricolage-grotesque-latin-wght-normal.woff2"
+      as="font"
+      type="font/woff2"
+      crossorigin
+    />
     <link rel="stylesheet" href="/src/torres/tokens.css" />
     <link rel="stylesheet" href="/src/dryline.css" />
     <link rel="stylesheet" href="/src/privacy.css" />
@@ -13,6 +20,15 @@
   <body>
     <header>
       <a class="wordmark" href="/" aria-label="Dryline">DRYLINE<span>.</span></a>
+      <div class="theme-select" hidden>
+        <select class="control" aria-label="Theme" data-theme-select>
+          <option value="auto">Auto</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="hc">High contrast</option>
+        </select>
+        <svg viewBox="0 0 16 16" aria-hidden="true"><path d="m4 6 4 4 4-4" /></svg>
+      </div>
     </header>
     <main>
       <h1>Privacy notice</h1>

@@ -79,12 +79,13 @@
     padding: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: var(--canvas);
+    background: var(--surface-raised);
+    box-shadow: var(--elevation-3);
     color: var(--ink);
   }
 
   dialog::backdrop {
-    background: rgb(32 21 21 / 60%);
+    background: var(--backdrop);
   }
 
   /* Only when it opens. It closes at once. */

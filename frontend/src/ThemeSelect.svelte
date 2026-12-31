@@ -20,7 +20,13 @@
     }
     window.applyTheme();
   }
+
+  function sync(event: StorageEvent) {
+    if (event.key === null || event.key === "theme") theme = saved();
+  }
 </script>
+
+<svelte:window onstorage={sync} />
 
 <Select aria-label="Theme" bind:value={theme} onchange={save}>
   <option value="auto">Auto</option>

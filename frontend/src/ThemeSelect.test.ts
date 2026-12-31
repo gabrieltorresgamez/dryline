@@ -42,3 +42,28 @@ test("qr6 a choice applies at once and is kept", async () => {
   expect((screen.getByLabelText("Theme") as HTMLSelectElement).value).toBe("hc");
   expect(theme()).toBe("hc-light");
 });
+
+test("qr6 a theme chosen in another tab updates the page and the select", async () => {
+  start();
+  localStorage.setItem("theme", "dark");
+  await fireEvent(window, new StorageEvent("storage", { key: "theme", newValue: "dark" }));
+  expect(theme()).toBe("dark");
+  expect((screen.getByLabelText("Theme") as HTMLSelectElement).value).toBe("dark");
+});
+
+test("qr6 standalone pages show and wire their plain theme select", () => {
+  document.body.innerHTML =
+    '<div hidden><select aria-label="Theme" data-theme-select><option value="auto">Auto</option><option value="dark">Dark</option></select></div>';
+  window.matchMedia = vi.fn(() => ({
+    matches: false,
+    addEventListener: vi.fn(),
+  })) as unknown as typeof window.matchMedia;
+  new Function(script)();
+  const select = document.querySelector("select[data-theme-select]") as HTMLSelectElement;
+  expect(select.closest("[hidden]")).toBeNull();
+  select.value = "dark";
+  select.dispatchEvent(new Event("change"));
+  expect(theme()).toBe("dark");
+  expect(localStorage.getItem("theme")).toBe("dark");
+  document.body.innerHTML = "";
+});

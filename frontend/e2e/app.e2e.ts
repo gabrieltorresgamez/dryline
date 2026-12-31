@@ -384,6 +384,15 @@ test("fr47 c3 the sources and limits open beside the search", async ({ page, con
   await sources.waitForLoadState();
   await expect(sources.getByRole("heading", { level: 1 })).toHaveText("Sources and limits");
   await expect(sources.getByRole("img", { name: /How data reaches you/ })).toBeVisible();
+  const theme = sources.getByRole("combobox", { name: "Theme" });
+  await expect(theme).toBeVisible();
+  await theme.selectOption("dark");
+  await expect(sources.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+  await sources.reload();
+  await expect(sources.locator("html")).toHaveAttribute("data-theme", "dark");
+  await expect(sources.getByRole("combobox", { name: "Theme" })).toHaveValue("dark");
+  await sources.getByRole("combobox", { name: "Theme" }).selectOption("auto");
   await checkAccessibility(sources, "sources");
   await expect(title).toBeVisible();
   expect(wrong).toEqual([]);
