@@ -14,6 +14,14 @@ export function nextDays(chosen: string, back: string, now = Date.now()): string
   return Array.from({ length: DAYS }, (_, i) => later(today, i + Number(isLater)));
 }
 
+/** Today if a ride that takes so long still ends in time, or else tomorrow. */
+export function nextDay(back: string, seconds: number, now = Date.now()): string {
+  const today = swissDate(now);
+  const end = now + seconds * 1000;
+  const fits = swissDate(end) === today && clock(new Date(end).toISOString()) <= back;
+  return fits ? today : later(today, 1);
+}
+
 /** The first day on which the forecast reaches to the chosen one. */
 export const forecastFrom = (chosen: string) => later(chosen, 1 - DAYS);
 
