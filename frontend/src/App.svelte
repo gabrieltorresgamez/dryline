@@ -17,6 +17,7 @@
     type RainPicture,
     type Ride,
     rideOver,
+    type Roads,
     type Start,
     type Suggestions,
     together,
@@ -29,7 +30,6 @@
   import { agedDays, bestOf, nextDay, nextDays } from "./days";
   import Export from "./Export.svelte";
   import { dayName, duration, minutesLater, shortName, swissDate } from "./format";
-  import GoogleMaps from "./GoogleMaps.svelte";
   import { readGpx } from "./gpx";
   import { fromLink, isRideLink, type Shared } from "./link";
   import LoopDetails from "./LoopDetails.svelte";
@@ -42,6 +42,7 @@
   import type { MapAccess } from "./PlaceField.svelte";
   import RideForm, { type Kind, unusual } from "./RideForm.svelte";
   import { fromPassportLink, isPassportLink, MOST_CHOSEN, namesOf } from "./passport";
+  import Navigate from "./Navigate.svelte";
   import OverPasses from "./OverPasses.svelte";
   import Passport from "./Passport.svelte";
   import Overlays from "./Overlays.svelte";
@@ -1449,7 +1450,12 @@
 
   {#snippet updating(plan: Own, loop: Loop, day: string)}
     {#if day === swissDate() && !isOnRide}
-      <button type="button" class="control" disabled={busy} onclick={() => openTrip(plan, loop)}>
+      <button
+        type="button"
+        class="control way"
+        disabled={busy}
+        onclick={() => openTrip(plan, loop)}
+      >
         On the way? Check from here
       </button>
     {/if}
@@ -1477,7 +1483,7 @@
 
   <!-- While sharing, nothing else about the ride is in the way. Whoever shares it still has to
        confirm its warnings. -->
-  {#snippet rideOrSharing(loop: Loop, planned: Own, canEdit: boolean, problem = "")}
+  {#snippet rideOrSharing(loop: Loop, planned: Own, problem = "")}
     {#if sharing && ride}
       <Share
         {loop}
@@ -1493,13 +1499,14 @@
       />
     {:else}
       <LoopDetails found={found!} {loop} {isSimple}>
-        {#if !isWide.current}{@render rideActions(loop, planned, canEdit)}{/if}
+        {#if !isWide.current}{@render rideActions(loop, planned)}{/if}
         {#if isSide.current && !isWide.current}{@render charts(loop)}{/if}
       </LoopDetails>
       <Sources found={found!} loops={[loop]} />
+      {#if ride}{@render updating(planned, loop, ride.date)}{/if}
       <!-- Here, it pushes nothing away, and the styles keep it in sight. -->
       {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-      {#if isWide.current}{@render rideActions(loop, planned, canEdit)}{/if}
+      {#if isWide.current}{@render rideActions(loop, planned)}{/if}
     {/if}
   {/snippet}
 
@@ -1520,64 +1527,70 @@
     {/if}
   {/snippet}
 
-  {#snippet rideActions(loop: Loop, planned: Own, canEdit: boolean)}
+  <!-- Its place stays when it goes away, or the title could get other lines and move the rest. -->
+  {#snippet editing(onclick: () => void, isHidden = false)}
+    {#if !isSimple}
+      <button
+        type="button"
+        class={["control", { later: isHidden }]}
+        aria-label="Edit waypoints"
+        aria-hidden={isHidden || null}
+        disabled={isHidden}
+        {onclick}
+      >
+        Edit
+      </button>
+    {/if}
+  {/snippet}
+
+  {#snippet rideActions(loop: Loop, planned: Own)}
     {#if ride}
       <div class="actions" bind:offsetHeight={actionsHeight}>
         <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
-        {#if isSide.current}
-          {#if isOnRide}{@render checkButton(planned, loop)}{:else}{@render shareButton()}{/if}
-        {/if}
+        {#if isOnRide && isSide.current}{@render checkButton(planned, loop)}{/if}
         <div class="more">
-          {#if isOnRide}{@render shareButton()}{/if}
-          <Export
-            {loop}
-            date={ride.date}
-            way={`From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`}
-            isFromLoop={planned.waypoints.some((stop) => stop.isPublic)}
-          />
+          {#if isOnRide || isSide.current}{@render shareButton()}{/if}
+          {@render taking(loop, ride.roads, {
+            date: ride.date,
+            way: `From ${ride.start.name} ${planned.end ? `to ${planned.end.name}` : "and back"}`,
+            isFromLoop: planned.waypoints.some((stop) => stop.isPublic),
+          })}
           {@render saving({ own: planned, ride }, loop)}
-          {#if canEdit && !isSimple}
-            <button
-              type="button"
-              class="control"
-              aria-label="Edit waypoints"
-              onclick={() => (view === "own" ? startEditing() : edit(loop))}
-            >
-              Edit
-            </button>
-          {/if}
-        </div>
-        <div class="links">
-          {#if !isSimple}<GoogleMaps {loop} roads={ride.roads} look="quiet" />{/if}
-          {@render updating(planned, loop, ride.date)}
         </div>
       </div>
     {/if}
   {/snippet}
 
+  <!-- A menu with one entry would only be one more tap. -->
+  {#snippet taking(
+    loop: Loop,
+    roads: Roads,
+    file: { date: string; way: string; isFromLoop: boolean },
+    isMain = false,
+    meeting?: string,
+  )}
+    {#if isSimple}<Export {isMain} {loop} {...file} />{:else}
+      <Navigate {isMain} {loop} {roads} {meeting} {file} />
+    {/if}
+  {/snippet}
+
   {#snippet sharedActions(loop: Loop, plan: Shared)}
-    {#snippet exporting(isMain: boolean)}
-      <Export
-        {isMain}
-        {loop}
-        date={plan.date}
-        way={`From ${plan.meeting} ${plan.end ? `to ${plan.end}` : "and back"}`}
-        isFromLoop={plan.isFromLoop}
-      />
-    {/snippet}
     <div class="actions" bind:offsetHeight={actionsHeight}>
       <p role="status" class={["meta-small", { hidden: !told }]}>{told}</p>
       {#if isOnRide && isSide.current}{@render checkButton(ownOfShared(plan), loop)}{/if}
-      {#if !isOnRide}{@render exporting(true)}{/if}
       <div class="more">
-        {#if isOnRide}{@render exporting(false)}{/if}
+        {@render taking(
+          loop,
+          plan.roads,
+          {
+            date: plan.date,
+            way: `From ${plan.meeting} ${plan.end ? `to ${plan.end}` : "and back"}`,
+            isFromLoop: plan.isFromLoop,
+          },
+          !isOnRide,
+          plan.meeting,
+        )}
         {@render saving(null, loop)}
-      </div>
-      <div class="links">
-        {#if !isSimple}
-          <GoogleMaps {loop} roads={plan.roads} meeting={plan.meeting} look="quiet" />
-        {/if}
-        {@render updating(ownOfShared(plan), loop, plan.date)}
       </div>
     </div>
   {/snippet}
@@ -1672,7 +1685,10 @@
                   {found.loops.length > 1 ? `All ${found.loops.length} rides` : "Back to the list"}
                 </button>
               {/if}
-              <h2 id="loop-title" tabindex="-1">{@render short(selected.name)}</h2>
+              <div class="title">
+                <h2 id="loop-title" tabindex="-1">{@render short(selected.name)}</h2>
+                {@render editing(() => edit(selected!), sharing)}
+              </div>
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}{ride.end ? ` to ${ride.end.name}` : ""}
               </p>
@@ -1688,7 +1704,7 @@
                 </p>
               {/if}
               {#if problem}<p class="problem" role="alert">{problem}</p>{/if}
-              {@render rideOrSharing(selected, ownOf(selected), true)}
+              {@render rideOrSharing(selected, ownOf(selected))}
             </section>
           {:else if view === "loops" && ride && isSurprise}
             <!-- Like the ride that comes, so that little changes its place. -->
@@ -1700,10 +1716,13 @@
                   Another one
                 </button>
               </div>
-              <h2 id="loops-title" tabindex="-1">
-                <span class="hidden">Looking for your ride…</span>
-                <i class="placeholder pulse" aria-hidden="true"></i>
-              </h2>
+              <div class="title">
+                <h2 id="loops-title" tabindex="-1">
+                  <span class="hidden">Looking for your ride…</span>
+                  <i class="placeholder pulse" aria-hidden="true"></i>
+                </h2>
+                {@render editing(() => {}, true)}
+              </div>
               <p class="meta-small">
                 {dayName(ride.date)}, from {ride.start.name}
               </p>
@@ -1774,9 +1793,12 @@
               </div>
               <!-- Nothing above the waypoints may change its height, or they would move away from
                    the finger. So the name stays, and all that depends on the ride comes later. -->
-              <h2 id="own-title" tabindex="-1">
-                {@render short(own.name.replace(/, changed$/, ""))}
-              </h2>
+              <div class="title">
+                <h2 id="own-title" tabindex="-1">
+                  {@render short(own.name.replace(/, changed$/, ""))}
+                </h2>
+                {@render editing(startEditing, showsEditor || sharing)}
+              </div>
               <p class="meta-small">
                 {dayName(ride.date)}, {ride.leave} to {ride.back}, from {ride.start.name}{ride.end
                   ? ` to ${ride.end.name}`
@@ -1837,7 +1859,7 @@
                   {duration(selected.riding_seconds + selected.break_seconds)} with breaks.
                 </p>
               {/if}
-              {@render rideOrSharing(selected, own, !showsEditor, problem)}
+              {@render rideOrSharing(selected, own, problem)}
             </section>
           {:else if view === "trip" && trip && found && selected}
             <TripStop
@@ -1880,6 +1902,9 @@
               {/if}
               <button type="button" class="control" onclick={leaveLink}>Plan your own ride</button>
               {#if found && selected}<Sources {found} loops={[selected]} />{/if}
+              {#if shared && found && selected}
+                {@render updating(ownOfShared(shared), selected, shared.date)}
+              {/if}
               {#if isWide.current && shared && selected}
                 {@render sharedActions(selected, shared)}
               {/if}
@@ -2132,8 +2157,24 @@
     justify-self: start;
   }
 
-  .links > .control {
-    flex: 1 0 auto;
+  .ride > .way {
+    justify-self: stretch;
+  }
+
+  .title {
+    display: flex;
+    gap: var(--space-3);
+    align-items: start;
+  }
+
+  /* Its first line is in the middle of the button. */
+  .title h2:not(:only-child) {
+    padding-top: calc((var(--control-height) - 1lh) / 2);
+  }
+
+  .title h2 {
+    flex: 1;
+    min-width: 0;
   }
 
   /* As high as the longer text, so that nothing moves once the ride is calculated again. */
@@ -2188,15 +2229,9 @@
   }
 
   /* As wide as there is room, and never cut. */
-  .more > :global(.control) {
+  .more > :global(button) {
     min-width: var(--control-height);
     flex: 1 0 auto;
-  }
-
-  .links {
-    display: flex;
-    flex-wrap: wrap;
-    column-gap: var(--space-5);
   }
 
   .surprise {
@@ -2540,24 +2575,20 @@
       position: sticky;
       z-index: 1;
       bottom: 0;
-      grid-template-columns: 1fr auto;
       gap: var(--space-2);
       margin-inline: calc(-1 * var(--gutter));
-      padding: var(--space-3) var(--gutter) 0;
+      padding: var(--space-3) var(--gutter);
       border-top: 1px solid var(--hairline);
       background: var(--canvas);
     }
 
-    .actions > :is(p, .links, .onward) {
-      grid-column: 1 / -1;
-    }
-
-    .actions .more > :global(.control) {
+    /* Each row stays one, also in the narrowest panel. */
+    .more > :global(button) {
       padding-inline: var(--space-2);
     }
 
-    .actions .primary {
-      padding-inline: var(--space-3);
+    .more > :global(.primary) {
+      flex-grow: 2;
     }
 
     .panel {
@@ -2568,7 +2599,8 @@
     }
 
     /* The buttons at its end are already at the edge. */
-    .panel.form::after {
+    .panel.form::after,
+    .panel:has(.actions)::after {
       content: none;
     }
   }
