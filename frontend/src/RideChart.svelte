@@ -516,7 +516,7 @@
     left: calc(50% - 1.25rem);
     width: 2.5rem;
     height: 4px;
-    border-radius: 2px;
+    border-radius: var(--radius);
     background: var(--border);
   }
 

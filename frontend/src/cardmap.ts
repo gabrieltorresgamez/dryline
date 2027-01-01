@@ -3,14 +3,14 @@ import type { Position } from "./api";
 // Plain colours, because MapLibre takes no others. A test compares them with the style sheets.
 /** The chosen ride, the edge around it, and the other rides: `accent`, `canvas`, and `other`. */
 export const RIDE = {
-  light: { route: "#1545c2", halo: "#f5f6f2", other: "#6f7c85" },
-  dark: { route: "#6ea2ff", halo: "#101519", other: "#9eabb5" },
-  "hc-light": { route: "#0d2f8f", halo: "#ffffff", other: "#39434a" },
-  "hc-dark": { route: "#9cc0ff", halo: "#090d10", other: "#a8b7c4" },
+  light: { route: "#a60d18", halo: "#f7f8f8", other: "#68737d" },
+  dark: { route: "#ff736e", halo: "#111417", other: "#9fa8b2" },
+  "hc-light": { route: "#9e0b16", halo: "#ffffff", other: "#3a4148" },
+  "hc-dark": { route: "#ff9c98", halo: "#090b0d", other: "#aab5c0" },
 };
 /** Of the signs on the map, which are the same in all themes: `ink` and `canvas` of the light one. */
-export const INK = "#13181c";
-export const PAPER = "#f5f6f2";
+export const INK = "#111417";
+export const PAPER = "#f7f8f8";
 
 const EDGE = 16; // Pixels around the ride, for the dot at the start
 const FINEST = 20; // Metres in one pixel, so that a very short ride still shows where it is

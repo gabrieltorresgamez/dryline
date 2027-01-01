@@ -5,7 +5,7 @@ import { RIDE } from "./cardmap";
 export const GROUND = "#212a31"; // A little lighter than `canvas`, so that shadows can be darker
 const GREY = "rgba(80, 80, 80,"; // Like the heights on the map
 const WATER = "#17364a";
-const HALO: Hsl = [207, 0.22, 0.08]; // `canvas`
+const HALO: Hsl = [210, 0.15, 0.08]; // `canvas`
 
 const theme = () => document.documentElement.dataset.theme ?? "light";
 let wanted = $state(theme());

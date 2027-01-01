@@ -470,7 +470,7 @@
   .riding input::-webkit-slider-runnable-track {
     height: 0.5rem;
     border: 1px solid var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius);
     background: linear-gradient(var(--ink) 0 0) no-repeat 0 / calc(var(--share) * 100%)
       var(--canvas-soft);
   }
@@ -479,7 +479,7 @@
     box-sizing: border-box;
     height: 0.5rem;
     border: 1px solid var(--border);
-    border-radius: 0.25rem;
+    border-radius: var(--radius);
     background: linear-gradient(var(--ink) 0 0) no-repeat 0 / calc(var(--share) * 100%)
       var(--canvas-soft);
   }
