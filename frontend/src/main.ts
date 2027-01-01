@@ -5,7 +5,7 @@ import "./torres/tokens.css";
 import "./dryline.css";
 
 // Before the first numbers show, or they would change their width.
-for (const weight of [400, 500, 600]) void document.fonts.load(`${weight} 1em "IBM Plex Mono"`);
+for (const weight of [400, 500, 600]) void document.fonts.load(`${weight} 1em "Chivo Mono"`);
 
 mount(App, { target: document.getElementById("app")! });
 

@@ -1,8 +1,8 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { expect, test } from "vitest";
 
-/** The track of the slider and the handle of the chart are round, but no circles. */
-const EXCEPTIONS = ["RideForm.svelte: 0.25rem", "RideChart.svelte: 2px"];
+/** None: Helvetia Rail has square corners everywhere, also on the slider and the handle of the chart. */
+const EXCEPTIONS: string[] = [];
 
 /** Everything after "border-radius:", or after a corner such as "border-top-left-radius:". */
 const otherCorners = (css: string) =>

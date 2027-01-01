@@ -118,7 +118,7 @@
     min-width: 0;
     min-height: 7rem;
     margin: -1px;
-    padding: var(--space-2) 0;
+    padding: var(--space-2) var(--space-1);
     border: 2px solid transparent;
     border-radius: var(--radius);
     background: none;

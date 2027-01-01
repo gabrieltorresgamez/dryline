@@ -442,7 +442,7 @@ test("QR18: the map gets its rain and theme back after the browser took its grap
   calls.webglcontextlost!({});
   await tick();
   // What MapLibre has kept has other names for the same colours.
-  const own = (id: string) => ({ id, type: "line", paint: { "line-color": "#1545c2" } });
+  const own = (id: string) => ({ id, type: "line", paint: { "line-color": "#a60d18" } });
   const kept = {
     sources: { map: {}, route: {}, rain: {}, shadows: {} },
     layers: ["names", "rain", "shadows", "route"].map(own),

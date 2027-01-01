@@ -983,10 +983,10 @@
   .map :global(.rider) {
     width: 1.5rem;
     height: 1.5rem;
-    border: 0.5rem solid #f5f6f2;
+    border: 0.5rem solid #f7f8f8;
     border-radius: 50%;
-    outline: 2px solid #13181c;
-    background: #13181c;
+    outline: 2px solid #111417;
+    background: #111417;
   }
 
   /* The start, the waypoints, and what the rider reads stay above the signs. */
@@ -1019,11 +1019,11 @@
     height: var(--control-height);
     background: radial-gradient(
       circle,
-      #f5f6f2 0.62rem,
-      #13181c 0.66rem 0.74rem,
+      #f7f8f8 0.62rem,
+      #111417 0.66rem 0.74rem,
       transparent 0.78rem
     );
-    color: #13181c;
+    color: #111417;
     font: var(--text-label);
     font-weight: 600;
     forced-color-adjust: none; /* Otherwise the browser removes the circles. */
@@ -1034,19 +1034,19 @@
     z-index: 4;
     background: radial-gradient(
       circle,
-      #13181c 0.76rem,
-      #f5f6f2 0.8rem 0.88rem,
+      #111417 0.76rem,
+      #f7f8f8 0.8rem 0.88rem,
       transparent 0.92rem
     );
-    color: #f5f6f2;
+    color: #f7f8f8;
   }
 
   .map :global(.here) {
     width: 1.125rem;
     height: 1.125rem;
-    border: 4px solid #13181c;
+    border: 4px solid #111417;
     border-radius: 50%;
-    background: #f5f6f2;
+    background: #f7f8f8;
     pointer-events: none;
   }
 
@@ -1091,13 +1091,13 @@
   }
 
   .map :global(.maplibregl-ctrl-attrib) {
-    color: #13181c;
+    color: #111417;
     font: var(--text-label);
   }
 
   .map :global(.maplibregl-popup-content) {
     border-radius: var(--radius);
-    color: #13181c;
+    color: #111417;
     font: var(--text-meta-small);
   }
 

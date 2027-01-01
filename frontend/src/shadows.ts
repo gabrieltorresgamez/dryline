@@ -215,7 +215,7 @@ export function cellsBelow({ columns, rows, west, north, cell }: Grid): Int32Arr
   return cells;
 }
 
-const INK = [19, 24, 28] as const; // As in cardmap.ts
+const INK = [17, 20, 23] as const; // As in cardmap.ts
 const STRONGEST = 115; // Of 255, so that the map below stays readable
 const HATCH = 6; // Points from line to line
 const SUN = [255, 225, 180] as const; // On the dark map
