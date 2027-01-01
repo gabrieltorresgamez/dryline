@@ -4,7 +4,7 @@ Why things are as they are, and what doesn't work well yet. What Dryline must do
 
 Milestones 0 to 7 are built, and all Must and Should features exist. Dryline is called a beta until QR1 and QR5 are met, pass statuses are renewed without gaps, and QR8 is measured (#40, #41, #54).
 
-Numbers such as 3.1 mean items of these milestones. Their text and evidence are in the Git history (`git show a5d3c7e23ee7:PLAN.md`) and in the pull requests.
+Numbers such as 3.1 mean items of these milestones. Their text and evidence are in the Git history (`git show 9552fcd994a0:PLAN.md`) and in the pull requests.
 
 ## Known limits
 
