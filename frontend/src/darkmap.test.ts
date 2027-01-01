@@ -85,7 +85,7 @@ test("QR6: on the light map, the chosen ride has a contrast of 4.5, and the othe
     }
 });
 
-test("QR6, QR18, FR24: the ride or its edge has a contrast of 3 on any rain, which is blue too", () => {
+test("QR6, QR18, FR24: the ride or its edge has a contrast of 3 on any rain", () => {
   for (const [theme, { route, halo }] of Object.entries(RIDE)) {
     const isDark = theme.endsWith("dark");
     const ground = hex(isDark ? GROUND : "#fcfcfc");

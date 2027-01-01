@@ -63,7 +63,7 @@ Needs: avoid motorways, prefer curves, close single roads per request, and run i
 
 | Option | For | Against |
 |---|---|---|
-| **TORRES.** (the author's design system) | Light, dark, and two high-contrast themes, which help with WCAG and sunlight (QR6, QR21). No tracking, self-hosted fonts, MIT licence. Its system "Alpine Survey" is made for Dryline, with rules for warnings, charts, and the map. | It is only tokens, fonts, and rules, without components for Svelte. |
+| **TORRES.** (the author's design system) | Light, dark, and two high-contrast themes, which help with WCAG and sunlight (QR6, QR21). No tracking, self-hosted fonts, MIT licence. Its system "Helvetia Rail" is made for Dryline, with rules for warnings, charts, and the map. | It is only tokens, fonts, and rules, without components for Svelte. |
 | A ready-made Svelte component library | Forms and dialogs exist already. | Looks generic, adds a dependency, and must be restyled for high contrast. |
 | Own design from scratch | Fits exactly. | Most work. |
 
