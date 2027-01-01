@@ -2,7 +2,7 @@
 
 Dryline suggests motorcycle rides in Switzerland by how good the roads are to ride, and whether you stay dry. It is free, has no accounts, and stores nothing about you.
 
-<img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/91cfecf5460ad8478dec6e3ee513e498efd299d5a2154f771a9c69fae6b08f6b/readme/desktop.png" width="71%" alt="A ride from Zürich through Müswangen and Bülach on a map, with a warning, its heights, and the weather at one place"> <img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/91cfecf5460ad8478dec6e3ee513e498efd299d5a2154f771a9c69fae6b08f6b/readme/phone.png" width="25%" alt="The suggested rides on a phone: the next 5 days, and the best ride with a small map, its times, and its weather">
+<img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/a61d5dd43ac9b26d7e7d0356ffd71ed45152868e02fd6b2160ceb8d20c0d9c34/readme/desktop.png" width="71%" alt="A ride from Zürich through Müswangen and Bülach on a map, with a warning, its heights, and the weather at one place"> <img src="https://raw.githubusercontent.com/gabrieltorresgamez/dryline/a61d5dd43ac9b26d7e7d0356ffd71ed45152868e02fd6b2160ceb8d20c0d9c34/readme/phone.png" width="25%" alt="The suggested rides on a phone: the next 5 days, and the best ride with a small map, its times, and its weather">
 
 *The weather in these pictures is made up.*
 
